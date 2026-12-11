@@ -1,0 +1,306 @@
+// The 128-byte editor occupies 41000..41261. Stage incoming Oil strings
+// separately in 41264..41391. Painting and tree output need no scratch.
+fn grapheme_demo_sample() -> bytes { "CAFÉ☕️🇯🇵👩🏽‍💻" }
+
+fn grapheme_demo_insert(id: u64) -> bytes {
+    if id == 0 { "É" } else {
+        if id == 1 { "☕️" } else { if id == 2 { "🇯🇵" } else { "👩🏽‍💻" } }
+    }
+}
+
+fn grapheme_demo_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("invalid grapheme demo data", code) }
+    }
+}
+
+fn grapheme_demo_text(value: bytes, single: bool) -> result needs { native } {
+    let n = len(value);
+    if n > 128 { err(3) } else {
+        for i in range(n) { set_cell(plus(41264, i), byte_or(value, i, 0)) };
+        if single {
+            match utf8_validate(41264, n) {
+                ok(count) { if count == 1 { grapheme_replace(41000, 41264, n, true) } else { err(3) } }
+                err(at) { err(2) }
+            }
+        } else { grapheme_replace(41000, 41264, n, true) }
+    }
+}
+
+fn grapheme_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else { grapheme_demo_text(value, false) }
+}
+
+fn grapheme_demo_reset() -> result needs { native } {
+    let empty = grapheme_demo_value(grapheme_init(41000, 128));
+    let end = grapheme_demo_value(grapheme_scene_text(grapheme_demo_sample(), true));
+    grapheme_select(41000, end, grapheme_offset(41000, 6), true)
+}
+
+fn grapheme_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let start = grapheme_demo_value(grapheme_demo_reset());
+}
+
+fn grapheme_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "reset") { grapheme_demo_reset() } else {
+            if equal(key, "trim") { grapheme_truncate(41000, 16, true) } else {
+                if equal(key, "space") { grapheme_scene_text(" ", true) } else {
+                    if len(key) == 1 || byte_or(key, 0, 0) >= 128 {
+                        grapheme_demo_text(key, true)
+                    } else { grapheme_key(41000, key, true) }
+                }
+            }
+        }
+    }
+}
+
+fn grapheme_demo_first() -> u64 needs { native } {
+    minimum(minus(grapheme_caret_index(41000), 6), minus(grapheme_count(41000), 7))
+}
+
+fn grapheme_demo_button_x(id: u64) -> u64 {
+    if id < 4 { plus(24, times(60, id)) } else { if id == 4 { 272 } else { 384 } }
+}
+
+fn grapheme_demo_button_w(id: u64) -> u64 {
+    if id < 4 { 52 } else { if id == 4 { 104 } else { 88 } }
+}
+
+fn grapheme_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 24 && x < 472 && y >= 66 && y < 172 {
+            let slot = minimum(7, plus(minus(x, 38), 30) / 60);
+            let i = minimum(grapheme_count(41000), plus(grapheme_demo_first(), slot));
+            let pos = grapheme_offset(41000, i);
+            grapheme_select(41000, pos, pos, true)
+        } else {
+            let id = fold j in range(6) with hit = 6 {
+                let left = grapheme_demo_button_x(j);
+                if y >= 246 && y < 298 && x >= left && x < plus(left, grapheme_demo_button_w(j)) { j } else { hit }
+            };
+            if id == 6 { err(2) } else {
+                if id < 4 { grapheme_scene_text(grapheme_demo_insert(id), true) } else {
+                    if id == 4 { grapheme_truncate(41000, 16, true) } else { grapheme_demo_reset() }
+                }
+            }
+        }
+    }
+}
+
+fn grapheme_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn grapheme_demo_num(x: u64, y: u64, n: u64, scale: u64, tone: u64) -> unit needs { native } {
+    let step = times(scale, 6);
+    let start = if n >= 100 { plus(x, step) } else { x };
+    if n >= 100 { letter(x, y, 49, scale, tone) };
+    letter(start, y, plus(48, (n / 10) % 10), scale, tone);
+    letter(plus(start, step), y, plus(48, n % 10), scale, tone)
+}
+
+// Original miniatures for the exact four insertions, not a font or a
+// shaper. Any other complex cluster gets its first scalar in hex.
+fn grapheme_demo_coffee(x: u64, y: u64) -> unit needs { native } {
+    for i in range(3) {
+        let dx = plus(x, plus(8, times(i, 7)));
+        let dy = plus(y, if i == 1 { 0 } else { 3 });
+        panel(dx, dy, 2, 4, 0, dim());
+        panel(minus(dx, 2), plus(dy, 4), 2, 4, 0, dim())
+    };
+    panel(plus(x, 23), plus(y, 14), 13, 13, 5, ivory());
+    panel(plus(x, 26), plus(y, 17), 7, 7, 2, rgb(45, 40, 37));
+    panel(plus(x, 2), plus(y, 12), 26, 19, 7, ivory());
+    panel(plus(x, 2), plus(y, 12), 26, 7, 2, ivory());
+    panel(plus(x, 5), plus(y, 14), 20, 4, 2, rgb(132, 76, 48));
+    panel(x, plus(y, 32), 31, 3, 1, rgb(144, 203, 194))
+}
+
+fn grapheme_demo_coder(x: u64, y: u64) -> unit needs { native } {
+    let hair = rgb(107, 62, 47);
+    let skin = rgb(218, 146, 91);
+    panel(plus(x, 6), y, 24, 27, 9, hair);
+    panel(plus(x, 10), plus(y, 5), 16, 16, 6, skin);
+    panel(plus(x, 10), plus(y, 3), 9, 5, 2, hair);
+    for i in range(2) {
+        panel(plus(x, plus(13, times(8, i))), plus(y, 11), 2, 3, 0, rgb(50, 36, 31))
+    };
+    panel(plus(x, 16), plus(y, 16), 4, 1, 0, ivory());
+    panel(plus(x, 2), plus(y, 19), 32, 15, 5, rgb(113, 188, 177));
+    panel(plus(x, 5), plus(y, 20), 26, 14, 2, rgb(156, 175, 201));
+    circle(plus(x, 18), plus(y, 27), 2, ivory());
+    panel(plus(x, 2), plus(y, 33), 32, 3, 1, rgb(198, 211, 226))
+}
+
+fn grapheme_demo_icon(id: u64, x: u64, y: u64) -> unit needs { native } {
+    if id == 0 {
+        letter(plus(x, 8), plus(y, 8), 69, 4, ivory());
+        panel(plus(x, 19), y, 6, 3, 0, amber());
+        panel(plus(x, 16), plus(y, 3), 6, 3, 0, amber())
+    } else {
+        if id == 1 { grapheme_demo_coffee(x, y) } else {
+            if id == 2 {
+                panel(x, plus(y, 6), 36, 24, 2, ivory());
+                circle(plus(x, 18), plus(y, 18), 7, rgb(212, 43, 71))
+            } else { grapheme_demo_coder(x, y) }
+        }
+    }
+}
+
+fn grapheme_demo_hex(x: u64, y: u64, cp: u64) -> unit needs { native } {
+    let digits = if cp < 65536 { 4 } else { if cp < 1048576 { 5 } else { 6 } };
+    let left = minus(plus(x, 18), times(plus(digits, 2), 3));
+    text(left, plus(y, 15), "U+", 1, dim());
+    let rest = fold i in range(digits) with value = cp {
+        let col = minus(plus(digits, 1), i);
+        letter(plus(left, times(6, col)), plus(y, 15), byte_or("0123456789ABCDEF", value % 16, 48), 1, ivory());
+        value / 16
+    };
+}
+
+fn grapheme_demo_glyph(x: u64, y: u64, start: u64, n: u64) -> unit needs { native } {
+    let base = plus(grapheme_bytes(41000), start);
+    let id = fold j in range(4) with found = 4 {
+        let sample = grapheme_demo_insert(j);
+        if len(sample) != n { found } else {
+            let same = fold k in range(n) with yes = true {
+                yes && cell(plus(base, k)) == byte_or(sample, k, 0)
+            };
+            if same { j } else { found }
+        }
+    };
+    if id < 4 { grapheme_demo_icon(id, x, y) } else {
+        let cp = grapheme_demo_value(utf8_decode(base, n, 0));
+        if n == 1 && (cp == 32 || (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) ||
+            (cp >= 97 && cp <= 122) || cp == 43 || (cp >= 45 && cp <= 47)) {
+            letter(plus(x, 8), plus(y, 8), cp, 4, ivory())
+        } else { grapheme_demo_hex(x, y, cp) }
+    }
+}
+
+fn grapheme_demo_field() -> unit needs { native } {
+    let a = grapheme_anchor_index(41000);
+    let c = grapheme_caret_index(41000);
+    let first = grapheme_demo_first();
+    let count = grapheme_count(41000);
+    let visible = minimum(7, minus(count, first));
+    panel(24, 66, 448, 106, 12, rgb(26, 27, 31));
+    for j in range(visible) {
+        let i = plus(first, j);
+        let x = plus(38, times(60, j));
+        let selected = (a <= i && i < c) || (c <= i && i < a);
+        let offset = grapheme_offset(41000, i);
+        let n = minus(grapheme_offset(41000, plus(i, 1)), offset);
+        let tone = if selected { amber() } else { rgb(126, 205, 185) };
+        if selected { panel(x, 76, 60, 86, 5, rgb(81, 57, 31)) };
+        grapheme_demo_glyph(plus(x, 12), 86, offset, n);
+        let span = times(3, minimum(16, n));
+        panel(minus(plus(x, 30), span / 2), 134, span, 3, 1, tone);
+        grapheme_demo_num(plus(x, if n >= 100 { 22 } else { 25 }), 144, n, 1, tone)
+    };
+    if first > 0 { panel(28, 102, 2, 34, 1, dim()) };
+    if plus(first, visible) < count { panel(466, 102, 2, 34, 1, dim()) };
+    let caret = plus(38, times(60, minus(c, first)));
+    panel(minus(caret, 1), 78, 2, 81, 0, amber());
+    circle(caret, 78, 3, amber())
+}
+
+fn grapheme_demo_scalars() -> u64 needs { native } {
+    grapheme_demo_value(utf8_validate(grapheme_bytes(41000), grapheme_length(41000)))
+}
+
+fn grapheme_demo_stat(x: u64, n: u64, label: bytes) -> unit needs { native } {
+    grapheme_demo_num(x, 188, n, 2, ivory());
+    text(plus(x, if n >= 100 { 42 } else { 30 }), 192, label, 1, dim())
+}
+
+fn grapheme_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(24, 24, "GRAPHEME", 3, ivory());
+    text(186, 24, "EDITOR", 3, amber());
+    text(345, 31, "UTF-8 / UNICODE 17.0", 1, dim());
+    grapheme_demo_field();
+    grapheme_demo_stat(27, grapheme_count(41000), "CLUSTERS");
+    grapheme_demo_stat(148, grapheme_demo_scalars(), "SCALARS");
+    grapheme_demo_stat(266, grapheme_length(41000), "BYTES");
+    grapheme_demo_stat(366, grapheme_caret(41000), "CARET BYTE");
+    text(24, 228, "INSERT A CLUSTER", 1, dim());
+    text(272, 228, "TRIM TO", 1, dim());
+    text(384, 228, "SAMPLE", 1, dim());
+    for i in range(6) {
+        let x = grapheme_demo_button_x(i);
+        panel(x, 246, grapheme_demo_button_w(i), 52, 10, rgb(34, 35, 39));
+        if i < 4 { grapheme_demo_icon(i, plus(x, 8), 254) }
+    };
+    text(277, 265, "16 BYTES", 2, amber());
+    text(399, 265, "RESET", 2, ivory());
+    panel(24, 318, 448, 1, 0, rgb(49, 50, 52));
+    text(24, 338, "ARROWS", 1, amber());
+    text(68, 338, "MOVE", 1, dim());
+    text(142, 338, "SHIFT + ARROWS", 1, amber());
+    text(234, 338, "SELECT", 1, dim());
+    text(344, 338, "BACKSPACE", 1, amber());
+    text(406, 338, "DELETE TEXT", 1, dim())
+}
+
+fn grapheme_demo_json() -> unit needs { native, stdout } {
+    write("\"");
+    for i in range(grapheme_length(41000)) {
+        let c = cell(plus(grapheme_bytes(41000), i));
+        if c < 32 {
+            write("\\u00");
+            let hi = emit_byte(plus(48, c / 16));
+            let lo = emit_byte(byte_or("0123456789abcdef", c % 16, 48));
+        } else {
+            if c == 34 || c == 92 { let escape = emit_byte(92); };
+            let sent = emit_byte(c);
+        }
+    };
+    write("\"")
+}
+
+fn grapheme_scene_tree() -> unit needs { native, stdout } {
+    let a = grapheme_anchor(41000);
+    let c = grapheme_caret(41000);
+    write("{\"role\":\"group\",\"label\":\"Grapheme editor\",\"children\":[");
+    write("{\"role\":\"textbox\",\"label\":\"Text\",\"focused\":true,\"bounds\":[24,66,448,106],\"value\":");
+    grapheme_demo_json();
+    write(",\"anchorByte\":");
+    write(a);
+    write(",\"caretByte\":");
+    write(c);
+    write(",\"selection\":[");
+    write(minimum(a, c));
+    write(",");
+    write(plus(minimum(a, c), distance(a, c)));
+    write("],\"caretGrapheme\":");
+    write(grapheme_caret_index(41000));
+    write(",\"firstVisible\":");
+    write(grapheme_demo_first());
+    write(",\"byteLength\":");
+    write(grapheme_length(41000));
+    write(",\"scalarCount\":");
+    write(grapheme_demo_scalars());
+    write(",\"graphemeCount\":");
+    write(grapheme_count(41000));
+    write(",\"boundaries\":[");
+    for j in range(plus(grapheme_count(41000), 1)) {
+        if j != 0 { write(",") };
+        write(grapheme_offset(41000, j))
+    };
+    write("]}");
+    for id in range(6) {
+        write(",{\"role\":\"button\",\"label\":\"");
+        if id < 4 {
+            write("Insert ");
+            write(grapheme_demo_insert(id))
+        } else { write(if id == 4 { "Trim to 16 bytes" } else { "Reset" }) };
+        write("\",\"bounds\":[");
+        write(grapheme_demo_button_x(id));
+        write(",246,");
+        write(grapheme_demo_button_w(id));
+        write(",52]}")
+    };
+    print("]}")
+}

@@ -1,0 +1,29 @@
+// Standalone replay driver. "type" submits one complete UTF-8 replacement,
+// even if its first bytes happen to spell the name of a command.
+fn main() -> unit needs { args, native, stdout } {
+    let mode = arg(0);
+    ensure(equal(mode, "tree") || equal(mode, "png") || equal(mode, "rgb"), "expected tree, png or rgb");
+    grapheme_scene_setup();
+    let end = fold i in range(argc()) with next = 1 {
+        if i != next { next } else {
+            let key = arg(i);
+            let tap = equal(key, "tap");
+            let typing = equal(key, "type");
+            let after = plus(i, if tap { 3 } else { if typing { 2 } else { 1 } });
+            ensure(after <= argc(), "incomplete grapheme action");
+            let action = if tap {
+                grapheme_scene_tap(coordinate(arg(plus(i, 1))), coordinate(arg(plus(i, 2))), true)
+            } else {
+                if typing { grapheme_scene_text(arg(plus(i, 1)), true) } else { grapheme_scene_key(key, true) }
+            };
+            match action {
+                ok(pos) { after }
+                err(code) { fault("rejected grapheme action at argument", i) }
+            }
+        }
+    };
+    if equal(mode, "tree") { grapheme_scene_tree() } else {
+        grapheme_scene_paint();
+        if equal(mode, "png") { png() } else { raw_rgb() }
+    }
+}

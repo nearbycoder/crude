@@ -1,0 +1,284 @@
+// Default extended grapheme clusters, UAX #29 revision 47. See
+// grapheme_data.oil for the Unicode 17.0.0 property encoding.
+// The low nibble of the context is the previous Grapheme_Cluster_Break.
+// Flags record just the left context needed by GB9c, GB11 and GB12/13.
+fn grapheme_context(left: u64, prop: u64) -> u64 {
+    let gcb = prop & 15;
+    let incb = prop & 48;
+    // Consonant followed by InCB extenders, with or without a linker.
+    let indic = if incb == 48 { 16 } else {
+        if incb == 16 { left & 48 } else {
+            if incb == 32 && (left & 16) != 0 { 48 } else { 0 }
+        }
+    };
+    // Extended_Pictographic Extend* and Extended_Pictographic Extend* ZWJ.
+    let emoji = if (prop & 64) != 0 || (gcb == 9 && (left & 64) != 0) { 64 } else {
+        if gcb == 10 && (left & 64) != 0 { 128 } else { 0 }
+    };
+    let odd = if gcb == 13 && (left & 256) == 0 { 256 } else { 0 };
+    gcb | indic | emoji | odd
+}
+
+fn grapheme_join(left: u64, prop: u64) -> bool {
+    let a = left & 15;
+    let b = prop & 15;
+    // GB3..5 take priority over all the attachment rules.
+    if (a >= 1 && a <= 3) || (b >= 1 && b <= 3) { a == 1 && b == 2 } else {
+        // GB6..8, Hangul L, V, T, LV and LVT.
+        (a == 4 && (b == 4 || b == 5 || b == 7 || b == 8)) ||
+        ((a == 5 || a == 7) && (b == 5 || b == 6)) ||
+        ((a == 6 || a == 8) && b == 6) ||
+        // GB9, GB9a, GB9b, GB9c.
+        (b >= 9 && b <= 11) || a == 12 ||
+        ((left & 48) == 48 && (prop & 48) == 48) ||
+        // GB11, GB12 and GB13. Otherwise break (GB999).
+        ((left & 128) != 0 && (prop & 64) != 0) ||
+        ((left & 256) != 0 && b == 13)
+    }
+}
+
+// Internal. The span is valid UTF-8 and the destination holds size + 1
+// offsets. The fold carries the number of starts above nine context bits.
+fn grapheme_build(base: u64, size: u64, dest: u64) -> u64 needs { native } {
+    let scan = fold i in range(size) with state = 0 {
+        if utf8_continuation(cell(plus(base, i))) { state } else {
+            let cp = match utf8_decode(base, size, i) {
+                ok(scalar) { scalar }
+                err(code) { fault("invalid grapheme source", i) }
+            };
+            let prop = grapheme_property(cp);
+            let count = state / 512;
+            let start = i == 0 || !grapheme_join(state, prop);
+            if start { set_cell(plus(dest, count), i) };
+            let next = if start { plus(count, 1) } else { count };
+            times(next, 512) | grapheme_context(state, prop)
+        }
+    };
+    let total = scan / 512;
+    set_cell(plus(dest, total), size);
+    total
+}
+
+fn grapheme_disjoint(a: u64, n: u64, b: u64, m: u64) -> bool {
+    n == 0 || m == 0 || plus(a, n) <= b || plus(b, m) <= a
+}
+
+// Standalone segmentation. Validate before the first write. The final
+// entry is always the byte length, even when the span is empty.
+fn grapheme_boundaries(base: u64, size: u64, dest: u64) -> result needs { native } {
+    let slots = plus(size, 1);
+    if !utf8_span(base, size) || !utf8_span(dest, slots) ||
+        !grapheme_disjoint(base, size, dest, slots) { err(3) } else {
+        match utf8_validate(base, size) {
+            ok(n) { ok(grapheme_build(base, size, dest) & 8388607) }
+            err(at) { err(2) }
+        }
+    }
+}
+
+// Caller-owned editor: capacity, length, count, anchor and caret indices,
+// followed by capacity UTF-8 bytes and capacity + 1 boundary offsets.
+// Use saturating addition even for untrusted capacities.
+fn grapheme_cells(capacity: u64) -> u64 { plus(6, plus(capacity, capacity)) }
+fn grapheme_bytes(b: u64) -> u64 { plus(b, 5) }
+fn grapheme_map(b: u64) -> u64 needs { native } { plus(grapheme_bytes(b), cell(b)) }
+fn grapheme_length(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn grapheme_count(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn grapheme_anchor_index(b: u64) -> u64 needs { native } { cell(plus(b, 3)) }
+fn grapheme_caret_index(b: u64) -> u64 needs { native } { cell(plus(b, 4)) }
+
+fn grapheme_init(b: u64, capacity: u64) -> result needs { native } {
+    if !utf8_span(b, grapheme_cells(capacity)) { err(3) } else {
+        set_cell(b, capacity);
+        for i in range(4) { set_cell(plus(plus(b, 1), i), 0) };
+        set_cell(grapheme_map(b), 0);
+        ok(0)
+    }
+}
+
+fn grapheme_ready(b: u64) -> bool needs { native } {
+    if !utf8_span(b, 6) { false } else {
+        utf8_span(b, grapheme_cells(cell(b))) && grapheme_length(b) <= cell(b) &&
+        grapheme_count(b) <= grapheme_length(b) && grapheme_anchor_index(b) <= grapheme_count(b) &&
+        grapheme_caret_index(b) <= grapheme_count(b)
+    }
+}
+
+// Accessors assume an initialized editor. The end is a valid index.
+fn grapheme_offset(b: u64, index: u64) -> u64 needs { native } {
+    ensure(index <= grapheme_count(b), "grapheme index outside text");
+    cell(plus(grapheme_map(b), index))
+}
+
+fn grapheme_anchor(b: u64) -> u64 needs { native } { grapheme_offset(b, grapheme_anchor_index(b)) }
+fn grapheme_caret(b: u64) -> u64 needs { native } { grapheme_offset(b, grapheme_caret_index(b)) }
+
+// Find the greatest boundary <= byte. No editor can hold 2^21 bytes,
+// so a pair of 21-bit indices suffices for the inclusive search interval.
+fn grapheme_floor_index(b: u64, byte: u64) -> u64 needs { native } {
+    let search = fold i in range(21) with bounds = times(grapheme_count(b), 2097152) {
+        let lo = bounds & 2097151;
+        let hi = bounds / 2097152;
+        if lo == hi { bounds } else {
+            let mid = plus(plus(lo, hi), 1) / 2;
+            if grapheme_offset(b, mid) <= byte {
+                times(hi, 2097152) | mid
+            } else { times(minus(mid, 1), 2097152) | lo }
+        }
+    };
+    search & 2097151
+}
+
+fn grapheme_floor(b: u64, byte: u64) -> u64 needs { native } {
+    grapheme_offset(b, grapheme_floor_index(b, byte))
+}
+
+fn grapheme_ceil_index(b: u64, byte: u64) -> u64 needs { native } {
+    let i = grapheme_floor_index(b, byte);
+    if i < grapheme_count(b) && grapheme_offset(b, i) < byte { plus(i, 1) } else { i }
+}
+
+fn grapheme_ceil(b: u64, byte: u64) -> u64 needs { native } {
+    grapheme_offset(b, grapheme_ceil_index(b, byte))
+}
+
+fn grapheme_is_boundary(b: u64, byte: u64) -> bool needs { native } {
+    grapheme_floor(b, byte) == byte
+}
+
+// Like UTF-8 stepping, refuse interior positions and stop at either end.
+fn grapheme_step(b: u64, byte: u64, forward: bool) -> result needs { native } {
+    if !grapheme_ready(b) { err(3) } else {
+        let i = grapheme_floor_index(b, byte);
+        if grapheme_offset(b, i) != byte { err(2) } else {
+            let next = if forward { minimum(grapheme_count(b), plus(i, 1)) } else { minus(i, 1) };
+            ok(grapheme_offset(b, next) & 2097151)
+        }
+    }
+}
+
+fn grapheme_previous(b: u64, byte: u64) -> result needs { native } { grapheme_step(b, byte, false) }
+fn grapheme_next(b: u64, byte: u64) -> result needs { native } { grapheme_step(b, byte, true) }
+
+// Internal. Both endpoints are already valid cluster indices.
+fn grapheme_position(b: u64, anchor: u64, caret: u64) -> result needs { native } {
+    set_cell(plus(b, 3), anchor);
+    set_cell(plus(b, 4), caret);
+    ok(grapheme_offset(b, caret) & 2097151)
+}
+
+// Direction matters. Never silently widen a destructive selection.
+fn grapheme_select(b: u64, anchor: u64, caret: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !grapheme_ready(b) { err(3) } else {
+            let a = grapheme_floor_index(b, anchor);
+            let c = grapheme_floor_index(b, caret);
+            if grapheme_offset(b, a) != anchor || grapheme_offset(b, c) != caret {
+                err(2)
+            } else { grapheme_position(b, a, c) }
+        }
+    }
+}
+
+// Internal splice at two boundary indices. The validated source is
+// disjoint from the editor. Move the tail backwards only when growing.
+fn grapheme_splice(b: u64, first: u64, last: u64, source: u64, size: u64) -> result needs { native } {
+    let start = grapheme_offset(b, first);
+    let end = grapheme_offset(b, last);
+    let tail = minus(grapheme_length(b), end);
+    let after = plus(start, size);
+    let length = plus(after, tail);
+    if length > cell(b) { err(3) } else {
+        let base = grapheme_bytes(b);
+        if after != end {
+            for j in range(tail) {
+                let i = if after > end { minus(tail, plus(j, 1)) } else { j };
+                set_cell(plus(base, plus(after, i)), cell(plus(base, plus(end, i))))
+            }
+        };
+        for i in range(size) { set_cell(plus(base, plus(start, i)), cell(plus(source, i))) };
+        // Splicing may join clusters or re-pair an entire run of flags.
+        // Keep the insertion point on the trailing edge of a new join.
+        let count = grapheme_build(base, length, grapheme_map(b));
+        set_cell(plus(b, 1), length);
+        set_cell(plus(b, 2), count);
+        let pos = grapheme_ceil_index(b, after);
+        grapheme_position(b, pos, pos)
+    }
+}
+
+fn grapheme_replace(b: u64, source: u64, size: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !grapheme_ready(b) || !utf8_span(source, size) { err(3) } else {
+            if !grapheme_disjoint(b, grapheme_cells(cell(b)), source, size) { err(3) } else {
+                match utf8_validate(source, size) {
+                    ok(n) {
+                        let a = grapheme_anchor_index(b);
+                        let c = grapheme_caret_index(b);
+                        let lo = minimum(a, c);
+                        grapheme_splice(b, lo, plus(lo, distance(a, c)), source, size)
+                    }
+                    err(at) { err(2) }
+                }
+            }
+        }
+    }
+}
+
+// A whole-cluster prefix retains all its original boundaries. Clamp
+// each endpoint independently to preserve reversed selections.
+fn grapheme_truncate(b: u64, budget: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !grapheme_ready(b) { err(3) } else {
+            let n = grapheme_floor_index(b, budget);
+            let length = grapheme_offset(b, n);
+            set_cell(plus(b, 1), length);
+            set_cell(plus(b, 2), n);
+            set_cell(plus(b, 3), minimum(n, grapheme_anchor_index(b)));
+            set_cell(plus(b, 4), minimum(n, grapheme_caret_index(b)));
+            ok(length & 2097151)
+        }
+    }
+}
+
+fn grapheme_move(b: u64, key: bytes, lo: u64, hi: u64) -> result needs { native } {
+    let a = grapheme_anchor_index(b);
+    let c = grapheme_caret_index(b);
+    let n = grapheme_count(b);
+    let extend = equal(key, "shift+left") || equal(key, "shift+right") ||
+        equal(key, "shift+home") || equal(key, "shift+end");
+    let collapse = !extend && a != c;
+    let next = if equal(key, "left") || equal(key, "shift+left") {
+        if collapse { lo } else { minus(c, 1) }
+    } else {
+        if equal(key, "right") || equal(key, "shift+right") {
+            if collapse { hi } else { minimum(n, plus(c, 1)) }
+        } else {
+            if equal(key, "home") || equal(key, "shift+home") { 0 } else {
+                if equal(key, "end") || equal(key, "shift+end") { n } else { plus(n, 1) }
+            }
+        }
+    };
+    if next > n { err(3) } else { grapheme_position(b, if extend { a } else { next }, next) }
+}
+
+fn grapheme_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !grapheme_ready(b) { err(3) } else {
+            let a = grapheme_anchor_index(b);
+            let c = grapheme_caret_index(b);
+            let lo = minimum(a, c);
+            let hi = plus(lo, distance(a, c));
+            let n = grapheme_count(b);
+            if equal(key, "backspace") || equal(key, "delete") {
+                let first = if a == c && equal(key, "backspace") { minus(c, 1) } else { lo };
+                let last = if a == c && equal(key, "delete") { minimum(n, plus(c, 1)) } else { hi };
+                grapheme_splice(b, first, last, 0, 0)
+            } else {
+                if equal(key, "selectall") || equal(key, "ctrl+a") { grapheme_position(b, 0, n) } else {
+                    grapheme_move(b, key, lo, hi)
+                }
+            }
+        }
+    }
+}

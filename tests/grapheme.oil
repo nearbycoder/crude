@@ -1,0 +1,202 @@
+fn grapheme_expect(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(value) { if value != expected { let stopped = fault("unexpected grapheme result", value); } }
+        err(code) { let stopped = fault("unexpected grapheme error", code); }
+    }
+}
+
+fn grapheme_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(value) { let stopped = fault("unexpected grapheme success", value); }
+        err(code) { ensure(code == expected, "wrong grapheme error") }
+    }
+}
+
+fn grapheme_test_type(b: u64, value: bytes) -> result needs { native } {
+    for i in range(len(value)) { set_cell(plus(1000, i), byte_or(value, i, 0)) };
+    grapheme_replace(b, 1000, len(value), true)
+}
+
+fn grapheme_test_value(b: u64, value: bytes, a: u64, c: u64) -> unit needs { native } {
+    ensure(grapheme_length(b) == len(value), "unexpected text length");
+    for i in range(len(value)) {
+        ensure(cell(plus(grapheme_bytes(b), i)) == byte_or(value, i, 0), "changed UTF-8 byte")
+    };
+    ensure(grapheme_anchor(b) == a && grapheme_caret(b) == c, "unexpected selection")
+}
+
+fn grapheme_test_limits() -> unit needs { native } {
+    let max = 18446744073709551615;
+    grapheme_reject(grapheme_init(0, max), 3);
+    grapheme_reject(grapheme_init(max, 0), 3);
+    grapheme_reject(grapheme_init(4194299, 0), 3);
+    grapheme_reject(grapheme_key(max, "left", true), 3);
+    grapheme_reject(grapheme_replace(max, max, max, false), 1);
+    grapheme_reject(grapheme_boundaries(4194304, 1, 10), 3);
+    grapheme_reject(grapheme_boundaries(10, 0, 4194304), 3);
+    grapheme_reject(grapheme_boundaries(11, 4, 10), 3);
+    grapheme_reject(grapheme_boundaries(11, 4, 14), 3);
+    grapheme_expect(grapheme_boundaries(4194304, 0, 4194303), 0);
+    ensure(cell(4194303) == 0, "empty map");
+    grapheme_expect(grapheme_init(4194298, 0), 0);
+    grapheme_expect(grapheme_key(4194298, "delete", true), 0);
+    grapheme_expect(grapheme_key(4194298, "backspace", true), 0);
+    grapheme_reject(grapheme_test_type(4194298, "X"), 3);
+    grapheme_expect(grapheme_init(4194296, 1), 0);
+    set_cell(999, 0);
+    grapheme_expect(grapheme_replace(4194296, 999, 1, true), 1);
+    ensure(cell(4194303) == 1 && cell(grapheme_bytes(4194296)) == 0, "NUL at workspace end");
+
+    let b = 2000;
+    grapheme_expect(grapheme_init(b, 8), 0);
+    grapheme_expect(grapheme_test_type(b, "🇯🇵"), 8);
+    for i in range(grapheme_cells(8)) { set_cell(plus(3000, i), cell(plus(b, i))) };
+    grapheme_reject(grapheme_next(b, 4), 2);
+    grapheme_reject(grapheme_previous(b, 1), 2);
+    grapheme_reject(grapheme_select(b, 0, 4, true), 2);
+    grapheme_reject(grapheme_select(b, 9, 8, true), 2);
+    grapheme_reject(grapheme_select(b, 8, 0, false), 1);
+    grapheme_reject(grapheme_truncate(b, 2, false), 1);
+    grapheme_reject(grapheme_key(b, "backspace", false), 1);
+    grapheme_reject(grapheme_key(b, "unknown", true), 3);
+    grapheme_reject(grapheme_test_type(b, "x"), 3);
+    grapheme_reject(grapheme_replace(b, 4194303, 2, true), 3);
+    grapheme_reject(grapheme_replace(b, 1000, max, true), 3);
+    grapheme_reject(grapheme_replace(b, grapheme_bytes(b), 1, true), 3);
+    // Valid prefix, then truncated or non-byte data. No partial map or edit.
+    set_cell(1000, 65);
+    set_cell(1001, 240);
+    set_cell(1100, 42);
+    grapheme_reject(grapheme_boundaries(1000, 2, 1100), 2);
+    ensure(cell(1100) == 42, "partial map after malformed suffix");
+    grapheme_reject(grapheme_replace(b, 1000, 2, true), 2);
+    set_cell(1001, 257);
+    grapheme_reject(grapheme_replace(b, 1000, 2, true), 2);
+    for i in range(grapheme_cells(8)) {
+        ensure(cell(plus(3000, i)) == cell(plus(b, i)), "failed edit changed storage")
+    };
+    grapheme_expect(grapheme_truncate(b, max, true), 8);
+    grapheme_expect(grapheme_truncate(b, 7, true), 0);
+    grapheme_test_value(b, "", 0, 0)
+}
+
+// Rune d14c951, rune-edit/src/tests.rs, lines 380 and 676. Compare text
+// and directional byte selections, without marks, history or paste policy.
+fn grapheme_test_rune() -> unit needs { native } {
+    let b = 2400;
+    grapheme_expect(grapheme_init(b, 32), 0);
+    grapheme_expect(grapheme_test_type(b, "🦀á日本語"), 16);
+    grapheme_expect(grapheme_select(b, 7, 7, true), 7);
+    grapheme_expect(grapheme_test_type(b, "★"), 10);
+    grapheme_test_value(b, "🦀á★日本語", 10, 10);
+    grapheme_expect(grapheme_select(b, 7, 13, true), 13);
+    grapheme_expect(grapheme_key(b, "backspace", true), 7);
+    grapheme_test_value(b, "🦀á本語", 7, 7);
+    grapheme_expect(grapheme_key(b, "ctrl+a", true), 13);
+    grapheme_expect(grapheme_test_type(b, "hé🙂"), 7);
+    grapheme_expect(grapheme_key(b, "left", true), 3);
+    grapheme_expect(grapheme_key(b, "shift+left", true), 1);
+    grapheme_test_value(b, "hé🙂", 3, 1);
+    grapheme_expect(grapheme_test_type(b, "界\n日"), 8);
+    grapheme_test_value(b, "h界\n日🙂", 8, 8);
+    grapheme_expect(grapheme_key(b, "shift+home", true), 0);
+    grapheme_expect(grapheme_key(b, "right", true), 8);
+    grapheme_expect(grapheme_key(b, "shift+end", true), 12);
+    grapheme_expect(grapheme_key(b, "left", true), 8);
+    grapheme_expect(grapheme_select(b, 12, 1, true), 1);
+    grapheme_expect(grapheme_truncate(b, 6, true), 5);
+    grapheme_test_value(b, "h界\n", 5, 1);
+    grapheme_expect(grapheme_key(b, "delete", true), 1);
+    grapheme_test_value(b, "h", 1, 1)
+}
+
+fn grapheme_test_joins() -> unit needs { native } {
+    let b = 2800;
+    grapheme_expect(grapheme_init(b, 64), 0);
+    grapheme_expect(grapheme_test_type(b, "🇦x🇧🇨🇩"), 17);
+    grapheme_expect(grapheme_select(b, 4, 4, true), 4);
+    grapheme_expect(grapheme_key(b, "delete", true), 8);
+    grapheme_test_value(b, "🇦🇧🇨🇩", 8, 8);
+    ensure(grapheme_count(b) == 2 && grapheme_offset(b, 1) == 8, "RI re-pairing");
+    grapheme_expect(grapheme_key(b, "selectall", true), 16);
+    grapheme_expect(grapheme_test_type(b, "👩💻"), 8);
+    grapheme_expect(grapheme_key(b, "left", true), 4);
+    grapheme_expect(utf8_encode(1000, 3, 8205), 3);
+    grapheme_expect(grapheme_replace(b, 1000, 3, true), 11);
+    grapheme_test_value(b, "👩‍💻", 11, 11);
+    grapheme_expect(grapheme_key(b, "backspace", true), 0);
+    grapheme_expect(grapheme_test_type(b, "a\ńb"), 5);
+    grapheme_expect(grapheme_select(b, 2, 1, true), 1);
+    grapheme_expect(grapheme_key(b, "delete", true), 3);
+    grapheme_test_value(b, "áb", 3, 3);
+    grapheme_expect(grapheme_key(b, "selectall", true), 4);
+    set_cell(1000, 13);
+    set_cell(1001, 88);
+    set_cell(1002, 10);
+    grapheme_expect(grapheme_replace(b, 1000, 3, true), 3);
+    grapheme_expect(grapheme_select(b, 2, 2, true), 2);
+    grapheme_expect(grapheme_key(b, "backspace", true), 2);
+    ensure(grapheme_count(b) == 1 && grapheme_length(b) == 2, "CRLF join");
+    // Default Unicode break properties do not group every virama
+    // sequence. Tamil KA, VIRAMA, SSA has a stop before SSA.
+    grapheme_expect(grapheme_key(b, "selectall", true), 2);
+    grapheme_expect(grapheme_test_type(b, "க்ஷ"), 9);
+    ensure(grapheme_count(b) == 2 && grapheme_offset(b, 1) == 6, "Tamil default stops");
+    // No fixed lookbehind limit for GB11.
+    grapheme_expect(utf8_encode(10000, 4, 128105), 4);
+    for i in range(1024) { grapheme_expect(utf8_encode(plus(10004, times(2, i)), 2, 769), 2) };
+    grapheme_expect(utf8_encode(12052, 3, 8205), 3);
+    grapheme_expect(utf8_encode(12055, 4, 128187), 4);
+    grapheme_expect(grapheme_boundaries(10000, 2059, 13000), 1);
+    ensure(cell(13000) == 0 && cell(13001) == 2059, "long pictographic sequence");
+    grapheme_test_value(b, "க்ஷ", 9, 9)
+}
+
+fn grapheme_test_scene() -> unit needs { native } {
+    set_cell(40999, 43);
+    set_cell(41392, 44);
+    grapheme_scene_setup();
+    let snapshots = bytes_remaining();
+    grapheme_reject(grapheme_scene_key("backspace", false), 1);
+    grapheme_reject(grapheme_scene_text("text", false), 1);
+    grapheme_reject(grapheme_scene_tap(390, 250, false), 1);
+    grapheme_reject(grapheme_scene_tap(23, 66, true), 2);
+    grapheme_reject(grapheme_scene_tap(472, 171, true), 2);
+    grapheme_reject(grapheme_scene_tap(25, 172, true), 2);
+    grapheme_reject(grapheme_scene_tap(76, 246, true), 2);
+    grapheme_reject(grapheme_scene_tap(384, 298, true), 2);
+    grapheme_reject(grapheme_scene_key("unknown", true), 3);
+    ensure(!grapheme_scene_tick(1000), "static frame");
+    grapheme_scene_paint();
+    ensure(width() == 496 && height() == 368 && cell(pixel_index(398, 78)) == amber(), "initial caret");
+    grapheme_test_value(41000, grapheme_demo_sample(), 35, 20);
+    grapheme_expect(grapheme_scene_tap(396, 112, true), 20);
+    grapheme_expect(grapheme_scene_key("shift+left", true), 12);
+    grapheme_expect(grapheme_scene_key("backspace", true), 12);
+    grapheme_expect(grapheme_scene_tap(117, 269, true), 18);
+    grapheme_expect(grapheme_scene_key("left", true), 12);
+    grapheme_expect(grapheme_scene_key("shift+right", true), 18);
+    grapheme_scene_paint();
+    grapheme_test_value(41000, "CAFÉ☕️☕️👩🏽‍💻", 12, 18);
+    grapheme_expect(grapheme_scene_tap(272, 246, true), 12);
+    grapheme_test_value(41000, "CAFÉ☕️", 12, 12);
+    grapheme_expect(grapheme_scene_tap(471, 297, true), 20);
+    grapheme_expect(grapheme_scene_key("selectall", true), 35);
+    grapheme_expect(grapheme_scene_key("क", true), 3);
+    grapheme_expect(grapheme_scene_key("्", true), 6);
+    grapheme_expect(grapheme_scene_key("ष", true), 9);
+    ensure(grapheme_count(41000) == 1, "Indic conjunct");
+    grapheme_expect(grapheme_scene_key("space", true), 10);
+    grapheme_expect(grapheme_scene_text("ABCDEFG", true), 17);
+    ensure(grapheme_demo_first() == 2, "caret scrolled into view");
+    grapheme_expect(grapheme_scene_tap(24, 66, true), 10);
+    ensure(cell(40999) == 43 && cell(41392) == 44, "scene range");
+    ensure(snapshots == bytes_remaining(), "snapshot leak")
+}
+
+fn main() -> unit needs { native } {
+    grapheme_test_limits();
+    grapheme_test_rune();
+    grapheme_test_joins();
+    grapheme_test_scene()
+}
