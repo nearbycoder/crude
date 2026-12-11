@@ -1,0 +1,10 @@
+[
+  {"t":0,    "type":"shortcut", "chord":"Ctrl+A"},
+  {"t":0,    "type":"type",     "text":"Orbit", "every":0.02},
+  {"t":0.1,  "type":"shortcut", "chord":"Ctrl+S"},
+  {"t":0.2,  "type":"shortcut", "chord":"Ctrl+A"},
+  {"t":0.2,  "type":"type",     "text":"Sky", "every":0.02},
+  {"t":0.3,  "type":"tap",      "x":451, "y":110},
+  {"t":0.35, "type":"tap",      "x":420, "y":205},
+  {"t":0.36, "type":"tap",      "x":100, "y":288}
+]

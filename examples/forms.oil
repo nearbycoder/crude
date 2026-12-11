@@ -1,0 +1,457 @@
+// Team settings. The three-field model occupies 41000..41797. The scene
+// owns 41800..41809 for time, selection, saves and two scheduled responses.
+// Normal Crude column nodes hold control geometry.
+fn forms_scene_id(i: u64) -> bytes {
+    if i == 0 { "team" } else {
+        if i == 1 { "seats" } else {
+            if i == 2 { "invite" } else {
+                if i == 3 { "save" } else { if i == 4 { "cancel" } else { "reset" } }
+            }
+        }
+    }
+}
+
+fn forms_scene_label(i: u64) -> bytes {
+    if i == 0 { "Team name" } else {
+        if i == 1 { "Seats" } else {
+            if i == 2 { "Invite by link" } else {
+                if i == 3 { "Save" } else { if i == 4 { "Cancel" } else { "Reset" } }
+            }
+        }
+    }
+}
+
+fn forms_scene_control(i: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    column_position(24, y, 448, 0);
+    if i == 2 {
+        toggle(forms_scene_label(i), forms_checked(41000, "invite", false))
+    } else { control_row(forms_scene_label(i), false) };
+    control_key(i, forms_scene_id(i));
+    assign(i, 0, x);
+    assign(i, 2, w);
+    assign(i, 3, h)
+}
+
+fn forms_scene_length(i: u64) -> u64 needs { native } {
+    cell(forms_data(41000, forms_scene_id(i), false))
+}
+
+fn forms_scene_select(anchor: u64, caret: u64) -> unit needs { native } {
+    set_cell(41801, anchor);
+    set_cell(41802, caret)
+}
+
+fn forms_scene_focus(i: u64) -> result needs { native } {
+    let action = forms_focus(41000, if i < 3 { forms_scene_id(i) } else { "" }, true);
+    let pos = if i < 2 { forms_scene_length(i) } else { 0 };
+    forms_scene_select(pos, pos);
+    focus(i, true)
+}
+
+fn forms_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    forms_init(41000, 3, 1);
+    forms_text(41000, "team", "Cedar", 3, 18);
+    forms_integer(41000, "seats", "6", 1, 24);
+    forms_checkbox(41000, "invite", false, false);
+    forms_async(41000, "team");
+    for j in range(10) { set_cell(plus(41800, j), 0) };
+    column(24, 84, 448, 0);
+    forms_scene_control(0, 24, 84, 268, 52);
+    forms_scene_control(1, 308, 84, 164, 52);
+    forms_scene_control(2, 24, 174, 448, 64);
+    forms_scene_control(3, 24, 264, 176, 48);
+    forms_scene_control(4, 212, 264, 124, 48);
+    forms_scene_control(5, 348, 264, 124, 48);
+    let initial = forms_scene_focus(0);
+}
+
+// Sample the answer at dispatch time. The in-memory directory reserves
+// "Orbit" in any ASCII casing. Delivery happens on the virtual clock.
+fn forms_scene_taken() -> bool needs { native } {
+    let at = forms_data(41000, "team", false);
+    if cell(at) != 5 { false } else {
+        fold i in range(5) with same = true {
+            same && (cell(plus(at, plus(1, i))) | 32) == byte_or("orbit", i, 0)
+        }
+    }
+}
+
+fn forms_scene_save() -> result needs { native } {
+    match forms_submit(41000, true) {
+        ok(ticket) {
+            if ticket == 0 {
+                forms_scene_focus(minus(forms_focused(41000), 1))
+            } else {
+                // Keep the previous request in flight to exercise late
+                // arrivals. Any older request is already obsolete.
+                for j in range(3) { set_cell(plus(41804, j), cell(plus(41807, j))) };
+                set_cell(41807, plus(cell(41800), 400));
+                set_cell(41808, ticket);
+                set_cell(41809, if forms_scene_taken() { 100 } else { 0 });
+                ok(3)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn forms_scene_tick(ms: u64) -> bool needs { native } {
+    if ms < cell(41800) { false } else {
+        set_cell(41800, ms);
+        fold i in range(2) with changed = false {
+            let at = plus(41804, times(i, 3));
+            let ticket = cell(plus(at, 1));
+            if ticket == 0 || cell(at) > ms { changed } else {
+                set_cell(plus(at, 1), 0);
+                let error = cell(plus(at, 2));
+                match forms_resolve(41000, ticket, "team", error, true) {
+                    ok(index) {
+                        if error == 0 {
+                            match forms_commit(41000, ticket, true) {
+                                ok(count) { set_cell(41803, plus(1, cell(41803))) }
+                                err(code) { let stopped = fault("unexpected form commit failure", code); }
+                            }
+                        } else {
+                            let focused = forms_scene_focus(minus(forms_focused(41000), 1));
+                        };
+                        true
+                    }
+                    err(code) { ensure(code == 5, "unexpected validation failure"); changed }
+                }
+            }
+        }
+    }
+}
+
+fn forms_scene_restore(defaults: bool) -> result needs { native } {
+    let restored = if defaults { forms_reset(41000, true) } else { forms_cancel(41000, true) };
+    assign(2, 4, if forms_checked(41000, "invite", false) { 1 } else { 0 });
+    forms_scene_focus(0)
+}
+
+fn forms_scene_activate(i: u64) -> result needs { native } {
+    if i == 2 {
+        match activate(2, true) {
+            ok(index) {
+                match forms_check(41000, "invite", prop(2, 4) != 0, true) {
+                    ok(field) { ok(index) }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    } else {
+        if i < 4 { forms_scene_save() } else { forms_scene_restore(i == 5) }
+    }
+}
+
+fn forms_scene_step(up: bool, amount: u64) -> result needs { native } {
+    let next = match forms_number(41000, "seats", false) {
+        ok(value) {
+            if up { minimum(24, plus(value, amount)) } else {
+                if value > amount { minus(value, amount) } else { 1 }
+            }
+        }
+        err(code) { 1 }
+    };
+    match forms_set_number(41000, "seats", next, true) {
+        ok(index) {
+            let digits = forms_scene_length(1);
+            forms_scene_select(digits, digits);
+            ok(1)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn forms_scene_edit(i: u64, key: bytes) -> result needs { native } {
+    let n = forms_scene_length(i);
+    let a = cell(41801);
+    let c = cell(41802);
+    let lo = minimum(a, c);
+    let hi = plus(lo, distance(a, c));
+    if equal(key, "ctrl+a") || equal(key, "selectall") {
+        forms_scene_select(0, n);
+        ok(i & 1)
+    } else {
+        let left = equal(key, "left");
+        let right = equal(key, "right");
+        if left || right || equal(key, "home") || equal(key, "end") {
+            let pos = if left || right {
+                if left { if lo == hi { minus(c, 1) } else { lo } } else {
+                    if lo == hi { minimum(plus(c, 1), n) } else { hi }
+                }
+            } else { if equal(key, "home") { 0 } else { n } };
+            forms_scene_select(pos, pos);
+            ok(i & 1)
+        } else {
+            let backspace = equal(key, "backspace");
+            let delete = equal(key, "delete");
+            let start = if lo == hi && backspace { minus(lo, 1) } else { lo };
+            let end = if lo == hi && delete { minimum(n, plus(hi, 1)) } else { hi };
+            let s = if backspace || delete { "" } else { if equal(key, "space") { " " } else { key } };
+            let limit = if i == 0 { 19 } else { 5 };
+            if (len(s) != 1 && !backspace && !delete) || plus(minus(n, minus(end, start)), len(s)) > limit {
+                err(3)
+            } else {
+                match forms_replace(41000, forms_scene_id(i), start, end, s, true) {
+                    ok(index) {
+                        let pos = plus(start, len(s));
+                        forms_scene_select(pos, pos);
+                        ok(i & 1)
+                    }
+                    err(code) { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn forms_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = cell(5);
+        if equal(key, "tab") || equal(key, "back") {
+            forms_scene_focus(next_focus(equal(key, "back")))
+        } else {
+            if equal(key, "escape") { forms_scene_restore(false) } else {
+                if equal(key, "ctrl+s") { forms_scene_save() } else {
+                    if equal(key, "press") || equal(key, "enter") || (i >= 2 && equal(key, "space")) {
+                        forms_scene_activate(i)
+                    } else {
+                        let page = equal(key, "pageup") || equal(key, "pagedown");
+                        if i == 1 && (page || equal(key, "up") || equal(key, "down")) {
+                            forms_scene_step(equal(key, "up") || equal(key, "pageup"), if page { 5 } else { 1 })
+                        } else { if i < 2 { forms_scene_edit(i, key) } else { err(3) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn forms_scene_origin(i: u64) -> u64 needs { native } {
+    if i == 0 { plus(prop(i, 0), 16) } else {
+        minus(plus(prop(i, 0), prop(i, 2) / 2), times(6, forms_scene_length(i)))
+    }
+}
+
+fn forms_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = hit(x, y);
+        if i >= 6 { err(2) } else {
+            let selected = forms_scene_focus(i);
+            if i >= 2 { forms_scene_activate(i) } else {
+                if i == 1 && (x < 348 || x >= 432) { forms_scene_step(x >= 432, 1) } else {
+                    let pos = minimum(forms_scene_length(i), plus(minus(x, forms_scene_origin(i)), 6) / 12);
+                    forms_scene_select(pos, pos);
+                    selected
+                }
+            }
+        }
+    }
+}
+
+fn forms_scene_status() -> bytes needs { native } {
+    if forms_first_error(41000) != 0 { "Check fields" } else {
+        if forms_pending(41000) != 0 { "Checking" } else {
+            if forms_dirty(41000) { "Unsaved" } else { "Saved" }
+        }
+    }
+}
+
+fn forms_scene_hint(i: u64) -> bytes needs { native } {
+    let error = forms_error(41000, forms_scene_id(i));
+    if i == 0 {
+        if error == 0 { "3 to 18 characters" } else {
+            if error == 1 { "Team name is required" } else {
+                if error == 2 { "Use at least 3 characters" } else {
+                    if error == 3 { "Use at most 18 characters" } else { "Name is taken" }
+                }
+            }
+        }
+    } else {
+        if error == 0 { "1 to 24 seats" } else {
+            if error == 1 { "Seats are required" } else {
+                if error == 4 { "Enter a whole number" } else { "Choose 1 to 24 seats" }
+            }
+        }
+    }
+}
+
+fn forms_scene_danger() -> u64 { rgb(255, 125, 109) }
+fn forms_scene_line() -> u64 { rgb(57, 58, 60) }
+fn forms_scene_dark() -> u64 { rgb(12, 13, 15) }
+
+fn forms_scene_paint_field(i: u64) -> unit needs { native } {
+    let key = forms_scene_id(i);
+    let bad = forms_error(41000, key) != 0;
+    let active = cell(5) == i;
+    let x = prop(i, 0);
+    let y = prop(i, 1);
+    let w = prop(i, 2);
+    let h = prop(i, 3);
+    let edge = if bad { forms_scene_danger() } else { forms_scene_line() };
+    let ink = if active { amber() } else { dim() };
+    text(plus(x, 1), minus(y, 18), forms_scene_label(i), 1, ink);
+    if active && bad {
+        panel(minus(x, 4), minus(y, 4), plus(w, 8), plus(h, 8), 14, amber());
+        panel(minus(x, 2), minus(y, 2), plus(w, 4), plus(h, 4), 12, forms_scene_dark())
+    };
+    panel(x, y, w, h, 10, if active && !bad { amber() } else { edge });
+    panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 8, rgb(25, 26, 29));
+    if i == 1 {
+        panel(347, plus(y, 12), 1, 28, 0, forms_scene_line());
+        panel(432, plus(y, 12), 1, 28, 0, forms_scene_line());
+        text(323, plus(y, 19), "-", 2, amber());
+        text(447, plus(y, 19), "+", 2, amber())
+    };
+    let origin = forms_scene_origin(i);
+    let start = minimum(cell(41801), cell(41802));
+    let end = plus(start, distance(cell(41801), cell(41802)));
+    let at = forms_data(41000, key, false);
+    for j in range(cell(at)) {
+        let px = plus(origin, times(j, 12));
+        if active && j >= start && j < end {
+            panel(minus(px, 1), plus(y, 12), 12, 28, 0, rgb(125, 83, 35))
+        };
+        letter(px, plus(y, 19), cell(plus(at, plus(j, 1))), 2, ivory())
+    };
+    if active {
+        panel(minus(plus(origin, times(cell(41802), 12)), 2), plus(y, 13), 2, 26, 0, amber())
+    };
+    text(plus(x, 1), plus(plus(y, h), 12), forms_scene_hint(i), 1, if bad { forms_scene_danger() } else { dim() })
+}
+
+fn forms_scene_paint_button(i: u64) -> unit needs { native } {
+    let x = prop(i, 0);
+    let y = prop(i, 1);
+    let w = prop(i, 2);
+    let h = prop(i, 3);
+    let active = cell(5) == i;
+    let label = forms_scene_label(i);
+    let fg = if i == 3 { forms_scene_dark() } else { if active { amber() } else { ivory() } };
+    let bg = if i == 3 { amber() } else { rgb(27, 28, 30) };
+    if active {
+        panel(minus(x, 4), minus(y, 4), plus(w, 8), plus(h, 8), 14, amber());
+        panel(minus(x, 2), minus(y, 2), plus(w, 4), plus(h, 4), 12, forms_scene_dark())
+    };
+    panel(x, y, w, h, 10, if i == 3 { bg } else { forms_scene_line() });
+    panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 8, bg);
+    text(minus(plus(x, w / 2), times(len(label), 6)), plus(y, 17), label, 2, fg)
+}
+
+fn forms_scene_paint() -> unit needs { native } {
+    surface(496, 368, forms_scene_dark());
+    text(24, 23, "Team settings", 3, ivory());
+    let status = forms_scene_status();
+    let ink = if forms_first_error(41000) != 0 { forms_scene_danger() } else {
+        if forms_pending(41000) > 0 || forms_dirty(41000) { amber() } else { rgb(122, 218, 176) }
+    };
+    let left = minus(472, times(len(status), 6));
+    circle(minus(left, 12), 34, 4, ink);
+    text(left, 31, status, 1, ink);
+    forms_scene_paint_field(0);
+    forms_scene_paint_field(1);
+    paint_switch(2);
+    for j in range(3) { forms_scene_paint_button(plus(j, 3)) };
+    text(25, 339, "Tab", 1, amber());
+    text(53, 339, "Next field", 1, dim());
+    text(191, 339, "Ctrl + S", 1, amber());
+    text(249, 339, "Save", 1, dim());
+    text(407, 339, "Esc", 1, amber());
+    text(435, 339, "Cancel", 1, dim())
+}
+
+fn forms_scene_string(at: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for j in range(cell(at)) {
+        let c = cell(plus(at, plus(1, j)));
+        if c == 34 || c == 92 { write("\\") };
+        let sent = emit_byte(c);
+    };
+    write("\"")
+}
+
+fn forms_scene_states(i: u64, bad: bool) -> unit needs { native, stdout } {
+    let active = cell(5) == i;
+    let checked = i == 2 && forms_checked(41000, "invite", false);
+    write(",\"states\":[");
+    if active { write("\"focused\"") };
+    if active && (bad || checked) { write(",") };
+    if bad { write("\"invalid\"") };
+    if checked { write("\"checked\"") };
+    write("]");
+    dump_bounds(i)
+}
+
+// As in Rune Field, suffix help belongs to the group. An error replaces
+// it and is attached to the editor as well as a live, assertive label.
+fn forms_scene_field_tree(i: u64) -> unit needs { native, stdout } {
+    let key = forms_scene_id(i);
+    let bad = forms_error(41000, key) != 0;
+    let hint = forms_scene_hint(i);
+    write("{\"role\":\"group\",\"key\":\"");
+    write(key);
+    write("-field\",\"name\":\"");
+    write(forms_scene_label(i));
+    write("\"");
+    if !bad { write(",\"description\":\""); write(hint); write("\"") };
+    write(",\"children\":[{\"role\":\"");
+    write(if i == 0 { "text-input" } else { "spin-button" });
+    write("\",\"key\":\"");
+    write(key);
+    write("\",\"name\":\"");
+    write(forms_scene_label(i));
+    write("\",\"value\":");
+    forms_scene_string(forms_data(41000, key, false));
+    forms_scene_states(i, bad);
+    if i == 1 {
+        write(",\"range\":[");
+        match forms_number(41000, key, false) {
+            ok(n) { write(n) }
+            err(code) { write("null") }
+        };
+        write(",1,24,1]")
+    };
+    if cell(5) == i {
+        write(",\"selection\":["); write(cell(41801)); write(","); write(cell(41802)); write("]")
+    };
+    if bad {
+        write(",\"description\":\""); write(hint);
+        write("\"},{\"key\":\"error\",\"role\":\"label\",\"states\":[\"live-assertive\"],\"name\":\"");
+        write(hint); write("\"")
+    };
+    write("}]}")
+}
+
+fn forms_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"form\",\"name\":\"Team settings\",\"dirty\":");
+    write(if forms_dirty(41000) { "true" } else { "false" });
+    write(",\"pending\":"); write(forms_pending(41000));
+    write(",\"generation\":"); write(forms_generation(41000));
+    write(",\"saves\":"); write(cell(41803));
+    write(",\"committed\":{\"team\":");
+    forms_scene_string(forms_data(41000, "team", true));
+    write(",\"seats\":");
+    match forms_number(41000, "seats", true) {
+        ok(n) { write(n) }
+        err(code) { write("null") }
+    };
+    write(",\"invite\":"); write(if forms_checked(41000, "invite", true) { "true" } else { "false" });
+    write("},\"children\":[");
+    forms_scene_field_tree(0);
+    write(",");
+    forms_scene_field_tree(1);
+    for j in range(4) {
+        let i = plus(j, 2);
+        write(",{\"role\":\""); write(if i == 2 { "switch" } else { "button" });
+        write("\",\"key\":\""); write(forms_scene_id(i));
+        write("\",\"name\":\""); write(forms_scene_label(i)); write("\"");
+        forms_scene_states(i, false);
+        write("}")
+    };
+    write(",{\"role\":\"status\",\"states\":[\"live-polite\"],\"name\":\"");
+    write(forms_scene_status());
+    print("\"}]}")
+}

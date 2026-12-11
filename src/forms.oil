@@ -1,0 +1,433 @@
+// Caller-owned form. Header: capacity, count, focused field (1-based),
+// last issued generation, active generation, outstanding checks.
+// Row: kind, min, max, error, touched, async, waiting, dirty. Four
+// length-prefixed strings follow: key, draft, committed, default.
+fn forms_cells(capacity: u64) -> u64 needs { native } {
+    ensure(capacity > 0 && capacity <= 4194298 / 264, "invalid form capacity");
+    plus(6, times(capacity, 264))
+}
+
+fn forms_init(base: u64, capacity: u64, epoch: u64) -> unit needs { native } {
+    ensure(plus(base, forms_cells(capacity)) <= 4194304, "form outside workspace");
+    ensure(epoch > 0 && epoch <= 2147483647, "invalid form epoch");
+    set_cell(base, capacity);
+    for i in range(5) { set_cell(plus(base, plus(i, 1)), 0) };
+    set_cell(plus(base, 3), times(epoch, 4294967296))
+}
+
+fn forms_count(base: u64) -> u64 needs { native } { cell(plus(base, 1)) }
+fn forms_focused(base: u64) -> u64 needs { native } { cell(plus(base, 2)) }
+fn forms_generation(base: u64) -> u64 needs { native } { cell(plus(base, 4)) }
+fn forms_pending(base: u64) -> u64 needs { native } { cell(plus(base, 5)) }
+
+fn forms_row(base: u64, i: u64) -> u64 {
+    plus(plus(base, 6), times(i, 264))
+}
+
+fn forms_printable(s: bytes) -> bool {
+    fold i in range(len(s)) with good = true {
+        let c = byte_or(s, i, 0);
+        good && c >= 32 && c <= 126
+    }
+}
+
+fn forms_store(at: u64, s: bytes) -> unit needs { native } {
+    ensure(len(s) <= 63 && forms_printable(s), "invalid form string");
+    set_cell(at, len(s));
+    for j in range(len(s)) { set_cell(plus(at, plus(1, j)), byte_or(s, j, 0)) }
+}
+
+fn forms_copy(to: u64, from: u64) -> unit needs { native } {
+    for j in range(plus(1, cell(from))) { set_cell(plus(to, j), cell(plus(from, j))) }
+}
+
+fn forms_matches(at: u64, s: bytes) -> bool needs { native } {
+    if cell(at) != len(s) { false } else {
+        fold i in range(len(s)) with same = true {
+            same && cell(plus(at, plus(i, 1))) == byte_or(s, i, 0)
+        }
+    }
+}
+
+// Public indices start at one. Zero denotes a missing key or no focus.
+fn forms_index(base: u64, key: bytes) -> u64 needs { native } {
+    fold i in range(forms_count(base)) with found = 0 {
+        if forms_matches(plus(forms_row(base, i), 8), key) { plus(i, 1) } else { found }
+    }
+}
+
+fn forms_field(base: u64, key: bytes) -> u64 needs { native } {
+    let index = forms_index(base, key);
+    ensure(index != 0, "unknown form field");
+    forms_row(base, minus(index, 1))
+}
+
+fn forms_snapshot(at: u64) -> bytes needs { native } {
+    ensure(cell(at) < bytes_remaining(), "form snapshot arena full");
+    bytes_from_cells(plus(at, 1), cell(at))
+}
+
+fn forms_key(base: u64, index: u64) -> bytes needs { native } {
+    ensure(index > 0 && index <= forms_count(base), "unknown field index");
+    forms_snapshot(plus(forms_row(base, minus(index, 1)), 8))
+}
+
+fn forms_append(base: u64, key: bytes, kind: u64, initial: bytes, lo: u64, hi: u64) -> unit needs { native } {
+    let count = forms_count(base);
+    ensure(count < cell(base) && (cell(plus(base, 3)) & 4294967295) == 0, "full or submitted form");
+    ensure(len(key) != 0 && forms_index(base, key) == 0, "empty or duplicate field key");
+    let row = forms_row(base, count);
+    set_cell(row, kind);
+    set_cell(plus(row, 1), lo);
+    set_cell(plus(row, 2), hi);
+    for i in range(5) { set_cell(plus(row, plus(3, i)), 0) };
+    forms_store(plus(row, 8), key);
+    forms_store(plus(row, 72), initial);
+    forms_copy(plus(row, 136), plus(row, 72));
+    forms_copy(plus(row, 200), plus(row, 72));
+    set_cell(plus(base, 1), plus(count, 1))
+}
+
+fn forms_text(base: u64, key: bytes, initial: bytes, lo: u64, hi: u64) -> unit needs { native } {
+    ensure(lo <= hi && hi <= 63, "invalid text length limits");
+    forms_append(base, key, 1, initial, lo, hi)
+}
+
+fn forms_integer(base: u64, key: bytes, initial: bytes, lo: u64, hi: u64) -> unit needs { native } {
+    ensure(lo <= hi && hi <= 4294967295, "invalid integer limits");
+    forms_append(base, key, 2, initial, lo, hi)
+}
+
+fn forms_checkbox(base: u64, key: bytes, initial: bool, required: bool) -> unit needs { native } {
+    forms_append(base, key, 3, if initial { "1" } else { "0" }, if required { 1 } else { 0 }, 1)
+}
+
+fn forms_async(base: u64, key: bytes) -> unit needs { native } {
+    ensure((cell(plus(base, 3)) & 4294967295) == 0, "already submitted");
+    set_cell(plus(forms_field(base, key), 5), 1)
+}
+
+fn forms_data(base: u64, key: bytes, saved: bool) -> u64 needs { native } {
+    plus(forms_field(base, key), if saved { 136 } else { 72 })
+}
+
+// Explicit immutable snapshot. Prefer forms_data for drawing or inspection.
+fn forms_value(base: u64, key: bytes, saved: bool) -> bytes needs { native } {
+    forms_snapshot(forms_data(base, key, saved))
+}
+
+fn forms_checked(base: u64, key: bytes, saved: bool) -> bool needs { native } {
+    let row = forms_field(base, key);
+    ensure(cell(row) == 3, "expected checkbox");
+    cell(plus(row, if saved { 137 } else { 73 })) == 49
+}
+
+// Preserve incomplete and invalid numeric drafts verbatim. Only multiply
+// an accumulator that still fits u32, even for a 63-digit input.
+fn forms_parse(row: u64, at: u64) -> result needs { native } {
+    fold i in range(cell(at)) with parsed = if cell(at) == 0 { err(1) } else { ok(0) } {
+        match parsed {
+            ok(n) {
+                let c = cell(plus(at, plus(1, i)));
+                let next = plus(times(n, 10), minus(c, 48));
+                if c < 48 || c > 57 { err(4) } else {
+                    let last = plus(1, i) == cell(at);
+                    if next > 4294967295 || (last && (next < cell(plus(row, 1)) || next > cell(plus(row, 2)))) {
+                        err(5)
+                    } else { ok(next & 4294967295) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn forms_number(base: u64, key: bytes, saved: bool) -> result needs { native } {
+    let row = forms_field(base, key);
+    ensure(cell(row) == 2, "expected integer");
+    forms_parse(row, plus(row, if saved { 136 } else { 72 }))
+}
+
+fn forms_error(base: u64, key: bytes) -> u64 needs { native } {
+    cell(plus(forms_field(base, key), 3))
+}
+
+fn forms_touched(base: u64, key: bytes) -> bool needs { native } {
+    cell(plus(forms_field(base, key), 4)) != 0
+}
+
+fn forms_field_dirty(base: u64, key: bytes) -> bool needs { native } {
+    cell(plus(forms_field(base, key), 7)) != 0
+}
+
+fn forms_dirty(base: u64) -> bool needs { native } {
+    fold i in range(forms_count(base)) with dirty = false {
+        dirty || cell(plus(forms_row(base, i), 7)) != 0
+    }
+}
+
+fn forms_mark_dirty(row: u64) -> unit needs { native } {
+    let draft = plus(row, 72);
+    let saved = plus(row, 136);
+    let different = fold j in range(plus(cell(draft), 1)) with changed = false {
+        changed || cell(plus(draft, j)) != cell(plus(saved, j))
+    };
+    set_cell(plus(row, 7), if different { 1 } else { 0 })
+}
+
+fn forms_validate(row: u64) -> u64 needs { native } {
+    let at = plus(row, 72);
+    let lo = cell(plus(row, 1));
+    if cell(row) == 1 {
+        let blank = fold i in range(cell(at)) with spaces = true {
+            spaces && cell(plus(at, plus(1, i))) == 32
+        };
+        if blank && lo > 0 { 1 } else {
+            if cell(at) < lo { 2 } else { if cell(at) > cell(plus(row, 2)) { 3 } else { 0 } }
+        }
+    } else {
+        if cell(row) == 2 {
+            match forms_parse(row, at) { ok(n) { 0 } err(code) { code } }
+        } else {
+            if lo == 1 && cell(plus(at, 1)) == 48 { 6 } else { 0 }
+        }
+    }
+}
+
+fn forms_touch(row: u64) -> unit needs { native } {
+    set_cell(plus(row, 4), 1);
+    set_cell(plus(row, 3), forms_validate(row))
+}
+
+fn forms_first_error(base: u64) -> u64 needs { native } {
+    fold i in range(forms_count(base)) with first = 0 {
+        if first == 0 && cell(plus(forms_row(base, i), 3)) != 0 { plus(i, 1) } else { first }
+    }
+}
+
+// Focus may leave the form for a submit/cancel button. Blurring a
+// previously validated field must preserve any remote error.
+fn forms_focus(base: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let index = forms_index(base, key);
+        if index == 0 && len(key) != 0 { err(2) } else {
+            let old = forms_focused(base);
+            if old != 0 && old != index {
+                let row = forms_row(base, minus(old, 1));
+                if cell(plus(row, 4)) == 0 { forms_touch(row) }
+            };
+            set_cell(plus(base, 2), index);
+            ok(index & 65535)
+        }
+    }
+}
+
+// A check may depend on more than one field. Any changed draft retires
+// the whole submission, including remote errors already received.
+fn forms_retire(base: u64) -> unit needs { native } {
+    if forms_generation(base) != 0 {
+        for i in range(forms_count(base)) {
+            let row = forms_row(base, i);
+            set_cell(plus(row, 6), 0);
+            if cell(plus(row, 3)) >= 100 { set_cell(plus(row, 3), 0) }
+        }
+    };
+    set_cell(plus(base, 4), 0);
+    set_cell(plus(base, 5), 0)
+}
+
+fn forms_changed(base: u64, row: u64) -> unit needs { native } {
+    forms_retire(base);
+    forms_touch(row);
+    forms_mark_dirty(row)
+}
+
+// Replace [start, end) in a text or numeric draft. The editor can use
+// this directly without allocating an immutable string per keystroke.
+fn forms_replace(base: u64, key: bytes, start: u64, end: u64, s: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let index = forms_index(base, key);
+        if index == 0 { err(2) } else {
+            let row = forms_row(base, minus(index, 1));
+            let at = plus(row, 72);
+            let n = cell(at);
+            let tail = minus(n, end);
+            let after = plus(start, len(s));
+            if cell(row) == 3 { err(3) } else {
+                if start > end || end > n || plus(after, tail) > 63 || !forms_printable(s) { err(4) } else {
+                    let bytes_at = plus(at, 1);
+                    let same = fold j in range(len(s)) with equal_part = after == end {
+                        equal_part && cell(plus(bytes_at, plus(start, j))) == byte_or(s, j, 0)
+                    };
+                    if !same {
+                        for j in range(tail) {
+                            let pos = if after > end { minus(tail, plus(j, 1)) } else { j };
+                            set_cell(plus(bytes_at, plus(after, pos)), cell(plus(bytes_at, plus(end, pos))))
+                        };
+                        for j in range(len(s)) {
+                            set_cell(plus(bytes_at, plus(start, j)), byte_or(s, j, 0))
+                        };
+                        set_cell(at, plus(after, tail));
+                        forms_changed(base, row)
+                    };
+                    ok(index & 65535)
+                }
+            }
+        }
+    }
+}
+
+fn forms_edit(base: u64, key: bytes, s: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if forms_index(base, key) == 0 { err(2) } else {
+            forms_replace(base, key, 0, cell(forms_data(base, key, false)), s, true)
+        }
+    }
+}
+
+// Numeric controls can supply an already validated value. Write canonical
+// digits from the right without allocating a string for every step.
+fn forms_set_number(base: u64, key: bytes, value: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let index = forms_index(base, key);
+        if index == 0 { err(2) } else {
+            let row = forms_row(base, minus(index, 1));
+            if cell(row) != 2 { err(3) } else {
+                if value < cell(plus(row, 1)) || value > cell(plus(row, 2)) { err(4) } else {
+                    let at = plus(row, 72);
+                    let same = match forms_parse(row, at) {
+                        ok(n) { n == value && (cell(at) == 1 || cell(plus(at, 1)) != 48) }
+                        err(code) { false }
+                    };
+                    if !same {
+                        let rest = fold j in range(10) with n = value {
+                            if j == 0 || n > 0 { set_cell(at, plus(j, 1)) };
+                            n / 10
+                        };
+                        let done = fold j in range(cell(at)) with n = value {
+                            set_cell(plus(at, minus(cell(at), j)), plus(48, n % 10));
+                            n / 10
+                        };
+                        forms_changed(base, row)
+                    };
+                    ok(index & 65535)
+                }
+            }
+        }
+    }
+}
+
+fn forms_check(base: u64, key: bytes, checked: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let index = forms_index(base, key);
+        if index == 0 { err(2) } else {
+            let row = forms_row(base, minus(index, 1));
+            if cell(row) != 3 { err(3) } else {
+                let value = if checked { 49 } else { 48 };
+                if cell(plus(row, 73)) != value {
+                    set_cell(plus(row, 73), value);
+                    forms_changed(base, row)
+                };
+                ok(index & 65535)
+            }
+        }
+    }
+}
+
+// An invalid submit is a handled event (ok(0)). A nonzero result is
+// the unique ticket for this submission, even with identical drafts.
+fn forms_submit(base: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let serial = cell(plus(base, 3));
+        if forms_count(base) == 0 { err(2) } else {
+            if (serial & 4294967295) == 4294967295 { err(6) } else {
+                let ticket = plus(serial, 1);
+                forms_retire(base);
+                set_cell(plus(base, 3), ticket);
+                for i in range(forms_count(base)) { forms_touch(forms_row(base, i)) };
+                let first = forms_first_error(base);
+                if first != 0 {
+                    set_cell(plus(base, 2), first);
+                    ok(0)
+                } else {
+                    let waiting = fold i in range(forms_count(base)) with count = 0 {
+                        let row = forms_row(base, i);
+                        let check = cell(plus(row, 5));
+                        set_cell(plus(row, 6), check);
+                        plus(count, check)
+                    };
+                    set_cell(plus(base, 4), ticket);
+                    set_cell(plus(base, 5), waiting);
+                    ok(ticket & 9223372036854775807)
+                }
+            }
+        }
+    }
+}
+
+fn forms_waiting(base: u64, key: bytes) -> bool needs { native } {
+    cell(plus(forms_field(base, key), 6)) != 0
+}
+
+// Resolve exactly once per requested field. Zero accepts, 100..u32::MAX
+// are caller-defined errors. Focus follows form order even for late errors.
+fn forms_resolve(base: u64, ticket: u64, key: bytes, error: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if ticket == 0 || ticket != forms_generation(base) { err(5) } else {
+            let index = forms_index(base, key);
+            if index == 0 { err(2) } else {
+                let row = forms_row(base, minus(index, 1));
+                if cell(plus(row, 6)) == 0 { err(5) } else {
+                    if (error != 0 && error < 100) || error > 4294967295 { err(4) } else {
+                        set_cell(plus(row, 6), 0);
+                        set_cell(plus(row, 3), error);
+                        set_cell(plus(base, 5), minus(forms_pending(base), 1));
+                        if error != 0 { set_cell(plus(base, 2), forms_first_error(base)) };
+                        ok(index & 65535)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Commit is all-or-nothing. No direct write to committed values exists.
+fn forms_commit(base: u64, ticket: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if ticket == 0 || ticket != forms_generation(base) { err(5) } else {
+            if forms_pending(base) != 0 || forms_first_error(base) != 0 { err(3) } else {
+                for i in range(forms_count(base)) {
+                    let row = forms_row(base, i);
+                    forms_copy(plus(row, 136), plus(row, 72));
+                    set_cell(plus(row, 4), 0);
+                    set_cell(plus(row, 7), 0)
+                };
+                forms_retire(base);
+                ok(forms_count(base) & 65535)
+            }
+        }
+    }
+}
+
+fn forms_restore(base: u64, defaults: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        forms_retire(base);
+        for i in range(forms_count(base)) {
+            let row = forms_row(base, i);
+            forms_copy(plus(row, 72), plus(row, if defaults { 200 } else { 136 }));
+            set_cell(plus(row, 3), 0);
+            set_cell(plus(row, 4), 0);
+            forms_mark_dirty(row)
+        };
+        set_cell(plus(base, 2), minimum(1, forms_count(base)));
+        ok(forms_count(base) & 65535)
+    }
+}
+
+fn forms_cancel(base: u64, allowed: bool) -> result needs { native } {
+    forms_restore(base, false, allowed)
+}
+
+fn forms_reset(base: u64, allowed: bool) -> result needs { native } {
+    forms_restore(base, true, allowed)
+}
