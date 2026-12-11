@@ -1,0 +1,103 @@
+// PNG truecolor encoder. A stored DEFLATE block per row keeps memory
+// use independent of the encoded length. Index 20 is the CRC, 21..22 Adler.
+fn send(b: u64) -> unit needs { native, stdout } {
+    let sent = emit_byte(b);
+}
+
+fn big(x: u64) -> unit needs { native, stdout } {
+    send(x / 16777216);
+    send(x / 65536);
+    send(x / 256);
+    send(x)
+}
+
+fn crc_table() -> unit needs { native } {
+    for i in range(256) {
+        let part = fold bit in range(8) with crc = i {
+            if (crc & 1) == 1 {
+                (crc / 2) ^ 3988292384
+            } else {
+                crc / 2
+            }
+        };
+        set_cell(plus(64000, i), part)
+    }
+}
+
+fn chunk_byte(x: u64) -> unit needs { native, stdout } {
+    let crc = cell(20);
+    let index = (x ^ crc) & 255;
+    set_cell(20, (crc / 256) ^ cell(plus(64000, index)));
+    send(x)
+}
+
+fn field32(x: u64) -> unit needs { native, stdout } {
+    chunk_byte(x / 16777216);
+    chunk_byte(x / 65536);
+    chunk_byte(x / 256);
+    chunk_byte(x)
+}
+
+fn chunk(n: u64, name: bytes) -> unit needs { native, stdout } {
+    big(n);
+    set_cell(20, 4294967295);
+    for i in range(4) {
+        chunk_byte(byte_or(name, i, 0))
+    }
+}
+
+fn checksum() -> unit needs { native, stdout } {
+    big(cell(20) ^ 4294967295)
+}
+
+fn sample(x: u64) -> unit needs { native, stdout } {
+    let value = x & 255;
+    set_cell(21, plus(cell(21), value) % 65521);
+    set_cell(22, plus(cell(22), cell(21)) % 65521);
+    chunk_byte(value)
+}
+
+fn png() -> unit needs { native, stdout } {
+    ensure(width() != 0 && height() != 0, "missing surface");
+    crc_table();
+    big(2303741511);
+    big(218765834);
+    chunk(13, "IHDR");
+    field32(width());
+    field32(height());
+    chunk_byte(8);
+    chunk_byte(2);
+    chunk_byte(0);
+    chunk_byte(0);
+    chunk_byte(0);
+    checksum();
+    let row = plus(1, times(width(), 3));
+    chunk(plus(6, times(plus(row, 5), height())), "IDAT");
+    chunk_byte(120);
+    chunk_byte(1);
+    set_cell(21, 1);
+    set_cell(22, 0);
+    for y in range(height()) {
+        chunk_byte(if plus(y, 1) == height() {
+            1
+        } else {
+            0
+        });
+        chunk_byte(row);
+        chunk_byte(row / 256);
+        let inverse = row ^ 65535;
+        chunk_byte(inverse);
+        chunk_byte(inverse / 256);
+        sample(0);
+        for x in range(width()) {
+            let value = cell(pixel_index(x, y));
+            sample(value / 65536);
+            sample(value / 256);
+            sample(value)
+        }
+    };
+    field32(plus(times(cell(22), 65536), cell(21)));
+    checksum();
+    chunk(0, "IEND");
+    checksum()
+}
