@@ -1,0 +1,270 @@
+// A bounded reader for the key and pointer subset of Rune's JSON scripts.
+// The lookahead byte and offset live in 60..61. Strings use scratch cells
+// 40000..40499, then become immutable Oil bytes. Time is integer ms.
+fn script_check(condition: bool, message: bytes) -> unit needs { native } {
+    if !condition { let ignored = fault(message, cell(61)); }
+}
+
+fn script_advance() -> unit needs { native, stdin } {
+    let next = read_byte();
+    set_cell(60, next);
+    if next != 256 {
+        set_cell(61, plus(cell(61), 1));
+        script_check(cell(61) <= 1048576, "script exceeds 1 MiB at byte")
+    }
+}
+
+fn script_spaces() -> unit needs { native, stdin } {
+    while cell(60) == 32 || cell(60) == 9 || cell(60) == 10 || cell(60) == 13 { script_advance() }
+}
+
+fn script_consume(c: u64) -> unit needs { native, stdin } {
+    script_check(cell(60) == c, "unexpected script token at byte");
+    script_advance();
+    script_spaces()
+}
+
+fn script_token(at: u64) -> bytes needs { native } {
+    bytes_from_cells(plus(at, 1), cell(at))
+}
+
+fn token_push(at: u64, c: u64) -> unit needs { native } {
+    let size = plus(cell(at), 1);
+    script_check(size <= 63, "script token too long at byte");
+    set_cell(at, size);
+    set_cell(plus(at, size), c)
+}
+
+fn read_name(at: u64, lowercase: bool) -> unit needs { native, stdin } {
+    script_check(cell(60) == 34, "expected a quoted name at byte");
+    script_advance();
+    set_cell(at, 0);
+    while cell(60) != 34 {
+        let c = cell(60);
+        script_check(c >= 32 && c < 127 && c != 92, "expected plain ASCII name at byte");
+        token_push(at, if lowercase && c >= 65 && c <= 90 { plus(c, 32) } else { c });
+        script_advance()
+    };
+    script_consume(34)
+}
+
+fn digit(c: u64) -> bool {
+    c >= 48 && c <= 57
+}
+
+// Seconds have at most three fractional digits. An integer coordinate
+// follows the same decimal grammar, without a fraction.
+fn decimal(s: bytes, seconds: bool) -> u64 needs { native } {
+    let size = len(s);
+    script_check(size > 0 && size <= 9 && digit(byte_or(s, 0, 0)), "invalid number at byte");
+    script_check(size == 1 || byte_or(s, 0, 0) != 48 || byte_or(s, 1, 0) == 46, "leading zero at byte");
+    let point = fold j in range(size) with found = size {
+        let c = byte_or(s, j, 0);
+        if c == 46 {
+            script_check(seconds && found == size && plus(j, 1) < size && plus(j, 4) >= size, "invalid fraction at byte");
+            j
+        } else {
+            script_check(digit(c), "expected decimal digit at byte");
+            found
+        }
+    };
+    let digits = fold i in range(size) with n = 0 {
+        if i == point { n } else { plus(times(n, 10), minus(byte_or(s, i, 0), 48)) }
+    };
+    if seconds {
+        let places = minus(size, plus(point, 1));
+        let ms = fold k in range(minus(3, places)) with value = digits { times(value, 10) };
+        script_check(ms <= 86400000, "script time exceeds one day at byte");
+        ms
+    } else {
+        script_check(digits <= 9999, "coordinate exceeds 9999 at byte");
+        digits
+    }
+}
+
+fn read_decimal(seconds: bool) -> u64 needs { native, stdin } {
+    set_cell(40400, 0);
+    while digit(cell(60)) || cell(60) == 46 {
+        token_push(40400, cell(60));
+        script_advance()
+    };
+    script_spaces();
+    decimal(script_token(40400), seconds)
+}
+
+// Keep fields independent of their order in the JSON object. Each field
+// owns one bit so a repeated member can never silently replace an action.
+fn field_bit(name: bytes, expected: bytes, bit: u64) -> u64 {
+    if equal(name, expected) { bit } else { 0 }
+}
+
+fn script_field(name: bytes) -> u64 {
+    field_bit(name, "type", 1) | field_bit(name, "name", 2) |
+    field_bit(name, "key", 4) | field_bit(name, "x", 8) | field_bit(name, "y", 16) |
+    field_bit(name, "t", 32) | field_bit(name, "hold", 64) | field_bit(name, "dur", 128) |
+    field_bit(name, "dx", 256) | field_bit(name, "dy", 512)
+}
+
+fn read_fields() -> u64 needs { native, stdin } {
+    script_consume(123);
+    set_cell(40100, 0);
+    set_cell(40200, 0);
+    set_cell(40300, 0);
+    // mask, time, x, y, hold, duration, dx, dy, sign flags
+    for i in range(10) { set_cell(plus(70, i), 0) };
+    set_cell(74, 80);
+    set_cell(75, 300);
+    while cell(60) != 125 {
+        if cell(70) != 0 { script_consume(44) };
+        read_name(40000, false);
+        let field = script_field(script_token(40000));
+        script_check(field != 0 && (cell(70) & field) == 0, "unknown or repeated event field at byte");
+        set_cell(70, cell(70) | field);
+        script_consume(58);
+        if field == 1 { read_name(40100, false) };
+        if field == 2 { read_name(40200, true) };
+        if field == 4 { read_name(40300, false) };
+        if field == 8 { set_cell(72, read_decimal(false)) };
+        if field == 16 { set_cell(73, read_decimal(false)) };
+        if field == 32 { set_cell(71, read_decimal(true)) };
+        if field == 64 { set_cell(74, read_decimal(true)) };
+        if field == 128 { set_cell(75, read_decimal(true)) };
+        if field == 256 || field == 512 {
+            let at = if field == 256 { 76 } else { 77 };
+            if cell(60) == 45 {
+                set_cell(plus(at, 2), 1);
+                script_advance()
+            };
+            set_cell(at, read_decimal(false))
+        }
+    };
+    script_consume(125);
+    cell(70)
+}
+
+fn script_ok(r: result) -> unit needs { native } {
+    match r {
+        ok(i) {}
+        err(code) { let ignored = fault("script event rejected at byte", cell(61)); }
+    }
+}
+
+fn drag_position(start: u64, slot: u64, fraction: u64) -> u64 needs { native } {
+    let distance_px = slider_round(times(cell(slot), fraction), 1000000000);
+    if cell(plus(slot, 2)) == 1 { minus(start, distance_px) } else { plus(start, distance_px) }
+}
+
+// Each gesture occupies an interval. Sample the smoothstep curve directly
+// at the requested virtual time without sleeping or accumulating drift.
+fn gesture(drag: bool, x: u64, y: u64, elapsed: u64) -> unit needs { native } {
+    script_ok(slider_pointer("grab", x, y, true));
+    if drag {
+        let duration = cell(75);
+        let f = if duration > 0 { times(minimum(elapsed, duration), 1000) / duration } else { 1000 };
+        let curve = times(times(f, f), minus(3000, times(2, f)));
+        let nx = drag_position(x, 76, curve);
+        let ny = drag_position(y, 77, curve);
+        let phase = if elapsed >= plus(duration, 20) { "release" } else { "move" };
+        script_ok(slider_pointer(phase, nx, ny, true))
+    } else {
+        if elapsed >= cell(74) { script_ok(slider_pointer("release", x, y, true)) }
+    }
+}
+
+fn script_event(mask: u64, cutoff: u64) -> unit needs { native } {
+    let kind = script_token(40100);
+    let key = script_token(40300);
+    let at = cell(71);
+    script_check(at >= cell(62), "out-of-order or overlapping event at byte");
+    set_cell(62, at);
+    if equal(kind, "key") {
+        script_check(mask == 3 || mask == 35, "expected key name at byte");
+        let name = script_token(40200);
+        script_check(slider_key_name(name), "unknown key at byte");
+        if at <= cutoff { script_ok(slider_key(name, true)) }
+    } else {
+        let tap = equal(kind, "tap") || equal(kind, "click") || (mask & 1) == 0;
+        let drag = equal(kind, "drag");
+        let down = equal(kind, "down");
+        let up = equal(kind, "up");
+        let moving = equal(kind, "move");
+        script_check(tap || drag || down || up || moving, "unknown pointer event at byte");
+        let place = mask & 30;
+        script_check(place == 4 || place == 24, "expected a control key or x and y at byte");
+        script_check((mask & 64) == 0 || tap, "hold requires a tap at byte");
+        script_check((mask & 896) == 0 || drag, "offset or duration requires drag at byte");
+        let index = if place == 4 { find_key(key) } else { 512 };
+        script_check(place != 4 || index < cell(4), "missing control key at byte");
+        let x = if place == 4 {
+            if prop(index, 86) >= 2 { slider_x(index) } else { plus(prop(index, 0), prop(index, 2) / 2) }
+        } else { cell(72) };
+        let y = if place == 4 { plus(prop(index, 1), prop(index, 3) / 2) } else { cell(73) };
+        let duration = if drag { plus(cell(75), 20) } else { if tap { cell(74) } else { 0 } };
+        set_cell(62, plus(at, duration));
+        script_check(cell(62) <= 86400000, "gesture exceeds one day at byte");
+        if at <= cutoff {
+            if tap || drag {
+                gesture(drag, x, y, minus(cutoff, at))
+            } else {
+                let phase = if down { "grab" } else { if up { "release" } else { "move" } };
+                script_ok(slider_pointer(phase, x, y, true))
+            }
+        }
+    }
+}
+
+fn replay_script(cutoff: u64) -> unit needs { native, stdin } {
+    set_cell(61, 0);
+    set_cell(62, 0);
+    set_cell(63, 0);
+    script_advance();
+    script_spaces();
+    let wrapped = cell(60) == 123;
+    if wrapped {
+        script_consume(123);
+        read_name(40000, false);
+        script_check(equal(script_token(40000), "events"), "expected events at byte");
+        script_consume(58)
+    };
+    script_consume(91);
+    while cell(60) != 93 {
+        if cell(63) > 0 { script_consume(44) };
+        script_check(cell(63) < 4096, "too many events at byte");
+        script_event(read_fields(), cutoff);
+        set_cell(63, plus(cell(63), 1))
+    };
+    script_consume(93);
+    if wrapped { script_consume(125) };
+    script_check(cell(60) == 256, "trailing script data at byte")
+}
+
+// Return a conventional Crude output mode. Open a new destination only
+// after the complete script and all arguments have been checked.
+fn script_options() -> bytes needs { args, native, stdin, fs } {
+    ensure(argc() % 2 == 0, "expected flag and value pairs");
+    set_cell(64, 0);
+    set_cell(65, 0);
+    set_cell(66, 0);
+    for i in range(argc() / 2) {
+        let p = times(i, 2);
+        let flag = arg(p);
+        let output = equal(flag, "--snap") || equal(flag, "--tree") || equal(flag, "--a11y") || equal(flag, "--rgb");
+        ensure(output || equal(flag, "--script") || equal(flag, "--at"), "unknown headless flag");
+        let slot = if output { 64 } else { if equal(flag, "--script") { 65 } else { 66 } };
+        ensure(cell(slot) == 0 && len(arg(plus(p, 1))) > 0, "missing or repeated headless option");
+        set_cell(slot, plus(p, 1))
+    };
+    ensure(cell(64) > 0, "expected one output mode");
+    let cutoff = if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) };
+    if cell(65) != 0 {
+        let input = arg(cell(65));
+        if !equal(input, "-") { let opened = redirect(input, 0); };
+        replay_script(cutoff)
+    };
+    let path = arg(cell(64));
+    if !equal(path, "-") { let opened = redirect(path, 1); };
+    let mode = arg(minus(cell(64), 1));
+    if equal(mode, "--snap") { "png" } else {
+        if equal(mode, "--tree") { "tree" } else { if equal(mode, "--rgb") { "rgb" } else { "a11y" } }
+    }
+}

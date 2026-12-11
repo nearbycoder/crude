@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.00, "type": "drag", "x": 148, "y": 126, "dx": 60, "dur": 0.4 },
+    { "t": 0.50, "type": "drag", "key": "position", "dx": 100 },
+    { "t": 1.00, "type": "key", "name": "Tab" },
+    { "t": 1.10, "type": "key", "name": "Right" },
+    { "t": 1.20, "type": "key", "name": "Tab" },
+    { "t": 1.30, "type": "key", "name": "Left" }
+  ]
+}

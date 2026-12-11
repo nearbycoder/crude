@@ -1,9 +1,10 @@
 // 4..9 hold the element count, focus and column cursor. 10..14 hold pointer
 // capture. Each node has bounds (0..3), value (4), label length and bytes
 // (5..85), kind (86), min/max/step/keyboard step (87..90), disabled, RTL,
-// mixed, knobless and minimum gap (91..95). Pixel data starts at 65536.
+// mixed, knobless and minimum gap (91..95), key length and bytes (96..159).
+// The PNG buffer starts at 32768. Pixel data starts at 65536.
 fn node(index: u64) -> u64 {
-    plus(128, times(96, index))
+    plus(128, times(160, index))
 }
 
 fn prop(index: u64, k: u64) -> u64 needs { native } {
@@ -27,7 +28,7 @@ fn column(x: u64, y: u64, w: u64, gap: u64) -> unit needs { native } {
 
 fn control_row(label: bytes, enabled: bool) -> unit needs { native } {
     let index = cell(4);
-    ensure(index < 512 && len(label) > 0 && len(label) <= 80, "node capacity");
+    ensure(node(plus(index, 1)) <= 32768 && len(label) > 0 && len(label) <= 80, "node capacity");
     ensure(plus(cell(7), 72) <= height() && plus(times(len(label), 12), 154) <= cell(8), "control outside column");
     assign(index, 0, cell(6));
     assign(index, 1, cell(7));
@@ -40,7 +41,7 @@ fn control_row(label: bytes, enabled: bool) -> unit needs { native } {
         ensure(b >= 32 && b < 127 && b != 34 && b != 92, "unsupported label");
         assign(index, plus(6, j), b)
     };
-    for k in range(10) {
+    for k in range(11) {
         assign(index, plus(86, k), 0)
     };
     if cell(5) == 512 { set_cell(5, index) };
@@ -50,6 +51,33 @@ fn control_row(label: bytes, enabled: bool) -> unit needs { native } {
 
 fn toggle(label: bytes, enabled: bool) -> unit needs { native } {
     control_row(label, enabled)
+}
+
+fn find_key(key: bytes) -> u64 needs { native } {
+    let size = len(key);
+    fold i in range(cell(4)) with found = 512 {
+        if size == 0 || prop(i, 96) != size { found } else {
+            let same = fold j in range(size) with matches = true {
+                matches && prop(i, plus(97, j)) == byte_or(key, j, 0)
+            };
+            if same { i } else { found }
+        }
+    }
+}
+
+// Named keys are distinct from the decimal index used for an unnamed node.
+fn control_key(i: u64, key: bytes) -> unit needs { native } {
+    let size = len(key);
+    ensure(i < cell(4) && size > 0 && size <= 63, "invalid control key");
+    ensure(find_key(key) == 512, "duplicate control key");
+    let named = fold j in range(size) with has_name = false {
+        let c = byte_or(key, j, 0);
+        ensure(c >= 32 && c < 127 && c != 34 && c != 92, "unsupported key");
+        assign(i, plus(j, 97), c);
+        has_name || c < 48 || c > 57
+    };
+    ensure(named, "numeric control key");
+    assign(i, 96, size)
 }
 
 fn hit(x: u64, y: u64) -> u64 needs { native } {
@@ -97,15 +125,20 @@ fn dump_control(i: u64, list: bool, accessible: bool) -> unit needs { native, st
     let kind = prop(i, 86);
     let focused = cell(5) == i;
     let disabled = prop(i, 91) != 0;
-    if accessible {
-        write("{\"key\":\"");
+    write("{");
+    if !accessible {
+        write("\"id\":");
         write(i);
-        write("\"")
-    } else {
-        write("{\"id\":");
-        write(i)
+        write(",")
     };
-    write(",\"role\":");
+    if accessible || prop(i, 96) != 0 {
+        write("\"key\":\"");
+        if prop(i, 96) == 0 { write(i) } else {
+            for j in range(prop(i, 96)) { let sent = emit_byte(prop(i, plus(97, j))); }
+        };
+        write("\",")
+    };
+    write("\"role\":");
     write(if kind != 0 { "\"slider\"" } else { if list { "\"option\"" } else { "\"switch\"" } });
     write(if accessible { ",\"name\":\"" } else { ",\"label\":\"" });
     dump_label(i);

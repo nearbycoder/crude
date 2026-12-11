@@ -17,8 +17,7 @@ fn input_event(i: u64) -> result needs { native, args } {
     }
 }
 
-fn main() -> unit needs { args, native, stdout } {
-    setup();
+fn arguments() -> bytes needs { args, native } {
     let cursor = fold i in range(argc()) with next = 1 {
         if i == next {
             match input_event(i) {
@@ -29,7 +28,12 @@ fn main() -> unit needs { args, native, stdout } {
             }
         } else { next }
     };
-    let mode = arg(0);
+    arg(0)
+}
+
+fn main() -> unit needs { args, native, stdin, stdout, fs } {
+    setup();
+    let mode = if byte_or(arg(0), 0, 0) == 45 { script_options() } else { arguments() };
     if equal(mode, "tree") {
         dump_tree()
     } else {

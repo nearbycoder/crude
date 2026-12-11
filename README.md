@@ -25,7 +25,7 @@ cd crude
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil 4bd8dcf](https://github.com/nearbycoder/oil/tree/4bd8dcf/bootstrap)
+Use [Oil 93a4ca5](https://github.com/nearbycoder/oil/tree/93a4ca5/bootstrap)
 or a compatible newer seed. See its verification and provenance notes before
 running a prebuilt compiler. Output binary paths must be new.
 
@@ -76,7 +76,7 @@ position at 160 and the loop at 25–75 with its upper handle focused.
 ![The initial Playback panel](examples/slider.png)
 
 ```sh
-./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil examples/slider.oil -o slider
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/script.oil examples/playback.oil examples/slider.oil -o slider
 ./slider tree right right right tab pageup tab right tab left
 ./slider tree tap 208 126 tap 348 210 tap 148 294 tap 348 294
 ./slider a11y set 42
@@ -112,6 +112,41 @@ Oil results for the handle index or an error code. Denial (1), a miss
 (2) or an invalid event (3) leaves focus, capture and values unchanged.
 Call `paint_sliders()` to draw. `tests/verify.sh` exercises denied actions,
 capture, cancellation, exact pixels and equivalent replays.
+
+## Timed replay
+
+The [Playback script](examples/playback.json) uses a subset of
+[Rune's event format](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs).
+The following commands sample the first drag halfway through, save the
+final frame and inspect the final accessibility ranges.
+
+```sh
+./slider --script examples/playback.json --at 0.2 --tree -
+./slider --script examples/playback.json --snap final.png
+./slider --script - --a11y - < examples/playback.json
+```
+
+Supply one output flag, `--tree`, `--a11y`, `--snap` or `--rgb`, with a
+new path or `-` for stdout. The input can be an array of events or an
+object containing an `events` array. Times are seconds from zero with up
+to three decimal places. Events run in order without sleeping. Omit
+`--at` to finish the replay.
+
+- `{"t":0.1,"type":"key","name":"Right"}` uses the focused control.
+- `{"t":0.2,"type":"tap","key":"position"}` resolves a named control.
+  Assign a unique printable ASCII key with `control_key(index, name)`.
+  Numeric-only keys are reserved. Use `find_key(name)` to get the index
+  or 512 on a miss.
+- `{"t":0.4,"type":"drag","x":148,"y":126,"dx":60,"dur":0.4}` samples
+  an eased drag. Use signed integer `dx` and `dy` offsets. A drag takes
+  0.3 seconds by default and releases 0.02 seconds after the move.
+  `tap` and `click` default to a 0.08 second hold. Explicit `down`,
+  `move` and `up` events allow individual pointer samples.
+
+Keep gestures non-overlapping. This reader accepts up to 4,096 events,
+1 MiB of input, one day of virtual time, coordinates from 0 to 9,999
+and plain ASCII names up to 63 bytes without JSON escapes. Unsupported
+fields and malformed scripts fail before opening the destination.
 
 ## Linux window
 

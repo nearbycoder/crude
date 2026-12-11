@@ -4,7 +4,11 @@ fn setup() -> unit needs { native } {
     column(24, 78, 448, 12);
     slider("VOLUME", 0, 100, 5, 25);
     scrubber("POSITION", 10, 210, 60);
-    range_slider("LOOP", 0, 100, 5, 20, 80, 10)
+    range_slider("LOOP", 0, 100, 5, 20, 80, 10);
+    control_key(0, "volume");
+    control_key(1, "position");
+    control_key(2, "loop-low");
+    control_key(3, "loop-high")
 }
 
 fn paint() -> unit needs { native } {

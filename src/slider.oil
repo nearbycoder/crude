@@ -171,13 +171,20 @@ fn slider_cancel(allowed: bool) -> result needs { native } {
     }
 }
 
+fn slider_key_name(key: bytes) -> bool {
+    equal(key, "left") || equal(key, "right") || equal(key, "up") || equal(key, "down") ||
+    equal(key, "home") || equal(key, "end") || equal(key, "pageup") || equal(key, "pagedown") ||
+    equal(key, "tab") || equal(key, "back") || equal(key, "escape") ||
+    equal(key, "increment") || equal(key, "decrement")
+}
+
 fn slider_key(key: bytes, allowed: bool) -> result needs { native } {
     if equal(key, "escape") { slider_cancel(allowed) } else {
-        if cell(10) != 512 { err(3) } else {
+        if cell(10) != 512 || !slider_key_name(key) { err(3) } else {
             if equal(key, "tab") || equal(key, "back") {
                 handle(key, allowed)
             } else {
-                if equal(key, "set") { err(3) } else { slider_action(cell(5), key, 0, allowed) }
+                slider_action(cell(5), key, 0, allowed)
             }
         }
     }

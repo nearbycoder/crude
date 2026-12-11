@@ -15,14 +15,15 @@ They do not establish pixel equality with Rune.
 | Arrow and page steps, end limits, numeric actions, right-to-left input, mixed values, disabled rows | [Slider tests](../tests/slider.oil) based on [Rune's slider cases](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-headless/src/slider/tests.rs) |
 | Drag offsets, capture, cancellation, minimum gaps and live handle bounds | [Slider implementation](../src/slider.oil) and [accessibility fixture](../tests/slider-a11y.json) |
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
+| Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server |
 
 The integer API requires valid initial bounds and a positive aligned step.
 It rejects off-grid initial values. Rune also supports continuous and
 fractional numbers, normalization of invalid ranges and custom callbacks.
-Crude's accessibility JSON is a headless inspection format. Its keys are
-column indices and its bounds describe a row. It lacks user-supplied stable
-keys, custom value text and a native accessibility adapter.
+Crude's accessibility JSON is a headless inspection format. It uses
+explicit control keys or falls back to column indices. Bounds describe
+a row. Custom value text and native accessibility adapters remain open.
 
 ## Remaining work
 
@@ -36,7 +37,7 @@ observable check before it can be counted as working.
 |---|---|
 | Hosts and input | Add resize and scaling to the fixed-size Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Preserve keyed state across rebuilds. Test nested row, column, grid, flex, clipping, scrolling and overlays at multiple sizes. |
-| Headless tooling | Run timed JSON scripts with exact frame checkpoints, persisted scene selection, snapshots, traces and capture. |
+| Headless tooling | Extend the Playback script subset to scene selection, overlapping gestures, text, traces, multi-frame capture and window selection. |
 | Motion, graphics and media | Compare time-based springs, transitions, compositing, gradients, paths, images, effects, video and GPU presentation. |
 | Text and accessibility | Shape Unicode, wrap lines, edit and select text, test IME and clipboard input, and inspect native accessibility actions. |
 | Components and tooling | Exercise the remaining controls, forms, menus, dialogs, shell, virtualized data views, editors, themes, project scaffolding and live reload. |
@@ -49,7 +50,9 @@ The Linux host uses [local streams](https://github.com/nearbycoder/oil/commit/17
 and [constant-stack loops](https://github.com/nearbycoder/oil/commit/4bd8dcf)
 to transfer binary frames and service events until close. Its fixed
 workspace currently accepts server setup and key map replies up to 13,000
-bytes each. Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
+bytes each. The script parser uses [checked immutable byte snapshots](https://github.com/nearbycoder/oil/commit/93a4ca5)
+to pass input names to existing control handlers.
+Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
 include signed and fractional arithmetic, typed
 records and callback values, multiple independent buffers and executable
 targets beyond Linux. Integer coordinates, numbered cells, synchronous

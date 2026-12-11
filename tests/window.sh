@@ -18,7 +18,7 @@ cleanup() {
 trap cleanup EXIT
 lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil)
 window=("${lib[@]}" src/x11.oil src/x11_controls.oil)
-"$oil" build "${lib[@]}" examples/slider.oil -o "$d/headless" --target "$host"
+"$oil" build "${lib[@]}" src/script.oil examples/slider.oil -o "$d/headless" --target "$host"
 "$d/headless" rgb >"$d/before"
 "$d/headless" rgb right right right tab pageup tab right tab left >"$d/after"
 # FamilyWild, empty address and display number, 18-byte name, 16-byte cookie.

@@ -17,6 +17,9 @@ fn keyboard() -> unit needs { native } {
     rejected(slider_key("up", true), 2);
     slider("VOLUME", 0, 100, 5, 25);
     slider("GAIN", 10, 50, 10, 20);
+    control_key(0, "volume");
+    control_key(1, "gain");
+    ensure(find_key("gain") == 1 && find_key("volume") == 0 && find_key("VOL") == 512, "key lookup");
     rejected(slider_key("right", false), 1);
     rejected(slider_key("tab", false), 1);
     rejected(slider_tap(424, 90, false), 1);
@@ -61,6 +64,7 @@ fn pointer() -> unit needs { native } {
     column(0, 0, 448, 8);
     slider("VOLUME", 0, 100, 5, 25);
     scrubber("SEEK", 10, 210, 60);
+    ensure(find_key("gain") == 512, "reused a stale key");
     ensure(slider_x(0) == 124 && slider_x(1) == 124, "shared thumb position");
     paint_sliders();
     ensure(cell(pixel_index(124, 48)) == ivory(), "thumb pixel");
@@ -163,6 +167,12 @@ fn main() -> unit needs { native, args } {
     if equal(arg(0), "zero") { slider("BAD", 0, 10, 0, 0) };
     if equal(arg(0), "gap") { range_slider("BAD", 0, 100, 5, 20, 25, 10) };
     if equal(arg(0), "grid") { range_slider("BAD", 0, 100, 5, 20, 80, 2) };
+    if equal(arg(0), "duplicate") {
+        toggle("A", false);
+        toggle("B", false);
+        control_key(0, "same");
+        control_key(1, "same")
+    };
     keyboard();
     pointer();
     handles();

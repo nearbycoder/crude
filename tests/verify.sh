@@ -46,8 +46,8 @@ reject "$d/list" rgb down bad
 
 "$oil" build "${lib[@]}" tests/slider.oil -o "$d/slider-test" --target "$host"
 "$d/slider-test"
-for bad in zero gap grid; do reject "$d/slider-test" "$bad"; done
-"$oil" build "${lib[@]}" examples/playback.oil examples/slider.oil -o "$d/slider" --target "$host"
+for bad in zero gap grid duplicate; do reject "$d/slider-test" "$bad"; done
+"$oil" build "${lib[@]}" src/script.oil examples/playback.oil examples/slider.oil -o "$d/slider" --target "$host"
 keys=(right right right tab pageup tab right tab left)
 taps=(tap 208 126 tap 348 210 tap 148 294 tap 348 294)
 drag=(grab 155 126 move 185 600 release 215 600 tap 348 210 tap 148 294 tap 348 294)
@@ -64,6 +64,31 @@ cmp "$d/before.png" examples/slider.png
 cmp "$d/after.tree" tests/slider-tree.json
 cmp "$d/after.a11y" tests/slider-a11y.json
 test "$(wc -c <"$d/after.rgb")" = "$((496*368*3))"
+"$d/slider" --script examples/playback.json --tree - | cmp - "$d/after.tree"
+"$d/slider" --a11y - --script - <examples/playback.json | cmp - "$d/after.a11y"
+"$d/slider" --script examples/playback.json --snap "$d/shot.png"
+cmp "$d/shot.png" "$d/after.png"
+reject "$d/slider" --snap "$d/shot.png"
+cmp "$d/shot.png" "$d/after.png"
+"$d/slider" rgb grab 148 126 move 178 126 >"$d/mid.rgb"
+"$d/slider" --at 0.200 --script examples/playback.json --rgb - | cmp - "$d/mid.rgb"
+printf '%s' '[{"x":208,"y":126,"type":"down"},{"type":"move","x":91,"y":401},{"type":"key","name":"Escape"}]' |
+    "$d/slider" --script - --rgb - | cmp - "$d/before.rgb"
+printf '%s' '[{"type":"drag","key":"volume","dx":-100}]' |
+    "$d/slider" --script - --tree - | cmp - "$d/before.tree"
+printf '%s' '[{"key":"position","hold":0}]' |
+    "$d/slider" --script - --tree - | cmp - <("$d/slider" tree tap 248 198)
+for invalid in '[] null' '{"events":[' '[{},]' '[{"type":"key","name":"typo"}]' \
+    '[{"type":"tap","key":"missing"}]' '[{"key":"volume","key":"position"}]' \
+    '[{"key":"volume","t":1.0001}]' '[{"key":"volume","t":01}]' '[{"key":"volume","t":86401}]' \
+    '[{"t":2,"key":"volume"},{"t":1,"key":"position"}]' '[{"key":"volume","foo":0}]' \
+    '[{"type":"key","name":"Tab"},{"x":2}]' '[{"type":"drag","dx":2,"x":2,"y":1}]'; do
+    reject "$d/slider" --script - --snap "$d/partial.png" <<<"$invalid"
+    test ! -e "$d/partial.png"
+done
+reject "$d/slider" --tree
+reject "$d/slider" --snap - --tree -
+reject "$d/slider" --at -1 --tree -
 for action in "tap 0 0" "tap 10" "tap x 90" "tap 12345 90" "move 1 2" "grab 35 90 tab" "release 3 4" "set" "set -1" "bad"; do
     read -r -a args <<<"$action"
     reject "$d/slider" png right "${args[@]}"
@@ -71,7 +96,10 @@ done
 if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     "$oil" build "${lib[@]}" tests/slider.oil -o "$d/slider-test-arm" --target linux-arm64
     "$QEMU_AARCH64" "$d/slider-test-arm"
-    "$oil" build "${lib[@]}" examples/playback.oil examples/slider.oil -o "$d/slider-arm" --target linux-arm64
+    "$oil" build "${lib[@]}" src/script.oil examples/playback.oil examples/slider.oil -o "$d/slider-arm" --target linux-arm64
+    "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --at 0.2 --rgb - | cmp - "$d/mid.rgb"
+    "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --tree - | cmp - "$d/after.tree"
+    "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --snap - | cmp - "$d/after.png"
     for mode in tree a11y png rgb; do
         "$QEMU_AARCH64" "$d/slider-arm" "$mode" | cmp - "$d/before.$mode"
         "$QEMU_AARCH64" "$d/slider-arm" "$mode" "${drag[@]}" | cmp - "$d/after.$mode"
