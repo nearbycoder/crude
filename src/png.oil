@@ -1,7 +1,18 @@
 // PNG truecolor encoder. A stored DEFLATE block per row keeps memory
 // use independent of the encoded length. Index 20 is the CRC, 21..22 Adler.
+// Cell 23 tracks the pending bytes in slots 32768..36863.
+fn flush() -> unit needs { native, stdout } {
+    let sent = write_cells(32768, cell(23));
+    set_cell(23, 0)
+}
+
 fn send(b: u64) -> unit needs { native, stdout } {
-    let sent = emit_byte(b);
+    let n = cell(23);
+    set_cell(plus(32768, n), b);
+    set_cell(23, plus(n, 1));
+    if n == 4095 {
+        flush()
+    }
 }
 
 fn big(x: u64) -> unit needs { native, stdout } {
@@ -99,5 +110,6 @@ fn png() -> unit needs { native, stdout } {
     field32(plus(times(cell(22), 65536), cell(21)));
     checksum();
     chunk(0, "IEND");
-    checksum()
+    checksum();
+    flush()
 }

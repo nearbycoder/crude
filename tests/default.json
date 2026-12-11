@@ -1,0 +1,1 @@
+{"role":"column","children":[{"id":0,"role":"switch","label":"LIVE PREVIEW","focused":true,"checked":true,"bounds":[52,142,640,72]},{"id":1,"role":"switch","label":"HIGH CONTRAST","focused":false,"checked":false,"bounds":[52,226,640,72]},{"id":2,"role":"switch","label":"REDUCED MOTION","focused":false,"checked":false,"bounds":[52,310,640,72]}]}

@@ -1,0 +1,28 @@
+fn main() -> unit needs { native } {
+    surface(500, 200, 0);
+    column(10, 10, 480, 4);
+    toggle("A", false);
+    toggle("B", true);
+    ensure(hit(10, 10) == 0 && hit(489, 81) == 0, "inclusive left and top");
+    ensure(hit(490, 81) == 512 && hit(10, 82) == 512, "exclusive right and bottom");
+    ensure(hit(10, 86) == 1, "row gap");
+    match activate(1, false) {
+        ok(n) { ensure(false, "access denied") }
+        err(code) { ensure(code == 1, "expected disabled service") }
+    };
+    ensure(cell(5) == 0 && prop(1, 4) == 1, "disabled action changed state");
+    match activate(512, true) {
+        ok(n) { ensure(false, "off-surface hit") }
+        err(code) { ensure(code == 2, "expected a miss") }
+    };
+    match handle("back", true) {
+        ok(n) { ensure(n == 1 && cell(5) == 1, "back wraps") }
+        err(code) { ensure(false, "back failed") }
+    };
+    match handle("press", true) {
+        ok(n) { ensure(prop(1, 4) == 0, "press toggles") }
+        err(code) { ensure(false, "press failed") }
+    };
+    let step = handle("tab", true);
+    ensure(cell(5) == 0, "tab wraps")
+}
