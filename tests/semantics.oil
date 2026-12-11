@@ -1,0 +1,215 @@
+fn accepted(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(id) { ensure(id == expected, "wrong target ID") }
+        err(code) { let failed = fault("unexpected rejection", code); }
+    }
+}
+
+fn rejected(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(id) { let failed = fault("unexpected success", id); }
+        err(code) { ensure(code == expected, "wrong rejection") }
+    }
+}
+
+fn rejection_checks() -> unit needs { native } {
+    let base = 1024;
+    semantics_init(base, 5, 8);
+    semantics_control(base, 301, "name", "label", "Title", 0, false);
+    semantics_control(base, 2, "power", "switch", "Power", 1, false);
+    semantics_control(base, 30, "blocked", "button", "Locked", 0, true);
+    semantics_slider(base, 4, "vol", "Volume", 0, 100, 5, 25, false);
+    semantics_slider(base, 5, "gain", "Gain", 0, 20, 2, 6, true);
+    semantics_value_text(base, 4, "25%");
+    semantics_mixed(base, 5);
+    accepted(semantics_action(base, "power", "focus", 0, true), 2);
+    let words = semantics_words(5);
+    for i in range(words) { set_cell(plus(5000, i), cell(plus(base, i))) };
+    rejected(semantics_action(base, "power", "click", 0, false), 1);
+    rejected(semantics_action(base, "vol", "set-value", 65, false), 1);
+    rejected(semantics_action(base, "vol", "focus", 0, false), 1);
+    rejected(semantics_tab(base, false, false), 1);
+    rejected(semantics_action(base, "blocked", "click", 0, true), 1);
+    rejected(semantics_action(base, "blocked", "focus", 0, true), 1);
+    rejected(semantics_action(base, "gain", "increment", 0, true), 1);
+    rejected(semantics_action(base, "gain", "set-value", 8, true), 1);
+    rejected(semantics_action(base, "Power", "click", 0, true), 2);
+    rejected(semantics_action(base, "", "click", 0, true), 2);
+    rejected(semantics_dispatch(base, 8, 0, "focus", 0, true), 2);
+    rejected(semantics_dispatch(base, 8, 4294967298, "click", 0, true), 2);
+    rejected(semantics_action(base, "name", "focus", 0, true), 3);
+    rejected(semantics_action(base, "vol", "click", 0, true), 3);
+    rejected(semantics_action(base, "power", "set-value", 0, true), 3);
+    rejected(semantics_action(base, "vol", "right", 0, true), 3);
+    rejected(semantics_action(base, "vol", "set-value", 4294967296, true), 4);
+    rejected(semantics_action(base, "vol", "increment", 1, true), 4);
+    rejected(semantics_action(base, "power", "click", 1, true), 4);
+    rejected(semantics_dispatch(base, 0, 2, "click", 0, true), 5);
+    rejected(semantics_dispatch(base, 7, 2, "click", 0, true), 5);
+    rejected(semantics_dispatch(base, 9, 2, "click", 0, true), 5);
+    for i in range(words) {
+        ensure(cell(plus(5000, i)) == cell(plus(base, i)), "rejection mutated workspace")
+    }
+}
+
+fn focus_checks() -> unit needs { native } {
+    let base = 0;
+    semantics_init(base, 6, 1);
+    rejected(semantics_tab(base, true, true), 2);
+    semantics_control(base, 90, "title", "label", "Title", 0, false);
+    semantics_control(base, 11, "locked", "switch", "Locked", 1, true);
+    rejected(semantics_tab(base, false, true), 2);
+    semantics_control(base, 25, "send", "button", "Send", 0, false);
+    semantics_control(base, 7, "mix", "checkbox", "All", 2, false);
+    semantics_control(base, 120, "low", "option", "Low", 1, false);
+    semantics_control(base, 122, "high", "option", "High", 0, false);
+    accepted(semantics_tab(base, true, true), 122);
+    accepted(semantics_tab(base, false, true), 25);
+    accepted(semantics_action(base, "send", "click", 0, true), 25);
+    accepted(semantics_action(base, "mix", "click", 0, true), 7);
+    ensure(semantics_value(base, 7) == 1 && semantics_focus(base) == 25, "mix or focus");
+    accepted(semantics_action(base, "mix", "click", 0, true), 7);
+    ensure(semantics_value(base, 7) == 0, "uncheck");
+    accepted(semantics_action(base, "high", "focus", 0, true), 122);
+    ensure(semantics_value(base, 120) == 1 && semantics_value(base, 122) == 0, "focus selected option");
+    for i in range(2) { accepted(semantics_action(base, "high", "click", 0, true), 122) };
+    ensure(semantics_value(base, 120) == 0 && semantics_value(base, 122) == 1, "single selection");
+    semantics_disabled(base, 122, true);
+    ensure(semantics_focus(base) == 0, "disabled control retained focus");
+    accepted(semantics_tab(base, true, true), 120);
+    semantics_disabled(base, 11, false);
+    accepted(semantics_tab(base, false, true), 11);
+    accepted(semantics_action(base, "locked", "click", 0, true), 11);
+    ensure(semantics_value(base, 11) == 0, "enabled switch")
+}
+
+fn identity_checks() -> unit needs { native } {
+    let a = 4000;
+    let b = minus(4194304, semantics_words(2));
+    set_cell(minus(a, 1), 33);
+    set_cell(plus(a, semantics_words(2)), 44);
+    set_cell(minus(b, 1), 55);
+    semantics_init(a, 2, 1);
+    semantics_init(b, 2, 1);
+    semantics_control(a, 101, "left", "switch", "Channel", 0, false);
+    semantics_control(a, 99, "right", "switch", "Channel", 0, false);
+    semantics_control(b, 99, "right", "switch", "Channel", 1, false);
+    semantics_control(b, 101, "left", "switch", "Channel", 0, false);
+    let id = semantics_id(a, "right");
+    ensure(id == 99 && semantics_id(b, "right") == id, "order affected ID");
+    accepted(semantics_action(a, "right", "focus", 0, true), id);
+    semantics_label(a, id, "Renamed");
+    semantics_bounds(a, id, 10, 20, 30, 40);
+    accepted(semantics_dispatch(a, 1, id, "click", 0, true), id);
+    ensure(semantics_focus(a) == id && semantics_value(a, id) == 1 && semantics_focus(b) == 0, "local state");
+    semantics_init(a, 2, 2);
+    semantics_control(a, id, "right", "switch", "Renamed", 0, false);
+    ensure(semantics_id(a, "left") == 0 && semantics_focus(a) == 0, "stale index");
+    rejected(semantics_dispatch(a, 1, id, "click", 0, true), 5);
+    ensure(semantics_value(a, id) == 0 && semantics_value(b, id) == 1, "stale dispatch");
+    accepted(semantics_dispatch(a, 2, id, "click", 0, true), id);
+    ensure(cell(minus(a, 1)) == 33 && cell(plus(a, semantics_words(2))) == 44 && cell(minus(b, 1)) == 55, "workspace spill")
+}
+
+fn range_checks() -> unit needs { native } {
+    let b = 41;
+    semantics_init(b, 3, 1);
+    semantics_slider(b, 4294967295, "vol", "Volume", 0, 100, 5, 25, false);
+    semantics_slider(b, 2, "offset", "Offset", 7, 107, 10, 7, false);
+    semantics_slider(b, 3, "max", "Large", 0, 4294967295, 4294967295, 0, false);
+    accepted(semantics_action(b, "offset", "focus", 0, true), 2);
+    accepted(semantics_action(b, "vol", "set-value", 42, true), 4294967295);
+    ensure(semantics_value(b, 4294967295) == 40, "set-value");
+    accepted(semantics_action(b, "vol", "increment", 0, true), 4294967295);
+    ensure(semantics_value(b, 4294967295) == 45, "increment");
+    accepted(semantics_action(b, "vol", "decrement", 0, true), 4294967295);
+    ensure(semantics_value(b, 4294967295) == 40 && semantics_focus(b) == 2, "decrement or focus");
+    for v in range(130) {
+        accepted(semantics_action(b, "offset", "set-value", v, true), 2);
+        let closest = fold k in range(11) with best = 7 {
+            let tick = plus(7, times(k, 10));
+            if distance(v, tick) <= distance(v, best) { tick } else { best }
+        };
+        ensure(semantics_value(b, 2) == closest, "nearest step, ties up")
+    };
+    semantics_set_range(b, 2, 20, 50, 5, 40);
+    accepted(semantics_dispatch(b, 1, 2, "set-value", 80, true), 2);
+    ensure(semantics_value(b, 2) == 50 && semantics_focus(b) == 2, "changed range or lost focus");
+    accepted(semantics_action(b, "offset", "decrement", 0, true), 2);
+    ensure(semantics_value(b, 2) == 45, "stale step");
+    accepted(semantics_action(b, "max", "set-value", 2147483648, true), 3);
+    accepted(semantics_action(b, "max", "increment", 0, true), 3);
+    ensure(semantics_value(b, 3) == 4294967295, "large step overflow");
+    accepted(semantics_action(b, "max", "decrement", 0, true), 3);
+    accepted(semantics_action(b, "max", "decrement", 0, true), 3);
+    ensure(semantics_value(b, 3) == 0, "large step underflow")
+}
+
+// Emit a fixture for an independent JSON parser. Include every ASCII
+// control byte Oil can represent and non-ASCII UTF-8 of all three widths.
+fn escaped_fixture() -> unit needs { native, stdout } {
+    let base = 100;
+    let arena = bytes_remaining();
+    for i in range(31) { set_cell(i, plus(i, 1)) };
+    let controls = bytes_from_cells(0, 31);
+    semantics_init(base, 6, 9);
+    semantics_slider(base, 1, "old", "Old", 0, 10, 1, 0, false);
+    semantics_bounds(base, 1, 1, 2, 3, 4);
+    semantics_value_text(base, 1, "stale");
+    semantics_init(base, 6, 10);
+    semantics_control(base, 17, "a\"b\\c\t", "checkbox", controls, 2, false);
+    semantics_control(base, 5, "tea", "option", "Café 茶 🍵", 1, true);
+    semantics_control(base, 6, "water", "option", "Water", 0, false);
+    semantics_slider(base, 50, "vol", "Volume", 0, 100, 5, 25, false);
+    semantics_value_text(base, 50, "old text");
+    accepted(semantics_action(base, "vol", "set-value", 42, true), 50);
+    ensure(cell(plus(semantics_require(base, 50), 204)) == 0, "stale value text");
+    semantics_value_text(base, 50, "40% \"left\"\\right\r\n");
+    accepted(semantics_action(base, "vol", "set-value", 40, true), 50);
+    semantics_slider(base, 51, "mixed", "Mixed volume", 0, 100, 5, 25, false);
+    semantics_mixed(base, 51);
+    semantics_slider(base, 52, "resolved", "Resolved", 0, 100, 5, 25, false);
+    semantics_mixed(base, 52);
+    accepted(semantics_action(base, "resolved", "set-value", 25, true), 52);
+    accepted(semantics_action(base, "a\"b\\c\t", "focus", 0, true), 17);
+    semantics_dump(base);
+    ensure(bytes_remaining() == minus(arena, 32), "semantics consumed string arena")
+}
+
+fn invalid(case_name: bytes, text: bytes) -> unit needs { native } {
+    let b = 100;
+    semantics_init(b, 2, 1);
+    semantics_control(b, 20, "one", "option", "One", 1, false);
+    if equal(case_name, "capacity") { semantics_init(b, 18446744073709551615, 1) };
+    if equal(case_name, "outside") { semantics_init(4194300, 1, 1) };
+    if equal(case_name, "generation") { semantics_init(b, 1, 0) };
+    if equal(case_name, "full") {
+        semantics_control(b, 30, "two", "option", "Two", 0, false);
+        semantics_control(b, 40, "three", "option", "Three", 0, false)
+    };
+    if equal(case_name, "duplicate-id") { semantics_control(b, 20, "two", "label", "Two", 0, false) };
+    if equal(case_name, "duplicate-key") { semantics_slider(b, 30, "one", "One", 0, 10, 1, 0, true) };
+    if equal(case_name, "zero-id") { semantics_control(b, 0, "two", "label", "Two", 0, false) };
+    if equal(case_name, "role") { semantics_control(b, 30, "two", "invalid", "Two", 0, false) };
+    if equal(case_name, "state") { semantics_control(b, 30, "two", "switch", "Two", 2, false) };
+    if equal(case_name, "selection") { semantics_control(b, 30, "two", "option", "Two", 1, false) };
+    if equal(case_name, "bounds") { semantics_slider(b, 30, "two", "Two", 2, 2, 1, 2, false) };
+    if equal(case_name, "step") { semantics_slider(b, 30, "two", "Two", 0, 10, 0, 0, false) };
+    if equal(case_name, "grid") { semantics_slider(b, 30, "two", "Two", 0, 10, 3, 0, false) };
+    if equal(case_name, "value") { semantics_slider(b, 30, "two", "Two", 0, 10, 2, 7, false) };
+    if equal(case_name, "wrong-range") { semantics_set_range(b, 20, 0, 10, 2, 6) };
+    if equal(case_name, "key") { semantics_control(b, 30, text, "label", "Two", 0, false) };
+    if equal(case_name, "name") { semantics_label(b, 20, text) }
+}
+
+fn main() -> unit needs { native, stdout, args } {
+    if argc() > 0 {
+        invalid(arg(0), arg(1))
+    } else {
+        rejection_checks();
+        focus_checks();
+        identity_checks();
+        range_checks();
+        escaped_fixture()
+    }
+}
