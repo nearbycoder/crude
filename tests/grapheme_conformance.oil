@@ -1,0 +1,124 @@
+// Per case, 100..163 contains the UTF-8 input and 200..264 the expected
+// break offsets. Keep the expected offsets independent of the Oil scan.
+fn grapheme_check(test: bool, line: u64) -> unit needs { native } {
+    if !test { let stopped = fault("grapheme_breaks.txt case", line); }
+}
+
+fn grapheme_ok(r: result, expected: u64, line: u64) -> unit needs { native } {
+    match r {
+        ok(value) { grapheme_check(value == expected, line) }
+        err(code) { grapheme_check(false, line) }
+    }
+}
+
+fn grapheme_case(line: u64, size: u64, breaks: u64) -> unit needs { native } {
+    let count = minus(breaks, 1);
+    grapheme_ok(grapheme_boundaries(100, size, 300), count, line);
+    grapheme_ok(grapheme_init(400, size), 0, line);
+    grapheme_ok(grapheme_replace(400, 100, size, true), size, line);
+    grapheme_check(grapheme_count(400) == count, line);
+    for i in range(breaks) {
+        let start = cell(plus(200, i));
+        grapheme_check(cell(plus(300, i)) == start && grapheme_offset(400, i) == start, line);
+        grapheme_ok(grapheme_previous(400, start), cell(plus(200, minus(i, 1))), line);
+        grapheme_ok(grapheme_next(400, start), cell(plus(200, minimum(count, plus(i, 1)))), line);
+        let prev = cell(plus(200, minus(minus(count, i), 1)));
+        grapheme_ok(grapheme_key(400, "left", true), prev, line)
+    };
+    for i in range(breaks) {
+        let next = cell(plus(200, minimum(count, plus(i, 1))));
+        grapheme_ok(grapheme_key(400, "shift+right", true), next, line);
+        grapheme_check(grapheme_anchor(400) == 0 && grapheme_caret(400) == next, line)
+    };
+    // All scalar markers, every interior byte, both ends and both
+    // directions of rounding. Reject a split selection without moving it.
+    for pos in range(plus(size, 1)) {
+        let index = fold i in range(breaks) with found = 0 {
+            if cell(plus(200, i)) <= pos { i } else { found }
+        };
+        let lo = cell(plus(200, index));
+        let hi = if lo == pos { pos } else { cell(plus(201, index)) };
+        grapheme_check(grapheme_is_boundary(400, pos) == (pos == lo), line);
+        grapheme_check(grapheme_floor(400, pos) == lo && grapheme_ceil(400, pos) == hi, line);
+        if lo != pos {
+            match grapheme_select(400, pos, 0, true) {
+                ok(caret) { grapheme_check(false, line) }
+                err(code) { grapheme_check(code == 2, line) }
+            };
+            grapheme_check(grapheme_anchor(400) == 0 && grapheme_caret(400) == size, line)
+        };
+        grapheme_ok(grapheme_init(600, size), 0, line);
+        grapheme_ok(grapheme_replace(600, 100, size, true), size, line);
+        grapheme_ok(grapheme_truncate(600, pos, true), lo, line);
+        grapheme_check(grapheme_length(600) == lo && grapheme_count(600) == index, line);
+        grapheme_check(grapheme_anchor(600) == lo && grapheme_caret(600) == lo, line)
+    };
+    grapheme_ok(grapheme_key(400, "end", true), size, line);
+    for i in range(count) {
+        let prev = cell(plus(200, minus(minus(count, i), 1)));
+        grapheme_ok(grapheme_key(400, "backspace", true), prev, line);
+        grapheme_check(grapheme_length(400) == prev, line)
+    };
+    grapheme_check(grapheme_count(400) == 0, line)
+}
+
+// Each UTF-8 marker (÷ or ×) terminates the preceding hex number. Use
+// the existing UTF-8 codec even for embedded NULs and control characters.
+fn grapheme_fixtures(path: bytes) -> unit needs { native, fs } {
+    let length = match file_read(path, 1000, 65536) {
+        ok(n) { n }
+        err(code) { fault("could not read grapheme tests", code) }
+    };
+    // 0..2: current byte size, break count, scalar count on this line.
+    // 3..6: completed lines, total breaks, non-breaks and scalars.
+    let final = fold i in range(length) with scalar = 0 {
+        let c = cell(plus(1000, i));
+        if c == 195 {
+            if cell(1) != 0 {
+                match utf8_encode(plus(100, cell(0)), minus(64, cell(0)), scalar) {
+                    ok(width) { set_cell(0, plus(cell(0), width)) }
+                    err(code) { let stopped = fault("invalid test scalar", i); }
+                };
+                set_cell(2, plus(cell(2), 1))
+            };
+            let marker = cell(plus(1001, i));
+            if marker == 183 {
+                set_cell(plus(200, cell(1)), cell(0));
+                set_cell(1, plus(cell(1), 1))
+            } else {
+                ensure(marker == 151, "invalid grapheme marker");
+                set_cell(5, plus(cell(5), 1))
+            };
+            0
+        } else {
+            if c == 10 {
+                set_cell(3, plus(cell(3), 1));
+                grapheme_case(cell(3), cell(0), cell(1));
+                set_cell(4, plus(cell(4), cell(1)));
+                set_cell(6, plus(cell(6), cell(2)));
+                for j in range(3) { set_cell(j, 0) };
+                0
+            } else {
+                if c == 32 || c == 183 || c == 151 { scalar } else {
+                    ensure((c >= 48 && c <= 57) || (c >= 65 && c <= 70), "invalid test digit");
+                    plus(times(scalar, 16), minus(c, if c <= 57 { 48 } else { 55 }))
+                }
+            }
+        }
+    };
+    ensure(cell(3) == 766 && cell(4) == 2157 && cell(5) == 599 && cell(6) == 1990, "fixture coverage")
+}
+
+fn main() -> unit needs { args, native, stdout, fs } {
+    if argc() == 1 {
+        grapheme_fixtures(arg(0))
+    } else {
+        // The audit hashes this entire stream against the UCD property bytes.
+        for block in range(272) {
+            for i in range(4096) {
+                set_cell(i, grapheme_property(plus(times(block, 4096), i)))
+            };
+            let sent = write_cells(0, 4096);
+        }
+    }
+}
