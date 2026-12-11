@@ -1,0 +1,53 @@
+// Translate an X11 event into the same actions used in a headless column.
+// Repaint only accepted changes. A server-side pixmap handles exposure.
+fn x_applied(action: result) -> bool {
+    match action {
+        ok(i) { true }
+        err(code) { false }
+    }
+}
+
+fn x_controls(allowed: bool) -> bool needs { native, local } {
+    let event = x_byte(0) & 127;
+    let button = x_byte(1);
+    let x = x_coordinate(24);
+    let y = x_coordinate(26);
+    if event == 12 && x_short(16) == 0 { x_expose() };
+    if event == 2 {
+        let key = x_key();
+        if equal(key, "press") && cell(10) == 512 {
+            x_applied(handle(key, allowed))
+        } else {
+            x_applied(slider_key(key, allowed))
+        }
+    } else {
+        if event == 4 && button == 1 && cell(10) == 512 {
+            let i = hit(x, y);
+            if i < cell(4) && prop(i, 86) == 0 {
+                x_applied(activate(i, allowed))
+            } else {
+                x_applied(slider_pointer("grab", x, y, allowed))
+            }
+        } else {
+            if event == 10 && cell(10) != 512 {
+                x_applied(slider_cancel(allowed))
+            } else {
+                if cell(10) != 512 && (event == 6 || (event == 5 && button == 1)) {
+                    let phase = if event == 6 { "move" } else { "release" };
+                    x_applied(slider_pointer(phase, x, y, allowed))
+                } else { false }
+            }
+        }
+    }
+}
+
+fn x_run_controls() -> unit needs { native, local } {
+    x_present();
+    while x_next() {
+        if x_controls(true) {
+            switches();
+            paint_sliders();
+            x_present()
+        }
+    }
+}

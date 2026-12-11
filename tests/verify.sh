@@ -47,7 +47,7 @@ reject "$d/list" rgb down bad
 "$oil" build "${lib[@]}" tests/slider.oil -o "$d/slider-test" --target "$host"
 "$d/slider-test"
 for bad in zero gap grid; do reject "$d/slider-test" "$bad"; done
-"$oil" build "${lib[@]}" examples/slider.oil -o "$d/slider" --target "$host"
+"$oil" build "${lib[@]}" examples/playback.oil examples/slider.oil -o "$d/slider" --target "$host"
 keys=(right right right tab pageup tab right tab left)
 taps=(tap 208 126 tap 348 210 tap 148 294 tap 348 294)
 drag=(grab 155 126 move 185 600 release 215 600 tap 348 210 tap 148 294 tap 348 294)
@@ -71,7 +71,7 @@ done
 if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     "$oil" build "${lib[@]}" tests/slider.oil -o "$d/slider-test-arm" --target linux-arm64
     "$QEMU_AARCH64" "$d/slider-test-arm"
-    "$oil" build "${lib[@]}" examples/slider.oil -o "$d/slider-arm" --target linux-arm64
+    "$oil" build "${lib[@]}" examples/playback.oil examples/slider.oil -o "$d/slider-arm" --target linux-arm64
     for mode in tree a11y png rgb; do
         "$QEMU_AARCH64" "$d/slider-arm" "$mode" | cmp - "$d/before.$mode"
         "$QEMU_AARCH64" "$d/slider-arm" "$mode" "${drag[@]}" | cmp - "$d/after.$mode"
@@ -88,3 +88,6 @@ if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     "$QEMU_AARCH64" "$d/arm" png tab press | cmp - "$d/toggled.png"
 fi
 echo "Verified Crude actions, layout, tree and PNG output"
+if [[ -n ${XVFB:-} ]]; then
+    tests/window.sh
+fi

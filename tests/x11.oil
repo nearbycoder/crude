@@ -1,0 +1,103 @@
+// Send events only to this client's own test window on a private display.
+// SendEvent targets the creating connection when its event mask is zero.
+fn test_event(kind: u64, detail: u64, x: u64, y: u64) -> unit needs { native, local } {
+    x_begin(25, 0, 44);
+    x_put32(4, cell(42));
+    x_put(12, kind);
+    x_put(13, detail);
+    if kind == 33 {
+        x_put32(16, cell(42));
+        x_put32(20, cell(48));
+        x_put32(24, cell(49))
+    } else {
+        x_put32(20, cell(45));
+        x_put32(24, cell(42));
+        x_put16(36, x);
+        x_put16(38, y);
+        x_put(42, 1)
+    };
+    x_send()
+}
+
+fn test_key(symbol: u64) -> unit needs { native, local } {
+    let code = fold i in range(256) with found = 0 {
+        if cell(plus(63000, i)) == symbol { i } else { found }
+    };
+    ensure(code != 0, "missing test key");
+    test_event(2, code, 0, 0)
+}
+
+fn test_tap(x: u64, y: u64) -> unit needs { native, local } {
+    test_event(4, 1, x, y);
+    test_event(5, 1, x, y)
+}
+
+// Read the actual window, independent of the client's surface and pixmap.
+fn read_window() -> unit needs { native, local, stdout } {
+    for y in range(height()) {
+        x_begin(73, 2, 20);
+        x_put32(4, cell(42));
+        x_put16(10, y);
+        x_put16(12, width());
+        x_put16(14, 1);
+        x_put32(16, 4294967295);
+        x_send();
+        let bytes = x_reply();
+        ensure(bytes == times(width(), 4) && x_byte(1) == 24, "unexpected window image");
+        x_transfer(bytes, false);
+        for x in range(width()) {
+            let color = x_word(times(x, 4));
+            send(color / 65536);
+            send(color / 256);
+            send(color)
+        }
+    };
+    flush()
+}
+
+fn main() -> unit needs { args, native, local, stdin, stdout } {
+    if equal(arg(1), "wide") {
+        surface(2048, 5, 0);
+        column(0, 0, 2048, 0);
+        for y in range(height()) {
+            for x in range(width()) {
+                pixel(x, y, rgb(x, times(17, y), x / 8))
+            }
+        };
+        raw_rgb()
+    } else {
+        setup();
+        paint()
+    };
+    x_connect(arg(0), true);
+    x_window("Crude test");
+    if equal(arg(1), "keys") {
+        for j in range(3) { test_key(65363) };
+        test_key(65289);
+        test_key(65365);
+        test_key(65289);
+        test_key(65363);
+        test_key(65289);
+        test_key(65361)
+    };
+    if equal(arg(1), "drag") {
+        test_event(4, 1, 155, 126);
+        test_event(6, 0, 185, 600);
+        test_event(5, 1, 215, 600);
+        test_tap(348, 210);
+        test_tap(148, 294);
+        test_tap(348, 294)
+    };
+    if equal(arg(1), "cancel") {
+        test_event(4, 1, 310, 126);
+        test_event(6, 0, 65530, 200);
+        test_key(65307);
+        test_event(5, 1, 20, 200);
+        test_event(4, 1, 410, 126);
+        test_event(10, 0, 0, 0)
+    };
+    if equal(arg(1), "keys") { test_key(113) } else { test_event(33, 32, 0, 0) };
+    x_run_controls();
+    if equal(arg(2), "tree") { dump_tree() } else { read_window() };
+    x_close()
+}

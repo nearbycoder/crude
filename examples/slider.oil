@@ -1,25 +1,3 @@
-// A small audio panel. Both devices drive the same model in every view.
-fn setup() -> unit needs { native } {
-    surface(496, 368, rgb(12, 13, 15));
-    column(24, 78, 448, 12);
-    slider("VOLUME", 0, 100, 5, 25);
-    scrubber("POSITION", 10, 210, 60);
-    range_slider("LOOP", 0, 100, 5, 20, 80, 10)
-}
-
-fn paint() -> unit needs { native } {
-    for i in range(5) {
-        let h = if i == 1 || i == 3 { 14 } else { if i == 2 { 24 } else { 6 } };
-        panel(plus(26, times(i, 6)), minus(39, h / 2), 4, h, 2, amber())
-    };
-    text(68, 29, "PLAYBACK", 3, ivory());
-    text(404, 35, "CRUDE / 01", 1, dim());
-    paint_sliders();
-    text(26, 340, "TAB / FOCUS", 1, dim());
-    text(171, 340, "LEFT / RIGHT    ADJUST", 1, dim());
-    text(388, 340, "ESC / RESTORE", 1, amber())
-}
-
 fn pointer_event(key: bytes) -> bool {
     equal(key, "tap") || equal(key, "grab") || equal(key, "move") || equal(key, "release")
 }

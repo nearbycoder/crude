@@ -15,6 +15,7 @@ They do not establish pixel equality with Rune.
 | Arrow and page steps, end limits, numeric actions, right-to-left input, mixed values, disabled rows | [Slider tests](../tests/slider.oil) based on [Rune's slider cases](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-headless/src/slider/tests.rs) |
 | Drag offsets, capture, cancellation, minimum gaps and live handle bounds | [Slider implementation](../src/slider.oil) and [accessibility fixture](../tests/slider-a11y.json) |
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
+| Local X11 input, exposure, focus loss, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server |
 
 The integer API requires valid initial bounds and a positive aligned step.
 It rejects off-grid initial values. Rune also supports continuous and
@@ -33,7 +34,7 @@ observable check before it can be counted as working.
 
 | Area | Next checks |
 |---|---|
-| Hosts and input | Present the same frame in a real window, replay keyboard and pointer events, verify focus loss, resize and close. Exercise desktop, mobile and web hosts separately. |
+| Hosts and input | Add resize and scaling to the fixed-size Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Preserve keyed state across rebuilds. Test nested row, column, grid, flex, clipping, scrolling and overlays at multiple sizes. |
 | Headless tooling | Run timed JSON scripts with exact frame checkpoints, persisted scene selection, snapshots, traces and capture. |
 | Motion, graphics and media | Compare time-based springs, transitions, compositing, gradients, paths, images, effects, video and GPU presentation. |
@@ -44,8 +45,12 @@ observable check before it can be counted as working.
 
 [Guarded division and remainder](https://github.com/nearbycoder/oil/commit/ee61c8d169657ba2fdbec45c255af8c7179e46ad)
 allow runtime step sizes and pixel spans without an unchecked divisor.
-Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
-include platform I/O and clocks, signed and fractional arithmetic, typed
+The Linux host uses [local streams](https://github.com/nearbycoder/oil/commit/1743ea7)
+and [constant-stack loops](https://github.com/nearbycoder/oil/commit/4bd8dcf)
+to transfer binary frames and service events until close. Its fixed
+workspace currently accepts server setup and key map replies up to 13,000
+bytes each. Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
+include signed and fractional arithmetic, typed
 records and callback values, multiple independent buffers and executable
 targets beyond Linux. Integer coordinates, numbered cells, synchronous
 effects and a single surface remain the current implementation limits.

@@ -1,0 +1,10 @@
+fn main() -> unit needs { args, native, local, stdin, stdout } {
+    ensure(argc() == 1 || (argc() == 2 && equal(arg(1), "--cookie")), "expected X11 socket path [--cookie]");
+    setup();
+    paint();
+    x_connect(arg(0), argc() == 2);
+    x_window("Crude / Playback");
+    x_run_controls();
+    x_close();
+    dump_tree()
+}

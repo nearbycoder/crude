@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Run against an isolated, authenticated X server. Never use the desktop display.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "$(uname -m)" in
+    x86_64) host=linux-x64 ;;
+    aarch64) host=linux-arm64 ;;
+    *) exit 1 ;;
+esac
+oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
+server=${XVFB:-Xvfb}
+d=$(mktemp -d)
+pid=
+cleanup() {
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi
+    rm -rf "$d"
+}
+trap cleanup EXIT
+lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil)
+window=("${lib[@]}" src/x11.oil src/x11_controls.oil)
+"$oil" build "${lib[@]}" examples/slider.oil -o "$d/headless" --target "$host"
+"$d/headless" rgb >"$d/before"
+"$d/headless" rgb right right right tab pageup tab right tab left >"$d/after"
+# FamilyWild, empty address and display number, 18-byte name, 16-byte cookie.
+head -c 16 /dev/urandom >"$d/cookie"
+printf '\377\377\0\0\0\0\0\022MIT-MAGIC-COOKIE-1\0\020' >"$d/auth"
+cat "$d/cookie" >>"$d/auth"
+od -An -v -tx1 "$d/cookie" | tr -d ' \n' >"$d/hex"
+"$server" -displayfd 1 -screen 0 2304x768x24 -noreset -nolisten tcp -auth "$d/auth" >"$d/number" 2>"$d/log" &
+pid=$!
+for i in {1..200}; do
+    if [[ -s $d/number ]] || ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep 0.025
+done
+if [[ ! -s $d/number ]]; then cat "$d/log" >&2; exit 1; fi
+socket=/tmp/.X11-unix/X$(cat "$d/number")
+check_window() {
+    local target=$1
+    shift
+    "$oil" build "${window[@]}" examples/window.oil -o "$d/app-$target" --target "$target"
+    "$oil" build "${window[@]}" tests/x11.oil -o "$d/check-$target" --target "$target"
+    local status=0
+    timeout 5 "$@" "$d/app-$target" "$socket" --cookie < /dev/null >"$d/empty" 2>"$d/error" || status=$?
+    [[ $status == 2 && ! -s $d/empty ]]
+    grep -q 'invalid X11 cookie' "$d/error"
+    local run=(timeout 30 "$@" "$d/check-$target" "$socket")
+    "${run[@]}" initial <"$d/hex" | cmp - "$d/before"
+    "${run[@]}" cancel <"$d/hex" | cmp - "$d/before"
+    "${run[@]}" drag <"$d/hex" | cmp - "$d/after"
+    "${run[@]}" keys <"$d/hex" | cmp - "$d/after"
+    "${run[@]}" drag tree <"$d/hex" | cmp - tests/slider-tree.json
+    "${run[@]}" wide <"$d/hex" >"$d/tiles"
+    local bytes=$((2048*5*3))
+    test "$(wc -c <"$d/tiles")" = "$((bytes*2))"
+    head -c "$bytes" "$d/tiles" | cmp - <(tail -c "$bytes" "$d/tiles")
+    echo "Verified $target X11 window readback, input, cancellation and close"
+}
+check_window "$host"
+if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
+    check_window linux-arm64 "$QEMU_AARCH64"
+fi

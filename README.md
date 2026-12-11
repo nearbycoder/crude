@@ -1,9 +1,9 @@
 # Crude
 
-A headless UI framework written in [Oil](https://github.com/nearbycoder/oil).
-The first example has one control tree, two ways to inspect it and scripted
-keyboard and pointer input. It runs without a display, graphics library,
-system fonts or PNG library.
+A UI framework written in [Oil](https://github.com/nearbycoder/oil).
+Inspect a control tree, replay input and render pixels without a display,
+graphics library, system fonts or PNG library. The same controls also
+run in a [native Linux window](#linux-window).
 
 ![A rendered Crude panel with three settings](examples/console.png)
 
@@ -25,7 +25,7 @@ cd crude
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil ee61c8d](https://github.com/nearbycoder/oil/tree/ee61c8d/bootstrap)
+Use [Oil 4bd8dcf](https://github.com/nearbycoder/oil/tree/4bd8dcf/bootstrap)
 or a compatible newer seed. See its verification and provenance notes before
 running a prebuilt compiler. Output binary paths must be new.
 
@@ -68,7 +68,7 @@ The example accepts scripted key names. It does not need a window server.
 
 ## Sliders
 
-[Playback](examples/slider.oil) has a stepped volume control, a scrubber
+[Playback](examples/playback.oil) has a stepped volume control, a scrubber
 and a loop range with two independently focusable handles. Run the same
 edit with the keyboard and pointer. Both replays leave volume at 40,
 position at 160 and the loop at 25–75 with its upper handle focused.
@@ -76,7 +76,7 @@ position at 160 and the loop at 25–75 with its upper handle focused.
 ![The initial Playback panel](examples/slider.png)
 
 ```sh
-./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/slider.oil -o slider
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil examples/slider.oil -o slider
 ./slider tree right right right tab pageup tab right tab left
 ./slider tree tap 208 126 tap 348 210 tap 148 294 tap 348 294
 ./slider a11y set 42
@@ -113,6 +113,35 @@ Oil results for the handle index or an error code. Denial (1), a miss
 Call `paint_sliders()` to draw. `tests/verify.sh` exercises denied actions,
 capture, cancellation, exact pixels and equivalent replays.
 
+## Linux window
+
+[The window example](examples/window.oil) runs the Playback panel on a
+local X11 or XWayland server. It uses Oil's local stream API to speak
+the [X11 protocol](https://www.x.org/releases/X11R7.7/doc/xproto/x11protocol.html)
+directly. The server must have a little-endian 24-bit TrueColor root
+visual with 32-bit pixels. The window has a fixed size.
+
+```sh
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil src/x11.oil src/x11_controls.oil examples/window.oil -o playback
+# For a local DISPLAY such as :0 or :1.0 with cookie authentication
+number=${DISPLAY#:}
+socket="/tmp/.X11-unix/X${number%%.*}"
+xauth list "$DISPLAY" | awk '$2 == "MIT-MAGIC-COOKIE-1" { print $3; exit }' | ./playback "$socket" --cookie
+```
+
+Only supply a cookie to your own trusted local display. The optional
+`--cookie` flag reads 32 hexadecimal digits from standard input. Omit
+the flag and pipe if your server already authorizes local clients.
+Tab and Shift+Tab change focus. Drag with the primary button. Escape or
+loss of focus cancels a drag. Press Q or close the window to print the
+final control tree and exit.
+
+Run `tests/window.sh` with Xvfb installed, or set `XVFB` to its binary
+path when running `tests/verify.sh`. The test creates a private display
+and cookie, sends events to its own window and compares pixels read
+back from the server with headless output. Set `QEMU_AARCH64` as above
+to run the window checks on both targets.
+
 ## Performance notes
 
 The original renderer issued one syscall per byte. Packing writes in
@@ -130,7 +159,7 @@ revision, verified behaviors and remaining work. Crude has a pixel font
 for a limited ASCII alphabet, vertical layout, switches, a single-selection
 list, sliders and a synchronous software renderer. It stores one RGB
 surface at a time, at most 2048 by 2016 pixels. Its PNG encoder uses
-uncompressed DEFLATE blocks. Native windows, OS accessibility bridges,
+uncompressed DEFLATE blocks. Other native hosts, OS accessibility bridges,
 Unicode shaping, animation and GPU backends remain future work.
 
 MIT licensed.
