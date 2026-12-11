@@ -82,8 +82,13 @@ fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
 
 fn gallery_flags() -> bytes needs { args, native, stdin, fs } {
     let size = script_parse_flags(true);
-    gallery_begin(if cell(68) == 0 { "gallery" } else { arg(cell(68)) });
     ensure(len(size) == 0, "gallery size is fixed");
+    let name = if cell(68) == 0 { "gallery" } else { arg(cell(68)) };
+    if cell(87) != 0 {
+        ensure(equal(name, "bitmap") || equal(name, "gallery"), "image requires bitmap or gallery scene");
+        gallery_image(arg(cell(87)))
+    };
+    gallery_begin(name);
     let cutoff = if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) };
     if cell(65) != 0 {
         script_input();

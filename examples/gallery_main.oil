@@ -5,8 +5,13 @@ fn main() -> unit needs { args, native, stdout, stdin, fs, local, clock } {
         gallery_list(argc() == 2)
     } else {
         if equal(mode, "window") {
-            ensure(argc() == 2 || (argc() == 3 && equal(arg(2), "--cookie")), "expected window SOCKET [--cookie]");
-            gallery_open(arg(1), argc() == 3);
+            let cookie = equal(arg(2), "--cookie");
+            let next = if cookie { 3 } else { 2 };
+            if argc() != next {
+                ensure(argc() == plus(next, 2) && equal(arg(next), "--image"), "expected window SOCKET [--cookie] [--image PNG]");
+                gallery_image(arg(plus(next, 1)))
+            };
+            gallery_open(arg(1), cookie);
             gallery_loop();
             x_close();
             gallery_dump()

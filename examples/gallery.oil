@@ -19,6 +19,15 @@ fn gallery_list(json: bool) -> unit needs { stdout } {
     if json { print("]") }
 }
 
+// The full browser can reuse the loaded image across scene switches.
+// Keep the source above the off-screen compositing range at 800000.
+fn gallery_image(path: bytes) -> unit needs { native, fs } {
+    match image_load(path, 1000000, 3194304, rgb(27, 28, 30)) {
+        ok(count) { set_cell(86, 1000000) }
+        err(code) { let stopped = fault("could not load PNG, errno", code); }
+    }
+}
+
 fn gallery_visit(id: u64) -> unit needs { native } {
     ensure(id < gallery_count(), "unknown scene");
     for i in range(8000) { set_cell(plus(41000, i), 0) };
@@ -26,6 +35,10 @@ fn gallery_visit(id: u64) -> unit needs { native } {
     set_cell(80, id);
     set_cell(81, cell(82));
     gallery_setup(id);
+    let image = cell(86);
+    if image != 0 && equal(gallery_name(id), "bitmap") {
+        bitmap_scene_bind(image_pixels(image), image_width(image), image_height(image))
+    };
     ensure(width() == 496 && height() == 368, "scene must be 496x368")
 }
 
@@ -34,7 +47,8 @@ fn gallery_begin(name: bytes) -> unit needs { native } {
     set_cell(82, 0);
     set_cell(83, if browsing { 1 } else { 0 });
     set_cell(84, cell(83));
-    gallery_visit(if browsing { 0 } else { gallery_find(name) })
+    let first = if cell(86) == 0 { 0 } else { gallery_find("bitmap") };
+    gallery_visit(if browsing { first } else { gallery_find(name) })
 }
 
 fn gallery_time(ms: u64) -> bool needs { native } {

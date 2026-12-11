@@ -38,6 +38,8 @@ nearest pixel, minimum one. Odd padding or native overflow puts the extra
 pixel on the top or left. Sampling uses pixel centres. Only the low 24
 bits are copied. There is no alpha blending, decoding, tiling or smoothing.
 
+For external PNGs, see [image loading](image.md).
+
 ## Fire lookout
 
 The [example](../examples/bitmap.oil) generates its 112 × 68 landscape in

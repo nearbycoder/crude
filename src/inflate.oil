@@ -1,0 +1,256 @@
+// A bounded zlib/DEFLATE reader for PNG image data. All offsets are cells.
+// The decoder's private 832-cell scratch range begins at b. The bit queue,
+// output cursor and failure flag use b..b+15. Two canonical code tables,
+// a length vector and a histogram occupy the rest. Input and output are
+// disjoint. Any malformed code ends the current stream.
+fn inflate_fail(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 4), 1)
+}
+
+fn inflate_valid(b: u64) -> bool needs { native } {
+    cell(plus(b, 4)) == 0
+}
+
+fn inflate_power(n: u64) -> u64 {
+    fold i in range(n) with p = 1 { times(p, 2) }
+}
+
+fn inflate_align(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 2), 0);
+    set_cell(plus(b, 3), 1)
+}
+
+// Low bits first. The scale is two to the number of unread bits.
+// Never prefetch a byte across the final block into the Adler checksum.
+fn inflate_bits(b: u64, count: u64) -> u64 needs { native } {
+    let scale = inflate_power(count);
+    while cell(plus(b, 3)) < scale && inflate_valid(b) {
+        let next = cell(b);
+        if next >= cell(plus(b, 1)) { inflate_fail(b) } else {
+            let weight = cell(plus(b, 3));
+            set_cell(plus(b, 2), plus(cell(plus(b, 2)), times(cell(next), weight)));
+            set_cell(plus(b, 3), times(weight, 256));
+            set_cell(b, plus(next, 1))
+        }
+    };
+    let bits = cell(plus(b, 2));
+    if scale > 0 {
+        set_cell(plus(b, 2), bits / scale);
+        set_cell(plus(b, 3), cell(plus(b, 3)) / scale);
+        bits % scale
+    } else { 0 }
+}
+
+// Count symbols of each length, then sort by length and symbol number.
+// Reject oversubscribed trees, and incomplete trees except a single
+// one-bit code or an unused distance table in a block of literals.
+fn inflate_table(b: u64, table: u64, lengths: u64, count: u64, strict: bool) -> unit needs { native } {
+    let positions = plus(b, 800);
+    for i in range(16) { set_cell(plus(table, i), 0) };
+    for j in range(count) {
+        let bucket = plus(table, cell(plus(lengths, j)));
+        set_cell(bucket, plus(cell(bucket), 1))
+    };
+    let left = fold k in range(15) with remaining = 1 {
+        let n = cell(plus(table, plus(k, 1)));
+        let slots = times(2, remaining);
+        if n > slots { inflate_fail(b) };
+        minus(slots, n)
+    };
+    let end = fold m in range(15) with at = plus(table, 16) {
+        let bits = plus(m, 1);
+        set_cell(plus(positions, bits), at);
+        plus(at, cell(plus(table, bits)))
+    };
+    let total = minus(end, plus(table, 16));
+    if left > 0 && (strict || total != cell(plus(table, 1)) || total > 1) { inflate_fail(b) };
+    for symbol in range(count) {
+        let length = cell(plus(lengths, symbol));
+        if length > 0 {
+            let slot = plus(positions, length);
+            set_cell(cell(slot), symbol);
+            set_cell(slot, plus(cell(slot), 1))
+        }
+    }
+}
+
+// Skip whole groups of shorter codes while extending the current prefix.
+fn inflate_symbol(b: u64, table: u64) -> u64 needs { native } {
+    set_cell(plus(b, 9), 0);
+    set_cell(plus(b, 10), plus(table, 16));
+    let index = fold i in range(15) with found = 0 {
+        if found != 0 || !inflate_valid(b) { found } else {
+            let n = cell(plus(table, plus(i, 1)));
+            let code = plus(times(cell(plus(b, 9)), 2), inflate_bits(b, 1));
+            let start = cell(plus(b, 10));
+            if code < n { plus(start, code) } else {
+                set_cell(plus(b, 9), minus(code, n));
+                set_cell(plus(b, 10), plus(start, n));
+                0
+            }
+        }
+    };
+    if index == 0 { inflate_fail(b); 0 } else { cell(index) }
+}
+
+fn inflate_order(i: u64) -> u64 {
+    if i < 3 { plus(i, 16) } else {
+        if i == 3 { 0 } else {
+            let step = minus(i, 3) / 2;
+            if i % 2 == 1 { minus(8, step) } else { plus(8, step) }
+        }
+    }
+}
+
+fn inflate_dynamic(b: u64) -> unit needs { native } {
+    let literal = plus(b, 16);
+    let dist = plus(b, 320);
+    let lengths = plus(b, 400);
+    let symbols = plus(257, inflate_bits(b, 5));
+    let distances = plus(1, inflate_bits(b, 5));
+    let codes = plus(4, inflate_bits(b, 4));
+    if symbols > 286 { inflate_fail(b) };
+    for i in range(19) { set_cell(plus(lengths, i), 0) };
+    for j in range(codes) { set_cell(plus(lengths, inflate_order(j)), inflate_bits(b, 3)) };
+    inflate_table(b, literal, lengths, 19, true);
+    let total = plus(symbols, distances);
+    set_cell(plus(b, 11), 0);
+    while inflate_valid(b) && cell(plus(b, 11)) < total {
+        let at = cell(plus(b, 11));
+        let code = inflate_symbol(b, literal);
+        let repeat = if code < 16 { 1 } else {
+            if code == 16 { plus(3, inflate_bits(b, 2)) } else {
+                if code == 17 { plus(3, inflate_bits(b, 3)) } else { plus(11, inflate_bits(b, 7)) }
+            }
+        };
+        if plus(at, repeat) > total || (code == 16 && at == 0) { inflate_fail(b) } else {
+            let length = if code < 16 { code } else {
+                if code == 16 { cell(plus(lengths, minus(at, 1))) } else { 0 }
+            };
+            for k in range(repeat) { set_cell(plus(plus(lengths, at), k), length) };
+            set_cell(plus(b, 11), plus(at, repeat))
+        }
+    };
+    if inflate_valid(b) {
+        if cell(plus(lengths, 256)) == 0 { inflate_fail(b) };
+        inflate_table(b, literal, lengths, symbols, false);
+        inflate_table(b, dist, plus(lengths, symbols), distances, false)
+    }
+}
+
+fn inflate_fixed(b: u64) -> unit needs { native } {
+    let lengths = plus(b, 400);
+    for i in range(288) {
+        let n = if i < 144 { 8 } else {
+            if i < 256 { 9 } else { if i < 280 { 7 } else { 8 } }
+        };
+        set_cell(plus(lengths, i), n)
+    };
+    inflate_table(b, plus(b, 16), lengths, 288, true);
+    for j in range(32) { set_cell(plus(lengths, j), 5) };
+    inflate_table(b, plus(b, 320), lengths, 32, true)
+}
+
+// Length and distance bases grow in groups of four and two respectively.
+fn inflate_span(b: u64, value: u64, group: u64) -> u64 needs { native } {
+    if value < times(group, 2) { value } else {
+        if group > 0 {
+            let extra = minus(value / group, 1);
+            plus(times(plus(group, value % group), inflate_power(extra)), inflate_bits(b, extra))
+        } else { 0 }
+    }
+}
+
+fn inflate_copy(b: u64, code: u64) -> unit needs { native } {
+    let count = if code == 285 { 258 } else { plus(3, inflate_span(b, minus(code, 257), 4)) };
+    let symbol = inflate_symbol(b, plus(b, 320));
+    let back = plus(1, inflate_span(b, symbol, 2));
+    let at = cell(plus(b, 5));
+    if symbol >= 30 || back > cell(plus(b, 8)) || back > minus(at, cell(plus(b, 6))) ||
+        count > minus(cell(plus(b, 7)), at) { inflate_fail(b) } else {
+        // A match may overlap its own destination.
+        for i in range(count) { set_cell(plus(at, i), cell(plus(minus(at, back), i))) };
+        set_cell(plus(b, 5), plus(at, count))
+    }
+}
+
+fn inflate_coded(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 12), 0);
+    while inflate_valid(b) && cell(plus(b, 12)) == 0 {
+        let code = inflate_symbol(b, plus(b, 16));
+        if code < 256 {
+            let at = cell(plus(b, 5));
+            if at >= cell(plus(b, 7)) { inflate_fail(b) } else {
+                set_cell(at, code);
+                set_cell(plus(b, 5), plus(at, 1))
+            }
+        } else {
+            if code == 256 { set_cell(plus(b, 12), 1) } else {
+                if code <= 285 { inflate_copy(b, code) } else { inflate_fail(b) }
+            }
+        }
+    }
+}
+
+fn inflate_stored(b: u64) -> unit needs { native } {
+    inflate_align(b);
+    let count = inflate_bits(b, 16);
+    let inverse = inflate_bits(b, 16);
+    let at = cell(plus(b, 5));
+    let source = cell(b);
+    if count != (inverse ^ 65535) || plus(at, count) > cell(plus(b, 7)) ||
+        plus(source, count) > cell(plus(b, 1)) { inflate_fail(b) } else {
+        for i in range(count) { set_cell(plus(at, i), cell(plus(source, i))) };
+        set_cell(b, plus(source, count));
+        set_cell(plus(b, 5), plus(at, count))
+    }
+}
+
+fn inflate_u32(p: u64) -> u64 needs { native } {
+    plus(plus(times(cell(p), 16777216), times(cell(plus(p, 1)), 65536)),
+        plus(times(cell(plus(p, 2)), 256), cell(plus(p, 3))))
+}
+
+fn inflate_adler(start: u64, n: u64) -> u64 needs { native } {
+    let sum = fold i in range(n) with state = 1 {
+        let a = plus(state & 65535, cell(plus(start, i))) % 65521;
+        let next = plus(state / 65536, a) % 65521;
+        plus(a, times(next, 65536))
+    };
+    sum
+}
+
+// Called with validated, disjoint scratch, input and destination spans.
+// The caller supplies the exact number of bytes expected after decoding.
+fn inflate_zlib(b: u64, source: u64, size: u64, dest: u64, count: u64) -> bool needs { native } {
+    if size < 8 { false } else {
+        let cmf = cell(source);
+        let flg = cell(plus(source, 1));
+        let end = minus(plus(source, size), 4);
+        if (cmf & 15) != 8 || cmf > 120 || (flg & 32) != 0 || plus(times(cmf, 256), flg) % 31 != 0 {
+            false
+        } else {
+            set_cell(b, plus(source, 2));
+            set_cell(plus(b, 1), end);
+            inflate_align(b);
+            set_cell(plus(b, 4), 0);
+            set_cell(plus(b, 5), dest);
+            set_cell(plus(b, 6), dest);
+            set_cell(plus(b, 7), plus(dest, count));
+            set_cell(plus(b, 8), inflate_power(plus(8, cmf / 16)));
+            set_cell(plus(b, 13), 0);
+            while inflate_valid(b) && cell(plus(b, 13)) == 0 {
+                set_cell(plus(b, 13), inflate_bits(b, 1));
+                let kind = inflate_bits(b, 2);
+                if kind == 0 { inflate_stored(b) } else {
+                    if kind == 1 { inflate_fixed(b) } else {
+                        if kind == 2 { inflate_dynamic(b) } else { inflate_fail(b) }
+                    };
+                    inflate_coded(b)
+                }
+            };
+            inflate_valid(b) && cell(b) == end && cell(plus(b, 5)) == plus(dest, count) &&
+                inflate_adler(dest, count) == inflate_u32(end)
+        }
+    }
+}

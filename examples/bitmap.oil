@@ -155,25 +155,33 @@ fn lookout_landscape() -> unit needs { native } {
     lookout_pine(109, 23, 32, near)
 }
 
-// Cells 41000..41003 hold the placement and the current source crop.
+// Cells 41000..41003 hold placement and crop, 41004..41006 the bitmap.
+fn bitmap_scene_bind(start: u64, w: u64, h: u64) -> unit needs { native } {
+    ensure(bitmap_size(w, h) && bitmap_buffer(start, times(w, h), w), "bad bitmap source");
+    set_cell(41001, 0);
+    set_cell(41002, 0);
+    set_cell(41003, 0);
+    set_cell(41004, start);
+    set_cell(41005, w);
+    set_cell(41006, h)
+}
+
 fn lookout_mode(index: u64) -> bytes {
     if index == 0 { "fit" } else { if index == 1 { "fill" } else { "stretch" } }
 }
 
 fn lookout_width() -> u64 needs { native } {
-    if cell(41001) == 0 { 112 } else { 56 }
+    if cell(41001) == 0 { cell(41005) } else { plus(1, cell(41005)) / 2 }
 }
 
 fn lookout_height() -> u64 needs { native } {
-    if cell(41001) == 0 { 68 } else { 34 }
+    if cell(41001) == 0 { cell(41006) } else { plus(1, cell(41006)) / 2 }
 }
 
 fn bitmap_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     set_cell(41000, 1);
-    set_cell(41001, 0);
-    set_cell(41002, 0);
-    set_cell(41003, 0);
+    bitmap_scene_bind(41100, 112, 68);
     lookout_landscape()
 }
 
@@ -185,15 +193,15 @@ fn lookout_select(index: u64) -> result needs { native } {
 fn lookout_zoom(sx: u64, sy: u64) -> result needs { native } {
     let zoom = cell(41001) == 0;
     set_cell(41001, if zoom { 1 } else { 0 });
-    set_cell(41002, if zoom { minimum(56, minus(sx, 28)) } else { 0 });
-    set_cell(41003, if zoom { minimum(34, minus(sy, 17)) } else { 0 });
+    set_cell(41002, if zoom { minimum(minus(cell(41005), lookout_width()), minus(sx, lookout_width() / 2)) } else { 0 });
+    set_cell(41003, if zoom { minimum(minus(cell(41006), lookout_height()), minus(sy, lookout_height() / 2)) } else { 0 });
     ok(3)
 }
 
 fn bitmap_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let index = cell(41000);
-        if equal(key, "press") { lookout_zoom(56, 34) } else {
+        if equal(key, "press") { lookout_zoom(cell(41005) / 2, cell(41006) / 2) } else {
             if equal(key, "left") || equal(key, "back") { lookout_select(plus(index, 2) % 3) } else {
                 if equal(key, "right") || equal(key, "tab") { lookout_select(plus(index, 1) % 3) } else { err(3) }
             }
@@ -207,7 +215,10 @@ fn bitmap_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
             let local = minus(x, 24);
             if y >= 56 && y < 280 {
                 match bitmap_source(local, minus(y, 56), lookout_width(), lookout_height(), 448, 224, lookout_mode(cell(41000))) {
-                    ok(i) { lookout_zoom(i % 112, i / 112) }
+                    ok(i) {
+                        let w = lookout_width();
+                        if w > 0 { lookout_zoom(i % w, i / w) } else { err(2) }
+                    }
                     err(code) { err(code) }
                 }
             } else {
@@ -222,16 +233,29 @@ fn bitmap_scene_tick(ms: u64) -> bool needs { native } { false }
 fn bitmap_scene_paint() -> unit needs { native } {
     let dark = rgb(12, 13, 15);
     surface(496, 368, dark);
-    text(24, 23, "FIRE LOOKOUT", 2, ivory());
-    text(275, 27, if cell(41001) == 0 { "112 X 68  /  1X" } else { " 56 X 34  /  2X" }, 1, dim());
-    panel(386, 23, 14, 14, 2, rgb(62, 40, 80));
-    panel(404, 23, 14, 14, 2, rgb(133, 74, 118));
-    panel(422, 23, 14, 14, 2, rgb(210, 98, 105));
-    panel(440, 23, 14, 14, 2, rgb(255, 159, 105));
-    panel(458, 23, 14, 14, 2, rgb(255, 240, 140));
+    let size = times(cell(41005), cell(41006));
+    if cell(41004) == 41100 {
+        text(24, 23, "FIRE LOOKOUT", 2, ivory());
+        text(275, 27, if cell(41001) == 0 { "112 X 68  /  1X" } else { " 56 X 34  /  2X" }, 1, dim());
+        panel(386, 23, 14, 14, 2, rgb(62, 40, 80));
+        panel(404, 23, 14, 14, 2, rgb(133, 74, 118));
+        panel(422, 23, 14, 14, 2, rgb(210, 98, 105));
+        panel(440, 23, 14, 14, 2, rgb(255, 159, 105));
+        panel(458, 23, 14, 14, 2, rgb(255, 240, 140));
+    } else {
+        text(24, 23, "PNG VIEWER", 2, ivory());
+        let left = number_right(235, 26, lookout_width(), 1, dim());
+        text(242, 26, "X", 1, dim());
+        let right = number_right(279, 26, lookout_height(), 1, dim());
+        text(297, 26, if cell(41001) == 0 { "1X" } else { "2X" }, 1, dim());
+        for swatch in range(5) {
+            let sample = times(minus(size, 1), plus(1, swatch)) / 6;
+            panel(plus(386, times(swatch, 18)), 23, 14, 14, 2, cell(plus(cell(41004), sample)))
+        }
+    };
     let index = cell(41000);
     panel(24, 56, 448, 224, 0, rgb(27, 28, 30));
-    ensure(bitmap_blit(41100, 7616, 112, cell(41002), cell(41003), lookout_width(), lookout_height(),
+    ensure(bitmap_blit(cell(41004), size, cell(41005), cell(41002), cell(41003), lookout_width(), lookout_height(),
         24, 56, 448, 224, lookout_mode(index)), "bad image");
     for i in range(3) {
         let x = plus(24, times(i, 152));
@@ -245,8 +269,11 @@ fn bitmap_scene_paint() -> unit needs { native } {
 }
 
 fn bitmap_scene_tree() -> unit needs { native, stdout } {
-    write("{\"role\":\"group\",\"label\":\"Fire lookout\",\"children\":[{\"role\":\"image\",");
-    write("\"label\":\"Watchtower above a mountain lake at sunset\",\"bounds\":[24,56,448,224],\"mode\":\"");
+    write("{\"role\":\"group\",\"label\":\"");
+    write(if cell(41004) == 41100 { "Fire lookout" } else { "PNG viewer" });
+    write("\",\"children\":[{\"role\":\"image\",\"label\":\"");
+    write(if cell(41004) == 41100 { "Watchtower above a mountain lake at sunset" } else { "Imported image" });
+    write("\",\"bounds\":[24,56,448,224],\"mode\":\"");
     write(lookout_mode(cell(41000)));
     write("\",\"zoom\":");
     write(plus(cell(41001), 1));

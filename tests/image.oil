@@ -1,0 +1,29 @@
+// Decode into cells beyond the active viewport, then repack with Crude's
+// normal RGB writer so the external checks exercise bitmap placement too.
+fn main() -> unit needs { args, native, fs, stdout } {
+    surface(8, 8, 0);
+    match image_load(arg(0), 65536, 100000, 0) {
+        ok(n) { ensure(false, "overlap accepted") }
+        err(code) { ensure(code == 22, "bad overlap error") }
+    };
+    match image_load(arg(0), 4194303, 2048, 0) {
+        ok(n) { ensure(false, "overflow accepted") }
+        err(code) { ensure(code == 22, "bad range error") }
+    };
+    let start = 1000000;
+    set_cell(minus(start, 1), 17);
+    set_cell(4194303, 19);
+    let room = if equal(arg(1), "small") { 2100 } else { 3194303 };
+    match image_load(arg(0), start, room, rgb(1, 2, 3)) {
+        ok(n) {
+            let w = image_width(start);
+            let h = image_height(start);
+            ensure(n == times(w, h), "bad image length");
+            surface(w, h, 0);
+            ensure(bitmap_draw(image_pixels(start), n, w, 0, 0, w, h, "native"), "bitmap placement");
+            ensure(cell(minus(start, 1)) == 17 && cell(4194303) == 19, "scratch overrun");
+            raw_rgb()
+        }
+        err(code) { let ignored = fault("image error", code); }
+    }
+}

@@ -18,7 +18,7 @@ mapfile -t scenes <examples/scenes.txt
 "$oil" build tools/registry.oil -o "$d/registry" --target "$host"
 "$d/registry" "${scenes[@]}" >"$d/dispatch.oil"
 files=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil
-       src/list.oil src/slider.oil src/script.oil src/x11.oil)
+       src/list.oil src/slider.oil src/script.oil src/x11.oil src/inflate.oil src/image.oil)
 for scene in "${scenes[@]}"; do
     files+=("src/$scene.oil" "examples/$scene.oil")
 done

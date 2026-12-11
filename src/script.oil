@@ -281,14 +281,16 @@ fn script_parse_flags(scenes: bool) -> bytes needs { args, native } {
     set_cell(66, 0);
     set_cell(67, 0);
     set_cell(68, 0);
+    set_cell(87, 0);
     for i in range(count / 2) {
         let p = times(i, 2);
         let flag = arg(p);
         let output = equal(flag, "--snap") || equal(flag, "--tree") || equal(flag, "--a11y") || equal(flag, "--rgb");
         let scene = scenes && equal(flag, "--scene");
-        ensure(output || scene || equal(flag, "--script") || equal(flag, "--at") || equal(flag, "--size"), "unknown headless flag");
+        let image = scenes && equal(flag, "--image");
+        ensure(output || scene || image || equal(flag, "--script") || equal(flag, "--at") || equal(flag, "--size"), "unknown headless flag");
         let slot = if output { 64 } else {
-            if equal(flag, "--script") { 65 } else { if equal(flag, "--at") { 66 } else { if scene { 68 } else { 67 } } }
+            if equal(flag, "--script") { 65 } else { if equal(flag, "--at") { 66 } else { if scene { 68 } else { if image { 87 } else { 67 } } } }
         };
         ensure(cell(slot) == 0 && len(arg(plus(p, 1))) > 0, "missing or repeated headless option");
         set_cell(slot, plus(p, 1))
@@ -303,7 +305,12 @@ fn script_flags() -> bytes needs { args, native } {
 
 fn script_input() -> unit needs { args, native, fs } {
     let input = arg(cell(65));
-    if !equal(input, "-") { let opened = redirect(input, 0); }
+    if !equal(input, "-") {
+        match redirect_input(input) {
+            ok(opened) {}
+            err(code) { let stopped = fault("script open failed, errno", code); }
+        }
+    }
 }
 
 // Return a conventional Crude output mode. Open a new destination only

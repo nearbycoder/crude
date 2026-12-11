@@ -1,0 +1,224 @@
+// PNG file import into an independent bitmap. The first 2048 cells hold
+// metadata, inflate scratch and the palette. Compact the IDAT chunks in
+// place, inflate after them, then repack filtered rows over the input.
+// On failure the caller must disregard the entire scratch span.
+fn image_width(b: u64) -> u64 needs { native } { cell(b) }
+fn image_height(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn image_pixels(b: u64) -> u64 { plus(b, 2048) }
+
+fn image_checksum(at: u64, count: u64) -> bool needs { native } {
+    let crc = fold i in range(count) with state = 4294967295 {
+        let slot = (state ^ cell(plus(at, i))) & 255;
+        (state / 256) ^ cell(plus(64000, slot))
+    };
+    (crc ^ 4294967295) == inflate_u32(plus(at, count))
+}
+
+fn image_header(b: u64, start: u64) -> bool needs { native } {
+    let w = inflate_u32(plus(start, 16));
+    let h = inflate_u32(plus(start, 20));
+    let color = cell(plus(start, 25));
+    let channels = if color == 0 || color == 3 { 1 } else {
+        if color == 2 { 3 } else { if color == 4 { 2 } else { if color == 6 { 4 } else { 0 } } }
+    };
+    set_cell(b, w);
+    set_cell(plus(b, 1), h);
+    set_cell(plus(b, 2), color);
+    set_cell(plus(b, 3), channels);
+    inflate_u32(start) == 2303741511 && inflate_u32(plus(start, 4)) == 218765834 &&
+        inflate_u32(plus(start, 8)) == 13 && inflate_u32(plus(start, 12)) == 1229472850 &&
+        image_checksum(plus(start, 12), 17) && w > 0 && w <= 8192 && h > 0 && h <= 8192 &&
+        channels > 0 && cell(plus(start, 24)) == 8 && cell(plus(start, 26)) == 0 &&
+        cell(plus(start, 27)) == 0 && cell(plus(start, 28)) == 0
+}
+
+fn image_palette(b: u64, at: u64, n: u64) -> bool needs { native } {
+    let color = cell(plus(b, 2));
+    if n == 0 || n > 768 || n % 3 != 0 || color == 0 || color == 4 ||
+        cell(plus(b, 4)) != 0 || cell(plus(b, 5)) != 0 { false } else {
+        set_cell(plus(b, 4), n / 3);
+        for i in range(n / 3) {
+            let p = plus(at, times(i, 3));
+            set_cell(plus(plus(b, 848), i), rgb(cell(p), cell(plus(p, 1)), cell(plus(p, 2))));
+            set_cell(plus(plus(b, 1104), i), 255)
+        };
+        true
+    }
+}
+
+fn image_transparency(b: u64, at: u64, n: u64) -> bool needs { native } {
+    let color = cell(plus(b, 2));
+    if cell(plus(b, 5)) != 0 { false } else {
+        set_cell(plus(b, 5), 1);
+        if color == 3 && n > 0 && n <= cell(plus(b, 4)) {
+            for i in range(n) { set_cell(plus(plus(b, 1104), i), cell(plus(at, i))) };
+            true
+        } else {
+            if color == 0 && n == 2 && cell(at) == 0 {
+                let g = cell(plus(at, 1));
+                set_cell(plus(b, 6), rgb(g, g, g));
+                true
+            } else {
+                if color == 2 && n == 6 && cell(at) == 0 && cell(plus(at, 2)) == 0 && cell(plus(at, 4)) == 0 {
+                    set_cell(plus(b, 6), rgb(cell(plus(at, 1)), cell(plus(at, 3)), cell(plus(at, 5))));
+                    true
+                } else { false }
+            }
+        }
+    }
+}
+
+// Stream state at b+7 transitions from pre-IDAT (0) through consecutive
+// data (1), optional trailing metadata (2), and a terminal IEND (3).
+fn image_chunk(b: u64, kind: u64, at: u64, n: u64) -> bool needs { native } {
+    let phase = cell(plus(b, 7));
+    if kind == 1229209940 {
+        if phase >= 2 || (cell(plus(b, 2)) == 3 && cell(plus(b, 4)) == 0) { false } else {
+            let dest = plus(image_pixels(b), cell(plus(b, 8)));
+            for i in range(n) { set_cell(plus(dest, i), cell(plus(at, i))) };
+            set_cell(plus(b, 8), plus(cell(plus(b, 8)), n));
+            set_cell(plus(b, 7), 1);
+            true
+        }
+    } else {
+        if phase == 1 { set_cell(plus(b, 7), 2) };
+        if kind == 1229278788 {
+            set_cell(plus(b, 7), 3);
+            n == 0 && phase > 0
+        } else {
+            if kind == 1347179589 { phase == 0 && image_palette(b, at, n) } else {
+                if kind == 1951551059 { phase == 0 && image_transparency(b, at, n) } else {
+                    // Only unknown ancillary chunks may be skipped.
+                    (kind & 536870912) != 0
+                }
+            }
+        }
+    }
+}
+
+fn image_chunks(b: u64, size: u64) -> bool needs { native } {
+    let first = image_pixels(b);
+    let end = plus(first, size);
+    for i in range(5) { set_cell(plus(plus(b, 4), i), 0) };
+    set_cell(plus(b, 9), plus(first, 33));
+    while cell(plus(b, 7)) < 3 && plus(cell(plus(b, 9)), 12) <= end {
+        let p = cell(plus(b, 9));
+        let n = inflate_u32(p);
+        let tag = plus(p, 4);
+        let next = plus(plus(p, 12), n);
+        if next > end || !image_checksum(tag, plus(n, 4)) ||
+            !image_chunk(b, inflate_u32(tag), plus(p, 8), n) {
+            set_cell(plus(b, 7), 4)
+        };
+        set_cell(plus(b, 9), next)
+    };
+    cell(plus(b, 7)) == 3 && cell(plus(b, 9)) == end
+}
+
+fn image_predict(filter: u64, a: u64, above: u64, corner: u64) -> u64 {
+    if filter == 1 { a } else {
+        if filter == 2 { above } else {
+            if filter == 3 { plus(a, above) / 2 } else {
+                // Paeth distances, expressed without signed subtraction.
+                let da = distance(above, corner);
+                let db = distance(a, corner);
+                let dc = distance(plus(a, above), times(corner, 2));
+                if da <= db && da <= dc { a } else { if db <= dc { above } else { corner } }
+            }
+        }
+    }
+}
+
+fn image_unfilter(row: u64, first: bool, stride: u64, channels: u64) -> bool needs { native } {
+    let filter = cell(row);
+    if filter > 4 { false } else {
+        if filter != 0 {
+            for x in range(minus(stride, 1)) {
+                let p = plus(plus(row, 1), x);
+                let left = if x < channels { 0 } else { cell(minus(p, channels)) };
+                let above = if first { 0 } else { cell(minus(p, stride)) };
+                let corner = if first || x < channels { 0 } else { cell(minus(minus(p, stride), channels)) };
+                let predictor = image_predict(filter, left, above, corner);
+                set_cell(p, plus(predictor, cell(p)) & 255)
+            }
+        };
+        true
+    }
+}
+
+fn image_channel(fg: u64, bg: u64, a: u64) -> u64 {
+    plus(127, plus(times(fg & 255, a), times(bg & 255, minus(255, a)))) / 255
+}
+
+fn image_flatten(fg: u64, bg: u64, alpha: u64) -> u64 {
+    if alpha == 255 { fg } else {
+        rgb(image_channel(fg / 65536, bg / 65536, alpha),
+            image_channel(fg / 256, bg / 256, alpha), image_channel(fg, bg, alpha))
+    }
+}
+
+fn image_color(b: u64, p: u64, color: u64, bg: u64) -> u64 needs { native } {
+    let first = cell(p);
+    if color == 3 {
+        if first >= cell(plus(b, 4)) { set_cell(plus(b, 10), 1) };
+        let swatch = cell(plus(plus(b, 848), first));
+        image_flatten(swatch, bg, cell(plus(plus(b, 1104), first)))
+    } else {
+        let gray = color == 0 || color == 4;
+        let fg = if gray { rgb(first, first, first) } else { rgb(first, cell(plus(p, 1)), cell(plus(p, 2))) };
+        let alpha = if color == 4 || color == 6 { cell(plus(p, if gray { 1 } else { 3 })) } else {
+            if cell(plus(b, 5)) != 0 && fg == cell(plus(b, 6)) { 0 } else { 255 }
+        };
+        image_flatten(fg, bg, alpha)
+    }
+}
+
+fn image_unpack(b: u64, limit: u64, bg: u64) -> bool needs { native } {
+    let pixels = image_pixels(b);
+    let size = cell(plus(b, 8));
+    let raw = plus(pixels, size);
+    let w = image_width(b);
+    let h = image_height(b);
+    let color = cell(plus(b, 2));
+    let channels = cell(plus(b, 3));
+    let stride = plus(1, times(w, channels));
+    let bytes = times(h, stride);
+    if plus(raw, bytes) > limit || !inflate_zlib(plus(b, 16), pixels, size, raw, bytes) { false } else {
+        set_cell(plus(b, 10), 0);
+        for y in range(h) {
+            let row = plus(raw, times(y, stride));
+            if !image_unfilter(row, y == 0, stride, channels) { set_cell(plus(b, 10), 1) }
+        };
+        // Decode filters before repacking so even grayscale images can
+        // reuse the input without overwriting the preceding scanline.
+        for j in range(h) {
+            let src = plus(plus(raw, 1), times(j, stride));
+            let dest = plus(pixels, times(w, j));
+            for x in range(w) {
+                let p = plus(src, times(x, channels));
+                set_cell(plus(dest, x), image_color(b, p, color, bg))
+            }
+        };
+        cell(plus(b, 10)) == 0
+    }
+}
+
+// On success, return the number of contiguous, opaque RGB pixels.
+// File errors preserve Oil errno. EINVAL covers unusable storage or PNG.
+fn image_load(path: bytes, b: u64, capacity: u64, matte: u64) -> result needs { native, fs } {
+    if b < plus(65536, times(width(), height())) || plus(b, capacity) > 4194304 || capacity < 2048 {
+        err(22)
+    } else {
+        let start = image_pixels(b);
+        match file_read(path, start, minus(capacity, 2048)) {
+            ok(size) {
+                crc_table();
+                if size >= 45 && image_header(b, start) && image_chunks(b, size) &&
+                    image_unpack(b, plus(b, capacity), matte) {
+                    ok(times(image_width(b), image_height(b)) & 4194303)
+                } else { err(22) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
