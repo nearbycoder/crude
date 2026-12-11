@@ -1,0 +1,390 @@
+// One independent vertical list per caller-supplied cell range. The 16-word
+// header holds capacity, count, viewport, gap, overscan %, offset, focus index,
+// selection key, build flag, old focus key, old visible count and top,
+// three scratch words for loops, and the first search step. No control
+// nodes per row. Every index fits in 22 bits, including in Oil results.
+fn vlist_none() -> u64 { 4294967296 }
+
+fn vlist_slots(capacity: u64) -> u64 {
+    plus(plus(capacity, capacity / 2), 1)
+}
+
+fn vlist_cells(capacity: u64) -> u64 {
+    plus(16, plus(plus(capacity, capacity), vlist_slots(capacity)))
+}
+
+fn vlist_count(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn vlist_viewport(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn vlist_gap(b: u64) -> u64 needs { native } { cell(plus(b, 3)) }
+fn vlist_offset(b: u64) -> u64 needs { native } { cell(plus(b, 5)) }
+fn vlist_focus(b: u64) -> u64 needs { native } { cell(plus(b, 6)) }
+fn vlist_selected(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
+
+// One packed key/height word per row, followed by a one-based Fenwick
+// tree of strides, then an open-addressed table of one-based row indices.
+fn vlist_write_row(b: u64, i: u64, key: u64, h: u64) -> unit needs { native } {
+    set_cell(plus(plus(b, 16), i), times(h, 4294967296) | key)
+}
+
+fn vlist_row(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i < vlist_count(b), "virtual row out of range");
+    cell(plus(plus(b, 16), i))
+}
+
+fn vlist_row_key(b: u64, i: u64) -> u64 needs { native } {
+    vlist_row(b, i) & 4294967295
+}
+
+fn vlist_height(b: u64, i: u64) -> u64 needs { native } {
+    vlist_row(b, i) / 4294967296
+}
+
+fn vlist_tree(b: u64) -> u64 needs { native } {
+    plus(plus(b, 15), cell(b))
+}
+
+fn vlist_table(b: u64) -> u64 needs { native } {
+    plus(plus(b, 16), times(2, cell(b)))
+}
+
+// Multiplicative hashing spreads sequential IDs. There is always at least
+// one empty slot, including when the list has reached capacity.
+fn vlist_slot(b: u64, key: u64) -> u64 needs { native } {
+    let table = vlist_table(b);
+    let slots = vlist_slots(cell(b));
+    let hash = times(key, 2654435761) & 4294967295;
+    let p = plus(b, 12);
+    set_cell(p, plus(table, times(hash, slots) / 4294967296));
+    while cell(cell(p)) != 0 && vlist_row_key(b, minus(cell(cell(p)), 1)) != key {
+        let next = plus(cell(p), 1);
+        set_cell(p, if next == plus(table, slots) { table } else { next })
+    };
+    cell(p)
+}
+
+// A missing key, including vlist_none(), maps to the exclusive end.
+fn vlist_index(b: u64, key: u64) -> u64 needs { native } {
+    let entry = if key < vlist_none() { cell(vlist_slot(b, key)) } else { 0 };
+    if entry == 0 { vlist_count(b) } else { minus(entry, 1) }
+}
+
+fn vlist_low_bit(i: u64) -> u64 { i & wrap_sub(0, i) }
+
+// All strides include a gap. Only the final extent omits the trailing gap.
+fn vlist_prefix(b: u64, count: u64) -> u64 needs { native } {
+    ensure(cell(plus(b, 8)) == 0 && count <= vlist_count(b), "invalid virtual prefix");
+    let tree = vlist_tree(b);
+    let index = plus(b, 12);
+    let total = plus(b, 13);
+    set_cell(index, count);
+    set_cell(total, 0);
+    while cell(index) > 0 {
+        let i = cell(index);
+        set_cell(total, plus(cell(total), cell(plus(tree, i))));
+        set_cell(index, minus(i, vlist_low_bit(i)))
+    };
+    cell(total)
+}
+
+fn vlist_extent(b: u64) -> u64 needs { native } {
+    minus(vlist_prefix(b, vlist_count(b)), vlist_gap(b))
+}
+
+fn vlist_top(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i <= vlist_count(b), "virtual row out of range");
+    if i == vlist_count(b) { vlist_extent(b) } else { vlist_prefix(b, i) }
+}
+
+// Find the largest prefix <= y by descending the tree once. A list's
+// maximum possible stride sum fits in 54 bits, including 32-bit gaps.
+fn vlist_search(b: u64, y: u64) -> u64 needs { native } {
+    ensure(cell(plus(b, 8)) == 0, "unfinished virtual list");
+    let tree = vlist_tree(b);
+    let n = vlist_count(b);
+    let index = plus(b, 12);
+    let remaining = plus(b, 13);
+    let step = plus(b, 14);
+    set_cell(index, 0);
+    set_cell(remaining, y);
+    set_cell(step, cell(plus(b, 15)));
+    while cell(step) > 0 {
+        let next = plus(cell(index), cell(step));
+        if next <= n && cell(plus(tree, next)) <= cell(remaining) {
+            set_cell(index, next);
+            set_cell(remaining, minus(cell(remaining), cell(plus(tree, next))))
+        };
+        set_cell(step, cell(step) / 2)
+    };
+    cell(index)
+}
+
+// Half-open intersection: the first row ending after lo and the first
+// starting at or after hi. A viewport entirely in a gap has start == end.
+fn vlist_first(b: u64, lo: u64) -> u64 needs { native } {
+    vlist_search(b, plus(lo, vlist_gap(b)))
+}
+
+fn vlist_limit(b: u64, hi: u64) -> u64 needs { native } {
+    if hi == 0 { 0 } else {
+        minimum(vlist_count(b), plus(1, vlist_search(b, minus(hi, 1))))
+    }
+}
+
+fn vlist_visible_start(b: u64) -> u64 needs { native } {
+    if vlist_viewport(b) == 0 { 0 } else { vlist_first(b, vlist_offset(b)) }
+}
+
+fn vlist_visible_end(b: u64) -> u64 needs { native } {
+    if vlist_viewport(b) == 0 { 0 } else {
+        vlist_limit(b, plus(vlist_offset(b), vlist_viewport(b)))
+    }
+}
+
+fn vlist_overscan(b: u64, percent: u64) -> unit needs { native } {
+    set_cell(plus(b, 4), minimum(percent, 800))
+}
+
+fn vlist_margin(b: u64) -> u64 needs { native } {
+    // Any fraction of an intersecting pixel includes that row.
+    plus(times(cell(plus(b, 4)), vlist_viewport(b)), 99) / 100
+}
+
+fn vlist_window_start(b: u64) -> u64 needs { native } {
+    if vlist_viewport(b) == 0 { 0 } else {
+        vlist_first(b, minus(vlist_offset(b), vlist_margin(b)))
+    }
+}
+
+fn vlist_window_end(b: u64) -> u64 needs { native } {
+    if vlist_viewport(b) == 0 { 0 } else {
+        vlist_limit(b, plus(plus(vlist_offset(b), vlist_viewport(b)), vlist_margin(b)))
+    }
+}
+
+fn vlist_hit(b: u64, y: u64) -> u64 needs { native } {
+    let pos = plus(vlist_offset(b), y);
+    let i = vlist_first(b, pos);
+    if y < vlist_viewport(b) && i < vlist_count(b) && vlist_top(b, i) <= pos {
+        i
+    } else { vlist_count(b) }
+}
+
+fn vlist_scroll(b: u64, offset: u64) -> unit needs { native } {
+    set_cell(plus(b, 5), minimum(offset, minus(vlist_extent(b), vlist_viewport(b))))
+}
+
+fn vlist_resize(b: u64, viewport: u64) -> unit needs { native } {
+    ensure(viewport < vlist_none(), "invalid virtual viewport");
+    set_cell(plus(b, 2), viewport);
+    vlist_scroll(b, vlist_offset(b))
+}
+
+// Save the visible rows in the old tree's storage. Only after filtering
+// will we know which of them can anchor the new view.
+fn vlist_begin(b: u64) -> unit needs { native } {
+    ensure(cell(plus(b, 8)) == 0, "unfinished virtual list");
+    let n = vlist_count(b);
+    let focus = vlist_focus(b);
+    let first = vlist_visible_start(b);
+    let visible = minus(vlist_visible_end(b), first);
+    set_cell(plus(b, 9), if focus < n { vlist_row_key(b, focus) } else { vlist_none() });
+    set_cell(plus(b, 10), visible);
+    set_cell(plus(b, 11), vlist_top(b, first));
+    let saved = plus(vlist_tree(b), 1);
+    for j in range(visible) { set_cell(plus(saved, j), vlist_row(b, plus(first, j))) };
+    set_cell(plus(b, 1), 0);
+    set_cell(plus(b, 8), 1);
+    let table = vlist_table(b);
+    for i in range(vlist_slots(cell(b))) { set_cell(plus(table, i), 0) }
+}
+
+fn vlist_init(b: u64, capacity: u64, viewport: u64, gap: u64) -> unit needs { native } {
+    ensure(plus(b, vlist_cells(capacity)) <= 4194304, "virtual list capacity");
+    ensure(viewport < vlist_none() && gap < vlist_none(), "invalid virtual geometry");
+    for i in range(16) { set_cell(plus(b, i), 0) };
+    set_cell(b, capacity);
+    set_cell(plus(b, 2), viewport);
+    set_cell(plus(b, 3), gap);
+    vlist_overscan(b, 200);
+    set_cell(plus(b, 7), vlist_none());
+    vlist_begin(b)
+}
+
+fn vlist_add(b: u64, key: u64, h: u64) -> unit needs { native } {
+    let i = vlist_count(b);
+    ensure(cell(plus(b, 8)) == 1 && i < cell(b), "virtual list capacity or state");
+    ensure(key < vlist_none() && h > 0 && h < vlist_none(), "invalid virtual row");
+    let slot = vlist_slot(b, key);
+    ensure(cell(slot) == 0, "duplicate virtual key");
+    let next = plus(i, 1);
+    set_cell(slot, next);
+    vlist_write_row(b, i, key, h);
+    set_cell(plus(b, 1), next)
+}
+
+// Return the first surviving visible row's new index and leave its old
+// top in header word 11. A complete replacement keeps the clamped offset.
+fn vlist_anchor(b: u64) -> u64 needs { native } {
+    let saved = plus(vlist_tree(b), 1);
+    let top = plus(b, 11);
+    let n = vlist_count(b);
+    fold j in range(cell(plus(b, 10))) with found = n {
+        if found < n { found } else {
+            let old = cell(plus(saved, j));
+            let i = vlist_index(b, old & 4294967295);
+            if i == n { set_cell(top, plus(cell(top), plus(old / 4294967296, vlist_gap(b)))) };
+            i
+        }
+    }
+}
+
+fn vlist_finish(b: u64) -> unit needs { native } {
+    ensure(cell(plus(b, 8)) == 1, "virtual list already built");
+    let n = vlist_count(b);
+    let tree = vlist_tree(b);
+    let anchor = vlist_anchor(b);
+    let gap = vlist_gap(b);
+    for i in range(n) { set_cell(plus(tree, plus(i, 1)), plus(vlist_height(b, i), gap)) };
+    // Linear construction. Each completed subtree contributes to one parent.
+    for j in range(n) {
+        let i = plus(j, 1);
+        let parent = plus(i, vlist_low_bit(i));
+        if parent <= n {
+            let at = plus(tree, parent);
+            set_cell(at, plus(cell(at), cell(plus(tree, i))))
+        }
+    };
+    let step = plus(b, 15);
+    set_cell(step, 1);
+    while cell(step) <= n / 2 { set_cell(step, times(cell(step), 2)) };
+    set_cell(plus(b, 8), 0);
+    let focus = vlist_index(b, cell(plus(b, 9)));
+    let fallback = minimum(vlist_focus(b), minus(n, 1));
+    set_cell(plus(b, 6), if focus < n { focus } else { fallback });
+    let offset = vlist_offset(b);
+    vlist_scroll(b, if anchor < n {
+        minus(plus(offset, vlist_top(b, anchor)), cell(plus(b, 11)))
+    } else { offset })
+}
+
+// Replace a measured height and compensate for changes above the reader.
+fn vlist_measure(b: u64, key: u64, h: u64) -> result needs { native } {
+    let i = vlist_index(b, key);
+    if i == vlist_count(b) { err(2) } else {
+        if h == 0 || h >= vlist_none() { err(3) } else {
+            let old = vlist_height(b, i);
+            let offset = vlist_offset(b);
+            let adjusted = if i < vlist_visible_start(b) { minus(plus(offset, h), old) } else { offset };
+            vlist_write_row(b, i, key, h);
+            let tree = vlist_tree(b);
+            let index = plus(b, 12);
+            set_cell(index, plus(i, 1));
+            while cell(index) <= vlist_count(b) {
+                let at = plus(tree, cell(index));
+                set_cell(at, plus(minus(cell(at), old), h));
+                set_cell(index, plus(cell(index), vlist_low_bit(cell(index))))
+            };
+            vlist_scroll(b, adjusted);
+            ok(i & 4194303)
+        }
+    }
+}
+
+// Reveal a row without moving focus. An oversized row already spanning
+// both edges stays put. Centering an oversized row aligns its start.
+fn vlist_reveal(b: u64, i: u64, center: bool) -> unit needs { native } {
+    let top = vlist_top(b, i);
+    let h = vlist_height(b, i);
+    let end = plus(top, h);
+    let offset = vlist_offset(b);
+    let viewport = vlist_viewport(b);
+    let bottom = plus(offset, viewport);
+    let next = if center { minus(top, minus(viewport, h) / 2) } else {
+        if top <= offset && end >= bottom { offset } else {
+            if top < offset { top } else {
+                if end > bottom { minus(end, viewport) } else { offset }
+            }
+        }
+    };
+    vlist_scroll(b, next)
+}
+
+fn vlist_scroll_to(b: u64, key: u64, center: bool) -> result needs { native } {
+    let i = vlist_index(b, key);
+    if i == vlist_count(b) { err(2) } else {
+        vlist_reveal(b, i, center);
+        ok(i & 4194303)
+    }
+}
+
+fn vlist_focus_key(b: u64, key: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        match vlist_scroll_to(b, key, false) {
+            ok(i) {
+                set_cell(plus(b, 6), i);
+                ok(i)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn vlist_clear_selection(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 7), vlist_none())
+}
+
+fn vlist_select(b: u64, key: u64) -> result needs { native } {
+    let i = vlist_index(b, key);
+    if i == vlist_count(b) { err(2) } else {
+        set_cell(plus(b, 7), key);
+        ok(i & 4194303)
+    }
+}
+
+// Preserve one row of context per page. Use actual heights and gaps,
+// moving at least one row even if the current row fills the viewport.
+fn vlist_page(b: u64, i: u64, down: bool) -> u64 needs { native } {
+    let top = vlist_top(b, i);
+    let viewport = vlist_viewport(b);
+    if down {
+        let end = vlist_first(b, plus(top, viewport));
+        if end <= plus(i, 1) { minimum(plus(i, 1), minus(vlist_count(b), 1)) } else { minus(end, 1) }
+    } else {
+        let start = vlist_limit(b, minus(plus(top, vlist_height(b, i)), viewport));
+        minimum(start, minus(i, 1))
+    }
+}
+
+fn vlist_target(b: u64, key: bytes) -> u64 needs { native } {
+    let n = vlist_count(b);
+    let i = vlist_focus(b);
+    if equal(key, "home") || equal(key, "end") {
+        if equal(key, "home") { 0 } else { minus(n, 1) }
+    } else {
+        if equal(key, "up") || equal(key, "down") {
+            if equal(key, "up") { minus(i, 1) } else { minimum(plus(i, 1), minus(n, 1)) }
+        } else {
+            if equal(key, "pageup") || equal(key, "pagedown") {
+                vlist_page(b, i, equal(key, "pagedown"))
+            } else { n }
+        }
+    }
+}
+
+fn vlist_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    let n = vlist_count(b);
+    if !allowed { err(1) } else {
+        if n == 0 { err(2) } else {
+            if equal(key, "enter") {
+                vlist_select(b, vlist_row_key(b, vlist_focus(b)))
+            } else {
+                let next = vlist_target(b, key);
+                if next == n { err(3) } else {
+                    set_cell(plus(b, 6), next);
+                    vlist_reveal(b, next, false);
+                    ok(next & 4194303)
+                }
+            }
+        }
+    }
+}

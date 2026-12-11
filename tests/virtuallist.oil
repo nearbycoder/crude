@@ -1,0 +1,311 @@
+fn accepted(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == expected, "wrong virtual row") }
+        err(code) { let ignored = fault("unexpected rejection", code); }
+    }
+}
+
+fn rejected(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let ignored = fault("unexpected success", i); }
+        err(code) { ensure(code == expected, "wrong rejection") }
+    }
+}
+
+fn ranges(b: u64, first: u64, end: u64, start: u64, limit: u64) -> unit needs { native } {
+    ensure(vlist_visible_start(b) == first && vlist_visible_end(b) == end, "visible range");
+    ensure(vlist_window_start(b) == start && vlist_window_end(b) == limit, "overscan range")
+}
+
+fn uniform(b: u64, n: u64, h: u64, viewport: u64, gap: u64) -> unit needs { native } {
+    vlist_init(b, n, viewport, gap);
+    for i in range(n) { vlist_add(b, i, h) };
+    vlist_finish(b)
+}
+
+// Rune's custom_overscan_controls_mounted_range_edge_and_budget, without
+// a per-frame mount budget, and gaps_surround_a_virtual_window_without_a_trailing_gap.
+fn reference_windows(b: u64) -> unit needs { native } {
+    uniform(b, 500, 20, 200, 0);
+    vlist_scroll(b, 4000);
+    ranges(b, 200, 210, 180, 230);
+    vlist_overscan(b, 50);
+    ranges(b, 200, 210, 195, 215);
+    vlist_overscan(b, 0);
+    ranges(b, 200, 210, 200, 210);
+    vlist_overscan(b, 18446744073709551615);
+    ranges(b, 200, 210, 120, 290);
+    vlist_scroll(b, 4001);
+    ranges(b, 200, 211, 120, 291);
+    uniform(b, 100, 20, 40, 7);
+    ensure(vlist_extent(b) == 2693 && vlist_top(b, 50) == 1350, "trailing gap");
+    vlist_scroll(b, 21);
+    ensure(vlist_visible_start(b) == 1 && vlist_hit(b, 5) == 100, "gap before first");
+    ensure(vlist_hit(b, 6) == 1 && vlist_hit(b, 26) == 100 && vlist_hit(b, 40) == 100, "hit edges");
+    vlist_scroll(b, 1350);
+    accepted(vlist_measure(b, 0, 35), 0);
+    ensure(vlist_top(b, 50) == 1365 && vlist_offset(b) == 1365, "height drift");
+    accepted(vlist_measure(b, 0, 1), 0);
+    ensure(vlist_offset(b) == 1331 && vlist_extent(b) == 2674, "shrink above viewport");
+    vlist_scroll(b, 1);
+    vlist_resize(b, 7);
+    ranges(b, 1, 1, 0, 2);
+    vlist_overscan(b, 0);
+    ranges(b, 1, 1, 1, 1)
+}
+
+fn navigation(b: u64) -> unit needs { native } {
+    uniform(b, 30, 28, 192, 0);
+    accepted(vlist_key(b, "up", true), 0);
+    accepted(vlist_key(b, "pagedown", true), 5);
+    accepted(vlist_key(b, "enter", true), 5);
+    accepted(vlist_key(b, "enter", true), 5);
+    accepted(vlist_key(b, "pagedown", true), 10);
+    ensure(vlist_offset(b) == 116 && vlist_selected(b) == 5, "page context");
+    rejected(vlist_key(b, "end", false), 1);
+    rejected(vlist_key(b, "enter", false), 1);
+    rejected(vlist_focus_key(b, 0, false), 1);
+    rejected(vlist_focus_key(b, 99, true), 2);
+    rejected(vlist_key(b, "bogus", true), 3);
+    rejected(vlist_select(b, 31), 2);
+    rejected(vlist_scroll_to(b, 30, false), 2);
+    rejected(vlist_measure(b, 30, 1), 2);
+    rejected(vlist_measure(b, 0, 0), 3);
+    rejected(vlist_measure(b, 0, 4294967296), 3);
+    ensure(vlist_offset(b) == 116 && vlist_focus(b) == 10 && vlist_selected(b) == 5, "rejection mutated list");
+    vlist_resize(b, 300);
+    accepted(vlist_key(b, "pageup", true), 1);
+    accepted(vlist_key(b, "end", true), 29);
+    accepted(vlist_key(b, "down", true), 29);
+    accepted(vlist_key(b, "pagedown", true), 29);
+    ensure(vlist_offset(b) == 540, "last offset");
+    accepted(vlist_key(b, "home", true), 0);
+    accepted(vlist_key(b, "pageup", true), 0);
+    accepted(vlist_scroll_to(b, 15, false), 15);
+    ensure(vlist_offset(b) == 148, "minimal reveal");
+    accepted(vlist_scroll_to(b, 15, true), 15);
+    ensure(vlist_offset(b) == 284 && vlist_focus(b) == 0 && vlist_selected(b) == 5, "center moved focus");
+    accepted(vlist_scroll_to(b, 29, true), 29);
+    ensure(vlist_offset(b) == 540, "center beyond end");
+    accepted(vlist_scroll_to(b, 0, true), 0);
+    ensure(vlist_offset(b) == 0, "center before start");
+    vlist_clear_selection(b);
+    ensure(vlist_selected(b) == vlist_none(), "clear selection");
+    vlist_resize(b, 0);
+    ranges(b, 0, 0, 0, 0);
+    accepted(vlist_key(b, "pagedown", true), 1);
+    ensure(vlist_hit(b, 0) == 30, "zero height hit");
+    vlist_scroll(b, 18446744073709551615);
+    ensure(vlist_offset(b) == 840, "zero height scroll");
+    vlist_resize(b, 1000);
+    ensure(vlist_offset(b) == 0, "resize clamp");
+    ranges(b, 0, 30, 0, 30)
+}
+
+fn tall_rows(b: u64) -> unit needs { native } {
+    vlist_init(b, 4, 40, 2);
+    vlist_add(b, 41, 10);
+    vlist_add(b, 93, 100);
+    vlist_add(b, 17, 12);
+    vlist_add(b, 58, 26);
+    vlist_finish(b);
+    accepted(vlist_key(b, "pagedown", true), 1);
+    ensure(vlist_offset(b) == 72, "oversized reveal from above");
+    vlist_scroll(b, 30);
+    accepted(vlist_scroll_to(b, 93, false), 1);
+    ensure(vlist_offset(b) == 30, "oversized reveal within");
+    accepted(vlist_scroll_to(b, 93, true), 1);
+    ensure(vlist_offset(b) == 12, "oversized center");
+    accepted(vlist_key(b, "pagedown", true), 2);
+    accepted(vlist_key(b, "pagedown", true), 3);
+    ensure(vlist_offset(b) == 114, "last two rows fit");
+    accepted(vlist_key(b, "pageup", true), 2);
+    accepted(vlist_key(b, "pageup", true), 1);
+    ensure(vlist_offset(b) == 12, "oversized reveal from below")
+}
+
+fn rebuild(b: u64) -> unit needs { native } {
+    vlist_init(b, 6, 20, 3);
+    vlist_add(b, 35, 40);
+    vlist_add(b, 0, 20);
+    vlist_add(b, 4294967295, 60);
+    vlist_add(b, 7, 30);
+    vlist_finish(b);
+    accepted(vlist_key(b, "down", true), 1);
+    accepted(vlist_key(b, "enter", true), 1);
+    accepted(vlist_key(b, "down", true), 2);
+    vlist_scroll(b, 48);
+    vlist_begin(b);
+    vlist_add(b, 4294967295, 60);
+    vlist_add(b, 7, 30);
+    vlist_add(b, 0, 20);
+    vlist_add(b, 35, 40);
+    vlist_finish(b);
+    ensure(vlist_selected(b) == 0 && vlist_index(b, 0) == 2 && vlist_focus(b) == 0, "reordered keys");
+    ensure(vlist_offset(b) == 101, "partial row anchor");
+    vlist_begin(b);
+    vlist_add(b, 7, 30);
+    vlist_add(b, 4294967295, 60);
+    vlist_finish(b);
+    ensure(vlist_index(b, vlist_selected(b)) == 2 && vlist_selected(b) == 0, "hidden selection");
+    ensure(vlist_focus(b) == 1 && vlist_offset(b) == 73 && vlist_index(b, 35) == 2, "stale index");
+    vlist_begin(b);
+    vlist_finish(b);
+    ranges(b, 0, 0, 0, 0);
+    rejected(vlist_key(b, "enter", true), 2);
+    rejected(vlist_scroll_to(b, 0, true), 2);
+    ensure(vlist_extent(b) == 0 && vlist_offset(b) == 0, "empty list geometry");
+    vlist_begin(b);
+    vlist_add(b, 7, 30);
+    vlist_add(b, 0, 20);
+    vlist_finish(b);
+    ensure(vlist_index(b, vlist_selected(b)) == 1 && vlist_focus(b) == 0, "restored selection");
+    vlist_scroll(b, 31);
+    vlist_begin(b);
+    vlist_add(b, 7, 40);
+    vlist_add(b, 0, 20);
+    vlist_finish(b);
+    ensure(vlist_offset(b) == 41 && vlist_hit(b, 2) == 1, "gap anchor")
+}
+
+fn surviving_anchor(b: u64) -> unit needs { native } {
+    uniform(b, 10, 20, 60, 0);
+    vlist_scroll(b, 43);
+    // Keys 2..5 intersect. Drop 2 and 3 and insert a tall row above 4.
+    vlist_begin(b);
+    vlist_add(b, 21, 110);
+    for i in range(6) { vlist_add(b, plus(i, 4), 20) };
+    vlist_finish(b);
+    ensure(vlist_offset(b) == 73 && vlist_hit(b, 37) == 1, "first surviving anchor");
+    vlist_resize(b, 500);
+    vlist_begin(b);
+    for i in range(10) { vlist_add(b, i, 1) };
+    vlist_finish(b);
+    vlist_resize(b, 1);
+    vlist_overscan(b, 50);
+    vlist_scroll(b, 4);
+    ranges(b, 4, 5, 3, 6);
+    // The old tree can hold a snapshot of every row, even at capacity.
+    vlist_resize(b, 500);
+    vlist_begin(b);
+    vlist_add(b, 9, 1);
+    vlist_finish(b);
+    ranges(b, 0, 1, 0, 1)
+}
+
+fn collisions(b: u64) -> unit needs { native } {
+    // All four keys initially probe the final slot of the 13-slot table.
+    vlist_init(b, 8, 10, 0);
+    vlist_add(b, 8, 1);
+    vlist_add(b, 21, 1);
+    vlist_add(b, 42, 1);
+    vlist_finish(b);
+    accepted(vlist_focus_key(b, 42, true), 2);
+    accepted(vlist_select(b, 21), 1);
+    ensure(vlist_index(b, 8) == 0 && vlist_index(b, 55) == 3, "hash collision");
+    vlist_begin(b);
+    vlist_add(b, 21, 1);
+    vlist_add(b, 42, 1);
+    vlist_finish(b);
+    ensure(vlist_focus(b) == 1 && vlist_selected(b) == 21 && vlist_index(b, 8) == 2, "rebuilt hash")
+}
+
+// Compare the indexed queries against a linear walk at different scroll
+// offsets, viewport sizes, gaps and measured heights.
+fn linear_check(b: u64, start: u64, end: u64, lo: u64, hi: u64) -> unit needs { native } {
+    let gap = vlist_gap(b);
+    let extent = fold i in range(vlist_count(b)) with top = 0 {
+        let bottom = plus(top, vlist_height(b, i));
+        ensure(vlist_top(b, i) == top, "incorrect prefix");
+        ensure((i < start) == (bottom <= lo) && (i < end) == (top < hi), "incorrect intersection");
+        plus(bottom, gap)
+    };
+    ensure(vlist_extent(b) == minus(extent, gap), "incorrect extent")
+}
+
+fn varying(b: u64) -> unit needs { native } {
+    for gap in range(9) {
+        uniform(b, 31, 1, 1, gap);
+        for k in range(120) {
+            let key = times(k, 13) % 31;
+            accepted(vlist_measure(b, key, plus(1, times(k, 17) % 23)), key);
+            let viewport = plus(1, times(k, 7) % 59);
+            vlist_resize(b, viewport);
+            vlist_scroll(b, times(k, 37) % 560);
+            vlist_overscan(b, 50);
+            let top = vlist_offset(b);
+            let bottom = plus(top, viewport);
+            let margin = plus(viewport, 1) / 2;
+            linear_check(b, vlist_visible_start(b), vlist_visible_end(b), top, bottom);
+            linear_check(b, vlist_window_start(b), vlist_window_end(b), minus(top, margin), plus(bottom, margin))
+        }
+    }
+}
+
+fn boundaries() -> unit needs { native } {
+    let b = minus(4194304, vlist_cells(3));
+    let a = minus(b, vlist_cells(0));
+    set_cell(minus(a, 1), 588);
+    uniform(a, 0, 1, 40, 4);
+    rejected(vlist_key(a, "home", true), 2);
+    uniform(b, 3, 4294967295, 1, 4294967295);
+    ensure(vlist_extent(b) == 21474836475 && vlist_top(b, 3) == 21474836475, "wide extent");
+    accepted(vlist_scroll_to(b, 2, false), 2);
+    ranges(b, 2, 3, 2, 3);
+    ensure(vlist_hit(b, 0) == 2 && vlist_offset(b) == 21474836474, "wide scroll");
+    ensure(vlist_count(a) == 0 && cell(minus(a, 1)) == 588, "workspace overlap")
+}
+
+// Exact integer version of Rune's one_pt_rows_past_2_pow_24 case.
+fn precision(b: u64) -> unit needs { native } {
+    vlist_init(b, 524352, 10, 0);
+    for i in range(524288) { vlist_add(b, i, 32) };
+    for i in range(64) { vlist_add(b, plus(524288, i), 1) };
+    vlist_finish(b);
+    vlist_overscan(b, 0);
+    ensure(vlist_extent(b) == 16777280, "large extent");
+    for k in range(55) {
+        let i = plus(524288, k);
+        vlist_scroll(b, plus(16777216, k));
+        ranges(b, i, plus(i, 10), i, plus(i, 10));
+        ensure(vlist_top(b, i) == vlist_offset(b) && vlist_hit(b, 0) == i, "lost pixel")
+    };
+    // Thousands of disjoint jumps on the same index, without a rebuild.
+    for step in range(4096) {
+        let key = times(step, 7919) % 524288;
+        accepted(vlist_scroll_to(b, key, true), key);
+        ensure(vlist_offset(b) == times(key, 32) && vlist_hit(b, 9) == key, "large jump")
+    }
+}
+
+fn main() -> unit needs { native, args } {
+    let b = 1000;
+    if argc() == 0 {
+        reference_windows(b);
+        navigation(b);
+        tall_rows(b);
+        rebuild(b);
+        surviving_anchor(b);
+        collisions(b);
+        varying(b);
+        boundaries();
+        precision(b)
+    } else {
+        if equal(arg(0), "capacity") { vlist_init(4194304, 0, 1, 0) };
+        if equal(arg(0), "overflow") { vlist_init(0, 18446744073709551615, 1, 0) };
+        if equal(arg(0), "gap") { vlist_init(b, 1, 1, 4294967296) };
+        if equal(arg(0), "viewport") { vlist_init(b, 1, 4294967296, 0) };
+        vlist_init(b, 2, 1, 0);
+        vlist_add(b, 0, 1);
+        if equal(arg(0), "unfinished") { vlist_begin(b) };
+        if equal(arg(0), "duplicate") { vlist_add(b, 0, 1) };
+        if equal(arg(0), "key") { vlist_add(b, vlist_none(), 1) };
+        if equal(arg(0), "zero") { vlist_add(b, 1, 0) };
+        if equal(arg(0), "height") { vlist_add(b, 1, 4294967296) };
+        vlist_add(b, 1, 1);
+        if equal(arg(0), "full") { vlist_add(b, 2, 1) };
+        vlist_finish(b);
+        if equal(arg(0), "finished") { vlist_finish(b) };
+        if equal(arg(0), "index") { let bad = vlist_row_key(b, 2); }
+    }
+}
