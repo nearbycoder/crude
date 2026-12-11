@@ -1,0 +1,151 @@
+fn table_ok(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(id) { ensure(id == expected, "wrong cursor ID") }
+        err(code) { let ignored = fault("unexpected table error", code); }
+    }
+}
+
+fn table_error(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(id) { let ignored = fault("unexpected table success", id); }
+        err(code) { ensure(code == expected, "wrong table error") }
+    }
+}
+
+fn table_test_item(id: u64, name: bytes, value: u64) -> unit needs { native } {
+    table_row(43000, id);
+    table_text(43000, name);
+    table_number(43000, value)
+}
+
+fn table_test_order(a: u64, b: u64, c: u64, d: u64, e: u64) -> unit needs { native } {
+    ensure(table_row_id(43000, 0) == a && table_row_id(43000, 1) == b, "wrong first two rows");
+    ensure(table_row_id(43000, 2) == c && table_row_id(43000, 3) == d, "wrong middle rows");
+    ensure(table_row_id(43000, 4) == e, "wrong last row")
+}
+
+fn table_test_sorting() -> unit needs { native } {
+    let b = 43000;
+    let slots = table_size(2, 5);
+    set_cell(plus(b, slots), 771);
+    table_init(b, slots, 10, 10, 2, 5, 2);
+    table_column(b, "NAME", 150, false, true);
+    table_column(b, "QTY", 100, true, true);
+    table_test_item(101, "ZULU", 9);
+    table_test_item(77, "AB", 100);
+    table_test_item(4, "a", 9);
+    table_test_item(55, "A", 9);
+    table_test_item(29, "a-2", 2);
+    table_ok(table_select(b, 77, true), 77);
+    table_ok(table_key(b, "up", true), 101);
+    table_ok(table_key(b, "sort", true), 101);
+    table_test_order(4, 55, 29, 77, 101);
+    ensure(table_top(b) == 3 && table_cursor(b) == 4, "sort did not reveal cursor");
+    ensure(table_selected_id(b) == 77 && table_direction(b, 0) == 1, "selection moved on sort");
+    table_ok(table_key(b, "tab", true), 101);
+    table_ok(table_key(b, "press", true), 101);
+    table_test_order(101, 77, 29, 4, 55);
+    ensure(table_top(b) == 0 && table_direction(b, 0) == 2, "descending sort");
+    table_ok(table_key(b, "press", true), 101);
+    table_test_order(101, 77, 4, 55, 29);
+    ensure(table_direction(b, 0) == 0, "clear sort");
+    table_ok(table_tap(b, 160, 41, true), 101);
+    table_test_order(29, 101, 4, 55, 77);
+    ensure(table_active_column(b) == 1 && table_on_header(b), "header focus");
+    table_ok(table_tap(b, 259, 10, true), 101);
+    table_test_order(77, 101, 4, 55, 29);
+    table_ok(table_tap(b, 10, 10, true), 101);
+    table_test_order(4, 55, 29, 77, 101);
+    ensure(table_direction(b, 1) == 0 && table_direction(b, 0) == 1, "new sort column");
+    ensure(table_selected_id(b) == 77, "lost selection");
+    table_ok(table_tap(b, 159, 42, true), 77);
+    table_ok(table_tap(b, 259, 113, true), 101);
+    ensure(table_selected_id(b) == 101 && !table_on_header(b), "tap selection");
+    table_ok(table_key(b, "pageup", true), 29);
+    table_ok(table_key(b, "pageup", true), 4);
+    table_ok(table_key(b, "up", true), 4);
+    table_ok(table_key(b, "pagedown", true), 29);
+    table_ok(table_key(b, "pagedown", true), 101);
+    table_ok(table_key(b, "down", true), 101);
+    table_ok(table_key(b, "escape", true), 101);
+    ensure(table_selected_id(b) == 0 && cell(plus(b, slots)) == 771, "selection or storage overrun")
+}
+
+fn table_test_limits() -> unit needs { native } {
+    let b = 48000;
+    let size = table_size(2, 1);
+    ensure(table_fits(minus(49000, size), size, 2, 1), "exact storage rejected");
+    ensure(!table_fits(b, minus(size, 1), 2, 1) && !table_fits(40999, size, 2, 1), "bad storage");
+    ensure(!table_fits(48999, size, 2, 1) && !table_fits(b, size, 0, 1), "workspace overlap");
+    ensure(!table_fits(b, 1000, 2, 4294967295) && !table_fits(b, 1000, 33, 1), "invalid dimensions");
+    ensure(!table_valid_text("A\"B") && !table_valid_text("A\\B"), "unsafe JSON");
+    ensure(!table_valid_text("123456789012345678901"), "text overflow");
+    table_init(b, size, 4, 5, 2, 1, 4);
+    table_column(b, "NAME", 264, false, false);
+    table_column(b, "N", 144, true, true);
+    table_row(b, 4294967295);
+    table_text(b, "12345678901234567890");
+    table_number(b, 4294967295);
+    table_ok(table_select(b, 4294967295, true), 4294967295);
+    table_error(table_tap(b, 4, 5, true), 2);
+    ensure(!table_on_header(b) && table_visible(b) == 1, "unsortable header focused");
+    table_paint(b);
+    table_init(b, size, 4, 5, 1, 0, 4);
+    table_column(b, "EMPTY", 90, false, true);
+    ensure(table_selected_id(b) == 0 && table_on_header(b) && table_visible(b) == 0, "stale table state");
+    table_ok(table_key(b, "enter", true), 0);
+    table_error(table_tap(b, 4, 37, true), 2);
+    table_error(table_select(b, 0, true), 2);
+    table_paint(b)
+}
+
+fn table_test_scene() -> unit needs { native } {
+    let b = 41000;
+    ensure(table_cursor_id(b) == 107 && table_selected_id(b) == 107, "shared state");
+    table_error(table_scene_key("down", false), 1);
+    table_error(table_scene_key("invalid", false), 1);
+    table_error(table_scene_key("invalid", true), 3);
+    table_error(table_scene_tap(310, 80, false), 1);
+    table_error(table_scene_tap(260, 150, false), 1);
+    table_error(table_scene_tap(23, 100, true), 2);
+    table_error(table_scene_tap(25, 67, true), 2);
+    table_error(table_scene_tap(472, 68, true), 2);
+    table_error(table_scene_tap(24, 316, true), 2);
+    table_error(table_sort(b, 0, false), 1);
+    table_error(table_select(b, 202, false), 1);
+    table_error(table_sort(b, 4, true), 3);
+    table_error(table_select(b, 999, true), 2);
+    ensure(table_cursor_id(b) == 107 && table_selected_id(b) == 107, "rejection moved cursor");
+    ensure(table_direction(b, 3) == 1 && !table_on_header(b) && table_active_column(b) == 0, "rejection moved focus");
+    table_scene_paint();
+    ensure(cell(pixel_index(24, 100)) == amber() && cell(pixel_index(40, 102)) == amber(), "selection and focus");
+    ensure(cell(pixel_index(455, 79)) == amber(), "ascending arrow");
+    table_ok(table_scene_key("right", true), 107);
+    table_ok(table_scene_key("down", true), 133);
+    table_scene_paint();
+    ensure(cell(pixel_index(24, 100)) == amber() && cell(pixel_index(40, 102)) != amber(), "commit on move");
+    ensure(cell(pixel_index(220, 138)) == amber(), "new focus");
+    table_ok(table_scene_key("enter", true), 133);
+    table_ok(table_scene_key("press", true), 133);
+    table_ok(table_scene_key("end", true), 133);
+    table_ok(table_scene_key("right", true), 133);
+    ensure(table_active_column(b) == 3 && table_selected_id(b) == 133, "end clamp");
+    table_ok(table_scene_key("home", true), 133);
+    table_ok(table_scene_key("left", true), 133);
+    ensure(table_active_column(b) == 0, "home clamp");
+    table_scene_setup();
+    table_ok(table_scene_tap(310, 80, true), 107);
+    table_ok(table_scene_key("tab", true), 107);
+    table_ok(table_scene_key("pagedown", true), 162);
+    table_ok(table_scene_key("press", true), 162);
+    table_scene_paint();
+    ensure(table_top(b) == 4 && table_selected_id(b) == 162 && !table_scene_tick(500), "replay state");
+    ensure(cell(pixel_index(24, 280)) == amber() && cell(pixel_index(24, 100)) != amber(), "replay strip")
+}
+
+fn main() -> unit needs { native } {
+    table_scene_setup();
+    table_test_sorting();
+    table_test_limits();
+    table_test_scene()
+}

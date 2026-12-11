@@ -1,0 +1,170 @@
+fn shortcuts_ok(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(id) { ensure(id == expected, "wrong shortcut action") }
+        err(code) { let ignored = fault("unexpected shortcut failure", code); }
+    }
+}
+
+fn shortcuts_err(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(id) { let ignored = fault("unexpected shortcut action", id); }
+        err(code) { ensure(code == expected, "wrong shortcut error") }
+    }
+}
+
+fn shortcuts_same(a: bytes, b: bytes) -> unit needs { native } {
+    let chord = shortcuts_parse(a);
+    ensure(chord != 0 && chord == shortcuts_parse(b), a)
+}
+
+fn shortcuts_invalid(name: bytes) -> unit needs { native } {
+    ensure(shortcuts_parse(name) == 0, "accepted invalid shortcut")
+}
+
+fn shortcuts_test_parse() -> unit needs { native } {
+    let remaining = bytes_remaining();
+    shortcuts_same("  Cmd + SHIFT + Spacebar  ", "shift+super+space");
+    shortcuts_same("Option+Control+Return", "ctrl+alt+enter");
+    shortcuts_same("SUPER+Shift+CTRL+ALT+F24", "Ctrl+alt+shift+Meta+f24");
+    shortcuts_same("mod+Ctrl+KeyK", "control+k");
+    shortcuts_same("primary+digit7", "ctrl+7");
+    shortcuts_same("opt+esc", "alt+escape");
+    shortcuts_same("CMD+/", "super+slash");
+    shortcuts_same("Logo+Plus", "win+=");
+    shortcuts_same("command+NumpadEnter", "super+return");
+    shortcuts_same("pgdn", "pagedown");
+    shortcuts_same("Shift + ArrowLeft", "shift+left");
+    shortcuts_same("PrtSc", "printscreen");
+    shortcuts_same("print", "PrintScreen");
+    shortcuts_same("bracketright", "]");
+    shortcuts_same("control+semicolon", "ctrl+;");
+    shortcuts_same("f", "KeyF");
+    ensure(shortcuts_parse("a") != shortcuts_parse("shift+a"), "shift was lost");
+    ensure(shortcuts_parse("mod+k") != shortcuts_parse("cmd+k"), "linux primary");
+    ensure(shortcuts_parse("f1") != shortcuts_parse("f10"), "function key collision");
+    ensure(shortcuts_require_modifier(shortcuts_parse("f24")), "standalone F24");
+    ensure(shortcuts_require_modifier(shortcuts_parse("shift+print")), "standalone Print Screen");
+    ensure(!shortcuts_require_modifier(shortcuts_parse("shift+space")), "shift alone");
+    shortcuts_invalid("");
+    shortcuts_invalid("  ");
+    shortcuts_invalid("ctrl");
+    shortcuts_invalid("a+ctrl");
+    shortcuts_invalid("+a");
+    shortcuts_invalid("cmd+");
+    shortcuts_invalid("cmd++s");
+    shortcuts_invalid("cmd+  +s");
+    shortcuts_invalid("cmd+super+a");
+    shortcuts_invalid("shift+SHIFT+A");
+    shortcuts_invalid("mod+primary+p");
+    shortcuts_invalid("a+b");
+    shortcuts_invalid("ctrl+unknown");
+    shortcuts_invalid("Ctrl+Key7");
+    shortcuts_invalid("F0");
+    shortcuts_invalid("F25");
+    shortcuts_invalid("F01");
+    shortcuts_invalid("f1x");
+    shortcuts_invalid("ctrl+shift+f 1");
+    shortcuts_invalid("ctrl+                                                                k");
+    ensure(bytes_remaining() == remaining, "parsing consumed byte snapshots")
+}
+
+fn shortcuts_test_registry() -> unit needs { native } {
+    let base = 42000;
+    set_cell(41999, 9);
+    set_cell(42018, 11);
+    ensure(!shortcuts_init(base, 0) && !shortcuts_init(base, 1025), "invalid capacity");
+    ensure(!shortcuts_init(4194300, 1) && !shortcuts_init(18446744073709551615, 1), "outside workspace");
+    shortcuts_err(shortcuts_match(4194304, 1, "x", true), 3);
+    ensure(shortcuts_init(base, 4), "registry init");
+    shortcuts_err(shortcuts_register(base, 0, 1, "k"), 3);
+    shortcuts_err(shortcuts_register(base, 4294967296, 1, "k"), 3);
+    shortcuts_err(shortcuts_register(base, 1, 1, "ctrl+ctrl+a"), 3);
+    shortcuts_err(shortcuts_register(base, 1, 0, "shift+k"), 3);
+    shortcuts_err(shortcuts_register(base, 1, 0, "space"), 3);
+    shortcuts_ok(shortcuts_register(base, 10, 0, "ctrl+k"), 10);
+    shortcuts_err(shortcuts_register(base, 10, 0, "alt+s"), 4);
+    shortcuts_err(shortcuts_register(base, 11, 0, "mod+KeyK"), 4);
+    shortcuts_ok(shortcuts_register(base, 11, 1, "Control + K"), 11);
+    shortcuts_ok(shortcuts_register(base, 12, 1, "space"), 12);
+    shortcuts_ok(shortcuts_register(base, 4294967295, 0, "F1"), 4294967295);
+    shortcuts_err(shortcuts_register(base, 13, 2, "k"), 5);
+    ensure(shortcuts_owner(base, 0, "mod+k") == 10 && shortcuts_owner(base, 1, "ctrl+k") == 11, "owners");
+    ensure(shortcuts_owner(base, 2, "ctrl+k") == 0, "ownership must be exact");
+    shortcuts_ok(shortcuts_match(base, 2, "ctrl+k", true), 10);
+    shortcuts_ok(shortcuts_match(base, 1, "ctrl+k", true), 11);
+    shortcuts_err(shortcuts_match(base, 1, "ctrl+shift+k", true), 2);
+    shortcuts_err(shortcuts_match(base, 2, "space", true), 2);
+    shortcuts_err(shortcuts_match(base, 0, "not a chord", true), 3);
+    shortcuts_err(shortcuts_match(base, 1, "ctrl+k", false), 1);
+    shortcuts_err(shortcuts_match(base, 0, "", false), 1);
+    shortcuts_ok(shortcuts_enable(base, 11, false), 11);
+    shortcuts_err(shortcuts_match(base, 1, "ctrl+k", true), 1);
+    shortcuts_ok(shortcuts_match(base, 2, "ctrl+k", true), 10);
+    shortcuts_err(shortcuts_register(base, 30, 1, "ctrl+k"), 4);
+    shortcuts_err(shortcuts_rebind(base, 12, "mod+k"), 4);
+    shortcuts_ok(shortcuts_match(base, 1, "space", true), 12);
+    shortcuts_err(shortcuts_rebind(base, 10, "space"), 3);
+    shortcuts_ok(shortcuts_rebind(base, 11, "ctrl+alt+left"), 11);
+    shortcuts_ok(shortcuts_match(base, 1, "ctrl+k", true), 10);
+    shortcuts_err(shortcuts_match(base, 1, "alt+ctrl+arrowleft", true), 1);
+    shortcuts_ok(shortcuts_enable(base, 11, true), 11);
+    shortcuts_ok(shortcuts_match(base, 1, "alt+ctrl+arrowleft", true), 11);
+    shortcuts_ok(shortcuts_unregister(base, 10), 10);
+    shortcuts_err(shortcuts_unregister(base, 10), 2);
+    shortcuts_err(shortcuts_enable(base, 10, false), 2);
+    shortcuts_err(shortcuts_rebind(base, 10, "ctrl+m"), 2);
+    shortcuts_err(shortcuts_match(base, 1, "ctrl+k", true), 2);
+    shortcuts_ok(shortcuts_match(base, 1, "F1", true), 4294967295);
+    shortcuts_ok(shortcuts_register(base, 10, 0, "print"), 10);
+    ensure(cell(41999) == 9 && cell(42018) == 11, "registry overflow");
+    ensure(shortcuts_init(base, 1), "registry reset");
+    ensure(shortcuts_owner(base, 0, "f1") == 0, "stale owner");
+    set_cell(42001, 2);
+    shortcuts_err(shortcuts_match(base, 1, "space", true), 3)
+}
+
+fn shortcuts_test_scene() -> unit needs { native } {
+    shortcuts_scene_setup();
+    shortcuts_scene_paint();
+    ensure(width() == 496 && height() == 368 && !shortcuts_scene_tick(400), "scene geometry or time");
+    ensure(cell(pixel_index(24, 89)) == amber(), "voice selection");
+    ensure(cell(pixel_index(174, 79)) == amber(), "voice waveform");
+    shortcuts_err(shortcuts_scene_key("ctrl+m", false), 1);
+    shortcuts_err(shortcuts_scene_key("ctrl+invalid", false), 1);
+    shortcuts_err(shortcuts_scene_tap(50, 139, false), 1);
+    shortcuts_err(shortcuts_scene_tap(0, 0, false), 1);
+    shortcuts_err(shortcuts_scene_tap(472, 207, true), 2);
+    shortcuts_err(shortcuts_scene_tap(24, 247, true), 2);
+    shortcuts_err(shortcuts_scene_key("ctrl+m+q", true), 3);
+    shortcuts_err(shortcuts_scene_key("mod+alt+m", true), 3);
+    ensure(cell(41040) == 1 && cell(41041) == 0, "denied input changed track");
+    shortcuts_ok(shortcuts_scene_tap(180, 146, true), 8);
+    shortcuts_ok(shortcuts_scene_key("shift+ctrl+b", true), 4);
+    shortcuts_ok(shortcuts_scene_key("ctrl+1", true), 7);
+    shortcuts_ok(shortcuts_scene_key("ctrl+m", true), 1);
+    shortcuts_scene_paint();
+    ensure(cell(pixel_index(174, 79)) != amber() && cell(pixel_index(174, 89)) == dim(), "muted signal");
+    ensure(cell(pixel_index(139, 142)) == rgb(119, 188, 191), "boosted drums");
+    ensure(cell(41041) == 1 && cell(41042) == 0 && cell(41043) == 0 && cell(41044) == 1, "track isolation");
+    shortcuts_ok(shortcuts_scene_tap(471, 338, true), 5);
+    shortcuts_err(shortcuts_scene_key("press", true), 1);
+    shortcuts_ok(shortcuts_scene_key("tab", true), 6);
+    shortcuts_err(shortcuts_scene_tap(24, 253, true), 1);
+    ensure(cell(41041) == 1 && cell(41044) == 1, "locked mix edited");
+    shortcuts_ok(shortcuts_scene_key("down", true), 5);
+    shortcuts_ok(shortcuts_scene_key("up", true), 4);
+    shortcuts_ok(shortcuts_scene_tap(24, 207, true), 2);
+    shortcuts_ok(shortcuts_scene_key("back", true), 6);
+    shortcuts_ok(shortcuts_scene_key("press", true), 1);
+    ensure(cell(41041) == 0 && cell(41042) == 1 && cell(41044) == 0, "keyboard and taps diverged");
+    shortcuts_scene_setup();
+    shortcuts_ok(shortcuts_scene_key("right", true), 8);
+    shortcuts_ok(shortcuts_scene_key("left", true), 7);
+    ensure(cell(41042) == 0 && cell(41045) == 0, "stale scene state")
+}
+
+fn main() -> unit needs { native } {
+    shortcuts_test_parse();
+    shortcuts_test_registry();
+    shortcuts_test_scene()
+}

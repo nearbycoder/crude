@@ -1,0 +1,198 @@
+// One line per caller-owned block. Header: capacity, count, axis, gap,
+// justification, alignment, ready. Children: basis, min, max, grow, shrink,
+// cross, resolved main size, x, y, width, height.
+fn flex_cells(capacity: u64) -> u64 {
+    if capacity > 0 && capacity <= 256 { plus(7, times(11, capacity)) } else { 0 }
+}
+
+fn flex_valid(base: u64, capacity: u64) -> bool {
+    let size = flex_cells(capacity);
+    base >= 41000 && size > 0 && plus(base, size) <= 49000
+}
+
+fn flex_count(base: u64) -> u64 needs { native } {
+    ensure(base >= 41000 && base < 49000, "invalid flex block");
+    let cap = cell(base);
+    ensure(flex_valid(base, cap), "uninitialized flex block");
+    let n = cell(plus(base, 1));
+    ensure(n <= cap, "invalid flex count");
+    n
+}
+
+fn flex_start() -> u64 { 0 }
+fn flex_center() -> u64 { 1 }
+fn flex_end() -> u64 { 2 }
+fn flex_between() -> u64 { 3 }
+fn flex_stretch() -> u64 { 4 }
+
+fn flex_begin(base: u64, capacity: u64, vertical: bool, gap: u64, justify: u64, align: u64) -> unit needs { native } {
+    ensure(flex_valid(base, capacity), "invalid flex capacity");
+    ensure(gap <= 65535 && justify <= flex_between() && (align <= flex_end() || align == flex_stretch()), "invalid flex style");
+    set_cell(base, capacity);
+    set_cell(plus(base, 1), 0);
+    set_cell(plus(base, 2), if vertical { 1 } else { 0 });
+    set_cell(plus(base, 3), gap);
+    set_cell(plus(base, 4), justify);
+    set_cell(plus(base, 5), align);
+    set_cell(plus(base, 6), 0)
+}
+
+fn flex_row(base: u64, capacity: u64, gap: u64, justify: u64, align: u64) -> unit needs { native } {
+    flex_begin(base, capacity, false, gap, justify, align)
+}
+
+fn flex_column(base: u64, capacity: u64, gap: u64, justify: u64, align: u64) -> unit needs { native } {
+    flex_begin(base, capacity, true, gap, justify, align)
+}
+
+fn flex_slot(base: u64, i: u64) -> u64 {
+    plus(plus(base, 7), times(11, i))
+}
+
+fn flex_item(base: u64, basis: u64, lo: u64, hi: u64, grow: u64, shrink: u64, cross: u64) -> unit needs { native } {
+    let n = flex_count(base);
+    ensure(n < cell(base), "flex block full");
+    ensure(lo <= hi && hi <= 65535 && basis <= 65535 && cross <= 65535, "invalid flex size");
+    ensure(grow <= 65535 && shrink <= 65535, "invalid flex weight");
+    let p = flex_slot(base, n);
+    set_cell(p, if basis < lo { lo } else { minimum(hi, basis) });
+    set_cell(plus(p, 1), lo);
+    set_cell(plus(p, 2), hi);
+    set_cell(plus(p, 3), grow);
+    set_cell(plus(p, 4), shrink);
+    set_cell(plus(p, 5), cross);
+    set_cell(plus(base, 1), plus(n, 1));
+    set_cell(plus(base, 6), 0)
+}
+
+fn flex_room(p: u64, grow: bool) -> u64 needs { native } {
+    let size = cell(plus(p, 6));
+    if grow { minus(cell(plus(p, 2)), size) } else { minus(size, cell(plus(p, 1))) }
+}
+
+fn flex_weight(p: u64, grow: bool) -> u64 needs { native } {
+    if flex_room(p, grow) == 0 { 0 } else {
+        if grow { cell(plus(p, 3)) } else { times(cell(p), cell(plus(p, 4))) }
+    }
+}
+
+fn flex_adjust(p: u64, delta: u64, grow: bool) -> unit needs { native } {
+    let size = cell(plus(p, 6));
+    set_cell(plus(p, 6), if grow { plus(size, delta) } else { minus(size, delta) })
+}
+
+// Each pass either freezes at least one child or finishes. Compare shares
+// before rounding, then round cumulative boundaries to conserve every pixel.
+// Amount < 2^24, total weight < 2^40 even for 256 maximum-sized items.
+fn flex_distribute(base: u64, n: u64, amount: u64, grow: bool) -> u64 needs { native } {
+    fold pass in range(n) with left = amount {
+        if left == 0 { 0 } else {
+            let total = fold i in range(n) with weight = 0 {
+                plus(weight, flex_weight(flex_slot(base, i), grow))
+            };
+            if total > 0 {
+                let frozen = fold i in range(n) with used = 0 {
+                    let p = flex_slot(base, i);
+                    let room = flex_room(p, grow);
+                    if room > 0 && times(room, total) <= times(left, flex_weight(p, grow)) {
+                        flex_adjust(p, room, grow);
+                        plus(used, room)
+                    } else { used }
+                };
+                if frozen > 0 { minus(left, frozen) } else {
+                    let end = fold i in range(n) with prefix = 0 {
+                        let p = flex_slot(base, i);
+                        let next = plus(prefix, flex_weight(p, grow));
+                        let a = plus(times(left, prefix), total / 2) / total;
+                        let b = plus(times(left, next), total / 2) / total;
+                        flex_adjust(p, minus(b, a), grow);
+                        next
+                    };
+                    0
+                }
+            } else { left }
+        }
+    }
+}
+
+fn flex_offset(mode: u64, spare: u64, i: u64, intervals: u64) -> u64 {
+    if mode == flex_center() { spare / 2 } else {
+        if mode == flex_end() { spare } else {
+            if mode == flex_between() {
+                if intervals > 0 { times(spare, i) / intervals } else { 0 }
+            } else { 0 }
+        }
+    }
+}
+
+// Reflow from the original bases on every call. Preserve minima, zero
+// shrink factors and gaps on an impossible fit and return the overflow.
+fn flex_layout(base: u64, x: u64, y: u64, w: u64, h: u64) -> u64 needs { native } {
+    let n = flex_count(base);
+    ensure(x <= 4294967295 && y <= 4294967295 && w <= 65535 && h <= 65535, "invalid flex bounds");
+    let vertical = cell(plus(base, 2)) != 0;
+    let gap = cell(plus(base, 3));
+    let justify = cell(plus(base, 4));
+    let align = cell(plus(base, 5));
+    let main = if vertical { h } else { w };
+    let cross = if vertical { w } else { h };
+    let gaps = times(gap, minus(n, 1));
+    let budget = minus(main, gaps);
+    let basis = fold i in range(n) with sum = 0 {
+        let p = flex_slot(base, i);
+        set_cell(plus(p, 6), cell(p));
+        plus(sum, cell(p))
+    };
+    let grow = budget >= basis;
+    let left = flex_distribute(base, n, distance(budget, basis), grow);
+    let spare = if grow { left } else { 0 };
+    let end = fold i in range(n) with cursor = 0 {
+        let p = flex_slot(base, i);
+        let size = cell(plus(p, 6));
+        let breadth = if align == flex_stretch() { cross } else { minimum(cross, cell(plus(p, 5))) };
+        let a = plus(cursor, flex_offset(justify, spare, i, minus(n, 1)));
+        let b = flex_offset(align, minus(cross, breadth), 0, 0);
+        set_cell(plus(p, 7), plus(x, if vertical { b } else { a }));
+        set_cell(plus(p, 8), plus(y, if vertical { a } else { b }));
+        set_cell(plus(p, 9), if vertical { breadth } else { size });
+        set_cell(plus(p, 10), if vertical { size } else { breadth });
+        plus(cursor, plus(size, gap))
+    };
+    set_cell(plus(base, 6), 1);
+    plus(minus(gaps, main), minus(left, spare))
+}
+
+fn flex_bounds(base: u64, i: u64) -> u64 needs { native } {
+    ensure(i < flex_count(base) && cell(plus(base, 6)) == 1, "unavailable flex bounds");
+    plus(flex_slot(base, i), 7)
+}
+
+fn flex_x(base: u64, i: u64) -> u64 needs { native } { cell(flex_bounds(base, i)) }
+fn flex_y(base: u64, i: u64) -> u64 needs { native } { cell(plus(flex_bounds(base, i), 1)) }
+fn flex_w(base: u64, i: u64) -> u64 needs { native } { cell(plus(flex_bounds(base, i), 2)) }
+fn flex_h(base: u64, i: u64) -> u64 needs { native } { cell(plus(flex_bounds(base, i), 3)) }
+
+fn flex_nested(base: u64, parent: u64, i: u64, inset: u64) -> u64 needs { native } {
+    let x = flex_x(parent, i);
+    let y = flex_y(parent, i);
+    let w = flex_w(parent, i);
+    let h = flex_h(parent, i);
+    let count = flex_count(base);
+    ensure(plus(base, flex_cells(cell(base))) <= parent || plus(parent, flex_cells(cell(parent))) <= base, "overlapping flex blocks");
+    ensure(inset <= minimum(w, h) / 2, "invalid flex inset");
+    flex_layout(base, plus(x, inset), plus(y, inset), minus(w, times(inset, 2)), minus(h, times(inset, 2)))
+}
+
+// The child count is the miss sentinel. No area is assigned to gaps.
+fn flex_hit(base: u64, x: u64, y: u64) -> u64 needs { native } {
+    let n = flex_count(base);
+    ensure(cell(plus(base, 6)) == 1, "flex layout required");
+    fold i in range(n) with found = n {
+        let p = flex_bounds(base, i);
+        let l = cell(p);
+        let t = cell(plus(p, 1));
+        if x >= l && y >= t && x < plus(l, cell(plus(p, 2))) && y < plus(t, cell(plus(p, 3))) {
+            i
+        } else { found }
+    }
+}

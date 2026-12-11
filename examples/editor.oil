@@ -1,0 +1,140 @@
+// Two independent field editors. Each has room for 64 printable bytes.
+// Cells 41200 and 41201 store the latest tick and the last input time.
+fn editor_scene_base(index: u64) -> u64 { plus(41000, times(index, 100)) }
+fn editor_scene_top(index: u64) -> u64 { plus(114, times(index, 106)) }
+fn editor_scene_label(index: u64) -> bytes { if index == 0 { "LOCATION" } else { "OBSERVATION" } }
+
+fn editor_scene_active() -> u64 needs { native } {
+    if editor_focused(41000) { 0 } else { if editor_focused(41100) { 1 } else { 2 } }
+}
+
+fn editor_scene_switch(index: u64) -> result needs { native } {
+    let other = editor_focus(editor_scene_base(minus(1, index)), false, true);
+    editor_focus(editor_scene_base(index), true, true)
+}
+
+fn editor_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let place = editor_init(41000, 64, 34, "Mount Baker / North Ridge");
+    let note = editor_init(41100, 64, 34, "Fresh snow above 4800 ft");
+    let select = editor_select(41000, 14, 19, true);
+    let active = editor_scene_switch(0);
+    set_cell(41200, 0);
+    set_cell(41201, 0)
+}
+
+fn editor_scene_reset(action: result) -> result needs { native } {
+    match action {
+        ok(pos) {
+            set_cell(41201, cell(41200));
+            ok(pos)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn editor_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let active = editor_scene_active();
+        if equal(key, "tab") || equal(key, "back") || equal(key, "press") {
+            let next = if active == 2 { if equal(key, "back") { 1 } else { 0 } } else { minus(1, active) };
+            editor_scene_reset(editor_scene_switch(next))
+        } else {
+            if active == 2 { err(3) } else {
+                editor_scene_reset(editor_key(editor_scene_base(active), key, true))
+            }
+        }
+    }
+}
+
+fn editor_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let index = if y < editor_scene_top(1) { 0 } else { 1 };
+        match editor_point(editor_scene_base(index), 24, editor_scene_top(index), x, y, false, true) {
+            ok(pos) { editor_scene_reset(editor_scene_switch(index)) }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn editor_scene_visible(ms: u64) -> bool needs { native } {
+    (minus(ms, cell(41201)) / 500) % 2 == 0
+}
+
+fn editor_scene_tick(ms: u64) -> bool needs { native } {
+    let before = editor_scene_visible(cell(41200));
+    set_cell(41200, ms);
+    editor_scene_active() < 2 && before != editor_scene_visible(ms)
+}
+
+// Snow line and sun above a stepped mountain silhouette.
+fn editor_scene_mountains() -> unit needs { native } {
+    circle(431, 39, 14, amber());
+    for i in range(166) {
+        let x = plus(306, i);
+        let back = minus(26, distance(i, 34) / 2);
+        let ridge = minus(44, distance(i, 81) / 2);
+        let front = minus(27, distance(i, 140) / 2);
+        let h = minimum(i, if back > ridge { back } else { ridge });
+        if h > 0 {
+            panel(x, minus(69, h), 1, h, 0, if back > ridge { rgb(59, 56, 50) } else { rgb(91, 77, 58) });
+            let snow = plus(29, distance(i % 18, 9) / 2);
+            if h > snow { panel(x, minus(69, h), 1, minus(h, snow), 0, ivory()) }
+        };
+        let near = minimum(front, minus(166, i));
+        if near > 0 { panel(x, minus(69, near), 1, near, 0, rgb(47, 47, 46)) }
+    }
+}
+
+fn editor_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(25, 33, "FIELD NOTES", 3, ivory());
+    editor_scene_mountains();
+    for i in range(2) {
+        let base = editor_scene_base(i);
+        let top = editor_scene_top(i);
+        let label_y = minus(top, 20);
+        let n = editor_length(base);
+        let tone = if editor_focused(base) { amber() } else { dim() };
+        text(25, label_y, editor_scene_label(i), 1, tone);
+        if n >= 10 { letter(430, label_y, plus(48, n / 10), 1, dim()) };
+        letter(436, label_y, plus(48, n % 10), 1, dim());
+        text(442, label_y, " / 64", 1, dim());
+        editor_paint(base, 24, top, editor_scene_visible(cell(41200)))
+    };
+    panel(24, 312, 448, 1, 0, rgb(49, 50, 52));
+    text(25, 334, "TAB", 1, amber());
+    text(53, 334, "NEXT FIELD", 1, dim());
+    text(154, 334, "SHIFT + ARROWS", 1, amber());
+    text(248, 334, "SELECT", 1, dim());
+    text(342, 334, "BACKSPACE", 1, amber());
+    text(406, 334, "DELETE TEXT", 1, dim())
+}
+
+fn editor_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"form\",\"label\":\"FIELD NOTES\",\"children\":[");
+    for i in range(2) {
+        let base = editor_scene_base(i);
+        if i != 0 { write(",") };
+        write("{\"role\":\"textbox\",\"label\":\"");
+        write(editor_scene_label(i));
+        write("\",\"value\":");
+        editor_write_value(base);
+        write(",\"focused\":");
+        write(if editor_focused(base) { "true" } else { "false" });
+        write(",\"anchor\":");
+        write(editor_anchor(base));
+        write(",\"caret\":");
+        write(editor_caret(base));
+        write(",\"selection\":[");
+        write(editor_start(base));
+        write(",");
+        write(editor_end(base));
+        write("],\"firstVisible\":");
+        write(editor_first(base));
+        write(",\"maxLength\":64,\"bounds\":[24,");
+        write(editor_scene_top(i));
+        write(",448,64]}")
+    };
+    print("]}")
+}

@@ -1,0 +1,240 @@
+// A single-line printable ASCII field. Reserve 7 + capacity cells at base.
+// Header: capacity, columns, length, anchor, caret, first visible byte, focus.
+// Selection endpoints are insertion positions. Only the caret follows Shift.
+fn editor_fits(base: u64, capacity: u64, columns: u64) -> bool {
+    base >= 41000 && plus(plus(base, 7), capacity) <= 49000 &&
+    capacity > 0 && columns > 0 && columns <= 167
+}
+
+fn editor_printable(value: bytes) -> bool {
+    fold i in range(len(value)) with valid = true {
+        let c = byte_or(value, i, 0);
+        valid && c >= 32 && c <= 126
+    }
+}
+
+fn editor_columns(base: u64) -> u64 needs { native } { cell(plus(base, 1)) }
+fn editor_length(base: u64) -> u64 needs { native } { cell(plus(base, 2)) }
+fn editor_anchor(base: u64) -> u64 needs { native } { cell(plus(base, 3)) }
+fn editor_caret(base: u64) -> u64 needs { native } { cell(plus(base, 4)) }
+fn editor_first(base: u64) -> u64 needs { native } { cell(plus(base, 5)) }
+fn editor_focused(base: u64) -> bool needs { native } { cell(plus(base, 6)) != 0 }
+
+fn editor_ready(base: u64) -> bool needs { native } {
+    if base < 41000 || base > 48992 { false } else {
+        let n = editor_length(base);
+        editor_fits(base, cell(base), editor_columns(base)) && n <= cell(base) &&
+        editor_anchor(base) <= n && editor_caret(base) <= n && editor_first(base) <= editor_caret(base) &&
+        editor_caret(base) <= plus(editor_first(base), editor_columns(base))
+    }
+}
+
+fn editor_byte(base: u64, i: u64) -> u64 needs { native } {
+    if i < editor_length(base) { cell(plus(plus(base, 7), i)) } else { 0 }
+}
+
+// Take a stable copy for submission. Painting and tree output read cells
+// directly so neither consumes space in Oil's immutable snapshot arena.
+fn editor_value(base: u64) -> bytes needs { native } {
+    ensure(editor_ready(base), "invalid editor");
+    let n = editor_length(base);
+    ensure(n < bytes_remaining(), "editor snapshot arena full");
+    bytes_from_cells(plus(base, 7), n)
+}
+
+fn editor_start(base: u64) -> u64 needs { native } {
+    minimum(editor_anchor(base), editor_caret(base))
+}
+
+fn editor_end(base: u64) -> u64 needs { native } {
+    plus(editor_start(base), distance(editor_anchor(base), editor_caret(base)))
+}
+
+// Keep the active edge in view, filling unused columns again after deletion.
+fn editor_position(base: u64, anchor: u64, caret: u64) -> result needs { native } {
+    let cols = editor_columns(base);
+    let first = minimum(minimum(editor_first(base), caret), minus(editor_length(base), cols));
+    set_cell(plus(base, 3), anchor);
+    set_cell(plus(base, 4), caret);
+    set_cell(plus(base, 5), if caret > plus(first, cols) { minus(caret, cols) } else { first });
+    ok(caret & 8191)
+}
+
+fn editor_init(base: u64, capacity: u64, columns: u64, value: bytes) -> result needs { native } {
+    let n = len(value);
+    if !editor_fits(base, capacity, columns) || n > capacity || !editor_printable(value) {
+        err(3)
+    } else {
+        set_cell(base, capacity);
+        set_cell(plus(base, 1), columns);
+        set_cell(plus(base, 2), n);
+        set_cell(plus(base, 5), 0);
+        set_cell(plus(base, 6), 0);
+        for i in range(n) { set_cell(plus(plus(base, 7), i), byte_or(value, i, 0)) };
+        editor_position(base, n, n)
+    }
+}
+
+fn editor_focus(base: u64, focused: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !editor_ready(base) { err(3) } else {
+            set_cell(plus(base, 6), if focused { 1 } else { 0 });
+            ok(editor_caret(base) & 8191)
+        }
+    }
+}
+
+fn editor_select(base: u64, anchor: u64, caret: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !editor_ready(base) { err(3) } else {
+            if anchor > editor_length(base) || caret > editor_length(base) { err(3) } else {
+                editor_position(base, anchor, caret)
+            }
+        }
+    }
+}
+
+// Internal splice of the validated interval [lo, hi). When it grows, move
+// the tail from right to left so that overlapping copies preserve every byte.
+fn editor_splice(base: u64, lo: u64, hi: u64, value: bytes) -> result needs { native } {
+    let after = plus(lo, len(value));
+    let tail = minus(editor_length(base), hi);
+    let next = plus(after, tail);
+    if next > cell(base) || !editor_printable(value) { err(3) } else {
+        let start = plus(base, 7);
+        if hi != after {
+            for j in range(tail) {
+                let i = if after > hi { minus(tail, plus(j, 1)) } else { j };
+                set_cell(plus(start, plus(after, i)), cell(plus(start, plus(hi, i))))
+            }
+        };
+        for i in range(len(value)) {
+            set_cell(plus(start, plus(lo, i)), byte_or(value, i, 0))
+        };
+        set_cell(plus(base, 2), next);
+        editor_position(base, after, after)
+    }
+}
+
+fn editor_replace(base: u64, value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !editor_ready(base) { err(3) } else {
+            editor_splice(base, editor_start(base), editor_end(base), value)
+        }
+    }
+}
+
+fn editor_move(base: u64, key: bytes) -> result needs { native } {
+    let pos = editor_caret(base);
+    let n = editor_length(base);
+    let extend = equal(key, "shift+left") || equal(key, "shift+right") ||
+        equal(key, "shift+home") || equal(key, "shift+end");
+    let collapse = !extend && pos != editor_anchor(base);
+    let next = if equal(key, "left") || equal(key, "shift+left") {
+        if collapse { editor_start(base) } else { minus(pos, 1) }
+    } else {
+        if equal(key, "right") || equal(key, "shift+right") {
+            if collapse { editor_end(base) } else { minimum(n, plus(pos, 1)) }
+        } else {
+            if equal(key, "home") || equal(key, "up") || equal(key, "shift+home") { 0 } else {
+                if equal(key, "end") || equal(key, "down") || equal(key, "shift+end") { n } else { plus(n, 1) }
+            }
+        }
+    };
+    if next > n { err(3) } else {
+        editor_position(base, if extend { editor_anchor(base) } else { next }, next)
+    }
+}
+
+fn editor_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !editor_ready(base) { err(3) } else {
+            if !editor_focused(base) { err(2) } else {
+                if len(key) == 1 || equal(key, "space") {
+                    editor_replace(base, if len(key) == 1 { key } else { " " }, true)
+                } else {
+                    if equal(key, "backspace") || equal(key, "delete") {
+                        let lo = editor_start(base);
+                        let hi = editor_end(base);
+                        let start = if lo == hi && equal(key, "backspace") { minus(lo, 1) } else { lo };
+                        let end = if lo == hi && equal(key, "delete") { minimum(plus(hi, 1), editor_length(base)) } else { hi };
+                        editor_splice(base, start, end, "")
+                    } else {
+                        if equal(key, "selectall") || equal(key, "ctrl+a") {
+                            editor_position(base, 0, editor_length(base))
+                        } else {
+                            if equal(key, "escape") { editor_focus(base, false, true) } else { editor_move(base, key) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn editor_width(base: u64) -> u64 needs { native } {
+    plus(40, times(12, editor_columns(base)))
+}
+
+fn editor_point(base: u64, left: u64, top: u64, x: u64, y: u64, extend: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !editor_ready(base) { err(3) } else {
+            if x < left || y < top || minus(x, left) >= editor_width(base) || minus(y, top) >= 64 {
+                err(2)
+            } else {
+                let dx = minus(minus(x, left), 20);
+                let col = minimum(editor_columns(base), plus(dx, 6) / 12);
+                let pos = minimum(plus(editor_first(base), col), editor_length(base));
+                set_cell(plus(base, 6), 1);
+                editor_position(base, if extend { editor_anchor(base) } else { pos }, pos)
+            }
+        }
+    }
+}
+
+fn editor_paint(base: u64, left: u64, top: u64, show_caret: bool) -> unit needs { native } {
+    ensure(editor_ready(base), "invalid editor");
+    let w = editor_width(base);
+    let active = editor_focused(base);
+    let start = editor_start(base);
+    let end = editor_end(base);
+    let first = editor_first(base);
+    let x = plus(left, 20);
+    let count = minimum(editor_columns(base), minus(editor_length(base), first));
+    panel(left, top, w, 64, 12, if active { amber() } else { rgb(57, 58, 60) });
+    panel(plus(left, 2), plus(top, 2), minus(w, 4), 60, 10, if active { rgb(37, 32, 26) } else { rgb(25, 26, 29) });
+    for i in range(count) {
+        let pos = plus(first, i);
+        let px = plus(x, times(12, i));
+        let selected = active && pos >= start && pos < end;
+        if selected { panel(px, plus(top, 18), 12, 28, 0, rgb(125, 83, 35)) };
+        letter(plus(px, 1), plus(top, 25), editor_byte(base, pos), 2, ivory())
+    };
+    if active && show_caret {
+        let offset = times(12, minus(editor_caret(base), first));
+        panel(minus(plus(x, offset), 1), plus(top, 18), 2, 28, 0, amber())
+    };
+    let n = editor_length(base);
+    if n > 0 {
+        if n > count {
+            let span = times(12, count);
+            let offset = times(span, first) / n;
+            let edge = times(span, plus(first, count)) / n;
+            panel(x, plus(top, 54), span, 2, 0, rgb(63, 61, 59));
+            let thumb = if edge > offset { minus(edge, offset) } else { 1 };
+            panel(plus(x, offset), plus(top, 54), thumb, 2, 0, dim())
+        }
+    }
+}
+
+// Emit a complete quoted JSON value without allocating a snapshot per frame.
+fn editor_write_value(base: u64) -> unit needs { native, stdout } {
+    ensure(editor_ready(base), "invalid editor");
+    write("\"");
+    for i in range(editor_length(base)) {
+        let c = editor_byte(base, i);
+        if c == 34 || c == 92 { let slash = emit_byte(92); };
+        let sent = emit_byte(c);
+    };
+    write("\"")
+}

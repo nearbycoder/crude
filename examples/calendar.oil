@@ -1,0 +1,57 @@
+fn calendar_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    ensure(calendar_init(41000, 20240229, 20240229, 20240221, 0, 10101, 99991231, 148, 20), "calendar setup")
+}
+
+fn calendar_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    calendar_key(41000, key, allowed)
+}
+
+fn calendar_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    calendar_tap(41000, x, y, allowed)
+}
+
+fn calendar_scene_tick(ms: u64) -> bool needs { native } {
+    false
+}
+
+// The tear-off leaf tracks the committed value while the grid can page away.
+fn calendar_leaf(date: u64) -> unit needs { native } {
+    let ink = rgb(32, 27, 19);
+    text(30, 26, "SELECTED", 2, ivory());
+    panel(26, 66, 100, 158, 10, rgb(67, 63, 55));
+    panel(23, 63, 106, 157, 10, dim());
+    panel(20, 60, 112, 156, 10, ivory());
+    panel(20, 60, 112, 43, 10, amber());
+    panel(20, 91, 112, 12, 0, amber());
+    for i in range(2) {
+        let x = plus(44, times(64, i));
+        circle(x, 68, 5, ink);
+        panel(minus(x, 3), 54, 6, 16, 3, dim())
+    };
+    let month = calendar_month_name(date / 100 % 100);
+    for j in range(3) { letter(29 + j * 12, 80, byte_or(month, j, 32), 2, ink) };
+    calendar_paint_year(77, 80, date / 10000, ink);
+    let day = date % 100;
+    letter(32, 116, plus(48, day / 10), 8, ink);
+    letter(80, 116, plus(48, day % 10), 8, ink);
+    text(59, 187, calendar_day_name(calendar_weekday(date)), 2, ink);
+    circle(30, 254, 3, amber());
+    text(45, 248, "TODAY", 2, dim());
+    panel(24, 279, 13, 13, 4, amber());
+    panel(26, 281, 9, 9, 2, rgb(12, 13, 15));
+    text(45, 279, "FOCUS", 2, dim())
+}
+
+fn calendar_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    calendar_leaf(calendar_selected(41000));
+    calendar_paint(41000);
+    text(20, 344, "ARROWS  MOVE", 1, dim());
+    text(181, 344, "PAGE UP / DOWN  MONTH", 1, dim());
+    text(399, 344, "ENTER  SELECT", 1, dim())
+}
+
+fn calendar_scene_tree() -> unit needs { native, stdout } {
+    calendar_tree(41000)
+}

@@ -1,0 +1,230 @@
+// A chord is a physical US key number times 16 plus Ctrl, Alt, Shift,
+// Super bits (1, 2, 4, 8). Zero is invalid. Parsing needs no scratch cells.
+fn shortcuts_lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { plus(c, 32) } else { c }
+}
+
+fn shortcuts_space(c: u64) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}
+
+fn shortcuts_word(s: bytes, start: u64, size: u64, word: bytes, value: u64) -> u64 {
+    if size != len(word) { 0 } else {
+        let same = fold j in range(size) with valid = true {
+            valid && shortcuts_lower(byte_or(s, plus(start, j), 0)) == byte_or(word, j, 0)
+        };
+        if same { value } else { 0 }
+    }
+}
+
+// Each token has at most one spelling match. Keep Mod distinct until
+// duplicate detection so Mod+Ctrl is valid even when both resolve to Ctrl.
+fn shortcuts_modifier(s: bytes, p: u64, n: u64) -> u64 {
+    shortcuts_word(s, p, n, "ctrl", 1) | shortcuts_word(s, p, n, "control", 1) |
+    shortcuts_word(s, p, n, "alt", 2) | shortcuts_word(s, p, n, "option", 2) |
+    shortcuts_word(s, p, n, "opt", 2) | shortcuts_word(s, p, n, "shift", 4) |
+    shortcuts_word(s, p, n, "super", 8) | shortcuts_word(s, p, n, "cmd", 8) |
+    shortcuts_word(s, p, n, "command", 8) | shortcuts_word(s, p, n, "meta", 8) |
+    shortcuts_word(s, p, n, "win", 8) | shortcuts_word(s, p, n, "logo", 8) |
+    shortcuts_word(s, p, n, "mod", 16) | shortcuts_word(s, p, n, "primary", 16)
+}
+
+fn shortcuts_named(s: bytes, p: u64, n: u64) -> u64 {
+    shortcuts_word(s, p, n, "printscreen", 152) | shortcuts_word(s, p, n, "prtsc", 152) |
+    shortcuts_word(s, p, n, "print", 152) | shortcuts_word(s, p, n, "escape", 160) |
+    shortcuts_word(s, p, n, "esc", 160) | shortcuts_word(s, p, n, "enter", 161) |
+    shortcuts_word(s, p, n, "return", 161) | shortcuts_word(s, p, n, "numpadenter", 161) |
+    shortcuts_word(s, p, n, "space", 32) | shortcuts_word(s, p, n, "spacebar", 32) |
+    shortcuts_word(s, p, n, "tab", 162) | shortcuts_word(s, p, n, "backspace", 163) |
+    shortcuts_word(s, p, n, "delete", 164) | shortcuts_word(s, p, n, "del", 164) |
+    shortcuts_word(s, p, n, "insert", 165) | shortcuts_word(s, p, n, "ins", 165) |
+    shortcuts_word(s, p, n, "home", 166) | shortcuts_word(s, p, n, "end", 167) |
+    shortcuts_word(s, p, n, "pageup", 168) | shortcuts_word(s, p, n, "pgup", 168) |
+    shortcuts_word(s, p, n, "pagedown", 169) | shortcuts_word(s, p, n, "pgdn", 169) |
+    shortcuts_word(s, p, n, "left", 170) | shortcuts_word(s, p, n, "arrowleft", 170) |
+    shortcuts_word(s, p, n, "right", 171) | shortcuts_word(s, p, n, "arrowright", 171) |
+    shortcuts_word(s, p, n, "up", 172) | shortcuts_word(s, p, n, "arrowup", 172) |
+    shortcuts_word(s, p, n, "down", 173) | shortcuts_word(s, p, n, "arrowdown", 173) |
+    shortcuts_word(s, p, n, "minus", 45) | shortcuts_word(s, p, n, "plus", 61) |
+    shortcuts_word(s, p, n, "equal", 61) | shortcuts_word(s, p, n, "comma", 44) |
+    shortcuts_word(s, p, n, "period", 46) | shortcuts_word(s, p, n, "slash", 47) |
+    shortcuts_word(s, p, n, "semicolon", 59) | shortcuts_word(s, p, n, "quote", 39) |
+    shortcuts_word(s, p, n, "bracketleft", 91) | shortcuts_word(s, p, n, "bracketright", 93) |
+    shortcuts_word(s, p, n, "backslash", 92) | shortcuts_word(s, p, n, "backquote", 96)
+}
+
+fn shortcuts_keycode(s: bytes, p: u64, n: u64) -> u64 {
+    let c = shortcuts_lower(byte_or(s, p, 0));
+    let last = shortcuts_lower(byte_or(s, minus(plus(p, n), 1), 0));
+    if n == 1 {
+        if (c >= 97 && c <= 122) || (c >= 44 && c <= 57) || (c >= 91 && c <= 93) ||
+            c == 39 || c == 59 || c == 61 || c == 96 { c } else { 0 }
+    } else {
+        if (n == 4 && shortcuts_word(s, p, 3, "key", 1) == 1 && last >= 97 && last <= 122) ||
+           (n == 6 && shortcuts_word(s, p, 5, "digit", 1) == 1 && last >= 48 && last <= 57) {
+            last
+        } else {
+            if c == 102 && (n == 2 || n == 3) {
+                let first = byte_or(s, plus(p, 1), 0);
+                let f = if n == 2 { minus(first, 48) } else {
+                    plus(times(minus(first, 48), 10), minus(last, 48))
+                };
+                if first >= 49 && first <= 57 && last >= 48 && last <= 57 && f <= 24 {
+                    plus(127, f)
+                } else { 0 }
+            } else { shortcuts_named(s, p, n) }
+        }
+    }
+}
+
+fn shortcuts_part(s: bytes, start: u64, end: u64, modifier: bool) -> u64 {
+    let size = minus(end, start);
+    let p = fold j in range(size) with pos = start {
+        if shortcuts_space(byte_or(s, pos, 0)) { plus(pos, 1) } else { pos }
+    };
+    let stop = fold k in range(size) with pos = end {
+        if shortcuts_space(byte_or(s, minus(pos, 1), 0)) { minus(pos, 1) } else { pos }
+    };
+    if p >= stop { 0 } else {
+        if modifier { shortcuts_modifier(s, p, minus(stop, p)) } else {
+            shortcuts_keycode(s, p, minus(stop, p))
+        }
+    }
+}
+
+fn shortcuts_parse(s: bytes) -> u64 {
+    if len(s) == 0 || len(s) > 63 { 0 } else {
+        // Store the next token's offset above five named modifier bits.
+        let state = fold i in range(len(s)) with acc = 0 {
+            if acc == 4096 || byte_or(s, i, 0) != 43 { acc } else {
+                let bit = shortcuts_part(s, acc / 32, i, true);
+                if bit == 0 || (acc & bit) != 0 { 4096 } else {
+                    times(plus(i, 1), 32) | (acc & 31) | bit
+                }
+            }
+        };
+        let key = shortcuts_part(s, state / 32, len(s), false);
+        if state == 4096 || key == 0 { 0 } else {
+            times(key, 16) | (state & 15) | ((state & 16) / 16)
+        }
+    }
+}
+
+fn shortcuts_require_modifier(chord: u64) -> bool {
+    let key = chord / 16;
+    key != 0 && ((chord & 11) != 0 || (key >= 128 && key <= 152))
+}
+
+// Caller owns 2 + 4 * capacity consecutive cells. Each record stores
+// action ID, context, normalized chord, enabled. IDs survive compaction.
+fn shortcuts_fits(base: u64, capacity: u64) -> bool {
+    capacity > 0 && capacity <= 1024 && plus(base, plus(2, times(4, capacity))) <= 4194304
+}
+
+fn shortcuts_init(base: u64, capacity: u64) -> bool needs { native } {
+    if !shortcuts_fits(base, capacity) { false } else {
+        set_cell(base, capacity);
+        set_cell(plus(base, 1), 0);
+        true
+    }
+}
+
+fn shortcuts_valid(base: u64) -> bool needs { native } {
+    if base > 4194302 { false } else {
+        shortcuts_fits(base, cell(base)) && cell(plus(base, 1)) <= cell(base)
+    }
+}
+
+fn shortcuts_slot(base: u64, i: u64) -> u64 {
+    plus(plus(base, 2), times(i, 4))
+}
+
+// Look up a nonzero ID, or (ID zero) the exact owner even if disabled.
+fn shortcuts_find(base: u64, id: u64, context: u64, chord: u64) -> u64 needs { native } {
+    if !shortcuts_valid(base) { 0 } else {
+        fold i in range(cell(plus(base, 1))) with found = 0 {
+            let pos = shortcuts_slot(base, i);
+            let same = if id != 0 { cell(pos) == id } else {
+                chord != 0 && cell(plus(pos, 1)) == context && cell(plus(pos, 2)) == chord
+            };
+            if same { pos } else { found }
+        }
+    }
+}
+
+fn shortcuts_owner(base: u64, context: u64, name: bytes) -> u64 needs { native } {
+    let pos = shortcuts_find(base, 0, context, shortcuts_parse(name));
+    if pos == 0 { 0 } else { cell(pos) }
+}
+
+fn shortcuts_register(base: u64, id: u64, context: u64, name: bytes) -> result needs { native } {
+    let chord = shortcuts_parse(name);
+    if !shortcuts_valid(base) || id == 0 || id > 4294967295 || chord == 0 ||
+        (context == 0 && !shortcuts_require_modifier(chord)) { err(3) } else {
+        if shortcuts_find(base, id, 0, 0) != 0 || shortcuts_find(base, 0, context, chord) != 0 {
+            err(4)
+        } else {
+            let count = cell(plus(base, 1));
+            if count >= cell(base) { err(5) } else {
+                let pos = shortcuts_slot(base, count);
+                set_cell(pos, id);
+                set_cell(plus(pos, 1), context);
+                set_cell(plus(pos, 2), chord);
+                set_cell(plus(pos, 3), 1);
+                set_cell(plus(base, 1), plus(count, 1));
+                ok(id & 4294967295)
+            }
+        }
+    }
+}
+
+fn shortcuts_rebind(base: u64, id: u64, name: bytes) -> result needs { native } {
+    let pos = shortcuts_find(base, id, 0, 0);
+    let chord = shortcuts_parse(name);
+    if pos == 0 { err(2) } else {
+        let context = cell(plus(pos, 1));
+        let owner = shortcuts_find(base, 0, context, chord);
+        if chord == 0 || (context == 0 && !shortcuts_require_modifier(chord)) { err(3) } else {
+            if owner != 0 && owner != pos { err(4) } else {
+                set_cell(plus(pos, 2), chord);
+                ok(id & 4294967295)
+            }
+        }
+    }
+}
+
+fn shortcuts_enable(base: u64, id: u64, enabled: bool) -> result needs { native } {
+    let pos = shortcuts_find(base, id, 0, 0);
+    if pos == 0 { err(2) } else {
+        set_cell(plus(pos, 3), if enabled { 1 } else { 0 });
+        ok(id & 4294967295)
+    }
+}
+
+fn shortcuts_unregister(base: u64, id: u64) -> result needs { native } {
+    let pos = shortcuts_find(base, id, 0, 0);
+    if pos == 0 { err(2) } else {
+        let count = minus(cell(plus(base, 1)), 1);
+        let last = shortcuts_slot(base, count);
+        for k in range(4) { set_cell(plus(pos, k), cell(plus(last, k))) };
+        set_cell(plus(base, 1), count);
+        ok(id & 4294967295)
+    }
+}
+
+// Local ownership shadows the app-wide registration even while disabled.
+// Return the action to the caller. Matching never mutates the registry.
+fn shortcuts_match(base: u64, context: u64, name: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let chord = shortcuts_parse(name);
+        if chord == 0 || !shortcuts_valid(base) { err(3) } else {
+            let local = shortcuts_find(base, 0, context, chord);
+            let pos = if local != 0 || context == 0 { local } else {
+                shortcuts_find(base, 0, 0, chord)
+            };
+            if pos == 0 { err(2) } else {
+                if cell(plus(pos, 3)) == 0 { err(1) } else { ok(cell(pos) & 4294967295) }
+            }
+        }
+    }
+}

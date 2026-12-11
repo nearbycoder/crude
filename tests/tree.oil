@@ -1,0 +1,105 @@
+fn tree_ok(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(i == expected, "wrong active tree node") }
+        err(code) { ensure(false, "tree action failed") }
+    }
+}
+
+fn tree_error(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(false, "invalid tree action accepted") }
+        err(code) { ensure(code == expected, "wrong tree error") }
+    }
+}
+
+fn tree_test_outline() -> unit needs { native } {
+    let b = 43000;
+    tree_init(b, 6, 12, 36, 240, 2);
+    tree_error(tree_key(b, "down", true), 2);
+    tree_error(tree_tap(b, 15, 40, true), 2);
+    ensure(!tree_can_add(b, 1, "A") && !tree_can_add(b, 0, ""), "root depth and label");
+    ensure(!tree_can_add(b, 0, "A\"B") && !tree_can_add(b, 0, "A\nB"), "unsafe label");
+    ensure(!tree_can_add(b, 0, "TOO LONG FOR WIDTH"), "label overflow");
+    tree_add(b, 0, "A", false);
+    ensure(!tree_can_add(b, 2, "C"), "missing parent");
+    tree_add(b, 1, "B", false);
+    tree_add(b, 2, "C", false);
+    tree_add(b, 2, "D", false);
+    tree_add(b, 1, "E", false);
+    tree_add(b, 0, "F", false);
+    ensure(!tree_can_add(b, 0, "G"), "over capacity");
+    ensure(tree_visible(b) == 2 && tree_at(b, 1) == 5, "preorder across roots");
+    ensure(tree_parent(b, 3) == 1 && tree_parent(b, 4) == 0 && tree_parent(b, 5) == 512, "parent links");
+    ensure(tree_children(b, 0) == 2 && tree_children(b, 1) == 2, "sibling counts");
+    tree_error(tree_reveal(b, 3, false), 1);
+    tree_error(tree_reveal(b, 6, true), 2);
+    ensure(tree_selected(b) == 0 && tree_visible(b) == 2, "invalid reveal changed state");
+    tree_ok(tree_reveal(b, 3, true), 3);
+    ensure(tree_expanded(b, 0) && tree_expanded(b, 1), "reveal ancestors");
+    ensure(tree_first(b) == 2 && tree_hit(b, 12, 36) == 2 && tree_hit(b, 251, 99) == 3, "scroll into view");
+    tree_ok(tree_key(b, "pagedown", true), 5);
+    ensure(tree_first(b) == 4, "last page");
+    tree_ok(tree_key(b, "pageup", true), 3);
+    tree_ok(tree_key(b, "left", true), 1);
+    tree_ok(tree_key(b, "left", true), 1);
+    ensure(tree_row(b, 2) == 512 && tree_row(b, 3) == 512 && tree_row(b, 4) == 2, "collapse subtree");
+    tree_ok(tree_key(b, "down", true), 4);
+    tree_ok(tree_key(b, "left", true), 0);
+    tree_ok(tree_key(b, "space", true), 0);
+    ensure(tree_first(b) == 0 && tree_visible(b) == 2, "collapse clamps offset");
+    tree_ok(tree_key(b, "right", true), 0);
+    tree_ok(tree_key(b, "right", true), 1);
+    ensure(!tree_expanded(b, 1) && tree_visible(b) == 4, "nested expansion preserved");
+    tree_ok(tree_tap(b, 12, 36, true), 0);
+    tree_ok(tree_key(b, "up", true), 0);
+    tree_ok(tree_key(b, "left", true), 0);
+    tree_ok(tree_key(b, "end", true), 5);
+    tree_ok(tree_key(b, "down", true), 5);
+    tree_ok(tree_key(b, "right", true), 5);
+    tree_ok(tree_key(b, "home", true), 0)
+}
+
+fn main() -> unit needs { native } {
+    tree_scene_setup();
+    let b = 41000;
+    ensure(tree_selected(b) == 2 && tree_visible(b) == 8 && tree_opened(b) == 2, "initial tree");
+    ensure(tree_hit(b, 22, 64) == 0 && tree_hit(b, 473, 319) == 13, "inclusive bounds");
+    ensure(tree_hit(b, 21, 64) == 512 && tree_hit(b, 22, 63) == 512, "outside left or top");
+    tree_error(tree_scene_tap(474, 65, true), 2);
+    tree_error(tree_scene_tap(22, 320, true), 2);
+    tree_error(tree_scene_tap(56, 234, false), 1);
+    tree_error(tree_scene_key("left", false), 1);
+    tree_error(tree_scene_key("unknown", true), 3);
+    tree_error(tree_scene_key("unknown", false), 1);
+    ensure(tree_selected(b) == 2 && !tree_expanded(b, 5) && tree_opened(b) == 2, "bad action mutated state");
+    tree_scene_paint();
+    ensure(cell(pixel_index(23, 144)) == amber() && cell(pixel_index(454, 144)) == amber(), "selection and open marker");
+    tree_ok(tree_scene_tap(22, 160, true), 3);
+    tree_error(tree_scene_key("press", false), 1);
+    ensure(tree_selected(b) == 3 && tree_opened(b) == 2, "selection independent of activation");
+    tree_ok(tree_scene_key("enter", true), 3);
+    tree_ok(tree_scene_key("enter", true), 3);
+    ensure(tree_opened(b) == 3, "idempotent activation");
+    tree_ok(tree_scene_tap(23, 70, true), 0);
+    tree_error(tree_scene_tap(23, 192, true), 2);
+    ensure(tree_visible(b) == 4 && tree_selected(b) == 0 && tree_opened(b) == 3, "hidden leaf activation");
+    tree_ok(tree_scene_key("right", true), 0);
+    ensure(tree_expanded(b, 1), "open descendant state lost");
+
+    tree_scene_setup();
+    tree_ok(tree_scene_tap(56, 234, true), 5);
+    tree_ok(tree_scene_key("right", true), 6);
+    tree_ok(tree_scene_key("right", true), 6);
+    tree_ok(tree_scene_key("right", true), 7);
+    tree_ok(tree_scene_key("press", true), 7);
+    ensure(tree_visible(b) == 12 && tree_opened(b) == 7 && !tree_scene_tick(500), "replay");
+    tree_scene_paint();
+    ensure(cell(pixel_index(23, 144)) != amber() && cell(pixel_index(454, 304)) == amber(), "repaint");
+    tree_test_outline();
+    ensure(tree_selected(b) == 7 && tree_visible(b) == 12, "independent trees");
+    tree_init(41000, 199, 0, 0, 480, 1);
+    for j in range(199) { tree_add(41000, 0, "Z", false) };
+    tree_ok(tree_key(b, "end", true), 198);
+    tree_paint(b);
+    ensure(tree_hit(b, 0, 0) == 198 && cell(pixel_index(478, 29)) == dim(), "one row viewport")
+}

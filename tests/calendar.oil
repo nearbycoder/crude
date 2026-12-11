@@ -1,0 +1,120 @@
+fn calendar_expect(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(date) { ensure(date == expected, "unexpected date") }
+        err(code) { let ignored = fault("rejected calendar input", code); }
+    }
+}
+
+fn calendar_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(date) { let ignored = fault("unexpected calendar success", date); }
+        err(code) { ensure(code == expected, "unexpected rejection") }
+    }
+}
+
+fn calendar_math_tests() -> unit needs { native } {
+    ensure(calendar_date(0, 1, 1) == 0 && calendar_date(10000, 1, 1) == 0, "year limits");
+    ensure(calendar_date(1, 0, 1) == 0 && calendar_days(2024, 13) == 0, "month limits");
+    ensure(calendar_date(2024, 1, 0) == 0 && calendar_date(2024, 4, 31) == 0, "day limits");
+    ensure(calendar_date(1900, 2, 29) == 0 && calendar_date(2000, 2, 29) == 20000229, "century");
+    ensure(!calendar_valid(20230229) && calendar_weekday(0) == 7, "invalid date");
+    ensure(calendar_weekday(10101) == 1 && calendar_weekday(99991231) == 5, "domain weekdays");
+    ensure(calendar_weekday(19700101) == 4 && calendar_weekday(20240229) == 4, "Thursday");
+    ensure(calendar_ordinal(99991231) == 3652059 && calendar_from_ordinal(3652060) == 0, "last ordinal");
+    ensure(calendar_add_days(10101, 1, true) == 0 && calendar_add_days(99991231, 1, false) == 0, "overflow");
+    ensure(calendar_add_days(20000229, 146097, false) == 24000229, "long jump");
+    ensure(calendar_add_days(20010229, 1, true) == 0 && calendar_add_months(0, 1, false) == 0, "invalid jump");
+    ensure(calendar_add_months(20240131, 1, false) == 20240229, "short month");
+    ensure(calendar_add_months(20240229, 12, true) == 20230228, "short year");
+    ensure(calendar_add_months(10101, 1, true) == 0 && calendar_add_months(99991231, 1, false) == 0, "month limits");
+    ensure(calendar_add_months(10101, 119987, false) == 99991201, "full month span");
+    ensure(calendar_add_days(10101, 18446744073709551615, false) == 0, "large offset");
+    // A Gregorian cycle contains 4,800 months. Check each boundary in both directions.
+    let last = fold i in range(4800) with previous = 19991231 {
+        let year = plus(2000, i / 12);
+        let month = plus(i % 12, 1);
+        let first = calendar_date(year, month, 1);
+        ensure(calendar_add_days(previous, 1, false) == first, "next month");
+        ensure(calendar_add_days(first, 1, true) == previous, "previous month");
+        calendar_date(year, month, calendar_days(year, month))
+    };
+    ensure(last == 23991231, "cycle endpoint");
+    ensure(calendar_grid(20240229, 0, 0) == 20240128 && calendar_grid(20240229, 0, 41) == 20240309, "six weeks");
+    ensure(calendar_grid(20240201, 1, 0) == 20240129 && calendar_grid(20240201, 1, 31) == 20240229, "Monday start");
+    ensure(calendar_grid(10101, 0, 0) == 0 && calendar_grid(10101, 0, 1) == 10101, "first month");
+    ensure(calendar_grid(99991231, 0, 41) == 0 && calendar_grid(20240201, 0, 42) == 0, "blank cells");
+    ensure(calendar_grid(20240201, 7, 0) == 0 && calendar_grid(20240230, 0, 0) == 0, "invalid month grid")
+}
+
+fn calendar_bound_tests() -> unit needs { native } {
+    let b = 48992;
+    ensure(calendar_init(b, 20240131, 0, 0, 1, 20240129, 20240303, 4, 5), "init");
+    ensure(!calendar_init(b, 20240229, 0, 0, 7, 10101, 99991231, 0, 0), "invalid weekday");
+    ensure(!calendar_init(b, 20240228, 20240230, 0, 0, 10101, 99991231, 0, 0), "bad selected date");
+    ensure(!calendar_init(b, 20240228, 0, 0, 0, 20240301, 20240401, 0, 0), "focus below limit");
+    ensure(!calendar_init(b, 20240228, 0, 0, 0, 10101, 99991231, 169, 64), "invalid geometry");
+    ensure(!calendar_init(48993, 10101, 0, 0, 0, 10101, 99991231, 0, 0), "capacity");
+    ensure(calendar_focus(b) == 20240131 && calendar_selected(b) == 0, "invalid reset");
+    calendar_reject(calendar_tap(b, 21, 79, true), 2);
+    calendar_reject(calendar_tap(b, 51, 19, true), 2);
+    calendar_reject(calendar_apply(b, 20240201, true, false), 1);
+    calendar_reject(calendar_apply(b, 20240230, true, true), 2);
+    calendar_reject(calendar_apply(b, 20240304, true, true), 2);
+    calendar_expect(calendar_apply(b, 20240207, false, true), 20240207);
+    ensure(calendar_selected(b) == 0, "programmatic focus committed");
+    calendar_expect(calendar_key(b, "up", true), 20240131);
+    calendar_expect(calendar_key(b, "home", true), 20240129);
+    calendar_expect(calendar_key(b, "up", true), 20240129);
+    calendar_expect(calendar_key(b, "end", true), 20240204);
+    calendar_expect(calendar_key(b, "up", true), 20240129);
+    calendar_expect(calendar_key(b, "pagedown", true), 20240229);
+    calendar_expect(calendar_key(b, "down", true), 20240303);
+    calendar_expect(calendar_key(b, "enter", true), 20240303);
+    calendar_expect(calendar_key(b, "yearup", true), 20240129);
+    ensure(calendar_selected(b) == 20240303 && calendar_focus(41000) == 20240229, "independent calendars");
+    ensure(calendar_init(b, 10101, 0, 0, 0, 10101, 99991231, 0, 0), "earliest date");
+    calendar_reject(calendar_tap(b, 17, 74, true), 2);
+    calendar_expect(calendar_key(b, "home", true), 10101);
+    calendar_expect(calendar_key(b, "pageup", true), 10101);
+    ensure(calendar_init(b, 99991231, 0, 0, 0, 10101, 99991231, 0, 0), "latest date");
+    calendar_expect(calendar_key(b, "end", true), 99991231);
+    calendar_expect(calendar_key(b, "pagedown", true), 99991231)
+}
+
+fn main() -> unit needs { native } {
+    calendar_math_tests();
+    calendar_scene_setup();
+    calendar_bound_tests();
+    calendar_scene_paint();
+    ensure(cell(pixel_index(354, 242)) == amber() && cell(pixel_index(354, 239)) == ivory(), "selection fill and focus");
+    ensure(cell(pixel_index(312, 231)) == amber(), "today marker");
+    ensure(calendar_hit(41000, 165, 94) == 20240128 && calendar_hit(41000, 458, 309) == 20240309, "grid corners");
+    calendar_reject(calendar_scene_key("right", false), 1);
+    calendar_reject(calendar_scene_key("unknown", false), 1);
+    calendar_reject(calendar_scene_tap(400, 254, false), 1);
+    calendar_reject(calendar_scene_key("unknown", true), 3);
+    calendar_reject(calendar_scene_tap(459, 309, true), 2);
+    calendar_reject(calendar_scene_tap(458, 310, true), 2);
+    calendar_reject(calendar_scene_tap(193, 50, true), 2);
+    ensure(calendar_selected(41000) == 20240229 && calendar_focus(41000) == 20240229, "unexpected mutation");
+    calendar_expect(calendar_scene_key("right", true), 20240301);
+    calendar_reject(calendar_scene_key("press", false), 1);
+    ensure(calendar_selected(41000) == 20240229, "selection changed");
+    calendar_expect(calendar_scene_key("left", true), 20240229);
+    calendar_expect(calendar_scene_tap(375, 238, true), 20240301);
+    ensure(calendar_selected(41000) == 20240301, "adjacent month tap");
+    calendar_expect(calendar_scene_key("down", true), 20240308);
+    calendar_scene_paint();
+    ensure(cell(pixel_index(396, 98)) == amber() && cell(pixel_index(396, 131)) == amber(), "separate focus");
+    ensure(cell(pixel_index(354, 242)) != amber() && !calendar_scene_tick(999), "stale selection");
+    calendar_expect(calendar_scene_tap(401, 34, true), 20240408);
+    calendar_expect(calendar_scene_tap(222, 65, true), 20240308);
+    calendar_expect(calendar_scene_tap(165, 34, true), 20230308);
+    calendar_expect(calendar_scene_tap(458, 65, true), 20240308);
+    calendar_expect(calendar_scene_key("space", true), 20240308);
+    ensure(calendar_selected(41000) == 20240308, "space commit");
+    calendar_scene_setup();
+    calendar_expect(calendar_scene_key("yeardown", true), 20250228);
+    calendar_expect(calendar_scene_key("pageup", true), 20250128);
+    calendar_expect(calendar_scene_key("pageup", true), 20241228)
+}

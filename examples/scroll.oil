@@ -1,0 +1,119 @@
+// One million synthetic field recordings. Only the visible rows have
+// geometry, graphics or tree nodes. A row's index is its stable identity.
+fn scroll_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    scroll_init(41000, 24, 68, 448, 240, 48, 1000000)
+}
+
+fn scroll_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    scroll_key(41000, key, allowed)
+}
+
+fn scroll_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    scroll_pointer(41000, "tap", x, y, allowed)
+}
+
+fn scroll_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn scroll_site(i: u64) -> bytes {
+    let k = i % 8;
+    if k < 4 {
+        if k < 2 { if k == 0 { "PINE RIDGE" } else { "SALT MARSH" } } else {
+            if k == 2 { "EAST DOCK" } else { "RIVER BEND" }
+        }
+    } else {
+        if k < 6 { if k == 4 { "BELL TOWER" } else { "NORTH PIER" } } else {
+            if k == 6 { "OLD FOREST" } else { "RED CANYON" }
+        }
+    }
+}
+
+fn scroll_seconds(i: u64) -> u64 { plus(32, times(i, 149) % 480) }
+
+fn scroll_wave(b: u64, i: u64, center: u64, ink: u64) -> unit needs { native } {
+    let seed = plus(times(i, 307), 89);
+    for j in range(54) {
+        let x = plus(176, times(j, 3));
+        let envelope = minus(16, distance(10, plus(times(j, plus(1, i % 3)), seed) % 21));
+        let noise = times(plus(seed, times(j, 13)), plus(j, 17)) % 37;
+        let amplitude = plus(1, times(envelope, noise) / 37);
+        scroll_rect(b, x, minus(center, amplitude), 2, times(amplitude, 2), ink)
+    }
+}
+
+fn scroll_recording(b: u64, i: u64) -> unit needs { native } {
+    let y = times(i, scroll_pitch(b));
+    let active = i == scroll_focus(b);
+    let tone = if active { amber() } else { ivory() };
+    if active {
+        scroll_rect(b, 0, y, scroll_width(b), 48, rgb(48, 38, 24));
+        scroll_rect(b, 0, y, 4, 48, amber())
+    };
+    scroll_text(b, 18, plus(y, 9), scroll_site(i), 2, tone);
+    scroll_text(b, 18, plus(y, 31), "TAKE", 1, dim());
+    let remaining = fold j in range(7) with n = plus(i, 1) {
+        scroll_letter(b, minus(84, times(6, j)), plus(y, 31), plus(48, n % 10), 1, dim());
+        n / 10
+    };
+    scroll_wave(b, i, plus(y, 24), if active { amber() } else { rgb(119, 182, 174) });
+    let seconds = scroll_seconds(i);
+    let baseline = plus(y, 17);
+    scroll_letter(b, 368, baseline, plus(48, seconds / 60), 2, tone);
+    scroll_letter(b, 380, baseline, 58, 2, tone);
+    scroll_letter(b, 392, baseline, plus(48, (seconds % 60) / 10), 2, tone);
+    scroll_letter(b, 404, baseline, plus(48, seconds % 10), 2, tone);
+    scroll_rect(b, 0, plus(y, 47), scroll_width(b), 1, rgb(51, 51, 51))
+}
+
+fn scroll_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let b = 41000;
+    let first = scroll_first(b, false);
+    let end = scroll_end(b, false);
+    for j in range(5) {
+        let h = minus(15, times(distance(j, 2), 5));
+        panel(plus(24, times(j, 6)), minus(34, h), 4, times(h, 2), 2, amber())
+    };
+    text(66, 24, "FIELD RECORDINGS", 3, ivory());
+    panel(366, 21, 106, 26, 8, rgb(42, 36, 27));
+    text(380, 31, "1000000 TAKES", 1, amber());
+    panel(24, 68, scroll_width(b), scroll_height(b), 0, rgb(25, 26, 29));
+    for j in range(minus(end, first)) { scroll_recording(b, plus(first, j)) };
+    scroll_bar(b, rgb(47, 48, 52), amber());
+    text(24, 334, "UP / DOWN", 1, amber());
+    text(96, 334, "PAGE UP / DOWN", 1, dim());
+    text(198, 334, "HOME / END", 1, dim());
+    let right = number_right(471, 334, end, 1, ivory());
+    text(minus(right, 12), 334, "-", 1, dim());
+    let start = number_right(minus(right, 18), 334, plus(first, 1), 1, ivory());
+    text(minus(start, 48), 334, "SHOWING", 1, dim())
+}
+
+fn scroll_scene_tree() -> unit needs { native, stdout } {
+    let b = 41000;
+    let first = scroll_first(b, false);
+    let end = scroll_end(b, false);
+    write("{\"role\":\"list\",\"label\":\"Field recordings\",\"bounds\":[24,68,448,240],\"count\":");
+    write(scroll_count(b));
+    write(",\"focusIndex\":"); write(scroll_focus(b));
+    write(",\"overlapping\":["); write(first); write(","); write(end);
+    write("],\"fullyVisible\":["); write(scroll_first(b, true)); write(","); write(scroll_end(b, true));
+    write("],\"scrollbar\":{\"role\":\"scrollbar\",\"orientation\":\"vertical\",\"min\":0,\"max\":");
+    write(scroll_limit(b)); write(",\"value\":"); write(scroll_offset(b));
+    write(",\"bounds\":[456,68,16,240],\"thumb\":[461,");
+    write(scroll_thumb_y(b)); write(",6,"); write(scroll_thumb_height(b));
+    write("]},\"children\":[");
+    for j in range(minus(end, first)) {
+        let i = plus(first, j);
+        let y = times(i, scroll_pitch(b));
+        let top = scroll_y(b, y);
+        if j != 0 { write(",") };
+        write("{\"role\":\"listitem\",\"index\":"); write(i);
+        write(",\"label\":\""); write(scroll_site(i)); write(" TAKE "); write(plus(i, 1));
+        write("\",\"seconds\":"); write(scroll_seconds(i));
+        write(",\"focused\":"); write(if i == scroll_focus(b) { "true" } else { "false" });
+        write(",\"bounds\":[24,"); write(top); write(",432,");
+        write(minus(scroll_y(b, plus(y, scroll_pitch(b))), top)); write("]}")
+    };
+    print("]}")
+}

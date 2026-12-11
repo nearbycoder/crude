@@ -1,0 +1,215 @@
+// A leading pane, a persistent grip, and the remaining workspace.
+// Caller-owned cells: box (0..3), vertical axis (4), grip thickness (5),
+// min/max/trailing min (6..8), default and last open size (9..10),
+// closed (11), captured (12), press coordinate and rollback data (13..15).
+fn split_cells() -> u64 { 16 }
+
+fn split_get(base: u64, k: u64) -> u64 needs { native } {
+    ensure(base >= 41000 && plus(base, split_cells()) <= 49000 && k < split_cells(), "invalid split cell");
+    cell(plus(base, k))
+}
+
+fn split_put(base: u64, k: u64, n: u64) -> unit needs { native } {
+    ensure(base >= 41000 && plus(base, split_cells()) <= 49000 && k < split_cells(), "invalid split cell");
+    set_cell(plus(base, k), n)
+}
+
+fn split_fits(x: u64, y: u64, w: u64, h: u64, vertical: bool, grip: u64, lo: u64, tail: u64) -> bool needs { native } {
+    let span = if vertical { h } else { w };
+    w > 0 && h > 0 && plus(x, w) <= width() && plus(y, h) <= height() &&
+    grip > 0 && lo > 0 && tail > 0 && plus(plus(lo, tail), grip) <= span
+}
+
+fn split_box(base: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    split_put(base, 0, x);
+    split_put(base, 1, y);
+    split_put(base, 2, w);
+    split_put(base, 3, h)
+}
+
+fn split_init(base: u64, capacity: u64, x: u64, y: u64, w: u64, h: u64, vertical: bool,
+              grip: u64, lo: u64, hi: u64, tail: u64, initial: u64) -> bool needs { native } {
+    if capacity < split_cells() || base < 41000 || plus(base, split_cells()) > 49000 ||
+        hi < lo || !split_fits(x, y, w, h, vertical, grip, lo, tail) {
+        false
+    } else {
+        split_box(base, x, y, w, h);
+        split_put(base, 4, if vertical { 1 } else { 0 });
+        split_put(base, 5, grip);
+        split_put(base, 6, lo);
+        split_put(base, 7, hi);
+        split_put(base, 8, tail);
+        let size = if initial < lo { lo } else { minimum(initial, hi) };
+        split_put(base, 9, size);
+        split_put(base, 10, size);
+        for k in range(5) { split_put(base, plus(11, k), 0) };
+        true
+    }
+}
+
+fn split_vertical(base: u64) -> bool needs { native } { split_get(base, 4) != 0 }
+fn split_closed(base: u64) -> bool needs { native } { split_get(base, 11) != 0 }
+fn split_captured(base: u64) -> bool needs { native } { split_get(base, 12) != 0 }
+fn split_min(base: u64) -> u64 needs { native } { split_get(base, 6) }
+
+fn split_span(base: u64) -> u64 needs { native } {
+    split_get(base, if split_vertical(base) { 3 } else { 2 })
+}
+
+fn split_max(base: u64) -> u64 needs { native } {
+    let room = minus(minus(split_span(base), split_get(base, 5)), split_get(base, 8));
+    minimum(room, split_get(base, 7))
+}
+
+fn split_extent(base: u64) -> u64 needs { native } {
+    if split_closed(base) { 0 } else { minimum(split_get(base, 10), split_max(base)) }
+}
+
+// Temporary pressure from the workspace must not erase the preferred size.
+fn split_reflow(base: u64, x: u64, y: u64, w: u64, h: u64) -> bool needs { native } {
+    if split_captured(base) || !split_fits(x, y, w, h, split_vertical(base), split_get(base, 5),
+                                          split_min(base), split_get(base, 8)) {
+        false
+    } else {
+        split_box(base, x, y, w, h);
+        true
+    }
+}
+
+// Part 0 = leading pane, 1 = grip, 2 = trailing pane. Field 0..3 = x,y,w,h.
+fn split_bound(base: u64, part: u64, field: u64) -> u64 needs { native } {
+    ensure(part < 3 && field < 4, "invalid split bound");
+    if field % 2 != split_get(base, 4) {
+        split_get(base, field)
+    } else {
+        let size = split_extent(base);
+        let grip = split_get(base, 5);
+        let after = plus(size, grip);
+        if field < 2 {
+            plus(split_get(base, field), if part == 0 { 0 } else { if part == 1 { size } else { after } })
+        } else {
+            if part == 0 { size } else { if part == 1 { grip } else { minus(split_span(base), after) } }
+        }
+    }
+}
+
+fn split_hit(base: u64, part: u64, x: u64, y: u64) -> bool needs { native } {
+    let left = split_bound(base, part, 0);
+    let top = split_bound(base, part, 1);
+    x >= left && y >= top && x < plus(left, split_bound(base, part, 2)) && y < plus(top, split_bound(base, part, 3))
+}
+
+fn split_resize(base: u64, size: u64) -> unit needs { native } {
+    split_put(base, 10, if size < split_min(base) { split_min(base) } else { minimum(size, split_max(base)) });
+    split_put(base, 11, 0)
+}
+
+fn split_rollback(base: u64) -> unit needs { native } {
+    split_put(base, 10, split_get(base, 14));
+    split_put(base, 11, split_get(base, 15))
+}
+
+fn split_action(base: u64, key: bytes, value: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if split_captured(base) {
+            if equal(key, "escape") {
+                split_rollback(base);
+                split_put(base, 12, 0);
+                ok(1)
+            } else { err(3) }
+        } else {
+            let vertical = split_vertical(base);
+            let grow = equal(key, if vertical { "down" } else { "right" }) || equal(key, "increment");
+            let shrink = equal(key, if vertical { "up" } else { "left" }) || equal(key, "decrement");
+            let more = equal(key, if vertical { "shiftdown" } else { "shiftright" }) || equal(key, "pageup");
+            let less = equal(key, if vertical { "shiftup" } else { "shiftleft" }) || equal(key, "pagedown");
+            let reset = equal(key, "home") || equal(key, "enter") || equal(key, "press");
+            let toggle = equal(key, "toggle");
+            let close = equal(key, "collapse") || (equal(key, "set") && value == 0) ||
+                        ((shrink || less) && split_closed(base));
+            if toggle || close || equal(key, "restore") {
+                split_put(base, 11, if close || (toggle && !split_closed(base)) { 1 } else { 0 });
+                ok(1)
+            } else {
+                let end = equal(key, "end");
+                if !(grow || shrink || more || less || reset || end || equal(key, "set")) { err(3) } else {
+                    let size = split_extent(base);
+                    let step = if more || less { 32 } else { 8 };
+                    let next = if grow || more { plus(size, step) } else {
+                        if shrink || less { minus(size, step) } else {
+                            if reset { split_get(base, 9) } else { if end { split_max(base) } else { value } }
+                        }
+                    };
+                    split_resize(base, next);
+                    ok(1)
+                }
+            }
+        }
+    }
+}
+
+fn split_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "set") { err(3) } else { split_action(base, key, 0, true) }
+    }
+}
+
+// A drag uses the original press offset even after a clamp or collapse.
+fn split_pointer(base: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let pos = if split_vertical(base) { y } else { x };
+        let start = equal(phase, "grab") || equal(phase, "tap") || equal(phase, "double");
+        let release = equal(phase, "release");
+        if start == split_captured(base) || !(start || release || equal(phase, "move")) { err(3) } else {
+            if start {
+                if !split_hit(base, 1, x, y) { err(2) } else {
+                    if equal(phase, "grab") {
+                        split_put(base, 12, 1);
+                        split_put(base, 13, pos);
+                        split_put(base, 14, split_get(base, 10));
+                        split_put(base, 15, split_get(base, 11));
+                        ok(1)
+                    } else {
+                        split_key(base, if equal(phase, "tap") { "toggle" } else { "home" }, true)
+                    }
+                }
+            } else {
+                let origin = if split_get(base, 15) != 0 { 0 } else { minimum(split_get(base, 14), split_max(base)) };
+                let press = split_get(base, 13);
+                let size = if pos >= press { plus(origin, minus(pos, press)) } else { minus(origin, minus(press, pos)) };
+                if pos == press {
+                    // No displacement, including a return to the start after reflow.
+                    split_rollback(base)
+                } else {
+                    if size < plus(split_min(base), 1) / 2 {
+                        split_put(base, 11, 1)
+                    } else { split_resize(base, size) }
+                };
+                if release { split_put(base, 12, 0) };
+                ok(1)
+            }
+        }
+    }
+}
+
+fn split_paint(base: u64, focused: bool) -> unit needs { native } {
+    let x = split_bound(base, 1, 0);
+    let y = split_bound(base, 1, 1);
+    let w = split_bound(base, 1, 2);
+    let h = split_bound(base, 1, 3);
+    let vertical = split_vertical(base);
+    let cx = plus(x, w / 2);
+    let cy = plus(y, h / 2);
+    let tone = if split_captured(base) { ivory() } else { if focused { amber() } else { dim() } };
+    if vertical { panel(x, cy, w, 1, 0, tone) } else { panel(cx, y, 1, h, 0, tone) };
+    let length = if vertical { w } else { h };
+    if split_get(base, 5) >= 9 && length >= 34 {
+        let left = minus(cx, if vertical { 17 } else { 4 });
+        let top = minus(cy, if vertical { 4 } else { 17 });
+        panel(left, top, if vertical { 34 } else { 9 }, if vertical { 9 } else { 34 }, 4, tone);
+        for i in range(3) {
+            let d = plus(10, times(7, i));
+            circle(if vertical { plus(left, d) } else { cx }, if vertical { cy } else { plus(top, d) }, 1, rgb(30, 26, 19))
+        }
+    }
+}

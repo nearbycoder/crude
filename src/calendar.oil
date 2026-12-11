@@ -1,0 +1,398 @@
+// Gregorian civil dates are sortable YYYYMMDD integers. Zero means absent
+// or outside the representable domain. No clock or time zone is involved.
+fn calendar_days(year: u64, month: u64) -> u64 {
+    if year == 0 || year > 9999 || month == 0 || month > 12 { 0 } else {
+        if month == 2 {
+            if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 }
+        } else {
+            if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+        }
+    }
+}
+
+fn calendar_date(year: u64, month: u64, day: u64) -> u64 {
+    if day == 0 || day > calendar_days(year, month) { 0 } else {
+        plus(plus(times(year, 10000), times(month, 100)), day)
+    }
+}
+
+fn calendar_valid(date: u64) -> bool {
+    date != 0 && calendar_date(date / 10000, date / 100 % 100, date % 100) == date
+}
+
+// Days preceding January 1 of year, counting leap days in complete years.
+fn calendar_before(year: u64) -> u64 {
+    let years = minus(year, 1);
+    plus(times(years, 365), plus(minus(years / 4, years / 100), years / 400))
+}
+
+fn calendar_ordinal(date: u64) -> u64 {
+    if !calendar_valid(date) { 0 } else {
+        let year = date / 10000;
+        let start = calendar_before(year);
+        fold i in range(minus(date / 100 % 100, 1)) with total = plus(start, date % 100) {
+            plus(total, calendar_days(year, plus(i, 1)))
+        }
+    }
+}
+
+// 0001-01-01 was Monday. Sunday is zero, invalid input returns 7.
+fn calendar_weekday(date: u64) -> u64 {
+    let n = calendar_ordinal(date);
+    if n == 0 { 7 } else { n % 7 }
+}
+
+fn calendar_from_ordinal(n: u64) -> u64 {
+    if n == 0 || n > calendar_before(10000) { 0 } else {
+        // Find the year with 14 binary steps, even for a long jump.
+        let year = fold i in range(14) with found = 1 {
+            let bit = fold j in range(i) with scale = 8192 { scale / 2 };
+            let candidate = plus(found, bit);
+            if calendar_before(candidate) < n { candidate } else { found }
+        };
+        let offset = minus(n, calendar_before(year));
+        // Carry a one-based day-of-year until the right month is found.
+        fold m in range(12) with day = offset {
+            if day > 366 { day } else {
+                let month = plus(m, 1);
+                let span = calendar_days(year, month);
+                if day <= span { calendar_date(year, month, day) } else { minus(day, span) }
+            }
+        }
+    }
+}
+
+fn calendar_add_days(date: u64, n: u64, back: bool) -> u64 {
+    let start = calendar_ordinal(date);
+    if start == 0 { 0 } else {
+        calendar_from_ordinal(if back { minus(start, n) } else { plus(start, n) })
+    }
+}
+
+fn calendar_add_months(date: u64, n: u64, back: bool) -> u64 {
+    if !calendar_valid(date) { 0 } else {
+        let start = plus(times(minus(date / 10000, 1), 12), date / 100 % 100);
+        let target = if back { minus(start, n) } else { plus(start, n) };
+        if target == 0 || target > 119988 { 0 } else {
+            let year = plus(minus(target, 1) / 12, 1);
+            let month = plus(minus(target, 1) % 12, 1);
+            calendar_date(year, month, minimum(date % 100, calendar_days(year, month)))
+        }
+    }
+}
+
+// Six full weeks beginning on weekday first. Use an ordinal offset so the
+// first and last months can contain non-interactive blanks at the edges.
+fn calendar_grid(date: u64, first: u64, index: u64) -> u64 {
+    if !calendar_valid(date) || first > 6 || index >= 42 { 0 } else {
+        let start = calendar_ordinal(plus(times(date / 100, 100), 1));
+        let offset = minus(plus(start, 7), first) % 7;
+        calendar_from_ordinal(minus(plus(start, index), offset))
+    }
+}
+
+// Eight contiguous cells: focus, selection, today, first weekday, inclusive
+// bounds, left and top. Invalid construction leaves a preexisting model intact.
+fn calendar_storage(base: u64) -> bool {
+    base >= 41000 && base <= 48992
+}
+
+fn calendar_init(base: u64, focus: u64, selected: u64, today: u64, first: u64,
+                 low: u64, high: u64, x: u64, y: u64) -> bool needs { native } {
+    if !calendar_storage(base) || !calendar_valid(focus) || !calendar_valid(low) || !calendar_valid(high) ||
+       focus < low || focus > high || first > 6 || (today != 0 && !calendar_valid(today)) ||
+       (selected != 0 && (!calendar_valid(selected) || selected < low || selected > high)) ||
+       plus(x, 328) > width() || plus(y, 304) > height() {
+        false
+    } else {
+        set_cell(base, focus);
+        set_cell(plus(base, 1), selected);
+        set_cell(plus(base, 2), today);
+        set_cell(plus(base, 3), first);
+        set_cell(plus(base, 4), low);
+        set_cell(plus(base, 5), high);
+        set_cell(plus(base, 6), x);
+        set_cell(plus(base, 7), y);
+        true
+    }
+}
+
+fn calendar_get(base: u64, index: u64) -> u64 needs { native } {
+    if calendar_storage(base) && index < 8 { cell(plus(base, index)) } else { 0 }
+}
+
+fn calendar_focus(base: u64) -> u64 needs { native } {
+    calendar_get(base, 0)
+}
+
+fn calendar_selected(base: u64) -> u64 needs { native } {
+    calendar_get(base, 1)
+}
+
+fn calendar_enabled(base: u64, date: u64) -> bool needs { native } {
+    calendar_valid(date) && date >= calendar_get(base, 4) && date <= calendar_get(base, 5)
+}
+
+fn calendar_apply(base: u64, date: u64, commit: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !calendar_enabled(base, date) { err(2) } else {
+            set_cell(base, date);
+            if commit { set_cell(plus(base, 1), date) };
+            ok(date & 134217727)
+        }
+    }
+}
+
+// Arrows, week edges, month and year paging all clamp at the civil and
+// configured limits. Selection changes only on an explicit activation.
+fn calendar_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
+    let current = calendar_focus(base);
+    if !allowed { err(1) } else {
+        if !calendar_enabled(base, current) { err(3) } else {
+            let commit = equal(key, "press") || equal(key, "enter") || equal(key, "space");
+            let day = equal(key, "left") || equal(key, "right");
+            let week = equal(key, "up") || equal(key, "down");
+            let edge = equal(key, "home") || equal(key, "end");
+            let page = equal(key, "pageup") || equal(key, "pagedown");
+            let year = equal(key, "yearup") || equal(key, "yeardown");
+            if !(commit || day || week || edge || page || year) { err(3) } else {
+                let back = equal(key, "left") || equal(key, "up") || equal(key, "home") ||
+                           equal(key, "pageup") || equal(key, "yearup");
+                let column = minus(plus(calendar_weekday(current), 7), calendar_get(base, 3)) % 7;
+                let step = if edge { if back { column } else { minus(6, column) } } else {
+                    if day { 1 } else { 7 }
+                };
+                let raw = if commit { current } else {
+                    if page || year { calendar_add_months(current, if year { 12 } else { 1 }, back) } else {
+                        calendar_add_days(current, step, back)
+                    }
+                };
+                let low = calendar_get(base, 4);
+                let high = calendar_get(base, 5);
+                let date = if raw == 0 && !back { high } else {
+                    if raw < low { low } else { minimum(raw, high) }
+                };
+                calendar_apply(base, date, commit, allowed)
+            }
+        }
+    }
+}
+
+// Header buttons in visual order: previous year/month, next month/year.
+fn calendar_nav_x(base: u64, i: u64) -> u64 needs { native } {
+    plus(calendar_get(base, 6), plus(if i < 2 { 17 } else { 253 }, times(i % 2, 30)))
+}
+
+fn calendar_nav_enabled(base: u64, i: u64) -> bool needs { native } {
+    let next = calendar_add_months(calendar_focus(base), if i == 0 || i == 3 { 12 } else { 1 }, i < 2);
+    i < 4 && next / 100 >= calendar_get(base, 4) / 100 && next / 100 <= calendar_get(base, 5) / 100
+}
+
+fn calendar_day_x(base: u64, index: u64) -> u64 needs { native } {
+    plus(plus(calendar_get(base, 6), 17), times(index % 7, 42))
+}
+
+fn calendar_day_y(base: u64, index: u64) -> u64 needs { native } {
+    plus(plus(calendar_get(base, 7), 74), times(index / 7, 36))
+}
+
+fn calendar_hit(base: u64, x: u64, y: u64) -> u64 needs { native } {
+    let left = calendar_day_x(base, 0);
+    let top = calendar_day_y(base, 0);
+    if x < left || y < top || x >= plus(left, 294) || y >= plus(top, 216) { 0 } else {
+        let index = plus(times(minus(y, top) / 36, 7), minus(x, left) / 42);
+        calendar_grid(calendar_focus(base), calendar_get(base, 3), index)
+    }
+}
+
+fn calendar_tap(base: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let top = plus(calendar_get(base, 7), 14);
+        if y >= top && y < plus(top, 32) {
+            let button = fold i in range(4) with found = 4 {
+                let left = calendar_nav_x(base, i);
+                if x >= left && x < plus(left, 28) { i } else { found }
+            };
+            if !calendar_nav_enabled(base, button) { err(2) } else {
+                let key = if button < 2 { if button == 0 { "yearup" } else { "pageup" } } else {
+                    if button == 2 { "pagedown" } else { "yeardown" }
+                };
+                calendar_key(base, key, allowed)
+            }
+        } else {
+            calendar_apply(base, calendar_hit(base, x, y), true, allowed)
+        }
+    }
+}
+
+fn calendar_month_name(month: u64) -> bytes {
+    if month <= 6 {
+        if month <= 3 {
+            if month == 1 { "January" } else { if month == 2 { "February" } else { "March" } }
+        } else {
+            if month == 4 { "April" } else { if month == 5 { "May" } else { "June" } }
+        }
+    } else {
+        if month <= 9 {
+            if month == 7 { "July" } else { if month == 8 { "August" } else { "September" } }
+        } else {
+            if month == 10 { "October" } else { if month == 11 { "November" } else { "December" } }
+        }
+    }
+}
+
+fn calendar_day_name(day: u64) -> bytes {
+    if day < 4 {
+        if day < 2 { if day == 0 { "Sun" } else { "Mon" } } else { if day == 2 { "Tue" } else { "Wed" } }
+    } else {
+        if day == 4 { "Thu" } else { if day == 5 { "Fri" } else { "Sat" } }
+    }
+}
+
+fn calendar_paint_nav(base: u64, i: u64) -> unit needs { native } {
+    let x = calendar_nav_x(base, i);
+    let y = plus(calendar_get(base, 7), 14);
+    let doubled = i == 0 || i == 3;
+    let color = if calendar_nav_enabled(base, i) { ivory() } else { rgb(89, 89, 90) };
+    panel(x, y, 28, 32, 7, rgb(43, 44, 47));
+    for arrow in range(if doubled { 2 } else { 1 }) {
+        let left = plus(x, if doubled { plus(7, times(arrow, 7)) } else { 10 });
+        for j in range(11) {
+            let offset = distance(j, 5);
+            panel(plus(left, if i < 2 { offset } else { minus(5, offset) }), plus(y, plus(j, 10)), 3, 2, 0, color)
+        }
+    }
+}
+
+fn calendar_paint_day(base: u64, i: u64, date: u64) -> unit needs { native } {
+    let x = calendar_day_x(base, i);
+    let y = calendar_day_y(base, i);
+    let chosen = calendar_selected(base) == date;
+    let focused = calendar_focus(base) == date;
+    let in_month = calendar_focus(base) / 100 == date / 100;
+    let enabled = calendar_enabled(base, date);
+    let ink = rgb(29, 24, 18);
+    let color = if chosen { ink } else {
+        if !enabled { rgb(83, 83, 86) } else { if in_month { ivory() } else { rgb(137, 137, 142) } }
+    };
+    if focused || chosen {
+        panel(plus(x, 1), plus(y, 1), 40, 34, 9, if chosen && focused { ivory() } else { amber() });
+        panel(plus(x, 3), plus(y, 3), 36, 30, 7, if chosen { amber() } else { rgb(52, 41, 24) })
+    };
+    let day = date % 100;
+    let left = plus(x, if day < 10 { 16 } else { 10 });
+    let pos = plus(y, 11);
+    if day >= 10 { letter(left, pos, plus(48, day / 10), 2, color) };
+    letter(plus(left, if day < 10 { 0 } else { 12 }), pos, plus(48, day % 10), 2, color);
+    if date == calendar_get(base, 2) { circle(plus(x, 21), plus(y, 29), 2, if chosen { ink } else { amber() }) }
+}
+
+fn calendar_paint_year(x: u64, y: u64, year: u64, color: u64) -> unit needs { native } {
+    letter(x, y, plus(48, year / 1000), 2, color);
+    letter(plus(x, 12), y, plus(48, year / 100 % 10), 2, color);
+    letter(plus(x, 24), y, plus(48, year / 10 % 10), 2, color);
+    letter(plus(x, 36), y, plus(48, year % 10), 2, color)
+}
+
+fn calendar_paint(base: u64) -> unit needs { native } {
+    let current = calendar_focus(base);
+    ensure(calendar_enabled(base, current), "invalid calendar");
+    let x = calendar_get(base, 6);
+    let y = calendar_get(base, 7);
+    let first = calendar_get(base, 3);
+    panel(x, y, 328, 304, 17, rgb(52, 53, 56));
+    panel(plus(x, 1), plus(y, 1), 326, 302, 16, rgb(25, 26, 29));
+    let name = calendar_month_name(current / 100 % 100);
+    let left = minus(plus(x, 165), times(plus(len(name), 5), 6));
+    text(left, plus(y, 23), name, 2, ivory());
+    let tx = plus(left, times(plus(len(name), 1), 12));
+    calendar_paint_year(tx, plus(y, 23), current / 10000, amber());
+    for i in range(4) { calendar_paint_nav(base, i) };
+    for i in range(7) {
+        let day = plus(first, i) % 7;
+        let color = if day == 0 || day == 6 { amber() } else { dim() };
+        text(plus(calendar_day_x(base, i), 13), plus(y, 57), calendar_day_name(day), 1, color)
+    };
+    panel(plus(x, 17), plus(y, 70), 294, 1, 0, rgb(51, 52, 55));
+    for i in range(42) {
+        let date = calendar_grid(current, first, i);
+        if date != 0 { calendar_paint_day(base, i, date) }
+    }
+}
+
+fn calendar_write_year(year: u64) -> unit needs { stdout } {
+    if year < 1000 { write("0") };
+    if year < 100 { write("0") };
+    if year < 10 { write("0") };
+    write(year)
+}
+
+fn calendar_iso(date: u64) -> unit needs { stdout } {
+    calendar_write_year(date / 10000);
+    write("-");
+    if date / 100 % 100 < 10 { write("0") };
+    write(date / 100 % 100);
+    write("-");
+    if date % 100 < 10 { write("0") };
+    write(date % 100)
+}
+
+fn calendar_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { stdout } {
+    write(",\"bounds\":["); write(x); write(","); write(y); write(","); write(w); write(","); write(h); write("]")
+}
+
+fn calendar_tree_day(base: u64, i: u64, date: u64) -> unit needs { native, stdout } {
+    write("{\"role\":\"gridcell\",\"key\":\"day-"); calendar_iso(date);
+    write("\",\"label\":\""); write(calendar_day_name(calendar_weekday(date))); write(" "); calendar_iso(date);
+    write("\",\"columnIndex\":"); write(plus(i % 7, 1));
+    write(",\"rowIndex\":"); write(plus(i / 7, 2));
+    write(",\"focused\":"); write(if calendar_focus(base) == date { "true" } else { "false" });
+    write(",\"selected\":"); write(if calendar_selected(base) == date { "true" } else { "false" });
+    write(",\"inMonth\":"); write(if calendar_focus(base) / 100 == date / 100 { "true" } else { "false" });
+    if date == calendar_get(base, 2) { write(",\"current\":\"date\"") };
+    if !calendar_enabled(base, date) { write(",\"disabled\":true") };
+    calendar_bounds(calendar_day_x(base, i), calendar_day_y(base, i), 42, 36);
+    write("}")
+}
+
+fn calendar_tree(base: u64) -> unit needs { native, stdout } {
+    let current = calendar_focus(base);
+    ensure(calendar_enabled(base, current), "invalid calendar");
+    let x = calendar_get(base, 6);
+    let y = calendar_get(base, 7);
+    let first = calendar_get(base, 3);
+    write("{\"role\":\"group\",\"label\":\"Choose a date\",\"value\":");
+    if calendar_selected(base) == 0 { write("null") } else { write("\""); calendar_iso(calendar_selected(base)); write("\"") };
+    calendar_bounds(x, y, 328, 304);
+    write(",\"children\":[");
+    for i in range(4) {
+        write("{\"role\":\"button\",\"label\":\"");
+        write(if i < 2 { "Previous " } else { "Next " });
+        write(if i == 0 || i == 3 { "year\"" } else { "month\"" });
+        if !calendar_nav_enabled(base, i) { write(",\"disabled\":true") };
+        calendar_bounds(calendar_nav_x(base, i), plus(y, 14), 28, 32);
+        write("},")
+    };
+    write("{\"role\":\"grid\",\"label\":\"Calendar, ");
+    write(calendar_month_name(current / 100 % 100)); write(" "); calendar_write_year(current / 10000); write("\"");
+    calendar_bounds(plus(x, 17), plus(y, 50), 294, 240);
+    write(",\"children\":[{\"role\":\"row\",\"children\":[");
+    for i in range(7) {
+        if i != 0 { write(",") };
+        write("{\"role\":\"columnheader\",\"label\":\""); write(calendar_day_name(plus(first, i) % 7)); write("\"");
+        calendar_bounds(calendar_day_x(base, i), plus(y, 50), 42, 24);
+        write("}")
+    };
+    write("]}");
+    for row in range(6) {
+        write(",{\"role\":\"row\",\"children\":[");
+        for col in range(7) {
+            let i = plus(times(row, 7), col);
+            let date = calendar_grid(current, first, i);
+            if col != 0 { write(",") };
+            if date == 0 { write("{\"role\":\"presentation\"}") } else { calendar_tree_day(base, i, date) }
+        };
+        write("]}")
+    };
+    print("]}]}")
+}

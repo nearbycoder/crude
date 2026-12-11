@@ -1,0 +1,109 @@
+fn grid_box(b: u64, i: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    ensure(grid_bound(b, i, 0) == x && grid_bound(b, i, 1) == y, "grid position");
+    ensure(grid_bound(b, i, 2) == w && grid_bound(b, i, 3) == h, "grid size")
+}
+
+fn grid_test_room() -> unit needs { native } {
+    ensure(grid_cells(0, 1, 1) == 0 && grid_cells(1, 33, 1) == 0 && grid_cells(32, 32, 513) == 0, "capacity");
+    ensure(!grid_init(40999, 20, 1, 1, 0, 0) && !grid_init(48981, 20, 1, 1, 0, 0), "workspace limits");
+    ensure(!grid_init(41500, 19, 1, 1, 0, 0) && !grid_init(41500, 100, 1, 1, 2049, 0), "length and gap");
+    ensure(!grid_layout(0, 0, 0, 1, 1) && grid_hit(49000, 0, 0) == 512, "invalid base");
+    ensure(grid_init(48980, 20, 1, 1, 0, 0), "last valid slice");
+    ensure(grid_place(48980, 0, 0, 1, 1), "single item");
+    ensure(grid_layout(48980, 495, 367, 1, 1), "last pixel");
+    ensure(grid_hit(48980, 495, 367) == 0, "single hit")
+}
+
+fn grid_test_tracks() -> unit needs { native } {
+    let b = 42000;
+    let size = grid_cells(4, 3, 4);
+    set_cell(plus(b, size), 71);
+    ensure(grid_init(b, size, 4, 3, 5, 3), "create");
+    ensure(grid_track(b, false, 0, 30, 0) && grid_track(b, true, 0, 20, 0), "fixed");
+    ensure(grid_track(b, false, 2, 80, 1) && grid_track(b, false, 3, 0, 2), "flex");
+    ensure(grid_place(b, 0, 0, 2, 1) && grid_place(b, 2, 0, 1, 3), "spans");
+    ensure(!grid_place(b, 1, 1, 2, 1) && !grid_place(b, 3, 0, 0, 1), "overlap and zero");
+    ensure(!grid_place(b, 3, 1, 1, 3) && !grid_place(b, 3, 0, 2, 1), "oversize");
+    ensure(grid_place(b, 3, 0, 1, 2) && grid_place(b, 0, 1, 2, 2), "more spans");
+    ensure(!grid_place(b, 3, 2, 1, 1) && grid_count(b) == 4, "item capacity");
+    ensure(grid_hit(b, 9, 11) == 512 && grid_bound(b, 0, 3) == 0, "before layout");
+    ensure(grid_layout(b, 7, 11, 231, 116), "fit");
+    grid_box(b, 0, 7, 11, 70, 20);
+    grid_box(b, 1, 82, 11, 80, 116);
+    grid_box(b, 2, 167, 11, 71, 68);
+    grid_box(b, 3, 7, 34, 70, 93);
+    ensure(grid_hit(b, 7, 11) == 0 && grid_hit(b, 6, 11) == 512, "left edge");
+    ensure(grid_hit(b, 40, 12) == 0 && grid_hit(b, 82, 32) == 1, "internal gutters");
+    ensure(grid_hit(b, 77, 11) == 512 && grid_hit(b, 40, 31) == 512, "open gutters");
+    ensure(grid_hit(b, 237, 78) == 2 && grid_hit(b, 238, 78) == 512, "right edge");
+    ensure(grid_hit(b, 167, 82) == 512 && grid_hit(b, 82, 127) == 512, "empty cell and bottom");
+    ensure(!grid_layout(b, 8, 10, 126, 116) && !grid_layout(b, 8, 10, 231, 27), "minimum sizes");
+    ensure(!grid_layout(b, 8, 10, 490, 116) && !grid_layout(b, 8, 10, 231, 359), "surface limits");
+    ensure(!grid_track(b, true, 3, 5, 0) && !grid_track(b, false, 0, 0, 0), "invalid track");
+    ensure(!grid_track(b, false, 1, 2, 65536) && !grid_init(b, 12, 2, 1, 1, 1), "invalid edits");
+    grid_box(b, 1, 82, 11, 80, 116);
+    ensure(grid_layout(b, 3, 11, 400, 117), "resize");
+    grid_box(b, 0, 3, 11, 124, 20);
+    grid_box(b, 1, 132, 11, 89, 117);
+    grid_box(b, 2, 226, 11, 177, 69);
+    grid_box(b, 3, 3, 34, 124, 94);
+    ensure(grid_hit(b, 82, 11) == 0 && grid_hit(48980, 495, 367) == 0, "independent layouts");
+    ensure(cell(plus(b, size)) == 71, "outside slice")
+}
+
+fn grid_test_minima() -> unit needs { native } {
+    let b = 42500;
+    ensure(grid_init(b, 64, 4, 1, 0, 0), "minima");
+    ensure(grid_track(b, false, 0, 55, 1) && grid_track(b, false, 1, 19, 1), "minimum shares");
+    ensure(grid_track(b, true, 0, 13, 0) && grid_layout(b, 0, 0, 100, 20), "solved before adding items");
+    for i in range(4) { ensure(grid_place(b, i, 0, 1, 1), "adjacent items") };
+    grid_box(b, 0, 0, 0, 55, 13);
+    grid_box(b, 1, 55, 0, 19, 13);
+    grid_box(b, 2, 74, 0, 13, 13);
+    grid_box(b, 3, 87, 0, 13, 13);
+    ensure(grid_hit(b, 56, 13) == 512 && grid_hit(b, 55, 0) == 1, "fixed slack and zero gap");
+    ensure(grid_track(b, false, 3, 1, 65535), "large share");
+    ensure(grid_hit(b, 0, 0) == 512, "edit invalidates bounds");
+    ensure(grid_layout(b, 0, 0, 100, 20), "weight change");
+    grid_box(b, 2, 74, 0, 1, 13);
+    grid_box(b, 3, 75, 0, 25, 13)
+}
+
+fn grid_assert_action(action: result, success: bool, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(success && i == expected, "unexpected action") }
+        err(code) { ensure(!success && code == expected, "unexpected failure") }
+    }
+}
+
+fn main() -> unit needs { native } {
+    grid_scene_setup();
+    grid_test_room();
+    grid_test_tracks();
+    grid_test_minima();
+    grid_scene_paint();
+    grid_box(41008, 0, 24, 70, 219, 161);
+    grid_box(41008, 3, 253, 155, 105, 161);
+    ensure(cell(pixel_index(70, 70)) == amber() && cell(pixel_index(247, 128)) == rgb(12, 13, 15), "focus and gap");
+    grid_assert_action(grid_scene_key("tab", false), false, 1);
+    grid_assert_action(grid_scene_tap(310, 180, false), false, 1);
+    grid_assert_action(grid_scene_tap(247, 128, true), false, 2);
+    grid_assert_action(grid_scene_key("xyz", true), false, 3);
+    ensure(cell(41000) == 0 && cell(41001) == 5, "rejected mutation");
+    grid_assert_action(grid_scene_tap(310, 180, true), true, 3);
+    grid_box(41008, 3, 211, 135, 167, 181);
+    grid_assert_action(grid_scene_key("escape", false), false, 1);
+    grid_scene_paint();
+    ensure(cell(pixel_index(247, 135)) == amber() && cell(41001) == 3, "new focus");
+    grid_assert_action(grid_scene_key("tab", true), true, 4);
+    ensure(cell(41001) == 3 && !grid_scene_tick(1000), "independent focus");
+    grid_assert_action(grid_scene_key("press", true), true, 4);
+    grid_box(41008, 4, 305, 135, 167, 181);
+    grid_assert_action(grid_scene_tap(310, 180, true), true, 4);
+    grid_box(41008, 4, 368, 155, 104, 161);
+    grid_assert_action(grid_scene_key("tab", true), true, 0);
+    grid_assert_action(grid_scene_key("back", true), true, 4);
+    grid_assert_action(grid_scene_key("press", true), true, 4);
+    grid_assert_action(grid_scene_key("escape", true), true, 4);
+    ensure(cell(41001) == 5, "reset")
+}

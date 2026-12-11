@@ -1,0 +1,214 @@
+// Two tracks share the same mute and boost chords. Lock and navigation
+// are app-wide. Both the command buttons and replay use the registry.
+fn shortcuts_demo_name(id: u64) -> bytes {
+    if id <= 2 { "ctrl+m" } else {
+        if id <= 4 { "ctrl+shift+b" } else {
+            if id == 5 { "alt+l" } else {
+                if id == 6 { "ctrl+tab" } else { if id == 7 { "ctrl+1" } else { "ctrl+2" } }
+            }
+        }
+    }
+}
+
+fn shortcuts_demo_check(action: result) -> unit needs { native } {
+    match action {
+        ok(id) {}
+        err(code) { let ignored = fault("invalid mixer binding", code); }
+    }
+}
+
+fn shortcuts_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    ensure(shortcuts_init(41000, 8), "shortcut capacity");
+    for i in range(8) {
+        let id = plus(i, 1);
+        let context = if i < 4 { plus(i % 2, 1) } else { 0 };
+        shortcuts_demo_check(shortcuts_register(41000, id, context, shortcuts_demo_name(id)))
+    };
+    set_cell(41040, 1);
+    for j in range(5) { set_cell(plus(41041, j), 0) }
+}
+
+fn shortcuts_demo_apply(id: u64) -> unit needs { native } {
+    if id <= 5 {
+        let slot = plus(41040, id);
+        set_cell(slot, cell(slot) ^ 1);
+        if id == 5 {
+            for j in range(4) {
+                shortcuts_demo_check(shortcuts_enable(41000, plus(j, 1), cell(slot) == 0))
+            }
+        }
+    } else {
+        set_cell(41040, if id == 6 { minus(3, cell(41040)) } else { minus(id, 6) })
+    }
+}
+
+fn shortcuts_demo_key(key: bytes) -> bytes {
+    if equal(key, "tab") || equal(key, "back") { "ctrl+tab" } else {
+        if equal(key, "left") || equal(key, "home") { "ctrl+1" } else {
+            if equal(key, "right") || equal(key, "end") { "ctrl+2" } else {
+                if equal(key, "press") || equal(key, "enter") { "ctrl+m" } else {
+                    if equal(key, "up") { "ctrl+shift+b" } else {
+                        if equal(key, "down") { "alt+l" } else { key }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn shortcuts_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        match shortcuts_match(41000, cell(41040), shortcuts_demo_key(key), true) {
+            ok(id) {
+                shortcuts_demo_apply(id);
+                ok(id)
+            }
+            err(code) { if code == 2 { err(3) } else { err(code) } }
+        }
+    }
+}
+
+fn shortcuts_demo_top(row: u64) -> u64 {
+    if row < 2 { plus(57, times(row, 72)) } else { plus(207, times(minus(row, 2), 46)) }
+}
+
+fn shortcuts_demo_height(row: u64) -> u64 {
+    if row < 2 { 64 } else { 40 }
+}
+
+fn shortcuts_demo_id(row: u64) -> u64 needs { native } {
+    if row < 2 { plus(7, row) } else {
+        if row == 4 { 5 } else { plus(cell(41040), times(minus(row, 2), 2)) }
+    }
+}
+
+fn shortcuts_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let hit_row = fold i in range(5) with found = 5 {
+            let top = shortcuts_demo_top(i);
+            if x >= 24 && x < 472 && y >= top && y < plus(top, shortcuts_demo_height(i)) {
+                i
+            } else { found }
+        };
+        if hit_row == 5 { err(2) } else {
+            shortcuts_scene_key(shortcuts_demo_name(shortcuts_demo_id(hit_row)), true)
+        }
+    }
+}
+
+fn shortcuts_scene_tick(ms: u64) -> bool needs { native } {
+    false
+}
+
+fn shortcuts_demo_label(id: u64) -> bytes {
+    if id <= 2 { if id == 1 { "MUTE VOICE" } else { "MUTE DRUMS" } } else {
+        if id <= 4 { if id == 3 { "BOOST VOICE" } else { "BOOST DRUMS" } } else {
+            if id == 5 { "LOCK MIX" } else { if id == 7 { "VOICE" } else { "DRUMS" } }
+        }
+    }
+}
+
+fn shortcuts_demo_wave(row: u64) -> unit needs { native } {
+    let track = plus(row, 1);
+    let top = shortcuts_demo_top(row);
+    let selected = cell(41040) == track;
+    let muted = cell(plus(41040, track)) != 0;
+    let boosted = cell(plus(41042, track)) != 0;
+    let accent = if selected { amber() } else { rgb(119, 188, 191) };
+    let body = if selected { rgb(40, 34, 25) } else { rgb(25, 29, 32) };
+    panel(24, top, 448, 64, 12, if selected { amber() } else { rgb(53, 57, 60) });
+    panel(26, plus(top, 2), 444, 60, 10, body);
+    text(42, plus(top, 16), shortcuts_demo_label(plus(7, row)), 2, if selected { accent } else { ivory() });
+    text(42, plus(top, 40), if muted { "MUTED" } else {
+        if boosted { "BOOST +6 DB" } else { "LIVE  0 DB" }
+    }, 1, dim());
+    let cy = plus(top, 32);
+    // Speech syllables and a regular decaying drum pulse.
+    for i in range(64) {
+        let envelope = if row == 0 {
+            minus(12, times(distance(i % 16, 7), 2))
+        } else { minus(14, times(2, i % 8)) };
+        let amplitude = if row == 0 { plus(envelope, times(i, 7) % 6) } else {
+            plus(envelope, times(i, 5) % 4)
+        };
+        let radius = if muted { 0 } else {
+            if boosted { plus(amplitude, amplitude / 2) } else { amplitude }
+        };
+        panel(plus(138, times(5, i)), minus(cy, radius), 3, plus(times(2, radius), 1), 1,
+              if muted { dim() } else { accent })
+    }
+}
+
+fn shortcuts_demo_cap(x: u64, y: u64, key: bytes, enabled: bool) -> unit needs { native } {
+    let w = plus(16, times(6, len(key)));
+    let line = if enabled { rgb(88, 88, 86) } else { rgb(56, 56, 57) };
+    panel(x, y, w, 22, 5, line);
+    panel(plus(x, 1), plus(y, 1), minus(w, 2), 19, 4, rgb(39, 40, 42));
+    text(plus(x, 8), plus(y, 7), key, 1, if enabled { ivory() } else { dim() })
+}
+
+fn shortcuts_demo_button(row: u64) -> unit needs { native } {
+    let id = shortcuts_demo_id(row);
+    let top = shortcuts_demo_top(row);
+    let active = cell(plus(41040, id)) != 0;
+    let enabled = id == 5 || cell(41045) == 0;
+    let tone = if !enabled { dim() } else { if active { amber() } else { ivory() } };
+    panel(24, top, 448, 40, 9, if active { rgb(43, 36, 25) } else { rgb(27, 28, 30) });
+    let cy = plus(top, 20);
+    panel(40, minus(cy, 7), 26, 14, 7, if active { amber() } else { rgb(67, 69, 72) });
+    circle(if active { 59 } else { 47 }, cy, 4, if active { rgb(27, 28, 30) } else { dim() });
+    text(82, minus(cy, 7), shortcuts_demo_label(id), 2, tone);
+    let y = minus(cy, 11);
+    if row == 3 {
+        shortcuts_demo_cap(334, y, "CTRL", enabled);
+        shortcuts_demo_cap(381, y, "SHIFT", enabled)
+    } else {
+        if row == 2 { shortcuts_demo_cap(387, y, "CTRL", enabled) } else {
+            shortcuts_demo_cap(393, y, "ALT", enabled)
+        }
+    };
+    shortcuts_demo_cap(434, y, if row == 2 { "M" } else { if row == 3 { "B" } else { "L" } }, enabled)
+}
+
+fn shortcuts_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(24, 20, "MIX SHORTCUTS", 3, ivory());
+    shortcuts_demo_cap(341, 19, "TAB", true);
+    text(387, 26, "SWITCH TRACK", 1, dim());
+    for i in range(2) { shortcuts_demo_wave(i) };
+    for j in range(3) { shortcuts_demo_button(plus(j, 2)) };
+    text(24, 350, "PRESS  MUTE      UP  BOOST      DOWN  LOCK", 1, dim());
+    text(394, 350, if cell(41045) == 0 { "MIX OPEN" } else { "MIX LOCKED" }, 1, amber())
+}
+
+fn shortcuts_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Mix shortcuts\",\"bounds\":[0,0,496,368],\"children\":[");
+    for row in range(5) {
+        let id = shortcuts_demo_id(row);
+        if row != 0 { write(",") };
+        if row < 2 {
+            write("{\"role\":\"button\",\"pressed\":");
+            write(if cell(41040) == plus(row, 1) { "true" } else { "false" });
+            write(",\"muted\":");
+            write(if cell(plus(41041, row)) != 0 { "true" } else { "false" });
+            write(",\"boosted\":");
+            write(if cell(plus(41043, row)) != 0 { "true" } else { "false" })
+        } else {
+            write("{\"role\":\"switch\",\"checked\":");
+            write(if cell(plus(41040, id)) != 0 { "true" } else { "false" });
+            write(",\"disabled\":");
+            write(if id < 5 && cell(41045) != 0 { "true" } else { "false" })
+        };
+        write(",\"label\":\"");
+        write(shortcuts_demo_label(id));
+        write("\",\"shortcut\":\"");
+        write(shortcuts_demo_name(id));
+        write("\",\"bounds\":[24,");
+        write(shortcuts_demo_top(row));
+        write(",448,");
+        write(shortcuts_demo_height(row));
+        write("]}")
+    };
+    print("]}")
+}

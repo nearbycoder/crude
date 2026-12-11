@@ -1,0 +1,253 @@
+// Keep each layout's preferred size while switching axes.
+fn split_demo() -> u64 needs { native } { cell(41032) }
+fn split_photo() -> u64 needs { native } { cell(41033) }
+
+fn split_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    ensure(split_init(41000, 16, 20, 66, 456, 248, false, 14, 116, 230, 212, 148), "sidebar");
+    ensure(split_init(41016, 16, 20, 66, 456, 248, true, 14, 58, 104, 130, 80), "stack");
+    set_cell(41032, 41000);
+    set_cell(41033, 0)
+}
+
+fn split_name(i: u64) -> bytes {
+    if i == 0 { "DUNE" } else { if i == 1 { "PINE" } else { "COVE" } }
+}
+
+fn split_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let b = split_demo();
+        let vertical = split_vertical(b);
+        let next = equal(key, if vertical { "right" } else { "down" });
+        let prev = equal(key, if vertical { "left" } else { "up" });
+        if equal(key, "tab") || equal(key, "back") {
+            set_cell(41032, if vertical { 41000 } else { 41016 });
+            split_key(split_demo(), if split_closed(b) { "collapse" } else { "restore" }, true)
+        } else {
+            if next || prev {
+                set_cell(41033, plus(split_photo(), if next { 1 } else { 2 }) % 3);
+                ok(0)
+            } else { split_key(b, key, true) }
+        }
+    }
+}
+
+fn split_tile(i: u64, k: u64) -> u64 needs { native } {
+    let b = split_demo();
+    let vertical = split_vertical(b);
+    if k == 0 { if vertical { plus(28, times(148, i)) } else { 28 } } else {
+        if k == 1 { if vertical { 74 } else { plus(105, times(67, i)) } } else {
+            if k == 2 { if vertical { 144 } else { minus(split_extent(b), 16) } } else {
+                if vertical { minus(split_extent(b), 16) } else { 61 }
+            }
+        }
+    }
+}
+
+fn split_select_tile(x: u64, y: u64) -> result needs { native } {
+    let tile = fold i in range(3) with found = 3 {
+        let left = split_tile(i, 0);
+        let top = split_tile(i, 1);
+        if x >= left && y >= top && x < plus(left, split_tile(i, 2)) &&
+            y < plus(top, split_tile(i, 3)) { i } else { found }
+    };
+    if tile == 3 { err(2) } else {
+        set_cell(41033, tile);
+        ok(0)
+    }
+}
+
+fn split_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let b = split_demo();
+        if y >= 17 && y < 51 {
+            if x >= 374 && x < 476 { split_scene_key("toggle", true) } else {
+                if x >= 289 && x < 365 { split_scene_key("tab", true) } else { err(2) }
+            }
+        } else {
+            if y >= 326 && y < 356 {
+                if x >= 324 && x < 356 { split_scene_key("decrement", true) } else {
+                    if x >= 362 && x < 394 { split_scene_key("increment", true) } else { err(2) }
+                }
+            } else {
+                if split_hit(b, 0, x, y) { split_select_tile(x, y) } else { split_pointer(b, "tap", x, y, true) }
+            }
+        }
+    }
+}
+
+fn split_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn split_wave(n: u64, period: u64) -> u64 {
+    if period > 0 { distance(n % period, period / 2) } else { 0 }
+}
+
+// Draw the same landscape at thumbnail and workspace sizes.
+fn split_landscape(x: u64, y: u64, w: u64, h: u64, i: u64) -> unit needs { native } {
+    let desert = i == 0;
+    let forest = i == 1;
+    let far = if desert { rgb(194, 86, 66) } else { if forest { rgb(72, 145, 122) } else { rgb(104, 105, 184) } };
+    let mid = if desert { rgb(141, 61, 63) } else { if forest { rgb(39, 97, 89) } else { rgb(63, 74, 139) } };
+    let near = if desert { rgb(81, 41, 57) } else { if forest { rgb(19, 55, 53) } else { rgb(37, 42, 92) } };
+    if h > 0 {
+        for row in range(h) {
+            let a = times(120, row) / h;
+            let sky = if desert { rgb(plus(186, a), plus(74, times(2, a)), plus(75, a / 2)) } else {
+                if forest { rgb(plus(20, times(2, a)), plus(84, times(2, a)), plus(103, a)) } else {
+                    rgb(plus(54, times(2, a)), plus(49, a), plus(121, a))
+                }
+            };
+            panel(x, plus(y, row), w, 1, 0, sky)
+        }
+    };
+    let sun = if desert { rgb(255, 231, 158) } else { ivory() };
+    let cx = plus(x, if forest { w / 3 } else { times(w, 2) / 3 });
+    let cy = plus(y, times(h, 4) / 10);
+    let radius = minimum(h / 5, w / 5);
+    circle(cx, cy, radius, sun);
+    if w > 0 {
+        for col in range(w) {
+            let t = times(col, 256) / w;
+            let a = plus(split_wave(plus(t, 12), 102) / 2, split_wave(plus(t, 9), 29) / 3);
+            let b = plus(split_wave(plus(t, 80), 160) / 3, split_wave(plus(t, 10), 63) / 4);
+            let c = plus(split_wave(plus(t, 24), 240) / 5, split_wave(t, 66) / 5);
+            let px = plus(x, col);
+            let bottom = plus(y, h);
+            let ridge = times(h, plus(39, a)) / 100;
+            let hills = times(h, plus(23, b)) / 100;
+            let front = times(h, plus(10, c)) / 100;
+            panel(px, minus(bottom, ridge), 1, ridge, 0, far);
+            panel(px, minus(bottom, hills), 1, hills, 0, mid);
+            panel(px, minus(bottom, front), 1, front, 0, near)
+        }
+    };
+    if forest {
+        for tree in range(9) {
+            let tx = plus(x, times(plus(times(2, tree), 1), w) / 18);
+            let size = plus(h / 4, times(times(tree, 13) % 6, h) / 20);
+            for row in range(size) {
+                let edge = minimum(row / 6, w / 20);
+                panel(minus(tx, edge), plus(plus(y, minus(h, size)), row), plus(times(2, edge), 1), 1, 0, near)
+            }
+        }
+    };
+    if i == 2 {
+        panel(x, plus(y, times(3, h) / 4), w, minus(h, times(3, h) / 4), 0, near);
+        for j in range(5) {
+            let edge = times(plus(2, times(3, j) % 5), w) / 32;
+            panel(minus(cx, edge), plus(y, times(plus(76, times(5, j)), h) / 100), times(2, edge), 1, 0, far)
+        }
+    }
+}
+
+fn split_gallery() -> unit needs { native } {
+    let b = split_demo();
+    panel(20, 66, split_bound(b, 0, 2), split_bound(b, 0, 3), 12, rgb(26, 27, 30));
+    if !split_vertical(b) { text(36, 83, "COLLECTION", 1, dim()) };
+    for i in range(3) {
+        let x = split_tile(i, 0);
+        let y = split_tile(i, 1);
+        let w = split_tile(i, 2);
+        let h = split_tile(i, 3);
+        let cy = plus(y, h / 2);
+        let active = i == split_photo();
+        let tone = if active { amber() } else { ivory() };
+        if active {
+            panel(x, y, w, h, 8, rgb(64, 50, 32));
+            panel(x, minus(cy, 10), 3, 21, 1, amber())
+        };
+        split_landscape(plus(x, 8), minus(cy, 16), 32, 32, i);
+        text(plus(x, 49), minus(cy, 7), split_name(i), 2, tone)
+    }
+}
+
+fn split_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let b = split_demo();
+    let closed = split_closed(b);
+    let stacked = split_vertical(b);
+    text(20, 27, "FIELD NOTES", 2, ivory());
+    panel(289, 17, 76, 34, 8, rgb(38, 39, 43));
+    text(312, 30, if stacked { "SIDE" } else { "STACK" }, 1, ivory());
+    panel(374, 17, 102, 34, 8, rgb(62, 48, 28));
+    text(398, 30, if closed { "SHOW LIST" } else { "HIDE LIST" }, 1, amber());
+    if !closed { split_gallery() };
+    split_paint(b, true);
+    let x = split_bound(b, 2, 0);
+    let y = split_bound(b, 2, 1);
+    let w = split_bound(b, 2, 2);
+    let h = split_bound(b, 2, 3);
+    panel(x, y, w, h, 12, rgb(32, 33, 36));
+    split_landscape(plus(x, 10), plus(y, 10), minus(w, 20), minus(h, 58), split_photo());
+    text(plus(x, 16), 284, split_name(split_photo()), 2, ivory());
+    text(418, 288, if split_photo() == 0 { "01 / 03" } else {
+        if split_photo() == 1 { "02 / 03" } else { "03 / 03" }
+    }, 1, dim());
+    text(20, 338, if stacked { "UP/DOWN RESIZE" } else { "LEFT/RIGHT RESIZE" }, 1, dim());
+    text(150, 338, "TAB LAYOUT", 1, dim());
+    text(241, 338, "HOME RESET", 1, dim());
+    panel(324, 326, 32, 30, 7, rgb(38, 39, 43));
+    panel(362, 326, 32, 30, 7, rgb(38, 39, 43));
+    text(335, 334, "-", 2, ivory());
+    text(373, 334, "+", 2, ivory());
+    let start = number_right(444, 334, split_extent(b), 2, amber());
+    text(452, 334, "PX", 2, amber())
+}
+
+fn split_dump_bounds(part: u64) -> unit needs { native, stdout } {
+    write(",\"bounds\":[");
+    for k in range(4) {
+        if k != 0 { write(",") };
+        write(split_bound(split_demo(), part, k))
+    };
+    write("]")
+}
+
+fn split_scene_tree() -> unit needs { native, stdout } {
+    let b = split_demo();
+    let closed = split_closed(b);
+    let vertical = split_vertical(b);
+    write("{\"role\":\"group\",\"label\":\"Field notes\",\"bounds\":[0,0,496,368],\"children\":[");
+    write("{\"role\":\"button\",\"bounds\":[289,17,76,34],\"label\":");
+    write(if vertical { "\"Side\"" } else { "\"Stack\"" });
+    write("},{\"role\":\"button\",\"bounds\":[374,17,102,34],\"label\":");
+    write(if closed { "\"Show list\"" } else { "\"Hide list\"" });
+    write("},{\"role\":\"button\",\"bounds\":[324,326,32,30],\"label\":\"Shrink list\"");
+    write("},{\"role\":\"button\",\"bounds\":[362,326,32,30],\"label\":\"Grow list\"");
+    write("},{\"role\":\"listbox\",\"label\":\"Collection\",\"hidden\":");
+    write(if closed { "true" } else { "false" });
+    split_dump_bounds(0);
+    write(",\"children\":[");
+    if !closed {
+        for i in range(3) {
+            if i > 0 { write(",") };
+            write("{\"role\":\"option\",\"label\":\"");
+            write(split_name(i));
+            write("\",\"selected\":");
+            write(if i == split_photo() { "true" } else { "false" });
+            write(",\"bounds\":[");
+            for k in range(4) {
+                if k > 0 { write(",") };
+                write(split_tile(i, k))
+            };
+            write("]}")
+        }
+    };
+    write("]},{\"role\":\"separator\",\"label\":\"Resize collection\",\"focused\":true,\"orientation\":");
+    write(if vertical { "\"horizontal\"" } else { "\"vertical\"" });
+    write(",\"expanded\":");
+    write(if closed { "false" } else { "true" });
+    write(",\"value\":");
+    write(split_extent(b));
+    write(",\"min\":0,\"expandedMin\":");
+    write(split_min(b));
+    write(",\"max\":");
+    write(split_max(b));
+    write(",\"step\":8");
+    split_dump_bounds(1);
+    write("},{\"role\":\"img\",\"label\":\"");
+    write(split_name(split_photo()));
+    write("\"");
+    split_dump_bounds(2);
+    print("}]}")
+}

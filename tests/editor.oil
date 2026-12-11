@@ -1,0 +1,175 @@
+fn editor_expect(action: result, pos: u64) -> unit needs { native } {
+    match action {
+        ok(n) { ensure(n == pos, "wrong caret") }
+        err(code) { let ignored = fault("unexpected editor error", code); }
+    }
+}
+
+fn editor_reject(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(pos) { let ignored = fault("editor accepted invalid action", pos); }
+        err(code) { ensure(code == expected, "unexpected editor error code") }
+    }
+}
+
+fn editor_check(base: u64, value: bytes, anchor: u64, caret: u64, first: u64) -> unit needs { native } {
+    ensure(editor_ready(base) && editor_length(base) == len(value), "invalid editor length");
+    for i in range(len(value)) {
+        ensure(editor_byte(base, i) == byte_or(value, i, 0), "unexpected editor content")
+    };
+    ensure(editor_anchor(base) == anchor && editor_caret(base) == caret, "unexpected selection");
+    ensure(editor_first(base) == first, "unexpected horizontal scroll")
+}
+
+fn editor_test_limits() -> unit needs { native } {
+    let b = 48990;
+    editor_reject(editor_init(40999, 2, 2, ""), 3);
+    editor_reject(editor_init(b, 4, 2, ""), 3);
+    editor_reject(editor_init(b, 0, 2, ""), 3);
+    editor_reject(editor_init(b, 3, 0, ""), 3);
+    editor_reject(editor_init(b, 3, 168, ""), 3);
+    editor_reject(editor_key(9999999, "x", true), 3);
+    editor_reject(editor_key(9999999, "x", false), 1);
+    editor_expect(editor_init(b, 3, 2, "ABC"), 3);
+    editor_reject(editor_init(b, 3, 2, "XYZW"), 3);
+    editor_reject(editor_init(b, 3, 2, "X\n"), 3);
+    editor_reject(editor_key(b, "home", true), 2);
+    editor_reject(editor_focus(b, true, false), 1);
+    ensure(!editor_focused(b) && editor_byte(b, 3) == 0, "invalid access or focus");
+    editor_check(b, "ABC", 3, 3, 1);
+    editor_expect(editor_focus(b, true, true), 3);
+    editor_expect(editor_select(b, 2, 1, true), 1);
+    editor_reject(editor_replace(b, "XX", true), 3);
+    editor_reject(editor_replace(b, "X", false), 1);
+    editor_reject(editor_replace(b, "\n", true), 3);
+    editor_reject(editor_select(b, 3, 4, true), 3);
+    editor_reject(editor_select(b, 0, 1, false), 1);
+    editor_reject(editor_key(b, "delete", false), 1);
+    editor_reject(editor_key(b, "unknown", true), 3);
+    editor_check(b, "ABC", 2, 1, 1);
+    editor_expect(editor_key(b, "x", true), 2);
+    editor_check(b, "AxC", 2, 2, 1);
+    set_cell(plus(b, 2), 4);
+    editor_reject(editor_key(b, "left", true), 3)
+}
+
+// Exercise both copy directions, empty intervals and reversed selections.
+fn editor_test_splices() -> unit needs { native } {
+    let b = 41500;
+    let source = "abcdef";
+    let insert = "XYZ";
+    for anchor in range(7) {
+        for caret in range(7) {
+            editor_expect(editor_init(b, 9, 4, source), 6);
+            editor_expect(editor_select(b, anchor, caret, true), caret);
+            let lo = minimum(anchor, caret);
+            let hi = plus(lo, distance(anchor, caret));
+            let last = plus(lo, 3);
+            editor_expect(editor_replace(b, insert, true), last);
+            ensure(editor_anchor(b) == last && editor_length(b) == plus(last, minus(6, hi)), "replace span");
+            for i in range(editor_length(b)) {
+                let c = if i < lo { byte_or(source, i, 0) } else {
+                    if i < last { byte_or(insert, minus(i, lo), 0) } else { byte_or(source, plus(hi, minus(i, last)), 0) }
+                };
+                ensure(editor_byte(b, i) == c, "overlapping replace")
+            }
+        }
+    }
+}
+
+fn editor_test_keys() -> unit needs { native } {
+    let b = 41500;
+    editor_expect(editor_init(b, 16, 4, "012345"), 6);
+    editor_expect(editor_focus(b, true, true), 6);
+    editor_expect(editor_key(b, "right", true), 6);
+    editor_expect(editor_key(b, "delete", true), 6);
+    editor_expect(editor_key(b, "shift+left", true), 5);
+    editor_expect(editor_key(b, "shift+left", true), 4);
+    editor_check(b, "012345", 6, 4, 2);
+    editor_expect(editor_key(b, "left", true), 4);
+    editor_expect(editor_key(b, "shift+right", true), 5);
+    editor_expect(editor_key(b, "right", true), 5);
+    editor_expect(editor_key(b, "shift+home", true), 0);
+    editor_check(b, "012345", 5, 0, 0);
+    editor_expect(editor_key(b, "shift+end", true), 6);
+    editor_check(b, "012345", 5, 6, 2);
+    editor_expect(editor_key(b, "backspace", true), 5);
+    editor_check(b, "01234", 5, 5, 1);
+    editor_expect(editor_key(b, "home", true), 0);
+    editor_expect(editor_key(b, "left", true), 0);
+    editor_expect(editor_key(b, "backspace", true), 0);
+    editor_expect(editor_key(b, "delete", true), 0);
+    editor_expect(editor_key(b, "space", true), 1);
+    editor_expect(editor_key(b, "Z", true), 2);
+    editor_check(b, " Z1234", 2, 2, 0);
+    editor_expect(editor_key(b, "backspace", true), 1);
+    editor_expect(editor_key(b, "end", true), 5);
+    editor_check(b, " 1234", 5, 5, 1);
+    let value = editor_value(b);
+    editor_expect(editor_key(b, "selectall", true), 5);
+    editor_expect(editor_key(b, "delete", true), 0);
+    editor_check(b, "", 0, 0, 0);
+    ensure(equal(value, " 1234") && equal(editor_value(b), ""), "immutable snapshot");
+    editor_expect(editor_key(b, "escape", true), 0);
+    editor_reject(editor_key(b, "A", true), 2)
+}
+
+fn editor_test_pointer() -> unit needs { native } {
+    let b = 41500;
+    surface(140, 80, 0);
+    editor_expect(editor_init(b, 10, 4, "0123456789"), 10);
+    editor_reject(editor_point(b, 40, 10, 39, 10, false, true), 2);
+    editor_reject(editor_point(b, 40, 10, 40, 9, false, true), 2);
+    editor_reject(editor_point(b, 40, 10, 128, 10, false, true), 2);
+    editor_reject(editor_point(b, 40, 10, 127, 74, false, true), 2);
+    editor_reject(editor_point(b, 40, 10, 40, 10, false, false), 1);
+    ensure(!editor_focused(b), "miss took focus");
+    editor_expect(editor_point(b, 40, 10, 127, 73, false, true), 10);
+    editor_expect(editor_point(b, 40, 10, 65, 10, false, true), 6);
+    editor_expect(editor_point(b, 40, 10, 66, 10, true, true), 7);
+    editor_check(b, "0123456789", 6, 7, 6);
+    editor_paint(b, 40, 10, true);
+    ensure(cell(pixel_index(60, 28)) == rgb(125, 83, 35), "selection fill");
+    ensure(cell(pixel_index(71, 28)) == amber(), "caret pixel");
+    ensure(cell(pixel_index(60, 64)) != dim() && cell(pixel_index(107, 64)) == dim(), "scroll thumb");
+    ensure(cell(pixel_index(128, 28)) == 0, "paint outside field");
+    editor_paint(b, 40, 10, false);
+    ensure(cell(pixel_index(71, 28)) != amber(), "hidden caret");
+    editor_expect(editor_key(b, "delete", true), 6);
+    editor_check(b, "012345789", 6, 6, 5)
+}
+
+fn editor_test_scene() -> unit needs { native } {
+    editor_scene_setup();
+    editor_reject(editor_scene_key("tab", false), 1);
+    editor_reject(editor_scene_key("X", false), 1);
+    editor_reject(editor_scene_tap(50, 250, false), 1);
+    editor_reject(editor_scene_tap(50, 219, true), 2);
+    editor_reject(editor_scene_key("wat", true), 3);
+    ensure(editor_scene_active() == 0, "unexpected field change");
+    editor_check(41000, "Mount Baker / North Ridge", 14, 19, 0);
+    editor_scene_paint();
+    ensure(cell(pixel_index(271, 132)) == amber(), "initial scene caret");
+    ensure(!editor_scene_tick(499) && editor_scene_tick(500), "blink timing");
+    editor_scene_paint();
+    ensure(cell(pixel_index(271, 132)) != amber(), "blink did not repaint");
+    editor_expect(editor_scene_key("S", true), 15);
+    ensure(!editor_scene_tick(850), "input failed to reset blink");
+    editor_expect(editor_scene_tap(248, 251, true), 17);
+    ensure(editor_scene_active() == 1 && !editor_focused(41000), "tap focus");
+    editor_expect(editor_scene_key("back", true), 15);
+    editor_check(41000, "Mount Baker / S Ridge", 15, 15, 0);
+    editor_expect(editor_scene_key("tab", true), 17);
+    editor_expect(editor_scene_key("escape", true), 17);
+    ensure(!editor_scene_tick(1400) && editor_scene_active() == 2, "blurred caret");
+    editor_expect(editor_scene_key("press", true), 15);
+    editor_check(41100, "Fresh snow above 4800 ft", 17, 17, 0)
+}
+
+fn main() -> unit needs { native } {
+    editor_test_limits();
+    editor_test_splices();
+    editor_test_keys();
+    editor_test_pointer();
+    editor_test_scene()
+}

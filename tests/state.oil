@@ -1,0 +1,217 @@
+fn state_ok(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { ensure(n == expected, "unexpected count or index") }
+        err(code) { let ignored = fault("unexpected state failure", code); }
+    }
+}
+
+fn state_err(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected state success", n); }
+        err(code) { ensure(code == expected, "unexpected error code") }
+    }
+}
+
+fn state_test_keys() -> unit needs { native } {
+    column(0, 0, 448, 0);
+    toggle("ONE", false);
+    toggle("TWO", true);
+    toggle("THREE", true);
+    state_ok(state_key(0, "tmp"), 0);
+    state_ok(state_key(1, "tmp/2"), 1);
+    state_err(state_key(0, "tmp/2"), 3);
+    state_err(state_key(2, "tmp"), 3);
+    state_err(state_key(2, "007"), 3);
+    state_err(state_key(2, ""), 3);
+    state_err(state_key(2, "bad\"key"), 3);
+    state_err(state_key(2, "bad\\key"), 3);
+    state_err(state_key(3, "missing"), 2);
+    ensure(find_key("tmp") == 0 && find_key("tmp/2") == 1 && prop(2, 96) == 0, "invalid key mutation");
+    state_ok(activate(0, true), 0);
+    state_ok(state_save(42000, 210), 3);
+    column(4, 6, 448, 6);
+    toggle("NEW", false);
+    toggle("RENAMED", false);
+    toggle("THREE", false);
+    toggle("TWO", false);
+    control_key(0, "TMP");
+    control_key(1, "tmp");
+    control_key(3, "tmp/2");
+    state_ok(state_restore(42000, 210), 2);
+    ensure(cell(5) == 1 && prop(1, 4) == 1 && prop(3, 4) == 1, "switch state lost");
+    ensure(prop(0, 4) == 0 && prop(2, 4) == 0 && prop(1, 1) == 84, "miss or new geometry");
+    state_ok(state_save(42000, 300), 4);
+    column(0, 0, 448, 0);
+    toggle("NEW", false);
+    slider("CHANGED KIND", 0, 10, 1, 7);
+    control_key(0, "TMP");
+    control_key(1, "tmp");
+    state_ok(state_restore(42000, 300), 1);
+    ensure(cell(5) == 0 && prop(1, 4) == 7, "kind mismatch or lost focus fallback");
+    state_ok(state_save(42000, 300), 2);
+    column(0, 0, 448, 0);
+    toggle("TWO", false);
+    control_key(0, "tmp/2");
+    state_ok(state_restore(42000, 300), 0);
+    ensure(prop(0, 4) == 0, "removed key resurrected");
+    let long = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/";
+    state_err(state_key(0, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789//"), 3);
+    state_ok(state_key(0, long), 0);
+    state_ok(state_save(42000, 72), 1);
+    column(0, 0, 448, 0);
+    toggle("A", true);
+    toggle("B", true);
+    control_key(0, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+");
+    control_key(1, long);
+    state_ok(state_restore(42000, 72), 1);
+    ensure(prop(0, 4) == 1 && prop(1, 4) == 0 && cell(5) == 1, "63-byte key suffix")
+}
+
+fn state_test_bounds() -> unit needs { native } {
+    column(0, 0, 448, 0);
+    slider("A", 0, 100, 5, 95);
+    slider("B", 0, 100, 5, 5);
+    slider("C", 0, 100, 5, 35);
+    slider("D", 0, 100, 5, 50);
+    control_key(0, "a");
+    control_key(1, "b");
+    control_key(2, "c");
+    control_key(3, "d");
+    slider_mixed(1);
+    slider_keyboard_step(3, 2);
+    state_ok(slider_action(3, "right", 0, true), 3);
+    state_ok(state_save(42000, 300), 4);
+    column(0, 0, 448, 0);
+    slider("D", 0, 100, 5, 0);
+    slider("C", 0, 90, 10, 10);
+    slider("A", 0, 60, 5, 25);
+    slider("B", 20, 80, 5, 60);
+    control_key(0, "d");
+    control_key(1, "c");
+    control_key(2, "a");
+    control_key(3, "b");
+    disable_slider(2);
+    slider_rtl(1);
+    slider_mixed(0);
+    state_err(state_restore_list(42000, 300), 3);
+    state_ok(state_restore(42000, 300), 4);
+    ensure(prop(0, 4) == 52 && prop(0, 93) == 0 && prop(0, 90) == 5, "keyboard precision");
+    ensure(prop(1, 4) == 40 && prop(1, 92) == 1, "changed grid snap or RTL");
+    ensure(prop(2, 4) == 60 && prop(2, 91) == 1 && cell(5) == 0, "disabled or maximum");
+    ensure(prop(3, 4) == 20 && prop(3, 93) == 1, "mixed or minimum");
+    state_err(slider_action(2, "left", 0, true), 1);
+    disable_slider(0);
+    disable_slider(1);
+    disable_slider(3);
+    state_ok(state_restore(42000, 300), 4);
+    ensure(cell(5) == 512, "all disabled focus")
+}
+
+fn state_test_range() -> unit needs { native } {
+    column(0, 0, 448, 0);
+    range_slider("TRIM", 0, 100, 5, 70, 90, 10);
+    control_key(0, "left");
+    control_key(1, "right");
+    state_ok(focus(1, true), 1);
+    state_ok(state_save(42000, 150), 2);
+    column(0, 0, 448, 0);
+    toggle("NEW", true);
+    range_slider("TRIM", 0, 100, 5, 0, 20, 10);
+    control_key(1, "left");
+    control_key(2, "right");
+    state_ok(state_restore(42000, 150), 2);
+    ensure(prop(1, 4) == 70 && prop(2, 4) == 90 && cell(5) == 2, "pair clamped to default");
+    column(0, 0, 448, 0);
+    range_slider("TRIM", 10, 90, 10, 10, 50, 40);
+    control_key(0, "left");
+    control_key(1, "right");
+    state_ok(state_restore(42000, 150), 2);
+    ensure(prop(0, 4) == 50 && prop(1, 4) == 90 && slider_min(1) == 90, "larger gap");
+    column(0, 0, 448, 0);
+    range_slider("TRIM", 0, 100, 5, 0, 20, 10);
+    control_key(0, "left");
+    control_key(1, "other");
+    state_ok(state_restore(42000, 150), 1);
+    ensure(prop(0, 4) == 10 && prop(1, 4) == 20, "new partner changed")
+}
+
+fn state_test_options() -> unit needs { native } {
+    column(0, 0, 448, 0);
+    list_option("A");
+    list_option("B");
+    control_key(0, "a");
+    control_key(1, "b");
+    state_ok(focus(1, true), 1);
+    state_ok(state_save(42000, 150), 2);
+    column(0, 0, 448, 0);
+    list_option("NEW");
+    list_option("B");
+    list_option("A");
+    control_key(0, "new");
+    control_key(1, "b");
+    control_key(2, "a");
+    state_ok(state_restore_list(42000, 150), 2);
+    ensure(cell(5) == 1 && prop(2, 4) == 1 && prop(0, 4) == 0 && prop(1, 4) == 0, "list selection");
+    column(0, 0, 448, 0);
+    list_option("B");
+    control_key(0, "b");
+    state_ok(state_restore_list(42000, 150), 1);
+    ensure(cell(5) == 0 && prop(0, 4) == 1, "lost default selection")
+}
+
+fn state_test_storage() -> unit needs { native } {
+    column(0, 0, 448, 0);
+    state_err(state_restore(43000, 3), 3);
+    state_ok(state_save(48997, 3), 0);
+    slider("LEVEL", 0, 100, 5, 20);
+    control_key(0, "level");
+    state_ok(state_restore(48997, 3), 0);
+    state_err(state_save(40999, 72), 3);
+    state_err(state_save(48929, 72), 3);
+    state_err(state_restore(99999999, 0), 3);
+    state_ok(state_save(48928, 72), 1);
+    state_ok(slider_key("right", true), 0);
+    state_err(state_save(48928, 71), 3);
+    state_err(state_restore(48928, 71), 3);
+    ensure(prop(0, 4) == 25, "short restore mutated value");
+    state_ok(slider_pointer("grab", 400, 0, true), 0);
+    state_err(state_save(48928, 72), 3);
+    state_err(state_restore(48928, 72), 3);
+    ensure(cell(10) == 0, "capture lost");
+    state_ok(slider_cancel(true), 0);
+    state_ok(state_restore(48928, 72), 1);
+    ensure(prop(0, 4) == 20, "failed save replaced snapshot")
+}
+
+fn state_test_scene() -> unit needs { native } {
+    state_scene_setup();
+    state_err(state_scene_key("down", false), 1);
+    state_err(state_scene_tap(337, 22, false), 1);
+    state_err(state_scene_tap(408, 206, false), 1);
+    state_err(state_scene_tap(472, 22, true), 2);
+    state_err(state_scene_tap(24, 150, true), 2);
+    state_err(state_scene_key("unknown", true), 3);
+    ensure(find_key("bass") == 1 && prop(1, 4) == 55 && cell(5) == 0, "rejected action mutated state");
+    state_ok(state_scene_tap(408, 206, true), 1);
+    state_ok(state_scene_key("up", true), 0);
+    state_ok(state_scene_key("right", true), 0);
+    ensure(find_key("bass") == 0 && prop(0, 4) == 95 && prop(1, 4) == 80, "replay");
+    state_scene_paint();
+    ensure(cell(pixel_index(428, 126)) == ivory() && hit(428, 126) == 0, "thumb after reorder");
+    state_ok(state_scene_tap(336, 20, true), 2);
+    ensure(find_key("bass") == 2 && prop(2, 4) == 95 && cell(5) == 2, "rotate focus");
+    state_ok(state_scene_key("down", true), 0);
+    ensure(prop(0, 4) == 95 && find_key("bass") == 0, "wrap");
+    state_scene_setup();
+    ensure(prop(1, 4) == 55 && find_key("bass") == 1, "setup retained old state")
+}
+
+fn main() -> unit needs { native } {
+    surface(496, 368, 0);
+    state_test_keys();
+    state_test_bounds();
+    state_test_range();
+    state_test_options();
+    state_test_storage();
+    state_test_scene()
+}

@@ -1,0 +1,153 @@
+fn scroll_ok(r: result, y: u64) -> unit needs { native } {
+    match r {
+        ok(offset) { ensure(offset == y, "wrong scroll offset") }
+        err(code) { let ignored = fault("unexpected scroll rejection", code); }
+    }
+}
+
+fn scroll_error(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(y) { let ignored = fault("unexpected scroll success", y); }
+        err(code) { ensure(code == expected, "wrong scroll error") }
+    }
+}
+
+// Compare the constant-time range queries against an independent scan
+// across all offsets and pitches of one small irregular viewport.
+fn scroll_ranges() -> unit needs { native } {
+    surface(128, 128, 0);
+    let b = 41000;
+    for p in range(29) {
+        let pitch = plus(p, 1);
+        scroll_init(b, 2, 3, 40, 29, pitch, 8);
+        for y in range(plus(1, scroll_limit(b))) {
+            scroll_ok(scroll_seek(b, y, true), y);
+            let first = scroll_first(b, false);
+            let end = scroll_end(b, false);
+            let a = scroll_first(b, true);
+            let z = scroll_end(b, true);
+            ensure(first < end && end <= 8, "visible range");
+            ensure((a < z && a >= first && z <= end) || (a == 0 && z == 0), "whole row bounds");
+            for i in range(8) {
+                let top = times(i, pitch);
+                let bottom = plus(top, pitch);
+                let visible = top < plus(y, 29) && bottom > y;
+                let whole = top >= y && bottom <= plus(y, 29);
+                ensure(visible == (i >= first && i < end), "overlapping rows");
+                ensure(whole == (i >= a && i < z), "fully visible rows")
+            }
+        }
+    };
+    scroll_init(b, 2, 3, 40, 29, 10, 0);
+    ensure(scroll_first(b, false) == 0 && scroll_end(b, false) == 0, "empty range");
+    scroll_error(scroll_key(b, "end", true), 2);
+    scroll_error(scroll_pointer(b, "tap", 2, 3, true), 2);
+    scroll_ok(scroll_page(b, true, true), 0);
+    scroll_init(b, 2, 3, 40, 29, 10, 1);
+    scroll_error(scroll_pointer(b, "tap", 2, 13, true), 2);
+    scroll_error(scroll_pointer(b, "tap", 26, 3, true), 2);
+    scroll_ok(scroll_key(b, "down", true), 0);
+    ensure(scroll_focus(b) == 0 && scroll_limit(b) == 0, "short list")
+}
+
+fn scroll_navigation() -> unit needs { native } {
+    let b = 41000;
+    let second = 41010;
+    scroll_init(b, 10, 20, 100, 100, 20, 50);
+    scroll_init(second, 10, 20, 100, 100, 20, 4294967295);
+    scroll_ok(scroll_key(second, "end", true), 85899345800);
+    ensure(scroll_first(second, true) == 4294967290 && scroll_end(second, true) == 4294967295, "large extent");
+    scroll_ok(scroll_key(b, "up", true), 0);
+    scroll_ok(scroll_reveal(b, 4, true), 0);
+    scroll_ok(scroll_key(b, "down", true), 20);
+    scroll_ok(scroll_into_view(b, 2, true), 20);
+    scroll_ok(scroll_into_view(b, 0, true), 0);
+    ensure(scroll_focus(b) == 5, "programmatic scroll stole focus");
+    scroll_ok(scroll_key(b, "pagedown", true), 90);
+    scroll_error(scroll_pointer(b, "tap", 10, 120, true), 2);
+    scroll_error(scroll_pointer(b, "tap", 110, 20, true), 2);
+    scroll_error(scroll_reveal(b, 50, true), 2);
+    scroll_error(scroll_key(b, "invalid", true), 3);
+    scroll_error(scroll_seek(b, 750, false), 1);
+    scroll_error(scroll_reveal(b, 30, false), 1);
+    ensure(scroll_focus(b) == 5 && scroll_offset(b) == 90, "error changed state");
+    scroll_ok(scroll_pointer(b, "tap", 10, 20, true), 80);
+    ensure(scroll_focus(b) == 4, "reveal top fragment");
+    scroll_ok(scroll_seek(b, 90, true), 90);
+    scroll_ok(scroll_pointer(b, "tap", 93, 119, true), 100);
+    ensure(scroll_focus(b) == 9, "reveal bottom fragment");
+    scroll_ok(scroll_seek(b, 999999, true), 900);
+    scroll_ok(scroll_key(b, "home", true), 0);
+    ensure(scroll_offset(second) == 85899345800 && scroll_focus(second) == 4294967294, "overlapping storage")
+}
+
+fn scroll_capture() -> unit needs { native } {
+    let b = 41000;
+    scroll_init(b, 10, 20, 100, 100, 20, 50);
+    ensure(scroll_thumb_height(b) == 16 && scroll_thumb_y(b) == 20, "minimum thumb");
+    scroll_error(scroll_pointer(b, "grab", 100, 36, true), 2);
+    scroll_ok(scroll_pointer(b, "tap", 94, 36, true), 90);
+    scroll_ok(scroll_pointer(b, "tap", 109, 20, true), 0);
+    scroll_ok(scroll_seek(b, 432, true), 432);
+    ensure(scroll_thumb_y(b) == 60, "thumb rounding");
+    scroll_ok(scroll_pointer(b, "grab", 98, 65, true), 432);
+    scroll_ok(scroll_pointer(b, "move", 0, 25, true), 0);
+    scroll_ok(scroll_pointer(b, "move", 1000, 109, true), 900);
+    scroll_ok(scroll_pointer(b, "move", 98, 65, true), 432);
+    scroll_ok(scroll_pointer(b, "move", 0, 67, true), 450);
+    scroll_error(scroll_pointer(b, "move", 0, 0, false), 1);
+    scroll_error(scroll_pointer(b, "release", 0, 0, false), 1);
+    scroll_error(scroll_key(b, "escape", false), 1);
+    scroll_error(scroll_key(b, "pageup", true), 3);
+    scroll_error(scroll_pointer(b, "tap", 10, 20, true), 3);
+    ensure(scroll_dragging(b) && scroll_offset(b) == 450, "lost capture");
+    scroll_ok(scroll_key(b, "escape", true), 432);
+    scroll_error(scroll_pointer(b, "move", 99, 50, true), 3);
+    scroll_ok(scroll_pointer(b, "grab", 100, 65, true), 432);
+    scroll_ok(scroll_pointer(b, "release", 0, 9999, true), 900);
+    ensure(!scroll_dragging(b) && scroll_thumb_y(b) == 104, "outside release");
+    scroll_init(b, 10, 20, 100, 100, 20, 10);
+    ensure(scroll_thumb_height(b) == 50, "proportional thumb")
+}
+
+fn scroll_pixels() -> unit needs { native } {
+    let b = 41000;
+    surface(128, 128, 0);
+    scroll_init(b, 10, 10, 56, 30, 10, 10);
+    scroll_ok(scroll_seek(b, 5, true), 5);
+    scroll_rect(b, 0, 0, 500, 500, 1);
+    // Compare clipped type at all three cut edges with ordinary glyphs.
+    scroll_text(b, 0, 0, "abcdef", 2, 2);
+    scroll_text(b, 0, 26, "ABCDEF", 2, 2);
+    panel(10, 60, 40, 30, 0, 1);
+    text(10, 55, "abcdef", 2, 2);
+    text(10, 81, "ABCDEF", 2, 2);
+    for y in range(50) {
+        for x in range(70) {
+            let inside = x >= 10 && x < 50 && y >= 10 && y < 40;
+            let reference = if inside { cell(pixel_index(x, plus(y, 50))) } else { 0 };
+            ensure(cell(pixel_index(x, y)) == reference, "scroll clip")
+        }
+    };
+    scroll_scene_setup();
+    scroll_error(scroll_scene_key("end", false), 1);
+    scroll_error(scroll_scene_tap(140, 200, false), 1);
+    scroll_error(scroll_scene_tap(0, 0, true), 2);
+    ensure(scroll_offset(b) == 0 && scroll_focus(b) == 0 && !scroll_scene_tick(42), "static scene");
+    scroll_scene_paint();
+    ensure(cell(pixel_index(24, 68)) == amber() && cell(pixel_index(464, 72)) == amber(), "initial focus and thumb");
+    scroll_ok(scroll_scene_key("end", true), 47999760);
+    scroll_ok(scroll_scene_key("pageup", true), 47999544);
+    scroll_ok(scroll_scene_tap(138, 181, true), 47999544);
+    scroll_scene_paint();
+    ensure(scroll_focus(b) == 999992 && scroll_first(b, false) == 999990 && scroll_end(b, true) == 999995, "replay state");
+    ensure(cell(pixel_index(24, 140)) == amber() && cell(pixel_index(464, 300)) == amber(), "replay focus and thumb");
+    ensure(cell(pixel_index(24, 67)) == rgb(12, 13, 15) && cell(pixel_index(24, 308)) == rgb(12, 13, 15), "scene clipping")
+}
+
+fn main() -> unit needs { native } {
+    scroll_ranges();
+    scroll_navigation();
+    scroll_capture();
+    scroll_pixels()
+}

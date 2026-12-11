@@ -1,0 +1,105 @@
+fn flex_test_space() -> unit needs { native } {
+    ensure(flex_cells(3) == 40 && flex_cells(257) == 0, "workspace sizing");
+    ensure(!flex_valid(40999, 3) && !flex_valid(48961, 3) && flex_valid(48960, 3), "workspace bounds");
+    let b = 42000;
+    flex_row(b, 3, 5, flex_start(), flex_stretch());
+    ensure(flex_layout(b, 10, 20, 140, 60) == 0 && flex_hit(b, 10, 20) == 0, "empty line");
+    flex_item(b, 20, 10, 25, 8, 1, 0);
+    flex_item(b, 20, 10, 80, 1, 1, 0);
+    flex_item(b, 20, 10, 90, 2, 1, 0);
+    ensure(flex_layout(b, 10, 20, 140, 60) == 0, "grow");
+    ensure(flex_w(b, 0) == 25 && flex_w(b, 1) == 42 && flex_w(b, 2) == 63, "redistribute after cap");
+    ensure(flex_hit(b, 34, 79) == 0 && flex_hit(b, 35, 20) == 3 && flex_hit(b, 40, 20) == 1, "gap hit");
+    ensure(flex_hit(b, 149, 79) == 2 && flex_hit(b, 150, 79) == 3 && flex_hit(b, 149, 80) == 3, "edge hit");
+    for w in range(241) {
+        let extra = flex_layout(b, 10, 20, w, 60);
+        ensure(extra == minus(40, w), "minimum overflow");
+        let span = if w < 40 { 40 } else { minimum(w, 205) };
+        ensure(plus(flex_x(b, 2), flex_w(b, 2)) == plus(10, span), "pixel conservation");
+        for i in range(3) {
+            ensure(flex_y(b, i) == 20 && flex_h(b, i) == 60 && flex_w(b, i) >= 10, "stretch and minimum");
+            if i > 0 {
+                let j = minus(i, 1);
+                ensure(flex_x(b, i) == plus(5, plus(flex_x(b, j), flex_w(b, j))), "stable gap")
+            }
+        }
+    };
+    ensure(flex_layout(b, 10, 20, 140, 60) == 0 && flex_w(b, 1) == 42, "reflow uses original bases")
+}
+
+fn flex_test_axes() -> unit needs { native } {
+    let b = 42000;
+    flex_column(b, 2, 4, flex_center(), flex_end());
+    flex_item(b, 40, 30, 50, 0, 1, 32);
+    flex_item(b, 60, 10, 70, 0, 2, 150);
+    ensure(flex_layout(b, 10, 20, 100, 72) == 0, "shrink");
+    ensure(flex_h(b, 0) == 32 && flex_h(b, 1) == 36, "basis scaled shrink");
+    ensure(flex_x(b, 0) == 78 && flex_y(b, 1) == 56 && flex_w(b, 1) == 100, "end and cross cap");
+    ensure(flex_layout(b, 10, 20, 100, 48) == 0 && flex_h(b, 0) == 30 && flex_h(b, 1) == 14, "minimum freeze");
+    ensure(flex_layout(b, 10, 20, 100, 125) == 0 && flex_y(b, 0) == 30, "center spare");
+    let inner = plus(b, flex_cells(2));
+    flex_row(inner, 3, 3, flex_between(), flex_center());
+    for i in range(3) { flex_item(inner, 100, 0, 21, 0, 0, 12) };
+    ensure(flex_nested(inner, b, 1, 4) == 0, "nested fit");
+    ensure(flex_x(inner, 0) == 14 && flex_x(inner, 1) == 49 && flex_x(inner, 2) == 85, "distributed gaps");
+    ensure(flex_y(inner, 1) == 98 && flex_h(inner, 1) == 12, "nested center");
+    ensure(flex_hit(inner, 14, 97) == 3 && flex_hit(inner, 14, 98) == 0, "cross hit");
+    flex_row(b, 2, 5, flex_end(), flex_start());
+    flex_item(b, 0, 7, 9, 0, 0, 5);
+    flex_item(b, 1, 0, 9, 0, 0, 0);
+    ensure(flex_layout(b, 1, 2, 20, 8) == 0 && flex_x(b, 0) == 8 && flex_y(b, 0) == 2, "end justified");
+    ensure(flex_layout(b, 0, 0, 2, 0) == 11 && flex_hit(b, 0, 0) == 2, "fixed overflow and empty hit")
+}
+
+fn flex_test_large() -> unit needs { native } {
+    let base = 43000;
+    flex_row(base, 256, 0, flex_start(), flex_stretch());
+    for i in range(256) { flex_item(base, 65535, 0, 65535, 65535, 65535, 0) };
+    ensure(flex_layout(base, 0, 0, 1, 1) == 0, "large weights shrink");
+    let sum = fold j in range(256) with n = 0 { plus(n, flex_w(base, j)) };
+    ensure(sum == 1, "high precision rounding")
+}
+
+fn flex_test_scene() -> unit needs { native } {
+    flex_scene_setup();
+    ensure(flex_span(0) == 121 && flex_span(1) == 164 && flex_span(2) == 143, "initial weights");
+    match flex_scene_key("right", false) {
+        ok(i) { ensure(false, "denied key accepted") }
+        err(code) { ensure(code == 1, "key denial") }
+    };
+    match flex_scene_tap(412, 42, false) {
+        ok(i) { ensure(false, "denied tap accepted") }
+        err(code) { ensure(code == 1, "tap denial") }
+    };
+    match flex_scene_tap(145, 100, true) {
+        ok(i) { ensure(false, "gap accepted") }
+        err(code) { ensure(code == 2, "gap miss") }
+    };
+    match flex_scene_key("other", true) {
+        ok(i) { ensure(false, "unknown key accepted") }
+        err(code) { ensure(code == 3, "invalid input") }
+    };
+    ensure(cell(41000) == 0 && cell(41001) == 0 && flex_factor(0) == 1 && flex_span(0) == 121, "failed event mutated state");
+    flex_scene_paint();
+    ensure(cell(pixel_index(60, 90)) == amber() && cell(pixel_index(145, 100)) == rgb(12, 13, 15), "row pixels");
+    let axis = flex_scene_tap(412, 42, true);
+    let next = flex_scene_key("tab", true);
+    let change = flex_scene_key("left", true);
+    ensure(cell(41000) == 1 && cell(41001) == 1 && flex_factor(1) == 2, "replay");
+    ensure(flex_span(0) == 77 && flex_span(1) == 53 && flex_span(2) == 54, "replay heights");
+    flex_scene_paint();
+    ensure(cell(pixel_index(60, 177)) == amber() && cell(pixel_index(60, 172)) == rgb(12, 13, 15), "column pixels");
+    let focus = flex_scene_tap(50, 100, true);
+    let cycle = flex_scene_tap(50, 100, true);
+    ensure(cell(41000) == 0 && flex_factor(0) == 2 && flex_span(0) == 61, "direct adjustment");
+    let toggle = flex_scene_key("press", true);
+    let wrap = flex_scene_key("back", true);
+    ensure(cell(41000) == 2 && cell(41001) == 0 && flex_span(0) == 143, "focus wrap and restore")
+}
+
+fn main() -> unit needs { native } {
+    flex_test_space();
+    flex_test_axes();
+    flex_test_large();
+    flex_test_scene()
+}

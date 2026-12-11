@@ -1,0 +1,242 @@
+// Fixed-height virtual rows. One viewport owns ten consecutive cells:
+// bounds, pitch, count, offset, focus, captured y + 1, starting offset.
+fn scroll_init(b: u64, x: u64, y: u64, w: u64, h: u64, pitch: u64, count: u64) -> unit needs { native } {
+    ensure(b >= 41000 && plus(b, 10) <= 49000, "invalid scroll storage");
+    ensure(w > 16 && h >= 24 && plus(x, w) <= width() && plus(y, h) <= height(), "invalid viewport");
+    ensure(pitch > 0 && pitch <= h && count <= 4294967295, "invalid scroll rows");
+    set_cell(b, x);
+    set_cell(plus(b, 1), y);
+    set_cell(plus(b, 2), w);
+    set_cell(plus(b, 3), h);
+    set_cell(plus(b, 4), pitch);
+    set_cell(plus(b, 5), count);
+    for j in range(4) { set_cell(plus(b, plus(6, j)), 0) }
+}
+
+fn scroll_top(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn scroll_width(b: u64) -> u64 needs { native } { minus(cell(plus(b, 2)), 16) }
+fn scroll_height(b: u64) -> u64 needs { native } { cell(plus(b, 3)) }
+fn scroll_pitch(b: u64) -> u64 needs { native } { cell(plus(b, 4)) }
+fn scroll_count(b: u64) -> u64 needs { native } { cell(plus(b, 5)) }
+fn scroll_offset(b: u64) -> u64 needs { native } { cell(plus(b, 6)) }
+fn scroll_focus(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
+fn scroll_dragging(b: u64) -> bool needs { native } { cell(plus(b, 8)) != 0 }
+
+fn scroll_extent(b: u64) -> u64 needs { native } {
+    times(scroll_pitch(b), scroll_count(b))
+}
+
+fn scroll_limit(b: u64) -> u64 needs { native } {
+    minus(scroll_extent(b), scroll_height(b))
+}
+
+fn scroll_index(b: u64, y: u64, ceil: bool) -> u64 needs { native } {
+    let p = scroll_pitch(b);
+    if p > 0 {
+        let adjustment = if ceil { minus(p, 1) } else { 0 };
+        minimum(plus(y, adjustment) / p, scroll_count(b))
+    } else { 0 }
+}
+
+// Half-open ranges. A page split between two tall rows may contain no
+// whole row. Normalize that fully visible range to [0, 0).
+fn scroll_first(b: u64, whole: bool) -> u64 needs { native } {
+    let i = scroll_index(b, scroll_offset(b), whole);
+    if whole && times(plus(i, 1), scroll_pitch(b)) > plus(scroll_offset(b), scroll_height(b)) {
+        0
+    } else { i }
+}
+
+fn scroll_end(b: u64, whole: bool) -> u64 needs { native } {
+    let bottom = plus(scroll_offset(b), scroll_height(b));
+    let i = scroll_index(b, bottom, !whole);
+    if whole && times(minus(i, 1), scroll_pitch(b)) < scroll_offset(b) { 0 } else { i }
+}
+
+// Convert a content-space edge to a screen coordinate, clipping at both
+// ends before painting. No negative intermediates or global clip state.
+fn scroll_y(b: u64, y: u64) -> u64 needs { native } {
+    plus(scroll_top(b), minimum(minus(y, scroll_offset(b)), scroll_height(b)))
+}
+
+fn scroll_rect(b: u64, x: u64, y: u64, w: u64, h: u64, color: u64) -> unit needs { native } {
+    let top = scroll_y(b, y);
+    let bottom = scroll_y(b, plus(y, h));
+    if top < bottom && x < scroll_width(b) {
+        panel(plus(cell(b), x), top, minimum(w, minus(scroll_width(b), x)), minus(bottom, top), 0, color)
+    }
+}
+
+fn scroll_letter(b: u64, x: u64, y: u64, c: u64, scale: u64, color: u64) -> unit needs { native } {
+    ensure(scale > 0 && scale <= 16, "invalid scroll text scale");
+    let top = scroll_y(b, y);
+    let size = times(7, scale);
+    let visible = minus(scroll_y(b, plus(y, size)), top);
+    if visible == size && plus(x, times(5, scale)) <= scroll_width(b) {
+        letter(plus(cell(b), x), top, c, scale, color)
+    } else {
+        if visible > 0 && x < scroll_width(b) {
+            let data = glyph(if c >= 97 && c <= 122 { minus(c, 32) } else { c });
+            for col in range(5) {
+                let k = times(col, 2);
+                let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+                let rest = fold row in range(7) with bits = mask {
+                    if (bits & 1) != 0 {
+                        scroll_rect(b, plus(x, times(scale, col)), plus(y, times(scale, row)), scale, scale, color)
+                    };
+                    bits / 2
+                };
+            }
+        }
+    }
+}
+
+fn scroll_text(b: u64, x: u64, y: u64, s: bytes, scale: u64, color: u64) -> unit needs { native } {
+    for j in range(len(s)) {
+        scroll_letter(b, plus(x, times(j, times(6, scale))), y, byte_or(s, j, 32), scale, color)
+    }
+}
+
+fn scroll_seek(b: u64, offset: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if scroll_dragging(b) { err(3) } else {
+            let next = minimum(offset, scroll_limit(b));
+            set_cell(plus(b, 6), next);
+            ok(next & 9223372036854775807)
+        }
+    }
+}
+
+// Reveal a logical row by the smallest amount needed, even if unmounted.
+fn scroll_into_view(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= scroll_count(b) { err(2) } else {
+            let top = times(i, scroll_pitch(b));
+            let low = minus(plus(top, scroll_pitch(b)), scroll_height(b));
+            let next = if scroll_offset(b) < low { low } else { minimum(scroll_offset(b), top) };
+            scroll_seek(b, next, true)
+        }
+    }
+}
+
+fn scroll_reveal(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    match scroll_into_view(b, i, allowed) {
+        ok(y) { set_cell(plus(b, 7), i); ok(y) }
+        err(code) { err(code) }
+    }
+}
+
+fn scroll_page(b: u64, down: bool, allowed: bool) -> result needs { native } {
+    let step = plus(times(scroll_height(b), 9), 5) / 10;
+    let y = scroll_offset(b);
+    scroll_seek(b, if down { plus(y, step) } else { minus(y, step) }, allowed)
+}
+
+fn scroll_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if scroll_dragging(b) {
+            if equal(key, "escape") {
+                set_cell(plus(b, 8), 0);
+                scroll_seek(b, cell(plus(b, 9)), true)
+            } else { err(3) }
+        } else {
+            if equal(key, "pagedown") || equal(key, "pageup") {
+                scroll_page(b, equal(key, "pagedown"), true)
+            } else {
+                let i = scroll_focus(b);
+                let last = minus(scroll_count(b), 1);
+                let next = if equal(key, "home") { 0 } else {
+                    if equal(key, "end") { last } else {
+                        if equal(key, "up") { minus(i, 1) } else {
+                            if equal(key, "down") { minimum(plus(i, 1), last) } else { 4294967295 }
+                        }
+                    }
+                };
+                if next == 4294967295 { err(3) } else { scroll_reveal(b, next, true) }
+            }
+        }
+    }
+}
+
+fn scroll_thumb_height(b: u64) -> u64 needs { native } {
+    let h = scroll_height(b);
+    let extent = scroll_extent(b);
+    if extent > h {
+        let pixels = if extent > 0 { times(h, h) / extent } else { h };
+        if pixels < 16 { 16 } else { pixels }
+    } else { h }
+}
+
+fn scroll_thumb_position(b: u64, offset: u64) -> u64 needs { native } {
+    let limit = scroll_limit(b);
+    let travel = minus(scroll_height(b), scroll_thumb_height(b));
+    if limit > 0 { plus(times(offset, travel), limit / 2) / limit } else { 0 }
+}
+
+fn scroll_thumb_y(b: u64) -> u64 needs { native } {
+    plus(scroll_top(b), scroll_thumb_position(b, scroll_offset(b)))
+}
+
+fn scroll_bar(b: u64, rail: u64, thumb: u64) -> unit needs { native } {
+    if scroll_limit(b) != 0 {
+        let x = plus(plus(cell(b), scroll_width(b)), 5);
+        panel(x, scroll_top(b), 6, scroll_height(b), 3, rail);
+        panel(x, scroll_thumb_y(b), 6, scroll_thumb_height(b), 3, thumb)
+    }
+}
+
+// Move the original thumb by the pointer delta. Preserve the exact offset
+// when returning to the grab point, even between addressable pixels.
+fn scroll_drag(b: u64, y: u64, release: bool) -> result needs { native } {
+    let start = minus(cell(plus(b, 8)), 1);
+    let origin = cell(plus(b, 9));
+    let travel = minus(scroll_height(b), scroll_thumb_height(b));
+    let limit = scroll_limit(b);
+    let pos = scroll_thumb_position(b, origin);
+    let pixels = minimum(minus(plus(y, pos), start), travel);
+    let next = if y == start { origin } else {
+        if travel > 0 { plus(times(pixels, limit), travel / 2) / travel } else { 0 }
+    };
+    set_cell(plus(b, 6), next);
+    if release { set_cell(plus(b, 8), 0) };
+    ok(next & 9223372036854775807)
+}
+
+fn scroll_track(b: u64, y: u64, grab: bool) -> result needs { native } {
+    let a = scroll_thumb_y(b);
+    let on_thumb = y >= a && y < plus(a, scroll_thumb_height(b));
+    if scroll_limit(b) == 0 || (grab && !on_thumb) { err(2) } else {
+        if on_thumb {
+            if grab {
+                set_cell(plus(b, 8), plus(y, 1));
+                set_cell(plus(b, 9), scroll_offset(b))
+            };
+            ok(scroll_offset(b) & 9223372036854775807)
+        } else { scroll_page(b, y > a, true) }
+    }
+}
+
+fn scroll_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let tap = equal(phase, "tap");
+        let grab = equal(phase, "grab");
+        let release = equal(phase, "release");
+        if scroll_dragging(b) {
+            if release || equal(phase, "move") { scroll_drag(b, y, release) } else { err(3) }
+        } else {
+            if !(tap || grab) { err(3) } else {
+                let left = cell(b);
+                let top = scroll_top(b);
+                let gutter = plus(left, scroll_width(b));
+                if x < left || x >= plus(gutter, 16) || y < top || y >= plus(top, scroll_height(b)) {
+                    err(2)
+                } else {
+                    if x < gutter {
+                        let i = scroll_index(b, plus(scroll_offset(b), minus(y, top)), false);
+                        if tap { scroll_reveal(b, i, true) } else { err(2) }
+                    } else { scroll_track(b, y, grab) }
+                }
+            }
+        }
+    }
+}

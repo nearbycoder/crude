@@ -1,0 +1,121 @@
+// A snapshot is caller-owned and opaque. Header: version, node count, focus.
+// Records: key length and up to 63 key bytes, kind, value, mixed, min, step.
+// Compare key cells directly so repeated rebuilds consume no string arena.
+fn state_version() -> u64 {
+    // "STA" followed by format version 1.
+    1398030593
+}
+
+fn state_cells(count: u64) -> u64 {
+    plus(3, times(69, count))
+}
+
+fn state_room(base: u64, size: u64, count: u64) -> bool {
+    base >= 41000 && plus(base, size) <= 49000 && count <= 204 && size >= state_cells(count)
+}
+
+// Nonfatal alternative to control_key for dynamically supplied names.
+fn state_key(i: u64, key: bytes) -> result needs { native } {
+    if i >= cell(4) { err(2) } else {
+        if len(key) == 0 || len(key) > 63 || find_key(key) != 512 { err(3) } else {
+            let flags = fold j in range(len(key)) with bits = 0 {
+                let c = byte_or(key, j, 0);
+                if c < 32 || c >= 127 || c == 34 || c == 92 { bits | 2 } else {
+                    if c < 48 || c > 57 { bits | 1 } else { bits }
+                }
+            };
+            if flags != 1 { err(3) } else {
+                control_key(i, key);
+                ok(i & 511)
+            }
+        }
+    }
+}
+
+fn state_save(base: u64, size: u64) -> result needs { native } {
+    let count = cell(4);
+    if cell(10) != 512 || !state_room(base, size, count) { err(3) } else {
+        set_cell(base, state_version());
+        set_cell(plus(base, 1), count);
+        set_cell(plus(base, 2), cell(5));
+        for i in range(count) {
+            let at = plus(base, state_cells(i));
+            for k in range(plus(prop(i, 96), 1)) {
+                set_cell(plus(at, k), prop(i, plus(96, k)))
+            };
+            set_cell(plus(at, 64), prop(i, 86));
+            set_cell(plus(at, 65), prop(i, 4));
+            set_cell(plus(at, 66), prop(i, 93));
+            set_cell(plus(at, 67), prop(i, 87));
+            set_cell(plus(at, 68), prop(i, 89))
+        };
+        ok(count & 511)
+    }
+}
+
+// Return the matching record address, or zero. Unnamed controls always
+// start from the rebuilt defaults, even when their index did not change.
+fn state_match(base: u64, count: u64, i: u64) -> u64 needs { native } {
+    let size = prop(i, 96);
+    fold j in range(count) with found = 0 {
+        let at = plus(base, state_cells(j));
+        if size == 0 || size != cell(at) || prop(i, 86) != cell(plus(at, 64)) { found } else {
+            let same = fold k in range(size) with matches = true {
+                matches && prop(i, plus(97, k)) == cell(plus(plus(at, 1), k))
+            };
+            if same { at } else { found }
+        }
+    }
+}
+
+fn state_handle(base: u64, count: u64, i: u64, at: u64) -> unit needs { native } {
+    let value = cell(plus(at, 65));
+    if prop(i, 86) == 2 {
+        let upper = plus(i, 1);
+        // If both handles survive, free the lower handle from the new
+        // upper default. Restoring low first gives it priority on conflict.
+        if state_match(base, count, upper) != 0 { slider_update(upper, prop(upper, 88)) }
+    };
+    // Custom keyboard increments can put a single slider between ticks.
+    let same_grid = prop(i, 87) == cell(plus(at, 67)) && prop(i, 89) == cell(plus(at, 68));
+    slider_update(i, if same_grid { slider_clamp(i, value) } else { slider_snap(i, value) });
+    if prop(i, 86) == 1 && cell(plus(at, 66)) != 0 { slider_mixed(i) }
+}
+
+fn state_apply(base: u64, size: u64, list: bool) -> result needs { native } {
+    if cell(10) != 512 || !state_room(base, size, 0) { err(3) } else {
+        let count = cell(plus(base, 1));
+        let options = fold i in range(cell(4)) with valid = true { valid && prop(i, 86) == 0 };
+        if cell(base) != state_version() || !state_room(base, size, count) || (list && !options) { err(3) } else {
+            let focused = cell(plus(base, 2));
+            let matched = fold i in range(cell(4)) with total = 0 {
+                let at = state_match(base, count, i);
+                if at == 0 { total } else {
+                    if prop(i, 86) != 0 {
+                        state_handle(base, count, i, at)
+                    } else {
+                        let checked = cell(plus(at, 65));
+                        if list {
+                            if checked == 1 { let selected = choose_option(i, true); }
+                        } else {
+                            if checked != prop(i, 4) { let changed = flip(i, true); }
+                        }
+                    };
+                    if focused < count && at == plus(base, state_cells(focused)) && prop(i, 91) == 0 {
+                        let restored = focus(i, true);
+                    };
+                    plus(total, 1)
+                }
+            };
+            ok(matched & 511)
+        }
+    }
+}
+
+fn state_restore(base: u64, size: u64) -> result needs { native } {
+    state_apply(base, size, false)
+}
+
+fn state_restore_list(base: u64, size: u64) -> result needs { native } {
+    state_apply(base, size, true)
+}

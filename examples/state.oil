@@ -1,0 +1,112 @@
+// The order lives in 41000..41002. All levels and keyboard focus live in
+// the real controls. Each reorder constructs fresh controls from defaults.
+fn state_mixer_build() -> unit needs { native } {
+    column(24, 78, 448, 12);
+    for i in range(3) {
+        let track = cell(plus(41000, i));
+        if track == 0 {
+            slider("DRUMS", 0, 100, 5, 80);
+            control_key(i, "drums")
+        } else {
+            if track == 1 {
+                slider("BASS", 0, 100, 5, 55);
+                control_key(i, "bass")
+            } else {
+                slider("KEYS", 0, 100, 5, 35);
+                control_key(i, "keys")
+            }
+        }
+    }
+}
+
+fn state_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    for i in range(3) { set_cell(plus(41000, i), i) };
+    state_mixer_build()
+}
+
+fn state_mixer_move(rotate: bool, down: bool) -> result needs { native } {
+    let size = state_cells(3);
+    match state_save(41010, size) {
+        ok(n) {
+            let from = if rotate { 0 } else { cell(5) };
+            let to = plus(from, if down { 1 } else { 2 }) % 3;
+            let track = cell(plus(41000, from));
+            if rotate {
+                set_cell(41000, cell(41001));
+                set_cell(41001, cell(41002));
+                set_cell(41002, track)
+            } else {
+                set_cell(plus(41000, from), cell(plus(41000, to)));
+                set_cell(plus(41000, to), track)
+            };
+            state_mixer_build();
+            match state_restore(41010, size) {
+                ok(count) { ok(cell(5) & 511) }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn state_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "up") || equal(key, "down") || equal(key, "press") {
+            state_mixer_move(equal(key, "press"), equal(key, "down"))
+        } else {
+            if equal(key, "escape") { err(3) } else { slider_key(key, true) }
+        }
+    }
+}
+
+fn state_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 336 && x < 472 && y >= 20 && y < 58 {
+            state_mixer_move(true, false)
+        } else { slider_tap(x, y, true) }
+    }
+}
+
+fn state_scene_tick(ms: u64) -> bool needs { native } {
+    false
+}
+
+fn state_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    circle(43, 39, 18, amber());
+    circle(43, 39, 13, rgb(42, 36, 27));
+    circle(43, 39, 7, amber());
+    circle(43, 39, 3, rgb(12, 13, 15));
+    text(76, 29, "MIXER", 3, ivory());
+    panel(336, 20, 136, 38, 10, rgb(62, 49, 29));
+    text(350, 32, "ROTATE", 2, amber());
+    for j in range(3) {
+        panel(438, plus(31, times(j, 6)), 18, 3, 1, if j == 0 { amber() } else { dim() })
+    };
+    paint_sliders();
+    for i in range(3) {
+        let track = cell(plus(41000, i));
+        let tone = if track == 0 { rgb(245, 141, 100) } else {
+            if track == 1 { rgb(118, 205, 178) } else { rgb(141, 167, 250) }
+        };
+        let y = plus(prop(i, 1), 14);
+        for j in range(20) {
+            let lit = times(j, 5) < prop(i, 4);
+            panel(plus(211, times(j, 8)), y, 5, 12, 1, if lit { tone } else { rgb(63, 64, 65) })
+        }
+    };
+    text(26, 340, "TAB  FOCUS", 1, dim());
+    text(166, 340, "UP / DOWN  MOVE", 1, amber());
+    text(356, 340, "LEFT / RIGHT  LEVEL", 1, dim())
+}
+
+fn state_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"MIXER\",\"children\":[");
+    write("{\"role\":\"button\",\"label\":\"ROTATE\",\"bounds\":[336,20,136,38]}");
+    for i in range(cell(4)) {
+        write(",");
+        dump_control(i, false, false)
+    };
+    print("]}")
+}

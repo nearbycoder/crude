@@ -1,0 +1,198 @@
+// Each grid owns a caller-supplied slice. Header: tag, length, columns,
+// rows, horizontal/vertical gaps, item count and layout validity.
+// Each column, then row, has [minimum, share, start, end]. Items follow
+// the tracks in insertion order as [column, row, column span, row span].
+fn grid_cells(columns: u64, rows: u64, items: u64) -> u64 {
+    if columns == 0 || columns > 32 || rows == 0 || rows > 32 || items == 0 || items > 512 {
+        0
+    } else {
+        plus(8, times(4, plus(plus(columns, rows), items)))
+    }
+}
+
+fn grid_room(b: u64, size: u64, columns: u64, rows: u64, items: u64) -> bool {
+    let required = grid_cells(columns, rows, items);
+    required > 0 && size >= required && b >= 41000 && plus(b, size) <= 49000
+}
+
+fn grid_valid(b: u64) -> bool needs { native } {
+    if b < 41000 || plus(b, grid_cells(1, 1, 1)) > 49000 { false } else {
+        let n = cell(plus(b, 6));
+        cell(b) == 718495 && grid_room(b, cell(plus(b, 1)), cell(plus(b, 2)),
+            cell(plus(b, 3)), if n == 0 { 1 } else { n })
+    }
+}
+
+fn grid_slot(b: u64, i: u64) -> u64 {
+    plus(plus(b, 8), times(i, 4))
+}
+
+fn grid_init(b: u64, size: u64, columns: u64, rows: u64, gx: u64, gy: u64) -> bool needs { native } {
+    if !grid_room(b, size, columns, rows, 1) || gx > 2048 || gy > 2016 { false } else {
+        set_cell(b, 718495);
+        set_cell(plus(b, 1), size);
+        set_cell(plus(b, 2), columns);
+        set_cell(plus(b, 3), rows);
+        set_cell(plus(b, 4), gx);
+        set_cell(plus(b, 5), gy);
+        set_cell(plus(b, 6), 0);
+        set_cell(plus(b, 7), 0);
+        for i in range(plus(columns, rows)) {
+            let t = grid_slot(b, i);
+            set_cell(t, 1);
+            set_cell(plus(t, 1), 1)
+        };
+        true
+    }
+}
+
+// Zero share fixes a track. Flexible tracks occupy at least one pixel.
+fn grid_track(b: u64, row: bool, i: u64, pixels: u64, share: u64) -> bool needs { native } {
+    if !grid_valid(b) || pixels > 2048 || share > 65535 || (pixels == 0 && share == 0) {
+        false
+    } else {
+        if i >= cell(plus(b, if row { 3 } else { 2 })) { false } else {
+            let t = grid_slot(b, if row { plus(cell(plus(b, 2)), i) } else { i });
+            set_cell(t, if pixels == 0 { 1 } else { pixels });
+            set_cell(plus(t, 1), share);
+            set_cell(plus(b, 7), 0);
+            true
+        }
+    }
+}
+
+fn grid_count(b: u64) -> u64 needs { native } {
+    if grid_valid(b) { cell(plus(b, 6)) } else { 0 }
+}
+
+fn grid_item_slot(b: u64, i: u64) -> u64 needs { native } {
+    grid_slot(b, plus(i, plus(cell(plus(b, 2)), cell(plus(b, 3)))))
+}
+
+fn grid_place(b: u64, col: u64, row: u64, wide: u64, tall: u64) -> bool needs { native } {
+    if !grid_valid(b) || wide == 0 || tall == 0 { false } else {
+        let cols = cell(plus(b, 2));
+        let rows = cell(plus(b, 3));
+        let n = cell(plus(b, 6));
+        let free = fold i in range(n) with clear = true {
+            let p = grid_item_slot(b, i);
+            let x = cell(p);
+            let y = cell(plus(p, 1));
+            clear && (plus(col, wide) <= x || plus(x, cell(plus(p, 2))) <= col ||
+                      plus(row, tall) <= y || plus(y, cell(plus(p, 3))) <= row)
+        };
+        if !free || plus(col, wide) > cols || plus(row, tall) > rows ||
+           !grid_room(b, cell(plus(b, 1)), cols, rows, plus(n, 1)) { false } else {
+            let p = grid_item_slot(b, n);
+            set_cell(p, col);
+            set_cell(plus(p, 1), row);
+            set_cell(plus(p, 2), wide);
+            set_cell(plus(p, 3), tall);
+            set_cell(plus(b, 6), plus(n, 1));
+            true
+        }
+    }
+}
+
+fn grid_minimum(start: u64, n: u64, gap: u64) -> u64 needs { native } {
+    fold i in range(n) with span = times(gap, minus(n, 1)) {
+        plus(span, cell(plus(start, times(4, i))))
+    }
+}
+
+// Round cumulative boundaries once to avoid losing pixels. The largest
+// numerator is 2048 * 32 * 65535, plus half a denominator.
+fn grid_resolve(start: u64, n: u64, gap: u64, origin: u64, space: u64, total: u64) -> unit needs { native } {
+    let weight = fold i in range(n) with used = 0 {
+        let t = plus(start, times(4, i));
+        let x = if i == 0 { origin } else { plus(cell(minus(t, 1)), gap) };
+        let fixed = cell(plus(t, 3)) == 1;
+        let next = if fixed { used } else { plus(used, cell(plus(t, 1))) };
+        let extent = if total > 0 {
+            if fixed { cell(t) } else {
+                minus(plus(times(space, next), total / 2) / total,
+                      plus(times(space, used), total / 2) / total)
+            }
+        } else { cell(t) };
+        set_cell(plus(t, 2), x);
+        set_cell(plus(t, 3), plus(x, extent));
+        next
+    };
+}
+
+// While solving, the end cell marks fixed and minimum-constrained tracks.
+// Once a track is frozen, its share is redistributed among the others.
+fn grid_axis(start: u64, n: u64, gap: u64, origin: u64, span: u64) -> unit needs { native } {
+    for i in range(n) {
+        let t = plus(start, times(4, i));
+        set_cell(plus(t, 3), if cell(plus(t, 1)) == 0 { 1 } else { 0 })
+    };
+    let solved = fold pass in range(plus(n, 1)) with done = false {
+        if done { true } else {
+            let space = fold i in range(n) with left = minus(span, times(gap, minus(n, 1))) {
+                let t = plus(start, times(4, i));
+                if cell(plus(t, 3)) == 1 { minus(left, cell(t)) } else { left }
+            };
+            let total = fold i in range(n) with sum = 0 {
+                let t = plus(start, times(4, i));
+                if cell(plus(t, 3)) == 0 { plus(sum, cell(plus(t, 1))) } else { sum }
+            };
+            let frozen = fold i in range(n) with changed = false {
+                let t = plus(start, times(4, i));
+                if cell(plus(t, 3)) == 0 && times(cell(t), total) > times(space, cell(plus(t, 1))) {
+                    set_cell(plus(t, 3), 1);
+                    true
+                } else { changed }
+            };
+            if !frozen {
+                grid_resolve(start, n, gap, origin, space, total)
+            };
+            !frozen
+        }
+    };
+}
+
+fn grid_layout(b: u64, x: u64, y: u64, w: u64, h: u64) -> bool needs { native } {
+    if !grid_valid(b) || plus(x, w) > width() || plus(y, h) > height() { false } else {
+        let cols = cell(plus(b, 2));
+        let rows = cell(plus(b, 3));
+        let gx = cell(plus(b, 4));
+        let gy = cell(plus(b, 5));
+        let cx = grid_slot(b, 0);
+        let ry = grid_slot(b, cols);
+        if w < grid_minimum(cx, cols, gx) || h < grid_minimum(ry, rows, gy) {
+            false
+        } else {
+            grid_axis(cx, cols, gx, x, w);
+            grid_axis(ry, rows, gy, y, h);
+            set_cell(plus(b, 7), 1);
+            true
+        }
+    }
+}
+
+fn grid_spec(b: u64, i: u64, k: u64) -> u64 needs { native } {
+    if i >= grid_count(b) || k > 3 { 0 } else { cell(plus(grid_item_slot(b, i), k)) }
+}
+
+// Bounds use the same x, y, width, height order as the column controls.
+fn grid_bound(b: u64, i: u64, k: u64) -> u64 needs { native } {
+    if i >= grid_count(b) || k > 3 { 0 } else {
+        if cell(plus(b, 7)) == 0 { 0 } else {
+            let p = plus(grid_item_slot(b, i), k & 1);
+            let index = if (k & 1) == 0 { cell(p) } else { plus(cell(p), cell(plus(b, 2))) };
+            let x = cell(plus(grid_slot(b, index), 2));
+            let end = plus(index, cell(plus(p, 2)));
+            if k < 2 { x } else { minus(cell(minus(grid_slot(b, end), 1)), x) }
+        }
+    }
+}
+
+fn grid_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(grid_count(b)) with found = 512 {
+        let left = grid_bound(b, i, 0);
+        let top = grid_bound(b, i, 1);
+        if x >= left && y >= top && x < plus(left, grid_bound(b, i, 2)) &&
+           y < plus(top, grid_bound(b, i, 3)) { i } else { found }
+    }
+}

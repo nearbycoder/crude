@@ -1,0 +1,194 @@
+// Two axis buttons, three weighted panels and a nested line in each panel.
+// Cells 41000..41004 hold focus, axis and the three independent weights.
+fn flex_card(i: u64) -> u64 { plus(41300, times(i, 40)) }
+fn flex_factor(i: u64) -> u64 needs { native } { cell(plus(41002, i)) }
+
+fn flex_reflow() -> unit needs { native } {
+    let column_mode = cell(41001) == 1;
+    flex_begin(41200, 3, column_mode, 10, flex_start(), flex_stretch());
+    for i in range(3) {
+        let weight = flex_factor(i);
+        flex_item(41200, 100, 46, 224, weight, weight, 0)
+    };
+    ensure(flex_layout(41200, 24, 90, 448, 204) == 0, "panel overflow");
+    for i in range(3) {
+        let base = flex_card(i);
+        flex_begin(base, 3, !column_mode, 8, flex_start(), flex_stretch());
+        flex_item(base, if column_mode { 56 } else { 14 }, 14, 56, 0, 0, 0);
+        flex_item(base, 0, 0, 448, 1, 0, 0);
+        flex_item(base, if column_mode { 76 } else { 14 }, 14, 76, 0, 0, 0);
+        ensure(flex_nested(base, 41200, i, 14) == 0, "inner overflow")
+    }
+}
+
+fn flex_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    set_cell(41000, 0);
+    set_cell(41001, 0);
+    set_cell(41002, 1);
+    set_cell(41003, 3);
+    set_cell(41004, 2);
+    flex_row(41100, 2, 6, flex_start(), flex_stretch());
+    flex_item(41100, 60, 60, 60, 0, 0, 0);
+    flex_item(41100, 94, 94, 94, 0, 0, 0);
+    ensure(flex_layout(41100, 312, 24, 160, 36) == 0, "button overflow");
+    flex_reflow()
+}
+
+fn flex_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    let i = cell(41000);
+    if !allowed { err(1) } else {
+        let forward = equal(key, "tab");
+        let back = equal(key, "back");
+        let more = equal(key, "right") || equal(key, "up");
+        let less = equal(key, "left") || equal(key, "down");
+        let axis = equal(key, "press");
+        if !forward && !back && !more && !less && !axis { err(3) } else {
+            if forward || back { set_cell(41000, plus(i, if forward { 1 } else { 2 }) % 3) };
+            if axis { set_cell(41001, cell(41001) ^ 1) };
+            let weight = flex_factor(i);
+            if more && weight < 4 { set_cell(plus(41002, i), plus(weight, 1)) };
+            if less && weight > 1 { set_cell(plus(41002, i), minus(weight, 1)) };
+            flex_reflow();
+            ok(cell(41000) & 3)
+        }
+    }
+}
+
+fn flex_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let axis = flex_hit(41100, x, y);
+        let i = flex_hit(41200, x, y);
+        if axis < 2 {
+            set_cell(41001, axis);
+            flex_reflow();
+            ok(axis & 1)
+        } else {
+            if i < 3 {
+                if i == cell(41000) { set_cell(plus(41002, i), plus(1, flex_factor(i) % 4)) };
+                set_cell(41000, i);
+                flex_reflow();
+                ok(i & 3)
+            } else { err(2) }
+        }
+    }
+}
+
+fn flex_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn flex_label(i: u64) -> bytes {
+    if i == 0 { "A" } else { if i == 1 { "B" } else { "C" } }
+}
+
+fn flex_span(i: u64) -> u64 needs { native } {
+    if cell(41001) == 1 { flex_h(41200, i) } else { flex_w(41200, i) }
+}
+
+// A small, symmetrical signal trace illustrates the available inner space.
+fn flex_signal(i: u64, color: u64) -> unit needs { native } {
+    let base = flex_card(i);
+    let x = flex_x(base, 1);
+    let y = flex_y(base, 1);
+    let w = flex_w(base, 1);
+    let h = flex_h(base, 1);
+    let count = w / 6;
+    let left = plus(x, plus(1, (w % 6) / 2));
+    let cy = plus(y, h / 2);
+    let peak = minimum(47, h / 2);
+    for j in range(count) {
+        let phase = plus(j, times(i, 5));
+        let a = distance(times(phase, 3) % 38, 19);
+        let b = distance(times(phase, 5) % 22, 11);
+        let radius = plus(1, times(minus(peak, 1), plus(a, b)) / 30);
+        panel(plus(left, times(j, 6)), minus(cy, radius), 4, times(radius, 2), 2, color)
+    }
+}
+
+fn flex_paint_card(i: u64) -> unit needs { native } {
+    let active = i == cell(41000);
+    let x = flex_x(41200, i);
+    let y = flex_y(41200, i);
+    let w = flex_w(41200, i);
+    let h = flex_h(41200, i);
+    let accent = if i == 0 { rgb(122, 181, 225) } else { if i == 1 { rgb(115, 202, 184) } else { rgb(157, 164, 232) } };
+    let color = if active { amber() } else { accent };
+    panel(x, y, w, h, 14, if active { amber() } else { rgb(53, 55, 60) });
+    panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 12,
+        if active { rgb(42, 34, 23) } else { rgb(26, 28, 32) });
+    let base = flex_card(i);
+    let top = plus(flex_y(base, 0), minus(flex_h(base, 0), 14) / 2);
+    let right = plus(flex_x(base, 0), flex_w(base, 0));
+    text(flex_x(base, 0), top, flex_label(i), 2, ivory());
+    letter(minus(right, 24), top, plus(48, flex_factor(i)), 2, color);
+    text(minus(right, 12), top, "X", 2, color);
+    flex_signal(i, color);
+    let edge = plus(flex_x(base, 2), flex_w(base, 2));
+    let bottom = plus(flex_y(base, 2), minus(flex_h(base, 2), 14) / 2);
+    let left = number_right(minus(edge, 20), bottom, flex_span(i), 2, ivory());
+    text(minus(edge, 13), plus(bottom, 7), "PX", 1, dim())
+}
+
+fn flex_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    panel(24, 26, 10, 21, 3, amber());
+    panel(37, 26, 13, 9, 2, amber());
+    panel(37, 38, 13, 9, 2, amber());
+    text(64, 26, "FLEX LAYOUT", 3, ivory());
+    let vertical = cell(41001) == 1;
+    text(25, 62, if vertical { "SHRINK / 116 PX" } else { "GROW / 128 PX" }, 1, amber());
+    text(150, 62, "GAP / 10 PX", 1, dim());
+    for i in range(2) {
+        let selected = i == cell(41001);
+        let x = flex_x(41100, i);
+        let y = flex_y(41100, i);
+        panel(x, y, flex_w(41100, i), flex_h(41100, i), 9, if selected { amber() } else { rgb(35, 37, 41) });
+        text(plus(x, 12), plus(y, 11), if i == 0 { "ROW" } else { "COLUMN" }, 2,
+            if selected { rgb(29, 24, 18) } else { dim() })
+    };
+    for i in range(3) { flex_paint_card(i) };
+    panel(24, 315, 448, 1, 0, rgb(47, 48, 50));
+    text(25, 334, "TAB / FOCUS", 1, dim());
+    text(168, 334, "LEFT RIGHT / WEIGHT", 1, ivory());
+    text(395, 334, "SPACE / AXIS", 1, dim())
+}
+
+fn flex_print_bounds(base: u64, i: u64) -> unit needs { native, stdout } {
+    write(",\"bounds\":[");
+    write(flex_x(base, i));
+    write(",");
+    write(flex_y(base, i));
+    write(",");
+    write(flex_w(base, i));
+    write(",");
+    write(flex_h(base, i));
+    write("]")
+}
+
+fn flex_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"name\":\"Flex layout\",\"children\":[");
+    for i in range(2) {
+        write("{\"role\":\"button\",\"name\":");
+        write(if i == 0 { "\"Row\"" } else { "\"Column\"" });
+        write(",\"pressed\":");
+        write(if cell(41001) == i { "true" } else { "false" });
+        flex_print_bounds(41100, i);
+        write("},")
+    };
+    write("{\"role\":\"group\",\"name\":");
+    write(if cell(41001) == 0 { "\"Row grow weights\"" } else { "\"Column shrink weights\"" });
+    write(",\"gap\":10,\"bounds\":[24,90,448,204],\"children\":[");
+    for i in range(3) {
+        if i > 0 { write(",") };
+        write("{\"role\":\"slider\",\"name\":\"Panel ");
+        write(flex_label(i));
+        write("\",\"focused\":");
+        write(if cell(41000) == i { "true" } else { "false" });
+        write(",\"min\":1,\"max\":4,\"value\":");
+        write(flex_factor(i));
+        write(",\"size\":");
+        write(flex_span(i));
+        flex_print_bounds(41200, i);
+        write("}")
+    };
+    print("]}]}")
+}

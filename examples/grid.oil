@@ -1,0 +1,213 @@
+// A contact sheet. Focus and expanded plate persist separately from layout.
+fn grid_plate(i: u64) -> bytes {
+    if i == 0 { "DUNES" } else {
+        if i == 1 { "PEAKS" } else {
+            if i == 2 { "MOOR" } else { if i == 3 { "TIDE" } else { "DUSK" } }
+        }
+    }
+}
+
+fn grid_in_plate(i: u64, row: u64, k: u64) -> bool needs { native } {
+    let first = grid_spec(41008, i, row);
+    k >= first && k < plus(first, grid_spec(41008, i, plus(row, 2)))
+}
+
+fn grid_expand(i: u64) -> unit needs { native } {
+    for c in range(4) {
+        let weight = if grid_in_plate(i, 0, c) { 2 } else { 1 };
+        ensure(grid_track(41008, false, c, 78, weight), "plate width")
+    };
+    for r in range(3) {
+        let weight = if grid_in_plate(i, 1, r) { 2 } else { 1 };
+        ensure(grid_track(41008, true, r, 55, weight), "plate height")
+    };
+    ensure(grid_layout(41008, 24, 70, 448, 246), "atlas bounds");
+    set_cell(41001, i)
+}
+
+fn grid_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    set_cell(41000, 0);
+    ensure(grid_init(41008, grid_cells(4, 3, 5), 4, 3, 10, 10), "atlas grid");
+    ensure(grid_place(41008, 0, 0, 2, 2), "dunes");
+    ensure(grid_place(41008, 2, 0, 2, 1), "peaks");
+    ensure(grid_place(41008, 0, 2, 2, 1), "moor");
+    ensure(grid_place(41008, 2, 1, 1, 2), "tide");
+    ensure(grid_place(41008, 3, 1, 1, 2), "dusk");
+    grid_expand(5)
+}
+
+fn grid_activate(i: u64) -> result needs { native } {
+    set_cell(41000, i);
+    grid_expand(if cell(41001) == i { 5 } else { i });
+    ok(i & 7)
+}
+
+fn grid_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = cell(41000);
+        if equal(key, "press") { grid_activate(i) } else {
+            if equal(key, "escape") {
+                grid_expand(5);
+                ok(i & 7)
+            } else {
+                let next = if equal(key, "tab") { plus(i, 1) % 5 } else {
+                    if equal(key, "back") { plus(i, 4) % 5 } else {
+                        if equal(key, "home") { 0 } else { if equal(key, "end") { 4 } else { 5 } }
+                    }
+                };
+                if next == 5 { err(3) } else {
+                    set_cell(41000, next);
+                    ok(next & 7)
+                }
+            }
+        }
+    }
+}
+
+fn grid_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = grid_hit(41008, x, y);
+        if i == 512 { err(2) } else { grid_activate(i) }
+    }
+}
+
+fn grid_scene_tick(ms: u64) -> bool needs { native } { false }
+
+// Each landscape is drawn from the current grid rectangle, including the
+// sky, distant relief and foreground. Heights are fractions of the frame.
+fn grid_tone(i: u64, dunes: u64, peaks: u64, moor: u64, tide: u64, dusk: u64) -> u64 {
+    if i == 0 { dunes } else {
+        if i == 1 { peaks } else {
+            if i == 2 { moor } else { if i == 3 { tide } else { dusk } }
+        }
+    }
+}
+
+fn grid_relief(i: u64, u: u64, front: bool) -> u64 {
+    if i == 1 {
+        let d = if front { 35 } else { 46 };
+        let v = plus(u, if front { 4 } else { 14 });
+        if d > 0 {
+            plus(if front { 44 } else { 12 }, times(distance(v % d, d / 2), 2))
+        } else { 0 }
+    } else {
+        if i == 3 {
+            let wave = distance(plus(u, 7) % 32, 16);
+            if front { plus(76, times(wave, wave) / 32) } else { 57 }
+        } else {
+            if i == 0 {
+                let d = distance(u, if front { 16 } else { 75 });
+                if front { minus(84, times(d, d) / 199) } else { minus(67, times(d, d) / 166) }
+            } else {
+                let v = if front { distance(u, 74) } else { distance(u, 22) };
+                let hill = times(v, minus(100, v)) / 90;
+                if front { plus(65, hill) } else { plus(39, hill) }
+            }
+        }
+    }
+}
+
+fn grid_landscape(i: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let sky = grid_tone(i, rgb(227, 133, 72), rgb(105, 150, 171), rgb(211, 192, 121), rgb(98, 178, 180), rgb(76, 68, 126));
+    let far = grid_tone(i, rgb(190, 79, 40), rgb(176, 213, 211), rgb(88, 131, 91), rgb(36, 120, 141), rgb(134, 90, 142));
+    let near = grid_tone(i, rgb(98, 46, 40), rgb(48, 78, 98), rgb(32, 75, 66), rgb(26, 62, 88), rgb(49, 42, 79));
+    for j in range(h) {
+        if h > 0 {
+            let light = times(j, 52) / h;
+            panel(x, plus(y, j), w, 1, 0, plus(sky, rgb(light / 2, light, light / 2)))
+        }
+    };
+    let sun = plus(x, if i == 4 || i == 1 { w / 3 } else { times(w, 7) / 10 });
+    let cy = plus(y, if i == 1 { h / 4 } else { times(h, 3) / 8 });
+    circle(sun, cy, minimum(w / 6, h / 6), ivory());
+    if i == 4 {
+        for k in range(14) {
+            let dx = times(w, plus(4, times(k, 37) % 93)) / 100;
+            let dy = times(h, plus(6, times(k, plus(k, 5)) % 31)) / 100;
+            pixel(plus(x, dx), plus(y, dy), ivory())
+        }
+    };
+    for layer in range(2) {
+        let tone = if layer == 0 { far } else { near };
+        for j in range(w) {
+            if w > 0 {
+                let level = grid_relief(i, times(j, 100) / w, layer == 1);
+                let dy = times(h, level) / 100;
+                panel(plus(x, j), plus(y, dy), 1, minus(h, dy), 0, tone)
+            }
+        }
+    };
+    if i == 2 {
+        for j in range(6) {
+            let u = plus(50, times(j, 4));
+            let cx = plus(x, times(w, u) / 100);
+            let tree = times(h, plus(22, times(j, 11) % 18)) / 100;
+            let top = minus(plus(y, times(h, grid_relief(i, u, true)) / 100), tree);
+            for step in range(plus(tree, 2)) {
+                panel(minus(cx, step / 4), plus(top, step), plus(1, times(2, step / 4)), 1, 0, near)
+            }
+        }
+    };
+    if i == 3 {
+        for j in range(4) {
+            let dy = times(h, plus(59, times(j, 4))) / 100;
+            panel(minus(sun, minus(10, times(j, 2))), plus(y, dy), minus(20, times(j, 4)), 1, 0, ivory())
+        }
+    }
+}
+
+fn grid_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    panel(24, 25, 12, 21, 2, amber());
+    panel(39, 25, 10, 9, 2, amber());
+    panel(39, 37, 10, 9, 2, amber());
+    text(64, 25, "FIELD ATLAS", 3, ivory());
+    text(406, 32, "05 / PLATES", 1, dim());
+    for i in range(grid_count(41008)) {
+        let x = grid_bound(41008, i, 0);
+        let y = grid_bound(41008, i, 1);
+        let w = grid_bound(41008, i, 2);
+        let h = grid_bound(41008, i, 3);
+        let focus = cell(41000) == i;
+        let line = if focus { amber() } else { rgb(57, 58, 60) };
+        panel(x, y, w, h, 6, line);
+        panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 4, rgb(26, 27, 30));
+        grid_landscape(i, plus(x, 5), plus(y, 5), minus(w, 10), minus(h, 29));
+        let label = minus(plus(y, h), 16);
+        text(plus(x, 10), label, grid_plate(i), 1, if focus { amber() } else { ivory() });
+        text(minus(plus(x, w), 15), label, if cell(41001) == i { "-" } else { "+" }, 1, dim())
+    };
+    text(24, 340, "TAB / FOCUS", 1, dim());
+    text(206, 340, if cell(41001) == cell(41000) { "PRESS / SHRINK" } else { "PRESS / EXPAND" }, 1, amber());
+    text(406, 340, "ESC / RESET", 1, dim())
+}
+
+fn grid_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"grid\",\"name\":\"Field Atlas\",\"bounds\":[24,70,448,246],");
+    write("\"columns\":4,\"rows\":3,\"gap\":[10,10],\"children\":[");
+    for i in range(grid_count(41008)) {
+        if i != 0 { write(",") };
+        write("{\"role\":\"gridcell\",\"name\":\"");
+        write(grid_plate(i));
+        write("\",\"focused\":");
+        write(if cell(41000) == i { "true" } else { "false" });
+        write(",\"expanded\":");
+        write(if cell(41001) == i { "true" } else { "false" });
+        write(",\"column\":");
+        write(grid_spec(41008, i, 0));
+        write(",\"row\":");
+        write(grid_spec(41008, i, 1));
+        write(",\"columnSpan\":");
+        write(grid_spec(41008, i, 2));
+        write(",\"rowSpan\":");
+        write(grid_spec(41008, i, 3));
+        write(",\"bounds\":[");
+        for k in range(4) {
+            if k != 0 { write(",") };
+            write(grid_bound(41008, i, k))
+        };
+        write("]}")
+    };
+    print("]}")
+}

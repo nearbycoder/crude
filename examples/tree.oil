@@ -1,0 +1,52 @@
+fn tree_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    tree_init(41000, 24, 22, 64, 452, 8);
+    tree_add(41000, 0, "SOURCE", true);
+    tree_add(41000, 1, "VIEWS", true);
+    tree_add(41000, 2, "DASHBOARD.OIL", false);
+    tree_add(41000, 2, "TIMELINE.OIL", false);
+    tree_add(41000, 1, "MAIN.OIL", false);
+    tree_add(41000, 0, "ASSETS", false);
+    tree_add(41000, 1, "ICONS", false);
+    tree_add(41000, 2, "LUNA.PNG", false);
+    tree_add(41000, 2, "ORBIT.PNG", false);
+    tree_add(41000, 1, "STARS.PNG", false);
+    tree_add(41000, 0, "TESTS", false);
+    tree_add(41000, 1, "LAYOUT.OIL", false);
+    tree_add(41000, 1, "NAVIGATION.OIL", false);
+    tree_add(41000, 0, "README.MD", false);
+    let selected = tree_reveal(41000, 2, true);
+    let opened = tree_key(41000, "press", true);
+}
+
+fn tree_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    tree_key(41000, key, allowed)
+}
+
+fn tree_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    tree_tap(41000, x, y, allowed)
+}
+
+fn tree_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn tree_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(22, 19, "FILES", 3, ivory());
+    let active = tree_opened(41000);
+    if active != 512 {
+        let length = tree_label_len(41000, active);
+        let x = minus(474, times(length, 12));
+        text(minus(x, 40), 27, "OPEN", 1, amber());
+        tree_label(41000, active, x, 23, 2, dim())
+    };
+    panel(15, 57, 466, 270, 10, rgb(54, 55, 57));
+    panel(16, 58, 464, 268, 9, rgb(25, 26, 29));
+    tree_paint(41000);
+    text(22, 344, "UP / DOWN   MOVE", 1, dim());
+    text(179, 344, "LEFT / RIGHT   FOLD", 1, dim());
+    text(402, 344, "ENTER   OPEN", 1, amber())
+}
+
+fn tree_scene_tree() -> unit needs { native, stdout } {
+    tree_dump(41000, "FILES")
+}

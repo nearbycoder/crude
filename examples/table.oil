@@ -1,0 +1,81 @@
+fn departure(id: u64, destination: bytes, line: bytes, track: u64, minutes: u64) -> unit needs { native } {
+    table_row(41000, id);
+    table_text(41000, destination);
+    table_text(41000, line);
+    table_number(41000, track);
+    table_number(41000, minutes)
+}
+
+fn table_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    table_init(41000, 1200, 24, 68, 4, 10, 6);
+    table_column(41000, "DESTINATION", 168, false, true);
+    table_column(41000, "TRAIN", 94, false, true);
+    table_column(41000, "TRACK", 84, true, true);
+    table_column(41000, "DUE MIN", 102, true, true);
+    departure(210, "EAST BAY", "A-210", 8, 12);
+    departure(382, "WEST END", "R-382", 3, 27);
+    departure(107, "NORTH PIER", "B-107", 5, 3);
+    departure(162, "BELMONT", "C-162", 12, 15);
+    departure(347, "RIVERSIDE", "R-347", 8, 33);
+    departure(133, "HILLSIDE", "C-133", 1, 7);
+    departure(328, "FAIRVIEW", "R-328", 7, 22);
+    departure(116, "LAKE PARK", "B-116", 4, 18);
+    departure(298, "MIDTOWN", "A-298", 10, 45);
+    departure(202, "UNION SQ", "A-202", 5, 39);
+    let sorted = table_sort(41000, 3, true);
+    let selected = table_select(41000, 107, true);
+}
+
+fn table_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    table_key(41000, key, allowed)
+}
+
+fn table_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    table_tap(41000, x, y, allowed)
+}
+
+fn table_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn table_scene_paint() -> unit needs { native } {
+    let bg = rgb(12, 13, 15);
+    surface(496, 368, bg);
+    panel(25, 20, 23, 24, 5, amber());
+    panel(28, 25, 17, 9, 2, bg);
+    circle(31, 39, 2, bg);
+    circle(41, 39, 2, bg);
+    for i in range(4) {
+        panel(minus(29, i), plus(44, i), 3, 1, 0, amber());
+        panel(plus(41, i), plus(44, i), 3, 1, 0, amber())
+    };
+    text(63, 24, "DEPARTURES", 3, ivory());
+    let top = table_top(41000);
+    let visible = table_visible(41000);
+    let rows = table_rows(41000);
+    let first = number_right(374, 30, plus(top, 1), 1, dim());
+    text(378, 30, "-", 1, dim());
+    let last = number_right(400, 30, plus(top, visible), 1, dim());
+    text(406, 30, "/", 1, dim());
+    let total = number_right(430, 30, rows, 1, dim());
+    text(436, 30, "TRAINS", 1, dim());
+    table_paint(41000);
+    if rows > 0 {
+        let track = times(36, visible);
+        let offset = times(track, top) / rows;
+        let bottom = times(track, plus(top, visible)) / rows;
+        panel(478, 100, 3, track, 1, rgb(39, 40, 43));
+        panel(478, plus(100, offset), 3, minus(bottom, offset), 1, dim())
+    };
+    text(24, 339, "TAB", 1, amber());
+    text(52, 339, "HEADER", 1, dim());
+    text(134, 339, "ARROWS", 1, amber());
+    text(179, 339, "MOVE", 1, dim());
+    text(251, 339, "ENTER", 1, amber());
+    text(290, 339, "SORT / SELECT", 1, dim());
+    text(405, 339, "ESC", 1, amber());
+    text(431, 339, "CLEAR", 1, dim())
+}
+
+fn table_scene_tree() -> unit needs { native, stdout } {
+    table_tree(41000, "DEPARTURES")
+}

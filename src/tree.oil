@@ -1,0 +1,353 @@
+// A single-select outline in preorder. Reserve 11 + 40 * capacity cells.
+// Header: count, capacity, x, y, width, page rows, selection, first visible
+// row on screen, visible count, last activated leaf, number of roots.
+// Node: parent, depth, open, row, node at row, length, 32 label bytes,
+// ordinal among siblings, child count. 512 means absent or hidden.
+fn tree_slot(b: u64, i: u64) -> u64 {
+    plus(plus(b, 11), times(40, i))
+}
+
+fn tree_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, rows: u64) -> unit needs { native } {
+    ensure(b >= 41000 && capacity > 0 && capacity <= 199 && tree_slot(b, capacity) <= 49000, "invalid tree storage");
+    ensure(w >= 108 && plus(x, w) <= width() && rows > 0 && rows <= 63 && plus(y, times(rows, 32)) <= height(), "invalid tree viewport");
+    set_cell(b, 0);
+    set_cell(plus(b, 1), capacity);
+    set_cell(plus(b, 2), x);
+    set_cell(plus(b, 3), y);
+    set_cell(plus(b, 4), w);
+    set_cell(plus(b, 5), rows);
+    set_cell(plus(b, 6), 512);
+    set_cell(plus(b, 7), 0);
+    set_cell(plus(b, 8), 0);
+    set_cell(plus(b, 9), 512);
+    set_cell(plus(b, 10), 0)
+}
+
+fn tree_selected(b: u64) -> u64 needs { native } { cell(plus(b, 6)) }
+fn tree_first(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
+fn tree_visible(b: u64) -> u64 needs { native } { cell(plus(b, 8)) }
+fn tree_opened(b: u64) -> u64 needs { native } { cell(plus(b, 9)) }
+
+fn tree_label_len(b: u64, i: u64) -> u64 needs { native } {
+    if i < cell(b) { cell(plus(tree_slot(b, i), 5)) } else { 0 }
+}
+
+fn tree_at(b: u64, row: u64) -> u64 needs { native } {
+    if row < tree_visible(b) { cell(plus(tree_slot(b, row), 4)) } else { 512 }
+}
+
+fn tree_row(b: u64, i: u64) -> u64 needs { native } {
+    if i < cell(b) { cell(plus(tree_slot(b, i), 3)) } else { 512 }
+}
+
+fn tree_parent(b: u64, i: u64) -> u64 needs { native } {
+    if i < cell(b) { cell(tree_slot(b, i)) } else { 512 }
+}
+
+fn tree_children(b: u64, i: u64) -> u64 needs { native } {
+    if i < cell(b) { cell(plus(tree_slot(b, i), 39)) } else { 0 }
+}
+
+fn tree_expanded(b: u64, i: u64) -> bool needs { native } {
+    if tree_children(b, i) > 0 { cell(plus(tree_slot(b, i), 2)) == 1 } else { false }
+}
+
+// Both directions of the index change together. Parents always precede
+// children, so a closed ancestor propagates through a single forward pass.
+fn tree_index(b: u64, i: u64) -> unit needs { native } {
+    let slot = tree_slot(b, i);
+    let parent = cell(slot);
+    if parent == 512 || (tree_row(b, parent) != 512 && tree_expanded(b, parent)) {
+        let row = tree_visible(b);
+        set_cell(plus(slot, 3), row);
+        set_cell(plus(tree_slot(b, row), 4), i);
+        set_cell(plus(b, 8), plus(row, 1))
+    } else {
+        set_cell(plus(slot, 3), 512)
+    }
+}
+
+fn tree_reindex(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 8), 0);
+    for i in range(cell(b)) { tree_index(b, i) }
+}
+
+fn tree_safe(label: bytes) -> bool {
+    fold i in range(len(label)) with valid = true {
+        let c = byte_or(label, i, 0);
+        valid && c >= 32 && c <= 126 && c != 34 && c != 92
+    }
+}
+
+fn tree_can_add(b: u64, depth: u64, label: bytes) -> bool needs { native } {
+    let n = cell(b);
+    let limit = if n == 0 { 0 } else { plus(1, cell(plus(tree_slot(b, minus(n, 1)), 1))) };
+    n < cell(plus(b, 1)) && depth <= limit && len(label) > 0 && len(label) <= 32 &&
+        plus(plus(90, times(depth, 24)), times(len(label), 12)) <= cell(plus(b, 4)) && tree_safe(label)
+}
+
+fn tree_add(b: u64, depth: u64, label: bytes, expanded: bool) -> unit needs { native } {
+    ensure(tree_can_add(b, depth, label), "invalid tree item");
+    let n = cell(b);
+    let slot = tree_slot(b, n);
+    let parent = if depth == 0 { 512 } else {
+        let prev = minus(n, 1);
+        let levels = minus(plus(cell(plus(tree_slot(b, prev), 1)), 1), depth);
+        fold j in range(levels) with ancestor = prev { cell(tree_slot(b, ancestor)) }
+    };
+    let siblings = if parent == 512 { plus(b, 10) } else { plus(tree_slot(b, parent), 39) };
+    set_cell(siblings, plus(cell(siblings), 1));
+    set_cell(slot, parent);
+    set_cell(plus(slot, 1), depth);
+    set_cell(plus(slot, 2), if expanded { 1 } else { 0 });
+    set_cell(plus(slot, 5), len(label));
+    for j in range(len(label)) {
+        set_cell(plus(plus(slot, 6), j), byte_or(label, j, 0))
+    };
+    set_cell(plus(slot, 38), cell(siblings));
+    set_cell(plus(slot, 39), 0);
+    set_cell(b, plus(n, 1));
+    if n == 0 { set_cell(plus(b, 6), 0) };
+    if parent != 512 && parent == tree_opened(b) { set_cell(plus(b, 9), 512) };
+    tree_index(b, n)
+}
+
+fn tree_select_row(b: u64, row: u64) -> result needs { native } {
+    let i = tree_at(b, row);
+    if i == 512 { err(2) } else {
+        let page = cell(plus(b, 5));
+        let start = minimum(minimum(row, tree_first(b)), minus(tree_visible(b), page));
+        let first = if row >= plus(start, page) { minus(plus(row, 1), page) } else { start };
+        set_cell(plus(b, 6), i);
+        set_cell(plus(b, 7), first);
+        ok(i & 511)
+    }
+}
+
+fn tree_reveal(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= cell(b) { err(2) } else {
+            let root = fold j in range(cell(plus(tree_slot(b, i), 1))) with child = i {
+                let parent = cell(tree_slot(b, child));
+                set_cell(plus(tree_slot(b, parent), 2), 1);
+                parent
+            };
+            tree_reindex(b);
+            tree_select_row(b, tree_row(b, i))
+        }
+    }
+}
+
+// Selection follows the cursor. A plain click also toggles a branch;
+// Return or Space on a leaf records it as the most recent activation.
+fn tree_activate(b: u64, i: u64, open_leaf: bool) -> result needs { native } {
+    if tree_row(b, i) == 512 { err(2) } else {
+        if tree_children(b, i) > 0 {
+            let state = plus(tree_slot(b, i), 2);
+            set_cell(state, cell(state) ^ 1);
+            tree_reindex(b)
+        } else {
+            if open_leaf { set_cell(plus(b, 9), i) }
+        };
+        tree_select_row(b, tree_row(b, i))
+    }
+}
+
+fn tree_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    let left = cell(plus(b, 2));
+    let top = cell(plus(b, 3));
+    let row = minus(y, top) / 32;
+    if x < left || y < top || x >= plus(left, cell(plus(b, 4))) || row >= cell(plus(b, 5)) {
+        512
+    } else {
+        tree_at(b, plus(tree_first(b), row))
+    }
+}
+
+fn tree_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else { tree_activate(b, tree_hit(b, x, y), false) }
+}
+
+fn tree_move(b: u64, key: bytes) -> result needs { native } {
+    let i = tree_selected(b);
+    let row = tree_row(b, i);
+    let last = minus(tree_visible(b), 1);
+    let left = equal(key, "left");
+    let right = equal(key, "right");
+    let branch = tree_children(b, i) > 0;
+    if branch && ((left && tree_expanded(b, i)) || (right && !tree_expanded(b, i))) {
+        tree_activate(b, i, false)
+    } else {
+        let up = equal(key, "up") || equal(key, "pageup");
+        let down = equal(key, "down") || equal(key, "pagedown");
+        let jump = if equal(key, "pageup") || equal(key, "pagedown") { cell(plus(b, 5)) } else { 1 };
+        let next = if left { minimum(row, tree_row(b, tree_parent(b, i))) } else {
+            if right { if branch { plus(row, 1) } else { row } } else {
+                if up || down {
+                    if up { minus(row, jump) } else { minimum(last, plus(row, jump)) }
+                } else {
+                    if equal(key, "home") { 0 } else { if equal(key, "end") { last } else { 512 } }
+                }
+            }
+        };
+        if next == 512 { err(3) } else { tree_select_row(b, next) }
+    }
+}
+
+fn tree_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = tree_selected(b);
+        if i == 512 { err(2) } else {
+            if equal(key, "press") || equal(key, "enter") || equal(key, "space") {
+                tree_activate(b, i, true)
+            } else {
+                tree_move(b, key)
+            }
+        }
+    }
+}
+
+fn tree_label(b: u64, i: u64, x: u64, y: u64, scale: u64, color: u64) -> unit needs { native } {
+    ensure(i < cell(b), "invalid tree label");
+    let slot = tree_slot(b, i);
+    for j in range(cell(plus(slot, 5))) {
+        letter(plus(x, times(j, times(scale, 6))), y, cell(plus(plus(slot, 6), j)), scale, color)
+    }
+}
+
+fn tree_folder(x: u64, y: u64, open: bool) -> unit needs { native } {
+    let shade = rgb(175, 118, 39);
+    panel(x, plus(y, 8), 9, 6, 2, shade);
+    panel(x, plus(y, 11), 19, 12, 2, shade);
+    if open {
+        panel(plus(x, 2), plus(y, 13), 15, 4, 1, ivory());
+        panel(plus(x, 1), plus(y, 15), 19, 8, 2, amber())
+    } else {
+        panel(x, plus(y, 12), 19, 11, 2, amber())
+    };
+    for k in range(5) {
+        let extent = times(minus(5, k), 2);
+        if open {
+            panel(plus(minus(x, 19), k), plus(y, plus(14, k)), extent, 1, 0, dim())
+        } else {
+            panel(plus(minus(x, 16), k), plus(y, plus(11, k)), 1, extent, 0, dim())
+        }
+    }
+}
+
+fn tree_document(x: u64, y: u64) -> unit needs { native } {
+    let paper = rgb(157, 191, 212);
+    panel(plus(x, 3), plus(y, 7), 10, 6, 1, paper);
+    panel(plus(x, 3), plus(y, 11), 14, 14, 1, paper);
+    for j in range(3) {
+        panel(plus(x, 6), plus(plus(y, 14), times(j, 3)), if j == 2 { 5 } else { 8 }, 1, 0, rgb(46, 70, 84))
+    }
+}
+
+fn tree_paint(b: u64) -> unit needs { native } {
+    let x = cell(plus(b, 2));
+    let top = cell(plus(b, 3));
+    let w = cell(plus(b, 4));
+    let rows = cell(plus(b, 5));
+    let h = times(rows, 32);
+    panel(x, top, w, h, 0, rgb(25, 26, 29));
+    for r in range(minimum(rows, minus(tree_visible(b), tree_first(b)))) {
+        let i = tree_at(b, plus(tree_first(b), r));
+        let y = plus(top, times(r, 32));
+        let depth = cell(plus(tree_slot(b, i), 1));
+        let anchor = plus(x, times(depth, 24));
+        let selected = tree_selected(b) == i;
+        let folder = tree_children(b, i) > 0;
+        if selected {
+            panel(x, y, minus(w, 6), 32, 6, rgb(59, 46, 29));
+            panel(plus(x, 1), plus(y, 5), 3, 22, 1, amber())
+        };
+        for j in range(depth) {
+            panel(plus(plus(x, 15), times(j, 24)), y, 1, 32, 0, rgb(64, 63, 58))
+        };
+        let icon = plus(anchor, 29);
+        if folder { tree_folder(icon, y, tree_expanded(b, i)) } else { tree_document(icon, y) };
+        let color = if selected { amber() } else { if folder { ivory() } else { rgb(205, 207, 205) } };
+        tree_label(b, i, plus(anchor, 60), plus(y, 9), 2, color);
+        if tree_opened(b) == i { circle(minus(plus(x, w), 20), plus(y, 16), 4, amber()) }
+    };
+    let visible = tree_visible(b);
+    let overflow = minus(visible, rows);
+    if overflow > 0 {
+        let thumb = if visible > 0 { times(h, rows) / visible } else { 0 };
+        let size = if thumb < 8 { 8 } else { thumb };
+        let y = plus(top, times(minus(h, size), tree_first(b)) / overflow);
+        panel(minus(plus(x, w), 3), y, 3, size, 1, dim())
+    }
+}
+
+fn tree_dump_label(b: u64, i: u64) -> unit needs { native, stdout } {
+    ensure(i < cell(b), "invalid tree label");
+    let slot = tree_slot(b, i);
+    write("\"");
+    for j in range(cell(plus(slot, 5))) { let sent = emit_byte(cell(plus(plus(slot, 6), j))); };
+    write("\"")
+}
+
+fn tree_dump_item(b: u64, row: u64) -> unit needs { native, stdout } {
+    let i = tree_at(b, row);
+    ensure(i != 512, "invalid tree row");
+    let slot = tree_slot(b, i);
+    let parent = cell(slot);
+    write("{\"role\":\"treeitem\",\"id\":");
+    write(i);
+    write(",\"label\":");
+    tree_dump_label(b, i);
+    write(",\"level\":");
+    write(plus(cell(plus(slot, 1)), 1));
+    write(",\"parent\":");
+    if parent == 512 { write("null") } else { write(parent) };
+    write(",\"posInSet\":");
+    write(cell(plus(slot, 38)));
+    write(",\"setSize\":");
+    write(if parent == 512 { cell(plus(b, 10)) } else { tree_children(b, parent) });
+    write(",\"selected\":");
+    write(if tree_selected(b) == i { "true" } else { "false" });
+    if tree_children(b, i) > 0 {
+        write(",\"expanded\":");
+        write(if tree_expanded(b, i) { "true" } else { "false" })
+    };
+    let first = tree_first(b);
+    if row < first || row >= plus(first, cell(plus(b, 5))) {
+        write(",\"offscreen\":true,\"bounds\":null")
+    } else {
+        write(",\"bounds\":[");
+        write(cell(plus(b, 2)));
+        write(",");
+        write(plus(cell(plus(b, 3)), times(minus(row, first), 32)));
+        write(",");
+        write(cell(plus(b, 4)));
+        write(",32]")
+    };
+    write("}")
+}
+
+fn tree_dump(b: u64, label: bytes) -> unit needs { native, stdout } {
+    ensure(len(label) != 0 && tree_safe(label), "invalid tree name");
+    write("{\"role\":\"tree\",\"label\":\"");
+    write(label);
+    write("\",\"activeDescendant\":");
+    if tree_selected(b) == 512 { write("null") } else { write(tree_selected(b)) };
+    write(",\"opened\":");
+    if tree_opened(b) == 512 { write("null") } else {
+        write("{\"id\":");
+        write(tree_opened(b));
+        write(",\"label\":");
+        tree_dump_label(b, tree_opened(b));
+        write("}")
+    };
+    write(",\"bounds\":[");
+    for j in range(3) { write(cell(plus(plus(b, 2), j))); write(",") };
+    write(times(cell(plus(b, 5)), 32));
+    write("],\"children\":[");
+    for row in range(tree_visible(b)) {
+        if row > 0 { write(",") };
+        tree_dump_item(b, row)
+    };
+    print("]}")
+}
