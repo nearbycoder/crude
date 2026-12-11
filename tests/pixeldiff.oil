@@ -1,0 +1,15 @@
+// One black pixel versus [255, 0, 1]. Reuse a non-default workspace.
+fn main() -> unit needs { args, native, fs, stdin, stdout } {
+    if argc() == 3 {
+        let bad = if equal(arg(2), "overflow") { 18446744073709551615 } else { 4190208 };
+        let ignored = pixeldiff(bad, 1, 1, 0, arg(0), arg(1));
+    };
+    let base = 173;
+    set_cell(minus(base, 1), 123);
+    set_cell(plus(base, 4097), 456);
+    ensure(pixeldiff(base, 1, 1, 254, arg(0), arg(1)) == 1, "missed outlier");
+    pixeldiff_json(base);
+    ensure(pixeldiff(base, 1, 1, 0, arg(1), arg(1)) == 0, "retained outlier");
+    pixeldiff_json(base);
+    ensure(cell(minus(base, 1)) == 123 && cell(plus(base, 4097)) == 456, "workspace overrun")
+}

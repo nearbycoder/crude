@@ -1,0 +1,162 @@
+// Compare two headerless, top-down RGB24 files. The caller supplies the
+// start of 4096 + width * height consecutive cells. Offsets from base:
+// 0..3   changed pixels, outliers, maximum channel delta, sum of deltas
+// 4..7   outlier bounds [left, top, right exclusive, bottom exclusive]
+// 8..10  first outlier x (y is top), expected and actual packed RGB
+// 11..13 width, height, tolerance
+// 15     bytes filled in the current block
+// 16..4095 input block (1360 whole pixels), then the packed expected frame
+
+fn pixeldiff_max(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+fn pixeldiff_changed(base: u64, index: u64, expected: u64, actual: u64) -> unit needs { native } {
+    let r = distance(expected / 65536, actual / 65536);
+    let g = distance((expected / 256) & 255, (actual / 256) & 255);
+    let b = distance(expected & 255, actual & 255);
+    let delta = pixeldiff_max(r, pixeldiff_max(g, b));
+    set_cell(base, plus(cell(base), 1));
+    set_cell(plus(base, 2), pixeldiff_max(cell(plus(base, 2)), delta));
+    set_cell(plus(base, 3), plus(cell(plus(base, 3)), plus(r, plus(g, b))));
+    if delta > cell(plus(base, 13)) {
+        let w = cell(plus(base, 11));
+        if w > 0 {
+            let x = index % w;
+            let y = index / w;
+            let count = cell(plus(base, 1));
+            if count == 0 {
+                set_cell(plus(base, 5), y);
+                set_cell(plus(base, 8), x);
+                set_cell(plus(base, 9), expected);
+                set_cell(plus(base, 10), actual)
+            };
+            set_cell(plus(base, 1), plus(count, 1));
+            set_cell(plus(base, 4), minimum(cell(plus(base, 4)), x));
+            set_cell(plus(base, 6), pixeldiff_max(cell(plus(base, 6)), plus(x, 1)));
+            // Row order makes the first y the top and the last y the bottom.
+            set_cell(plus(base, 7), plus(y, 1))
+        }
+    }
+}
+
+fn pixeldiff_read(start: u64, n: u64, actual: bool) -> u64 needs { native, stdin } {
+    match read_cells(start, n) {
+        ok(got) { got }
+        err(code) {
+            fault(if actual { "actual frame read failed, errno" } else { "expected frame read failed, errno" }, code)
+        }
+    }
+}
+
+fn pixeldiff_frame(base: u64, path: bytes, pixels: u64, actual: bool) -> unit needs { native, fs, stdin } {
+    match redirect_input(path) {
+        ok(opened) {}
+        err(code) {
+            let ignored = fault(if actual { "actual frame open failed, errno" } else { "expected frame open failed, errno" }, code);
+        }
+    };
+    let cursor = plus(base, 15);
+    let buffer = plus(base, 16);
+    let frame = plus(base, 4096);
+    for block in range(plus(pixels, 1359) / 1360) {
+        let first = times(block, 1360);
+        let count = minimum(1360, minus(pixels, first));
+        let size = times(count, 3);
+        // Short reads can split a pixel. Fill the entire block before unpacking.
+        set_cell(cursor, 0);
+        while cell(cursor) < size {
+            let filled = cell(cursor);
+            let n = pixeldiff_read(plus(buffer, filled), minus(size, filled), actual);
+            if n == 0 {
+                let reason = if actual { "actual frame truncated at byte" } else { "expected frame truncated at byte" };
+                let ignored = fault(reason, plus(times(first, 3), filled));
+            };
+            set_cell(cursor, plus(filled, n))
+        };
+        for j in range(count) {
+            let start = plus(buffer, times(j, 3));
+            let value = rgb(cell(start), cell(plus(start, 1)), cell(plus(start, 2)));
+            let i = plus(first, j);
+            let slot = plus(frame, i);
+            if actual {
+                let expected = cell(slot);
+                if expected != value { pixeldiff_changed(base, i, expected, value) }
+            } else {
+                set_cell(slot, value)
+            }
+        }
+    };
+    if pixeldiff_read(buffer, 1, actual) != 0 {
+        let reason = if actual { "actual frame has trailing data at byte" } else { "expected frame has trailing data at byte" };
+        let ignored = fault(reason, times(pixels, 3));
+    }
+}
+
+// Return the number of pixels with at least one channel beyond tolerance.
+// Both files must be exactly the requested size, even after a mismatch.
+fn pixeldiff(base: u64, w: u64, h: u64, tolerance: u64, expected: bytes, actual: bytes) -> u64 needs { native, fs, stdin } {
+    if w == 0 || w > 2048 { let ignored = fault("expected width 1..2048, got", w); };
+    if h == 0 || h > 2016 { let ignored = fault("expected height 1..2016, got", h); };
+    if tolerance > 255 { let ignored = fault("expected tolerance 0..255, got", tolerance); };
+    let pixels = times(w, h);
+    if plus(base, plus(4096, pixels)) > 4194304 {
+        let ignored = fault("not enough pixeldiff workspace at cell", base);
+    };
+    for i in range(11) { set_cell(plus(base, i), 0) };
+    set_cell(plus(base, 4), w);
+    set_cell(plus(base, 11), w);
+    set_cell(plus(base, 12), h);
+    set_cell(plus(base, 13), tolerance);
+    pixeldiff_frame(base, expected, pixels, false);
+    pixeldiff_frame(base, actual, pixels, true);
+    cell(plus(base, 1))
+}
+
+fn pixeldiff_rgb(value: u64) -> unit needs { stdout } {
+    write("[");
+    write(value / 65536);
+    write(",");
+    write((value / 256) & 255);
+    write(",");
+    write(value & 255);
+    write("]")
+}
+
+fn pixeldiff_json(base: u64) -> unit needs { native, stdout } {
+    let outliers = cell(plus(base, 1));
+    write(if outliers == 0 { "{\"status\":\"match\"" } else { "{\"status\":\"different\"" });
+    write(",\"width\":");
+    write(cell(plus(base, 11)));
+    write(",\"height\":");
+    write(cell(plus(base, 12)));
+    write(",\"tolerance\":");
+    write(cell(plus(base, 13)));
+    write(",\"different_pixels\":");
+    write(cell(base));
+    write(",\"outlier_pixels\":");
+    write(outliers);
+    write(",\"max_channel\":");
+    write(cell(plus(base, 2)));
+    write(",\"sum_abs\":");
+    write(cell(plus(base, 3)));
+    if outliers == 0 {
+        write(",\"bounds\":null,\"first\":null")
+    } else {
+        write(",\"bounds\":[");
+        for i in range(4) {
+            if i > 0 { write(",") };
+            write(cell(plus(base, plus(4, i))))
+        };
+        write("],\"first\":{\"x\":");
+        write(cell(plus(base, 8)));
+        write(",\"y\":");
+        write(cell(plus(base, 5)));
+        write(",\"expected\":");
+        pixeldiff_rgb(cell(plus(base, 9)));
+        write(",\"actual\":");
+        pixeldiff_rgb(cell(plus(base, 10)));
+        write("}")
+    };
+    print("}")
+}
