@@ -1,7 +1,5 @@
-// A million build records. Only IDs and heights enter the model. The tree
-// resolves labels for the mounted window, the renderer only for visible rows.
-// Surface ends at cell 334336 (exclusive). Filter/order use 399998..399999,
-// and the list uses [400000, 3900017).
+// Build history shares a painter and the keyed list model across two
+// viewport sizes. The two cells just before the model store its filters.
 fn history_pipeline(key: u64) -> bytes {
     let job = key % 5;
     if job == 0 { "COMPILER" } else {
@@ -20,9 +18,9 @@ fn history_status(key: u64) -> bytes {
 }
 
 fn history_rows(b: u64, failed: bool, reverse: bool) -> unit needs { native } {
-    set_cell(399998, if failed { 1 } else { 0 });
-    set_cell(399999, if reverse { 1 } else { 0 });
-    let n = if failed { 1000000 / 7 } else { 1000000 };
+    set_cell(minus(b, 2), if failed { 1 } else { 0 });
+    set_cell(minus(b, 1), if reverse { 1 } else { 0 });
+    let n = if failed { cell(b) / 7 } else { cell(b) };
     for i in range(n) {
         let position = if reverse { minus(n, i) } else { plus(i, 1) };
         let key = if failed { times(7, position) } else { position };
@@ -30,52 +28,6 @@ fn history_rows(b: u64, failed: bool, reverse: bool) -> unit needs { native } {
         vlist_add(b, key, h)
     };
     vlist_finish(b)
-}
-
-fn history_number(s: bytes) -> u64 needs { native } {
-    ensure(len(s) > 0 && len(s) <= 10, "expected unsigned number");
-    let number = fold j in range(len(s)) with n = 0 {
-        let c = byte_or(s, j, 0);
-        ensure(c >= 48 && c <= 57, "expected unsigned number");
-        plus(times(n, 10), minus(c, 48))
-    };
-    ensure(number <= 4294967295, "number out of range");
-    number
-}
-
-fn history_input(b: u64, i: u64) -> u64 needs { native, args } {
-    let action = arg(i);
-    let numeric = equal(action, "go") || equal(action, "reveal") || equal(action, "center") ||
-        equal(action, "scroll") || equal(action, "overscan");
-    let value = if numeric { history_number(arg(plus(i, 1))) } else { 0 };
-    let event = if equal(action, "reverse") || equal(action, "all") || equal(action, "failed") {
-        let toggle = equal(action, "reverse");
-        let failed = if toggle { cell(399998) != 0 } else { equal(action, "failed") };
-        let reverse = if toggle { cell(399999) == 0 } else { cell(399999) != 0 };
-        vlist_begin(b);
-        history_rows(b, failed, reverse);
-        ok(0)
-    } else {
-        if equal(action, "scroll") {
-            vlist_scroll(b, value);
-            ok(0)
-        } else {
-            if equal(action, "overscan") {
-                vlist_overscan(b, value);
-                ok(0)
-            } else {
-                if equal(action, "go") { vlist_focus_key(b, value, true) } else {
-                    if numeric { vlist_scroll_to(b, value, equal(action, "center")) } else {
-                        vlist_key(b, action, true)
-                    }
-                }
-            }
-        }
-    };
-    match event {
-        ok(index) { plus(i, if numeric { 2 } else { 1 }) }
-        err(code) { fault("event rejected at argument", i) }
-    }
 }
 
 fn history_tree(b: u64) -> unit needs { native, stdout } {
@@ -155,31 +107,35 @@ fn history_paint_row(b: u64, i: u64, y: u64) -> unit needs { native } {
     let focused = vlist_focus(b) == i;
     let picked = vlist_selected(b) == key;
     let body = if focused { rgb(43, 36, 26) } else { rgb(27, 29, 32) };
-    panel(20, y, 508, h, 8, if focused { amber() } else { body });
-    panel(22, plus(y, 2), 504, minus(h, 4), 6, body);
+    let compact = width() == 496;
+    panel(20, y, minus(width(), 52), h, 8, if focused { amber() } else { body });
+    panel(22, plus(y, 2), minus(width(), 56), minus(h, 4), 6, body);
     let line = plus(y, 12);
     let cy = plus(y, 19);
     circle(40, cy, 7, if picked { amber() } else { rgb(92, 96, 102) });
     circle(40, cy, 5, body);
     if picked { circle(40, cy, 3, amber()) };
-    history_digits(146, line, key, 2, if picked { amber() } else { ivory() });
-    text(180, line, history_pipeline(key), 2, ivory());
+    history_digits(if compact { 110 } else { 146 }, line, key, 2, if picked { amber() } else { ivory() });
+    text(if compact { 132 } else { 180 }, line, history_pipeline(key), 2, ivory());
     let color = if key % 7 == 0 { rgb(255, 134, 122) } else {
         if key % 4 == 0 { amber() } else { rgb(128, 218, 176) }
     };
-    text(320, line, history_status(key), 2, color);
-    history_digits(494, line, plus(8, times(key, 37) % 156), 2, ivory());
-    text(496, line, "S", 2, dim());
+    text(if compact { 276 } else { 320 }, line, history_status(key), 2, color);
+    history_digits(minus(width(), 66), line, plus(8, times(key, 37) % 156), 2, ivory());
+    text(minus(width(), 64), line, "S", 2, dim());
     if h > 38 {
-        text(180, plus(y, if h == 62 { 40 } else { 34 }), if h == 62 {
+        text(if compact { 132 } else { 180 }, plus(y, if h == 62 { 40 } else { 34 }), if h == 62 {
             "SNAPSHOT CHECK FAILED"
         } else { "PASSED ON SECOND ATTEMPT" }, 1, dim())
     }
 }
 
-fn history_paint(b: u64) -> unit needs { native } {
+fn history_paint(b: u64, compact: bool) -> unit needs { native } {
     let bg = rgb(12, 13, 15);
-    surface(560, 480, bg);
+    surface(if compact { 496 } else { 560 }, if compact { 368 } else { 480 }, bg);
+    let view = vlist_viewport(b);
+    let bottom = plus(76, view);
+    let edge = minus(width(), 32);
     let first = vlist_visible_start(b);
     let end = vlist_visible_end(b);
     let offset = vlist_offset(b);
@@ -191,41 +147,67 @@ fn history_paint(b: u64) -> unit needs { native } {
         history_paint_row(b, i, y);
         plus(y, plus(vlist_height(b, i), vlist_gap(b)))
     };
-    panel(0, 0, 560, 76, 0, bg);
-    panel(0, 412, 560, 68, 0, bg);
+    panel(0, 0, width(), 76, 0, bg);
+    panel(0, bottom, width(), 68, 0, bg);
     panel(20, 20, 5, 21, 2, amber());
     text(36, 20, "BUILD HISTORY", 3, ivory());
-    text(338, 27, if cell(399998) == 1 { "FAILED" } else { "ALL RUNS" }, 1, dim());
-    history_digits(528, 23, vlist_count(b), 2, ivory());
-    text(60, 58, if cell(399999) == 0 { "RUN / ASC" } else { "RUN / DESC" }, 1, dim());
-    text(180, 58, "PIPELINE", 1, dim());
-    text(320, 58, "STATUS", 1, dim());
-    text(484, 58, "TIME", 1, dim());
-    panel(536, 76, 4, 336, 2, rgb(39, 42, 46));
+    text(if compact { 310 } else { 338 }, 27, if cell(minus(b, 2)) == 1 { "FAILED" } else { "ALL RUNS" }, 1, dim());
+    history_digits(edge, 23, vlist_count(b), 2, ivory());
+    text(60, 58, if cell(minus(b, 1)) == 0 { "RUN / ASC" } else { "RUN / DESC" }, 1, dim());
+    text(if compact { 132 } else { 180 }, 58, "PIPELINE", 1, dim());
+    text(if compact { 276 } else { 320 }, 58, "STATUS", 1, dim());
+    text(minus(width(), 76), 58, "TIME", 1, dim());
+    panel(minus(width(), 24), 76, 4, view, 2, rgb(39, 42, 46));
     let max_offset = minus(vlist_extent(b), vlist_viewport(b));
-    let thumb = if max_offset > 0 { times(312, offset) / max_offset } else { 0 };
-    panel(536, plus(76, thumb), 4, 24, 2, dim());
-    text(22, 431, "SHOWING", 1, dim());
-    history_digits(118, 431, plus(first, 1), 1, ivory());
-    text(126, 431, "-", 1, dim());
-    history_digits(180, 431, end, 1, ivory());
-    text(370, 431, "PICKED RUN", 1, dim());
-    history_digits(528, 427, vlist_selected(b), 2, amber());
-    text(22, 456, "UP / DOWN   MOVE        PAGE UP / DOWN   JUMP        ENTER   PICK", 1, dim())
+    let thumb = if max_offset > 0 { times(minus(view, 24), offset) / max_offset } else { 0 };
+    panel(minus(width(), 24), plus(76, thumb), 4, 24, 2, dim());
+    text(22, plus(bottom, 19), "SHOWING", 1, dim());
+    history_digits(118, plus(bottom, 19), plus(first, 1), 1, ivory());
+    text(126, plus(bottom, 19), "-", 1, dim());
+    history_digits(180, plus(bottom, 19), end, 1, ivory());
+    text(minus(width(), 190), plus(bottom, 19), "PICKED RUN", 1, dim());
+    history_digits(edge, plus(bottom, 15), vlist_selected(b), 2, amber());
+    let help = if compact { "ARROWS   MOVE      ENTER   PICK      F   FILTER      R   REVERSE" } else {
+        "UP / DOWN   MOVE        PAGE UP / DOWN   JUMP        ENTER   PICK"
+    };
+    text(22, plus(bottom, 44), help, 1, dim())
 }
 
-fn main() -> unit needs { native, args, stdout } {
-    let mode = arg(0);
-    ensure(equal(mode, "tree") || equal(mode, "png") || equal(mode, "rgb"), "expected tree, png or rgb");
-    let b = 400000;
-    vlist_init(b, 1000000, 336, 4);
-    history_rows(b, false, false);
-    let initial = vlist_select(b, 1);
-    let cursor = fold i in range(argc()) with next = 1 {
-        if i == next { history_input(b, i) } else { next }
-    };
-    if equal(mode, "tree") { history_tree(b) } else {
-        history_paint(b);
-        if equal(mode, "png") { png() } else { raw_rgb() }
+fn virtuallist_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    vlist_init(41002, 2000, 224, 4);
+    history_rows(41002, false, false);
+    let selected = vlist_select(41002, 1);
+}
+
+fn virtuallist_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    let b = 41002;
+    if !allowed { err(1) } else {
+        if equal(key, "r") || equal(key, "f") {
+            let failed = cell(41000) != 0;
+            let reverse = cell(41001) != 0;
+            vlist_begin(b);
+            history_rows(b, if equal(key, "f") { !failed } else { failed },
+                if equal(key, "r") { !reverse } else { reverse });
+            ok(0)
+        } else { vlist_key(b, if equal(key, "press") { "enter" } else { key }, true) }
     }
 }
+
+fn virtuallist_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let b = 41002;
+        let i = vlist_hit(b, minus(y, 76));
+        if x < 20 || x >= 464 || y < 76 || i == vlist_count(b) { err(2) } else {
+            let key = vlist_row_key(b, i);
+            match vlist_focus_key(b, key, true) {
+                ok(focused) { vlist_select(b, key) }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn virtuallist_scene_tick(ms: u64) -> bool needs { native } { false }
+fn virtuallist_scene_paint() -> unit needs { native } { history_paint(41002, true) }
+fn virtuallist_scene_tree() -> unit needs { native, stdout } { history_tree(41002) }

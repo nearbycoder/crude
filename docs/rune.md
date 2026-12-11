@@ -6,7 +6,7 @@ not silently change the target. Crude uses freestanding Oil throughout.
 The checks below compare Crude runs across inputs and CPU architectures.
 They do not establish pixel equality with Rune.
 
-[The interactive gallery](gallery.md) packages 30 independently testable
+[The interactive gallery](gallery.md) packages 32 independently testable
 examples. Each module documents what it implements and where it differs
 from the reference. The gallery is also available as a fixed-size X11 window.
 
@@ -21,16 +21,18 @@ from the reference. The gallery is also available as a fixed-size X11 window.
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
-| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 30 replays and inspect composed scenes |
+| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 32 replays and inspect composed scenes |
 | Control states, layout, lists, motion and drawing primitives | [Module index](gallery.md#scene-index) links each implementation to its example, tests and limits |
 | Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
+| PNG assets and RGB regression checks | [Decode tests](../tests/image.py) and [pixel comparisons](../tests/pixeldiff.py) check formats, tolerance and outlier bounds |
+| Generation-checked accessibility actions and variable-height lists | [Studio](semantics.md) and [Build History](virtuallist.md) use shared state for inspection and painting |
 
 The slider API requires valid initial bounds and a positive aligned step.
 It rejects off-grid initial values. Rune also supports continuous and
 fractional numbers, normalization of invalid ranges and custom callbacks.
 Crude's accessibility JSON is a headless inspection format. It uses
 explicit control keys or falls back to column indices. Bounds describe
-a row. Custom value text and native accessibility adapters remain open.
+a row. The standalone semantics group supports custom value text. Native accessibility adapters remain open.
 
 ## Remaining work
 
@@ -63,6 +65,9 @@ to pass input names to existing control handlers. Snapshots use
 to create new files without execute permission.
 The gallery uses [larger bundles and result folds](https://github.com/nearbycoder/oil/commit/0a98478091296be046f735636c05e8ce297cbc53)
 to compile the whole catalog and propagate the first rejected typed character.
+[File and stream input](https://github.com/nearbycoder/oil/commit/2c1d73d4d8e08190734cdee8c941f2c8c1c35a35)
+lets image imports preserve stdin and lets the regression tool report
+open errors, truncated frames and distinct exit codes.
 Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
 include signed and fractional arithmetic, typed
 records and callback values, multiple independent buffers and executable

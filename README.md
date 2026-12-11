@@ -31,7 +31,7 @@ running a prebuilt compiler. Output binary paths must be new.
 
 ## Component gallery
 
-[Explore 30 examples](docs/gallery.md) covering controls, layout, data views,
+[Explore 32 examples](docs/gallery.md) covering controls, layout, data views,
 editing, motion and graphics. Use the arrows and Enter to explore the desktop
 gallery, then F1 to return to the list. Headless commands run the same scenes.
 
@@ -46,6 +46,12 @@ out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/ca
 
 The [gallery guide](docs/gallery.md) includes all controls, script syntax,
 [window instructions](docs/gallery.md#desktop) and example-specific limits.
+
+[Load a PNG](docs/image.md) with `--image` in the bitmap scene, drive
+[keyed accessibility actions](docs/semantics.md) in Studio, or exercise
+[one million variable-height rows](docs/virtuallist.md) in Build History.
+[Pixeldiff](docs/pixeldiff.md) reports RGB differences, bounds and the first
+mismatch for regression checks.
 
 ## Input, services and views
 
@@ -65,6 +71,8 @@ focus or selection. The caller matches success and error results.
 The control panel is in [examples/console.oil](examples/console.oil).
 
 Run `tests/verify.sh` for geometry, denied actions, focus and input tests.
+The suite uses Bash and Python 3 with its standard library. Install `jq` for
+additional JSON checks. The library and examples run entirely in Oil.
 It checks the tree and PNG against checked-in outputs and compares equivalent
 keyboard and pointer actions. Set `OIL` to override the compiler path.
 An optional `QEMU_AARCH64` executable enables ARM64 comparisons on x64.

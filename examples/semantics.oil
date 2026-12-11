@@ -4,10 +4,8 @@ fn studio_bounds(base: u64, id: u64, row: u64) -> unit needs { native } {
     semantics_bounds(base, id, prop(row, 0), prop(row, 1), prop(row, 2), prop(row, 3))
 }
 
-fn studio_setup() -> u64 needs { native } {
-    surface(496, 412, rgb(12, 13, 15));
-    column(24, 64, 448, 12);
-    let base = plus(65536, times(width(), height()));
+fn studio_build(base: u64, top: u64, gap: u64) -> unit needs { native } {
+    column(24, top, 448, gap);
     semantics_init(base, 5, 1);
     semantics_control(base, 90, "studio", "label", "Studio \"A\"\nMonitor mix", 0, false);
     semantics_bounds(base, 90, 24, 24, 262, 14);
@@ -27,8 +25,7 @@ fn studio_setup() -> u64 needs { native } {
 
     control_row("RESET VOLUME", false);
     semantics_control(base, 41, "reset", "button", "Reset volume", 0, false);
-    studio_bounds(base, 41, 3);
-    base
+    studio_bounds(base, 41, 3)
 }
 
 fn studio_paint(base: u64) -> unit needs { native } {
@@ -48,55 +45,70 @@ fn studio_paint(base: u64) -> unit needs { native } {
     text(plus(x, 154), plus(y, 29), "RESET VOLUME", 2, amber())
 }
 
-fn studio_number(s: bytes) -> u64 needs { native } {
-    ensure(len(s) > 0 && len(s) <= 10, "expected unsigned slider value");
-    fold i in range(len(s)) with n = 0 {
-        let b = byte_or(s, i, 0);
-        ensure(b >= 48 && b <= 57, "expected unsigned slider value");
-        plus(times(n, 10), minus(b, 48))
-    }
-}
-
-fn studio_event(base: u64, i: u64) -> result needs { native, args } {
-    let action = arg(i);
-    if equal(action, "tab") || equal(action, "back") {
-        semantics_tab(base, equal(action, "back"), true)
-    } else {
-        let key = arg(plus(i, 1));
-        let value = if equal(action, "set-value") { studio_number(arg(plus(i, 2))) } else { 0 };
-        match semantics_action(base, key, action, value, true) {
-            ok(id) {
-                // A button's effect is application code. Only an accepted
-                // click resets the volume. Focusing the button does nothing else.
-                if id == 41 && equal(action, "click") {
-                    semantics_action(base, "volume", "set-value", 25, true)
-                } else { ok(id) }
-            }
-            err(code) { err(code) }
+fn studio_action(base: u64, key: bytes, action: bytes, value: u64, allowed: bool) -> result needs { native } {
+    match semantics_action(base, key, action, value, allowed) {
+        ok(id) {
+            if id == 41 && equal(action, "click") {
+                semantics_action(base, "volume", "set-value", 25, allowed)
+            } else { ok(id) }
         }
+        err(code) { err(code) }
     }
 }
 
-fn main() -> unit needs { native, args, stdout } {
-    let mode = arg(0);
-    ensure(equal(mode, "a11y") || equal(mode, "png"), "expected a11y or png");
-    let base = studio_setup();
-    let end = fold i in range(argc()) with next = 1 {
-        if next != i { next } else {
-            match studio_event(base, i) {
-                ok(id) {
-                    let action = arg(i);
-                    plus(i, if equal(action, "tab") || equal(action, "back") { 1 } else {
-                        if equal(action, "set-value") { 3 } else { 2 }
-                    })
+fn semantics_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    studio_build(41000, 52, 4);
+    let initial = semantics_tab(41000, false, true);
+}
+
+fn semantics_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "tab") || equal(key, "back") {
+            semantics_tab(41000, equal(key, "back"), true)
+        } else {
+            let id = semantics_focus(41000);
+            if id == 75 {
+                let up = equal(key, "up") || equal(key, "right") || equal(key, "increment");
+                let down = equal(key, "down") || equal(key, "left") || equal(key, "decrement");
+                if up || down {
+                    studio_action(41000, "volume", if up { "increment" } else { "decrement" }, 0, true)
+                } else {
+                    if equal(key, "home") || equal(key, "end") {
+                        studio_action(41000, "volume", "set-value", if equal(key, "home") { 0 } else { 100 }, true)
+                    } else { err(3) }
                 }
-                err(code) { fault("semantics action rejected", code) }
+            } else {
+                if equal(key, "click") || equal(key, "press") || equal(key, "enter") || equal(key, "space") {
+                    studio_action(41000, if id == 12 { "monitor" } else { "reset" }, "click", 0, true)
+                } else { err(3) }
             }
         }
-    };
-    ensure(end == argc(), "incomplete action");
-    if equal(mode, "a11y") { semantics_dump(base) } else {
-        studio_paint(base);
-        png()
     }
+}
+
+fn semantics_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let row = hit(x, y);
+    if !allowed || row == 2 { err(1) } else {
+        if row > 3 { err(2) } else {
+            let key = if row == 0 { "monitor" } else { if row == 1 { "volume" } else { "reset" } };
+            let action = if row == 1 { "set-value" } else { "click" };
+            let value = if row == 1 { slider_at(1, x) } else { 0 };
+            match studio_action(41000, key, action, value, true) {
+                ok(id) { studio_action(41000, key, "focus", 0, true) }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn semantics_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn semantics_scene_tree() -> unit needs { native, stdout } {
+    semantics_dump(41000)
+}
+
+fn semantics_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    studio_paint(41000)
 }

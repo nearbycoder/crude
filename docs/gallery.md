@@ -39,6 +39,7 @@ in `src/`, `examples/` and `tests/` use the scene name.
 | Scrub a cable car ride or retarget a moving spring | [motion](motion.md), [spring](spring.md) |
 | Move a sunset, inspect a vector path, zoom a landscape or switch plot types | [gradient](gradient.md), [vector](vector.md), [bitmap](bitmap.md), [chart](chart.md) |
 | Pick a color, compare palettes, wrap text or inspect Unicode scalars | [colorpicker](colorpicker.md), [theme](theme.md), [paragraph](paragraph.md), [utf8](utf8.md) |
+| Inspect Studio actions and navigate a variable-height build log | [semantics](semantics.md), [virtuallist](virtuallist.md) |
 
 ## Input and output
 
@@ -55,6 +56,10 @@ workspace and relative clock. Returning focus with F1 preserves the scene.
   milliseconds and must never decrease. See [the editor replay](../tests/editor.replay).
 - `denied` submits the same input without permission. Ticks still run.
   `paint-tree` checks the semantic state after painting.
+
+Use [`--image FILE`](image.md) to import a PNG in the bitmap scene.
+[Pixeldiff](pixeldiff.md) compares saved RGB frames with a per-channel
+tolerance and reports changed pixel bounds.
 
 The flag form takes `--scene NAME` and one of `--tree`, `--a11y`, `--rgb` or
 `--snap` with a new pathname or `-` for stdout. Omitting the scene selects

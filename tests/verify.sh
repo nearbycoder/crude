@@ -134,6 +134,10 @@ if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
 fi
 echo "Verified Crude actions, layout, tree and PNG output"
 tests/gallery.sh
+tests/semantics.sh
+tests/virtuallist.sh
+python3 tests/image.py
+python3 tests/pixeldiff.py
 if [[ -n ${XVFB:-} ]]; then
     tests/window.sh
 fi

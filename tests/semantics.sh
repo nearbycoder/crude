@@ -10,7 +10,7 @@ oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 unit=(src/surface.oil src/semantics.oil tests/semantics.oil)
-studio=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/semantics.oil examples/semantics.oil)
+studio=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/semantics.oil examples/semantics.oil examples/studio.oil)
 
 reject() {
     local status=0

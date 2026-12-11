@@ -35,10 +35,10 @@ steps=()
 for scene in "${scenes[@]}"; do
     files=("${lib[@]}" "src/$scene.oil" "examples/$scene.oil" "tests/$scene.oil")
     "$oil" build "${files[@]}" -o "$d/$scene.test" --target "$host"
-    "$d/$scene.test"
+    "$d/$scene.test" >/dev/null
     if (( ${#arm[@]} )); then
         "$oil" build "${files[@]}" -o "$d/$scene.arm" --target linux-arm64
-        "$QEMU_AARCH64" "$d/$scene.arm"
+        "$QEMU_AARCH64" "$d/$scene.arm" >/dev/null
     fi
     read -ra replay <"tests/$scene.replay"
     times=()
@@ -118,3 +118,34 @@ for bad in '[{"type":"type","name":"a"}]' '[{"type":"type","text":"ab","every":1
     reject --scene editor --snap "$d/invalid.png" --script - <<<"$bad"
 done
 echo "Verified gallery navigation, timed text, shortcuts, snapshot permissions and script rejection"
+
+# Open an asset without consuming scripted stdin, then compare the result
+# with the RGB comparison tool. Check a full browser round trip too.
+image_args=(--scene bitmap --image examples/slider.png --script -)
+events='[{"type":"tap","x":200,"y":155}]'
+"$app" "${image_args[@]}" --tree - <<<"$events" >"$d/imported"
+grep -Fq '"zoom":2,"source":[71,78,248,184]' "$d/imported"
+"$app" "${image_args[@]}" --rgb - <<<"$events" >"$d/zoom"
+"$app" --scene bitmap --image examples/slider.png --rgb - >"$d/import"
+"$app" --scene gallery --image examples/slider.png --tree - >"$d/first"
+grep -Fq '"label":"Imported image"' "$d/first"
+reject --scene vector --image examples/slider.png --tree -
+reject --scene bitmap --image tests/gallery.sh --snap "$d/invalid.png"
+reject --scene bitmap --image "$d/missing" --snap "$d/invalid.png"
+reject --scene bitmap --script "$d/missing" --snap "$d/invalid.png"
+"$oil" build src/surface.oil src/png.oil src/bitmap.oil src/inflate.oil src/image.oil tests/image.oil -o "$d/load" --target "$host"
+"$d/load" examples/gallery.png | cmp - <("$app" rgb gallery pagedown pagedown down down down down)
+"$oil" build src/surface.oil src/pixeldiff.oil examples/pixeldiff.oil -o "$d/compare" --target "$host"
+diff_status=0
+"$d/compare" --size 496x368 "$d/import" "$d/zoom" >"$d/delta" || diff_status=$?
+test "$diff_status" = 1
+grep -Fq '"status":"different"' "$d/delta"
+if (( ${#arm[@]} )); then
+    "${arm[@]}" "${image_args[@]}" --rgb - <<<"$events" >"$d/zoom.arm"
+    "$d/compare" --size 496x368 "$d/zoom" "$d/zoom.arm" | grep -Fq '"status":"match"'
+fi
+"$app" tree semantics press tap 208 162 right >"$d/control"
+grep -Fq '"range":[45,0,100,5]' "$d/control"
+"$app" tree semantics press tab right right right right | cmp - "$d/control"
+reject tree semantics tap 180 241
+echo "Verified gallery PNG import, scripted zoom, RGB comparisons and accessibility actions"

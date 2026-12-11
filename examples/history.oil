@@ -1,0 +1,65 @@
+// A million build records. Only IDs and heights enter the model. The tree
+// resolves labels for the mounted window, the renderer only for visible rows.
+// Surface ends at cell 334336 (exclusive). Filter/order use 399998..399999,
+// and the list uses [400000, 3900017).
+fn history_number(s: bytes) -> u64 needs { native } {
+    ensure(len(s) > 0 && len(s) <= 10, "expected unsigned number");
+    let number = fold j in range(len(s)) with n = 0 {
+        let c = byte_or(s, j, 0);
+        ensure(c >= 48 && c <= 57, "expected unsigned number");
+        plus(times(n, 10), minus(c, 48))
+    };
+    ensure(number <= 4294967295, "number out of range");
+    number
+}
+
+fn history_input(b: u64, i: u64) -> u64 needs { native, args } {
+    let action = arg(i);
+    let numeric = equal(action, "go") || equal(action, "reveal") || equal(action, "center") ||
+        equal(action, "scroll") || equal(action, "overscan");
+    let value = if numeric { history_number(arg(plus(i, 1))) } else { 0 };
+    let event = if equal(action, "reverse") || equal(action, "all") || equal(action, "failed") {
+        let toggle = equal(action, "reverse");
+        let failed = if toggle { cell(minus(b, 2)) != 0 } else { equal(action, "failed") };
+        let reverse = if toggle { cell(minus(b, 1)) == 0 } else { cell(minus(b, 1)) != 0 };
+        vlist_begin(b);
+        history_rows(b, failed, reverse);
+        ok(0)
+    } else {
+        if equal(action, "scroll") {
+            vlist_scroll(b, value);
+            ok(0)
+        } else {
+            if equal(action, "overscan") {
+                vlist_overscan(b, value);
+                ok(0)
+            } else {
+                if equal(action, "go") { vlist_focus_key(b, value, true) } else {
+                    if numeric { vlist_scroll_to(b, value, equal(action, "center")) } else {
+                        vlist_key(b, action, true)
+                    }
+                }
+            }
+        }
+    };
+    match event {
+        ok(index) { plus(i, if numeric { 2 } else { 1 }) }
+        err(code) { fault("event rejected at argument", i) }
+    }
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let mode = arg(0);
+    ensure(equal(mode, "tree") || equal(mode, "png") || equal(mode, "rgb"), "expected tree, png or rgb");
+    let b = 400000;
+    vlist_init(b, 1000000, 336, 4);
+    history_rows(b, false, false);
+    let initial = vlist_select(b, 1);
+    let cursor = fold i in range(argc()) with next = 1 {
+        if i == next { history_input(b, i) } else { next }
+    };
+    if equal(mode, "tree") { history_tree(b) } else {
+        history_paint(b, false);
+        if equal(mode, "png") { png() } else { raw_rgb() }
+    }
+}

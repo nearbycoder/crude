@@ -6,7 +6,7 @@ The group supplies both the inspection tree and the values and focus for
 Crude's renderer. From the repository root on Linux x64, use a new output path.
 
 ```sh
-../oil/bootstrap/seeds/oil-linux-x64 build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/semantics.oil examples/semantics.oil -o studio
+../oil/bootstrap/seeds/oil-linux-x64 build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/semantics.oil examples/semantics.oil examples/studio.oil -o studio
 ./studio a11y
 ./studio a11y tab click monitor set-value volume 42 increment volume tab
 ./studio png tab click monitor set-value volume 42 increment volume tab > studio.png
@@ -18,6 +18,14 @@ focus volume. Compare the [expected JSON](../tests/semantics.json). The last
 replay restores 25 through the application's button handler. Each invocation
 starts fresh. A missing key, malformed action or attempt to change the
 disabled limiter exits 2 before writing output.
+
+The [gallery](gallery.md) also exposes Studio in a compact layout.
+Run `out/gallery tree semantics press tap 208 162 right` to turn off the
+monitor, set volume to 40 and increment it to 45. Use Tab or Shift+Tab to
+change focus. Arrows adjust volume, Home and End select limits, and Enter
+activates the switch or reset. The gallery starts with monitor focus.
+The [standalone driver](../examples/studio.oil) starts without focus and
+accepts named accessibility actions directly.
 
 ## Using the group
 

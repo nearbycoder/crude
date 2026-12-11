@@ -5,6 +5,13 @@
 including a partial row at the bottom. The tree contains 21 rows with the
 default overscan. The renderer draws the visible eight.
 
+In the [gallery](gallery.md), `virtuallist` uses the same painter and model
+with 2,000 records in 224 vertical pixels. Tap a row or press Enter to pick
+it. Use F to filter failed builds, R to reverse order, arrows to move and
+Page Up or Page Down to jump. This version fits beside a loaded bitmap.
+The [standalone driver](../examples/history.oil) uses the larger allocation
+described here.
+
 ## Run the example
 
 From the Crude root on Linux x64, choose a new binary path.
@@ -12,7 +19,7 @@ From the Crude root on Linux x64, choose a new binary path.
 ```sh
 mkdir -p out
 oil=../oil/bootstrap/seeds/oil-linux-x64
-"$oil" build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/virtuallist.oil examples/virtuallist.oil -o out/virtuallist
+"$oil" build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/virtuallist.oil examples/virtuallist.oil examples/history.oil -o out/virtuallist
 out/virtuallist tree center 500000
 out/virtuallist tree go 5 enter failed all reverse reveal 5
 out/virtuallist png end up enter up > out/history.png

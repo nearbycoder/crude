@@ -28,3 +28,5 @@ colorpicker
 theme
 paragraph
 utf8
+semantics
+virtuallist
