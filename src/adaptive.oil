@@ -1,0 +1,584 @@
+// An adaptive tree lives in a caller-owned block. Parents precede children.
+// The layout passes therefore never recurse, even for a chain of 256 groups.
+// Header: capacity, count, text capacity/used, previous count, focus key,
+// laid out. Each node has 35 cells followed by five saved identity cells.
+//   0..4   key, parent, first/last child, next sibling
+//   5..11  kind, gap, padding, requested width/height, grow, keyed value
+//   12..16 interactive, text start, length, scale, line count
+//   17..19 intrinsic width, measured height, starts row line
+//   20..27 local x/y, box w/h, content w/h, scroll x/y
+//   28..34 visible x/y/w/h, crop x/y, sibling cursor
+//   35..39 previous key, kind, value, scroll x/y (survive redeclaration)
+fn adaptive_cells(capacity: u64, chars: u64) -> u64 {
+    if capacity == 0 || capacity > 256 || chars > 65535 { 0 } else {
+        plus(7, plus(times(40, capacity), chars))
+    }
+}
+
+fn adaptive_init(b: u64, capacity: u64, chars: u64) -> unit needs { native } {
+    let size = adaptive_cells(capacity, chars);
+    ensure(size > 0 && plus(b, size) <= 4194304, "adaptive workspace");
+    for i in range(7) { set_cell(plus(b, i), 0) };
+    set_cell(b, capacity);
+    set_cell(plus(b, 2), chars)
+}
+
+fn adaptive_node(b: u64, index: u64) -> u64 { plus(plus(b, 7), times(40, index)) }
+fn adaptive_count(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn adaptive_focus_key(b: u64) -> u64 needs { native } { cell(plus(b, 5)) }
+fn adaptive_parent(p: u64) -> u64 needs { native } { cell(plus(p, 1)) }
+fn adaptive_first(p: u64) -> u64 needs { native } { cell(plus(p, 2)) }
+fn adaptive_next(p: u64) -> u64 needs { native } { cell(plus(p, 4)) }
+fn adaptive_kind(p: u64) -> u64 needs { native } { cell(plus(p, 5)) }
+fn adaptive_gap(p: u64) -> u64 needs { native } { cell(plus(p, 6)) }
+fn adaptive_pad(p: u64) -> u64 needs { native } { cell(plus(p, 7)) }
+fn adaptive_grow(p: u64) -> u64 needs { native } { cell(plus(p, 10)) }
+fn adaptive_value(p: u64) -> u64 needs { native } { cell(plus(p, 11)) }
+fn adaptive_set(p: u64, value: u64) -> unit needs { native } { set_cell(plus(p, 11), value) }
+fn adaptive_interactive(p: u64) -> bool needs { native } { cell(plus(p, 12)) == 1 }
+fn adaptive_target(p: u64, enabled: bool) -> unit needs { native } {
+    set_cell(plus(p, 12), if enabled { 1 } else { 0 })
+}
+fn adaptive_lines(p: u64) -> u64 needs { native } { cell(plus(p, 16)) }
+fn adaptive_intrinsic(p: u64) -> u64 needs { native } { cell(plus(p, 17)) }
+fn adaptive_measured(p: u64) -> u64 needs { native } { cell(plus(p, 18)) }
+fn adaptive_x(p: u64) -> u64 needs { native } { cell(plus(p, 20)) }
+fn adaptive_y(p: u64) -> u64 needs { native } { cell(plus(p, 21)) }
+fn adaptive_w(p: u64) -> u64 needs { native } { cell(plus(p, 22)) }
+fn adaptive_h(p: u64) -> u64 needs { native } { cell(plus(p, 23)) }
+fn adaptive_scroll_x(p: u64) -> u64 needs { native } { cell(plus(p, 26)) }
+fn adaptive_scroll_y(p: u64) -> u64 needs { native } { cell(plus(p, 27)) }
+fn adaptive_left(p: u64) -> u64 needs { native } { cell(plus(p, 28)) }
+fn adaptive_top(p: u64) -> u64 needs { native } { cell(plus(p, 29)) }
+fn adaptive_width(p: u64) -> u64 needs { native } { cell(plus(p, 30)) }
+fn adaptive_height(p: u64) -> u64 needs { native } { cell(plus(p, 31)) }
+fn adaptive_crop_x(p: u64) -> u64 needs { native } { cell(plus(p, 32)) }
+fn adaptive_crop_y(p: u64) -> u64 needs { native } { cell(plus(p, 33)) }
+
+fn adaptive_find(b: u64, key: u64) -> u64 needs { native } {
+    fold i in range(adaptive_count(b)) with found = 0 {
+        let p = adaptive_node(b, i);
+        if cell(p) == key { p } else { found }
+    }
+}
+
+fn adaptive_member(b: u64, p: u64) -> bool needs { native } {
+    let base = adaptive_node(b, 0);
+    p >= base && p < adaptive_node(b, adaptive_count(b)) && minus(p, base) % 40 == 0
+}
+
+// Retain only the previous generation. Removing and later reinserting a
+// key gives it fresh defaults. No string snapshots are needed on rebuild.
+fn adaptive_begin(b: u64) -> unit needs { native } {
+    let n = adaptive_count(b);
+    for i in range(n) {
+        let p = adaptive_node(b, i);
+        set_cell(plus(p, 35), cell(p));
+        set_cell(plus(p, 36), adaptive_kind(p));
+        set_cell(plus(p, 37), adaptive_value(p));
+        set_cell(plus(p, 38), adaptive_scroll_x(p));
+        set_cell(plus(p, 39), adaptive_scroll_y(p))
+    };
+    set_cell(plus(b, 4), n);
+    set_cell(plus(b, 1), 0);
+    set_cell(plus(b, 3), 0);
+    set_cell(plus(b, 6), 0)
+}
+
+fn adaptive_add(b: u64, parent: u64, key: u64, kind: u64, initial: u64) -> u64 needs { native } {
+    let n = adaptive_count(b);
+    ensure(n < cell(b) && cell(plus(b, 6)) == 0, "adaptive tree full or sealed");
+    ensure(key > 0 && key <= 4294967295 && adaptive_find(b, key) == 0, "invalid adaptive key");
+    let p = adaptive_node(b, n);
+    if n == 0 { ensure(parent == 0 && kind < 3, "expected adaptive root group") } else {
+        ensure(adaptive_member(b, parent) && adaptive_kind(parent) < 3, "invalid adaptive parent");
+        let last = cell(plus(parent, 3));
+        if last == 0 { set_cell(plus(parent, 2), p) } else { set_cell(plus(last, 4), p) };
+        set_cell(plus(parent, 3), p)
+    };
+    for j in range(35) { set_cell(plus(p, j), 0) };
+    set_cell(p, key);
+    set_cell(plus(p, 1), parent);
+    set_cell(plus(p, 5), kind);
+    adaptive_set(p, initial);
+    for i in range(cell(plus(b, 4))) {
+        let old = adaptive_node(b, i);
+        let previous = cell(plus(old, 36));
+        if cell(plus(old, 35)) == key {
+            if kind == previous || (kind < 3 && previous < 3) {
+                adaptive_set(p, cell(plus(old, 37)));
+                set_cell(plus(p, 26), cell(plus(old, 38)));
+                set_cell(plus(p, 27), cell(plus(old, 39)))
+            } else {
+                if adaptive_focus_key(b) == key { set_cell(plus(b, 5), 0) }
+            }
+        }
+    };
+    set_cell(plus(b, 1), plus(n, 1));
+    p
+}
+
+fn adaptive_size(p: u64, w: u64, h: u64, grow: u64) -> unit needs { native } {
+    ensure(w <= 65535 && h <= 65535 && grow <= 65535, "invalid adaptive size");
+    set_cell(plus(p, 8), w);
+    set_cell(plus(p, 9), h);
+    set_cell(plus(p, 10), grow)
+}
+
+fn adaptive_style(p: u64, gap: u64, pad: u64) -> unit needs { native } {
+    ensure(gap <= 65535 && pad <= 65535, "invalid adaptive spacing");
+    set_cell(plus(p, 6), gap);
+    set_cell(plus(p, 7), pad)
+}
+
+fn adaptive_column(b: u64, parent: u64, key: u64, gap: u64, pad: u64) -> u64 needs { native } {
+    let p = adaptive_add(b, parent, key, 0, 0);
+    adaptive_style(p, gap, pad);
+    p
+}
+
+fn adaptive_row(b: u64, parent: u64, key: u64, gap: u64, pad: u64, wrap: bool) -> u64 needs { native } {
+    let p = adaptive_add(b, parent, key, if wrap { 2 } else { 1 }, 0);
+    adaptive_style(p, gap, pad);
+    p
+}
+
+fn adaptive_leaf(b: u64, parent: u64, key: u64, w: u64, h: u64, initial: u64) -> u64 needs { native } {
+    let p = adaptive_add(b, parent, key, 3, initial);
+    adaptive_size(p, w, h, 0);
+    adaptive_target(p, true);
+    p
+}
+
+fn adaptive_span(n: u64, scale: u64) -> u64 { times(minus(times(n, 6), 1), scale) }
+
+fn adaptive_text(b: u64, parent: u64, key: u64, s: bytes, scale: u64, gap: u64) -> u64 needs { native } {
+    let used = cell(plus(b, 3));
+    ensure(plus(used, len(s)) <= cell(plus(b, 2)), "adaptive text full");
+    ensure(scale > 0 && scale <= 16, "invalid adaptive scale");
+    let p = adaptive_add(b, parent, key, 4, 0);
+    adaptive_style(p, gap, 0);
+    let at = plus(adaptive_node(b, cell(b)), used);
+    set_cell(plus(b, 3), plus(used, len(s)));
+    set_cell(plus(p, 13), at);
+    set_cell(plus(p, 14), len(s));
+    set_cell(plus(p, 15), scale);
+    let last = fold i in range(len(s)) with chars = 0 {
+        let c = byte_or(s, i, 0);
+        ensure(c == 10 || (c >= 32 && c <= 126), "adaptive text requires ASCII or LF");
+        set_cell(plus(at, i), c);
+        let count = if c == 10 { 0 } else { plus(chars, 1) };
+        let w = adaptive_span(count, scale);
+        if w > adaptive_intrinsic(p) { set_cell(plus(p, 17), w) };
+        count
+    };
+    p
+}
+
+// One cell per byte. First cache word lengths backwards. The forward pass
+// packs (line, column, byte), so measurement and clipped paint agree even
+// at an exact glyph boundary. An oversized word splits across lines.
+fn adaptive_wrap(p: u64) -> unit needs { native } {
+    let start = cell(plus(p, 13));
+    let n = cell(plus(p, 14));
+    let scale = cell(plus(p, 15));
+    let pitch = times(scale, 6);
+    let cols = if pitch > 0 { plus(adaptive_w(p), scale) / pitch } else { 0 };
+    let limit = if cols == 0 { 1 } else { cols };
+    let suffix = fold i in range(n) with word_size = 0 {
+        let at = plus(start, minus(n, plus(i, 1)));
+        let c = cell(at) & 255;
+        let size = if c <= 32 { 0 } else { plus(word_size, 1) };
+        set_cell(at, plus(c, times(size, 256)));
+        size
+    };
+    let line = plus(p, 16);
+    set_cell(line, if n == 0 { 0 } else { 1 });
+    let last = fold i in range(n) with column_index = 0 {
+        let at = plus(start, i);
+        let c = cell(at) & 255;
+        if c == 10 {
+            set_cell(line, plus(cell(line), 1));
+            0
+        } else {
+            let word = i > 0 && (cell(minus(at, 1)) & 255) == 32;
+            let need = if word { cell(at) / 256 } else { 1 };
+            let wrap = c != 32 && column_index > 0 && plus(column_index, need) > limit;
+            let x = if wrap { 0 } else { column_index };
+            if wrap { set_cell(line, plus(cell(line), 1)) };
+            set_cell(at, plus(c, plus(times(x, 256), times(minus(cell(line), 1), 16777216))));
+            plus(x, 1)
+        }
+    };
+    let advance = plus(times(scale, 7), adaptive_gap(p));
+    set_cell(plus(p, 18), minus(times(advance, cell(line)), adaptive_gap(p)))
+}
+
+fn adaptive_max(a: u64, b: u64) -> u64 { if a > b { a } else { b } }
+
+fn adaptive_preferred(p: u64, axis: u64) -> u64 needs { native } {
+    let fixed = cell(plus(plus(p, 8), axis));
+    if fixed != 0 { fixed } else { cell(plus(plus(p, 17), axis)) }
+}
+
+// Intrinsic widths travel up the tree. Width allocation then travels down.
+// No child height is consumed until its actual line width is known.
+fn adaptive_measure_width(p: u64) -> unit needs { native } {
+    if adaptive_kind(p) < 3 {
+        let at = plus(p, 34);
+        let total = plus(p, 17);
+        set_cell(total, 0);
+        set_cell(at, adaptive_first(p));
+        while cell(at) != 0 {
+            let child = cell(at);
+            let preferred = adaptive_preferred(child, 0);
+            let gap = if child == adaptive_first(p) { 0 } else { adaptive_gap(p) };
+            set_cell(total, if adaptive_kind(p) == 0 { adaptive_max(cell(total), preferred) } else {
+                plus(cell(total), plus(gap, preferred))
+            });
+            set_cell(at, adaptive_next(child))
+        };
+        set_cell(total, plus(cell(total), times(2, adaptive_pad(p))))
+    }
+}
+
+fn adaptive_share(spare: u64, prefix: u64, weight: u64, total: u64) -> u64 {
+    if total > 0 {
+        minus(times(spare, plus(prefix, weight)) / total, times(spare, prefix) / total)
+    } else { 0 }
+}
+
+// A grow item with no explicit main size starts at zero. Fixed bases
+// survive impossible fits, making overflow available to the scroll view.
+// Work cells 18, 24 and 25 hold the next line, width and weight here.
+fn adaptive_row_line(p: u64, first: u64, room: u64) -> u64 needs { native } {
+    let at = plus(p, 34);
+    let used = plus(p, 24);
+    let weight = plus(p, 25);
+    let stop = plus(p, 18);
+    set_cell(stop, 0);
+    set_cell(used, 0);
+    set_cell(weight, 0);
+    set_cell(at, first);
+    while cell(at) != 0 {
+        let child = cell(at);
+        let fixed = cell(plus(child, 8));
+        let w = if fixed > 0 || adaptive_grow(child) > 0 { fixed } else {
+            minimum(room, adaptive_intrinsic(child))
+        };
+        let gap = if child == first { 0 } else { adaptive_gap(p) };
+        let end = plus(cell(used), plus(gap, w));
+        if child != first && adaptive_kind(p) == 2 && end > room {
+            set_cell(stop, child);
+            set_cell(at, 0)
+        } else {
+            set_cell(used, end);
+            set_cell(weight, plus(cell(weight), adaptive_grow(child)));
+            set_cell(plus(child, 22), w);
+            set_cell(plus(child, 19), if child == first { 1 } else { 0 });
+            set_cell(at, adaptive_next(child))
+        }
+    };
+    let spare = minus(room, cell(used));
+    let total = cell(weight);
+    set_cell(used, adaptive_pad(p));
+    set_cell(weight, 0);
+    set_cell(at, first);
+    while cell(at) != cell(stop) {
+        let child = cell(at);
+        let extra = adaptive_share(spare, cell(weight), adaptive_grow(child), total);
+        let w = plus(adaptive_w(child), extra);
+        set_cell(plus(child, 20), cell(used));
+        set_cell(plus(child, 22), w);
+        set_cell(used, plus(cell(used), plus(w, adaptive_gap(p))));
+        set_cell(weight, plus(cell(weight), adaptive_grow(child)));
+        set_cell(at, adaptive_next(child))
+    };
+    cell(at)
+}
+
+fn adaptive_widths(p: u64) -> unit needs { native } {
+    let room = minus(adaptive_w(p), times(2, adaptive_pad(p)));
+    let at = plus(p, 34);
+    set_cell(at, adaptive_first(p));
+    while cell(at) != 0 {
+        let child = cell(at);
+        if adaptive_kind(p) == 0 {
+            let w = cell(plus(child, 8));
+            set_cell(plus(child, 20), adaptive_pad(p));
+            set_cell(plus(child, 22), if w == 0 { room } else { w });
+            set_cell(at, adaptive_next(child))
+        } else {
+            let next = adaptive_row_line(p, child, room);
+            set_cell(at, next)
+        }
+    }
+}
+
+// Compute heights bottom-up. Rows advance by their tallest child on each
+// line. A column also records the main-axis budget needed before growth.
+fn adaptive_measure_height(p: u64) -> unit needs { native } {
+    if adaptive_kind(p) == 4 { adaptive_wrap(p) };
+    if adaptive_kind(p) < 3 {
+        let vertical = adaptive_kind(p) == 0;
+        let at = plus(p, 34);
+        let bottom = plus(p, 18);
+        let used = plus(p, 24);
+        let weight = plus(p, 25);
+        set_cell(bottom, adaptive_pad(p));
+        set_cell(used, 0);
+        set_cell(weight, 0);
+        set_cell(at, adaptive_first(p));
+        while cell(at) != 0 {
+            let child = cell(at);
+            let gap = if child == adaptive_first(p) { 0 } else { adaptive_gap(p) };
+            let preferred = adaptive_preferred(child, 1);
+            if vertical {
+                let basis = if adaptive_grow(child) > 0 { cell(plus(child, 9)) } else { preferred };
+                set_cell(plus(child, 23), basis);
+                set_cell(used, plus(cell(used), plus(gap, basis)));
+                set_cell(weight, plus(cell(weight), adaptive_grow(child)));
+                set_cell(bottom, plus(cell(bottom), plus(gap, preferred)))
+            } else {
+                if cell(plus(child, 19)) != 0 { set_cell(used, plus(cell(bottom), gap)) };
+                set_cell(plus(child, 21), cell(used));
+                set_cell(plus(child, 23), preferred);
+                set_cell(bottom, adaptive_max(cell(bottom), plus(cell(used), preferred)))
+            };
+            set_cell(at, adaptive_next(child))
+        };
+        set_cell(bottom, plus(cell(bottom), adaptive_pad(p)))
+    }
+}
+
+fn adaptive_heights(p: u64) -> unit needs { native } {
+    let pad = adaptive_pad(p);
+    let room = minus(adaptive_h(p), times(2, pad));
+    let right = plus(p, 24);
+    let bottom = plus(p, 25);
+    let spare = minus(room, cell(right));
+    let total = cell(bottom);
+    let at = plus(p, 34);
+    set_cell(right, pad);
+    set_cell(bottom, pad);
+    set_cell(at, adaptive_first(p));
+    // Intrinsic height has already propagated. Reuse the line marker as
+    // a prefix sum for vertical growth, resetting it on every layout.
+    let prefix = plus(p, 19);
+    set_cell(prefix, 0);
+    while cell(at) != 0 {
+        let child = cell(at);
+        if adaptive_kind(p) == 0 {
+            let extra = adaptive_share(spare, cell(prefix), adaptive_grow(child), total);
+            set_cell(prefix, plus(cell(prefix), adaptive_grow(child)));
+            let gap = if child == adaptive_first(p) { 0 } else { adaptive_gap(p) };
+            set_cell(plus(child, 21), plus(cell(bottom), gap));
+            set_cell(plus(child, 23), plus(adaptive_h(child), extra))
+        } else {
+            if adaptive_kind(p) == 1 && adaptive_kind(child) < 3 && cell(plus(child, 9)) == 0 {
+                set_cell(plus(child, 23), room)
+            }
+        };
+        set_cell(right, adaptive_max(cell(right), plus(adaptive_x(child), adaptive_w(child))));
+        set_cell(bottom, adaptive_max(cell(bottom), plus(adaptive_y(child), adaptive_h(child))));
+        set_cell(at, adaptive_next(child))
+    };
+    set_cell(right, plus(cell(right), pad));
+    set_cell(bottom, plus(cell(bottom), pad))
+}
+
+fn adaptive_limit(p: u64, axis: u64) -> u64 needs { native } {
+    let q = plus(p, axis);
+    minus(cell(plus(q, 24)), cell(plus(q, 22)))
+}
+
+// Project into the parent's visible slice. Crop is the local coordinate
+// of the first visible pixel, avoiding unsigned subtraction of a negative
+// screen origin. All ancestors participate, including scrolled ancestors.
+fn adaptive_project(b: u64) -> unit needs { native } {
+    for i in range(adaptive_count(b)) {
+        let p = adaptive_node(b, i);
+        for axis in range(2) {
+            let q = plus(p, axis);
+            let size = cell(plus(q, 22));
+            let pos = cell(plus(q, 20));
+            let scroll = plus(q, 26);
+            set_cell(scroll, minimum(cell(scroll), adaptive_limit(p, axis)));
+            if i == 0 {
+                set_cell(plus(q, 28), pos);
+                set_cell(plus(q, 30), size);
+                set_cell(plus(q, 32), 0)
+            } else {
+                let parent = plus(adaptive_parent(p), axis);
+                let start = plus(cell(plus(parent, 26)), cell(plus(parent, 32)));
+                let view = cell(plus(parent, 30));
+                let delta = minimum(view, minus(pos, start));
+                let crop = minimum(size, minus(start, pos));
+                set_cell(plus(q, 28), plus(cell(plus(parent, 28)), delta));
+                set_cell(plus(q, 30), minimum(minus(size, crop), minus(view, delta)));
+                set_cell(plus(q, 32), crop)
+            }
+        }
+    }
+}
+
+fn adaptive_layout(b: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let n = adaptive_count(b);
+    ensure(n > 0 && x <= 65535 && y <= 65535 && w <= 65535 && h <= 65535, "invalid adaptive viewport");
+    let root = adaptive_node(b, 0);
+    set_cell(plus(root, 20), x);
+    set_cell(plus(root, 21), y);
+    set_cell(plus(root, 22), w);
+    set_cell(plus(root, 23), h);
+    for i in range(n) { adaptive_measure_width(adaptive_node(b, minus(n, plus(i, 1)))) };
+    for i in range(n) { adaptive_widths(adaptive_node(b, i)) };
+    for i in range(n) { adaptive_measure_height(adaptive_node(b, minus(n, plus(i, 1)))) };
+    for i in range(n) { adaptive_heights(adaptive_node(b, i)) };
+    adaptive_project(b);
+    let focused = adaptive_find(b, adaptive_focus_key(b));
+    if focused == 0 || !adaptive_interactive(focused) { set_cell(plus(b, 5), 0) };
+    set_cell(plus(b, 6), 1)
+}
+
+fn adaptive_scroll(b: u64, p: u64, x: u64, y: u64) -> unit needs { native } {
+    ensure(cell(plus(b, 6)) == 1 && adaptive_member(b, p), "adaptive layout required");
+    set_cell(plus(p, 26), x);
+    set_cell(plus(p, 27), y);
+    adaptive_project(b)
+}
+
+// Reveal an interval through every ancestor. After each step the surviving
+// interval is in the parent's local space, ready for the next ancestor.
+fn adaptive_reveal_axis(p: u64, axis: u64) -> unit needs { native } {
+    let cursor = plus(p, 34);
+    let start = plus(plus(p, 28), axis);
+    let span = plus(plus(p, 30), axis);
+    set_cell(start, 0);
+    set_cell(span, cell(plus(plus(p, 22), axis)));
+    set_cell(cursor, p);
+    while adaptive_parent(cell(cursor)) != 0 {
+        let child = cell(cursor);
+        let parent = adaptive_parent(child);
+        let q = plus(parent, axis);
+        let pos = plus(cell(start), cell(plus(plus(child, 20), axis)));
+        let view = cell(plus(q, 22));
+        let offset = plus(q, 26);
+        let low = minus(plus(pos, minimum(view, cell(span))), view);
+        let next = minimum(pos, adaptive_max(low, cell(offset)));
+        set_cell(offset, minimum(next, adaptive_limit(parent, axis)));
+        set_cell(start, minus(pos, cell(offset)));
+        set_cell(span, minimum(cell(span), view));
+        set_cell(cursor, parent)
+    }
+}
+
+fn adaptive_focus(b: u64, key: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let p = adaptive_find(b, key);
+        if cell(plus(b, 6)) != 1 || p == 0 || !adaptive_interactive(p) { err(2) } else {
+            set_cell(plus(b, 5), key);
+            adaptive_reveal_axis(p, 0);
+            adaptive_reveal_axis(p, 1);
+            adaptive_project(b);
+            ok(key & 4294967295)
+        }
+    }
+}
+
+fn adaptive_contains(p: u64, x: u64, y: u64) -> bool needs { native } {
+    x >= adaptive_left(p) && y >= adaptive_top(p) &&
+    x < plus(adaptive_left(p), adaptive_width(p)) && y < plus(adaptive_top(p), adaptive_height(p))
+}
+
+fn adaptive_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    ensure(cell(plus(b, 6)) == 1, "adaptive layout required");
+    fold i in range(adaptive_count(b)) with key = 0 {
+        let p = adaptive_node(b, i);
+        if adaptive_interactive(p) && adaptive_contains(p, x, y) { cell(p) } else { key }
+    }
+}
+
+fn adaptive_local_x(p: u64, x: u64) -> u64 needs { native } {
+    plus(adaptive_crop_x(p), minus(x, adaptive_left(p)))
+}
+
+fn adaptive_local_y(p: u64, y: u64) -> u64 needs { native } {
+    plus(adaptive_crop_y(p), minus(y, adaptive_top(p)))
+}
+
+// Local drawing helpers. Clipping preserves the original corner geometry
+// and the sub-glyph offset instead of rounding the new cut edge.
+fn adaptive_panel(p: u64, x: u64, y: u64, w: u64, h: u64, radius: u64, color: u64) -> unit needs { native } {
+    let cx = adaptive_crop_x(p);
+    let cy = adaptive_crop_y(p);
+    let left = adaptive_max(x, cx);
+    let top = adaptive_max(y, cy);
+    let right = minimum(plus(x, w), plus(cx, adaptive_width(p)));
+    let bottom = minimum(plus(y, h), plus(cy, adaptive_height(p)));
+    if right > left && bottom > top {
+        let sx = plus(adaptive_left(p), minus(left, cx));
+        let sy = plus(adaptive_top(p), minus(top, cy));
+        let dx = minus(right, left);
+        let dy = minus(bottom, top);
+        if radius == 0 || (dx == w && dy == h) {
+            panel(sx, sy, dx, dy, radius, color)
+        } else {
+            let r = minimum(radius, minimum(w, h) / 2);
+            for j in range(dy) {
+                let v = outside(plus(minus(top, y), j), h, r);
+                for i in range(dx) {
+                    let u = outside(plus(minus(left, x), i), w, r);
+                    if plus(times(u, u), times(v, v)) <= times(r, r) {
+                        pixel(plus(sx, i), plus(sy, j), color)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn adaptive_letter(p: u64, x: u64, y: u64, c: u64, scale: u64, color: u64) -> unit needs { native } {
+    ensure(scale > 0 && scale <= 16, "invalid adaptive letter scale");
+    let left = adaptive_crop_x(p);
+    let top = adaptive_crop_y(p);
+    let right = plus(left, adaptive_width(p));
+    let bottom = plus(top, adaptive_height(p));
+    let end = plus(x, times(5, scale));
+    let foot = plus(y, times(7, scale));
+    if x < right && y < bottom && end > left && foot > top && c > 32 {
+        if x >= left && y >= top && end <= right && foot <= bottom {
+            letter(plus(adaptive_left(p), minus(x, left)), plus(adaptive_top(p), minus(y, top)), c, scale, color)
+        } else {
+            let data = glyph(if c >= 97 && c <= 122 { minus(c, 32) } else { c });
+            for col in range(5) {
+                let k = times(col, 2);
+                let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+                let rest = fold row in range(7) with bits = mask {
+                    if (bits & 1) != 0 {
+                        adaptive_panel(p, plus(x, times(scale, col)), plus(y, times(scale, row)), scale, scale, 0, color)
+                    };
+                    bits / 2
+                };
+            }
+        }
+    }
+}
+
+fn adaptive_label(p: u64, x: u64, y: u64, s: bytes, scale: u64, color: u64) -> unit needs { native } {
+    for i in range(len(s)) {
+        adaptive_letter(p, plus(x, times(i, times(scale, 6))), y, byte_or(s, i, 32), scale, color)
+    }
+}
+
+fn adaptive_paint_text(p: u64, color: u64) -> unit needs { native } {
+    ensure(adaptive_kind(p) == 4, "expected adaptive text");
+    let at = cell(plus(p, 13));
+    let scale = cell(plus(p, 15));
+    let advance = plus(times(scale, 7), adaptive_gap(p));
+    for i in range(cell(plus(p, 14))) {
+        let packed = cell(plus(at, i));
+        let x = times((packed / 256) & 65535, times(scale, 6));
+        let y = times(packed / 16777216, advance);
+        adaptive_letter(p, x, y, packed & 255, scale, color)
+    }
+}
