@@ -1,0 +1,393 @@
+// One independent, caller-owned group. Header: capacity, count, generation,
+// focused ID (zero for none). Rows: id, role, disabled, state/value, min,
+// max, step, bounds present, x/y/w/h, then length-prefixed UTF-8 key (12),
+// name (76) and optional value text (204). Cell 268 marks a mixed slider.
+// No string arena allocations.
+fn semantics_words(capacity: u64) -> u64 needs { native } {
+    ensure(capacity > 0 && capacity <= 4194300 / 269, "invalid semantics capacity");
+    plus(4, times(capacity, 269))
+}
+
+fn semantics_init(base: u64, capacity: u64, generation: u64) -> unit needs { native } {
+    ensure(plus(base, semantics_words(capacity)) <= 4194304, "semantics outside workspace");
+    ensure(generation > 0 && generation <= 4294967295, "invalid semantics generation");
+    set_cell(base, capacity);
+    set_cell(plus(base, 1), 0);
+    set_cell(plus(base, 2), generation);
+    set_cell(plus(base, 3), 0)
+}
+
+fn semantics_focus(base: u64) -> u64 needs { native } {
+    cell(plus(base, 3))
+}
+
+fn semantics_row(base: u64, i: u64) -> u64 {
+    plus(plus(base, 4), times(i, 269))
+}
+
+// Reject malformed UTF-8 before it can reach the JSON writer. Oil strings
+// contain no NUL. Other ASCII controls are valid and escaped on output.
+fn semantics_store(at: u64, s: bytes, limit: u64) -> unit needs { native } {
+    let n = len(s);
+    ensure(n <= limit, "semantics string too long");
+    let pending = fold i in range(n) with left = 0 {
+        let b = byte_or(s, i, 0);
+        if left > 0 {
+            ensure(b >= 128 && b <= 191, "invalid UTF-8 continuation");
+            minus(left, 1)
+        } else {
+            if b < 128 { 0 } else {
+                ensure(b >= 194 && b <= 244, "invalid UTF-8 lead");
+                let next = byte_or(s, plus(i, 1), 0);
+                ensure((b != 224 || next >= 160) && (b != 237 || next < 160) &&
+                    (b != 240 || next >= 144) && (b != 244 || next < 144), "invalid UTF-8 code point");
+                if b < 224 { 1 } else { if b < 240 { 2 } else { 3 } }
+            }
+        }
+    };
+    ensure(pending == 0, "incomplete UTF-8");
+    set_cell(at, n);
+    for i in range(n) { set_cell(plus(at, plus(i, 1)), byte_or(s, i, 0)) }
+}
+
+fn semantics_id(base: u64, key: bytes) -> u64 needs { native } {
+    let n = len(key);
+    fold i in range(cell(plus(base, 1))) with found = 0 {
+        let row = semantics_row(base, i);
+        if found != 0 || n != cell(plus(row, 12)) { found } else {
+            let same = fold j in range(n) with matches = true {
+                matches && byte_or(key, j, 0) == cell(plus(row, plus(13, j)))
+            };
+            if same { cell(row) } else { 0 }
+        }
+    }
+}
+
+fn semantics_find(base: u64, id: u64) -> u64 needs { native } {
+    fold i in range(cell(plus(base, 1))) with found = 0 {
+        let row = semantics_row(base, i);
+        if cell(row) == id { row } else { found }
+    }
+}
+
+fn semantics_require(base: u64, id: u64) -> u64 needs { native } {
+    let row = semantics_find(base, id);
+    ensure(row != 0, "unknown semantics ID");
+    row
+}
+
+fn semantics_value(base: u64, id: u64) -> u64 needs { native } {
+    cell(plus(semantics_require(base, id), 3))
+}
+
+fn semantics_role(kind: u64) -> bytes {
+    if kind == 0 { "label" } else {
+        if kind == 1 { "button" } else {
+            if kind == 2 { "switch" } else {
+                if kind == 3 { "checkbox" } else {
+                    if kind == 4 { "option" } else { "slider" }
+                }
+            }
+        }
+    }
+}
+
+// Rune accepts ARIA role names from the author and emits the hyphenated
+// AccessKit role names in its headless inspection JSON.
+fn semantics_inspection_role(kind: u64) -> bytes {
+    if kind == 3 { "check-box" } else {
+        if kind == 4 { "list-box-option" } else { semantics_role(kind) }
+    }
+}
+
+fn semantics_append(base: u64, id: u64, key: bytes, kind: u64, name: bytes, value: u64, disabled: bool) -> u64 needs { native } {
+    let count = cell(plus(base, 1));
+    ensure(count < cell(base), "semantics capacity exceeded");
+    ensure(id > 0 && id <= 4294967295 && semantics_find(base, id) == 0, "invalid or duplicate semantics ID");
+    ensure(len(key) > 0 && semantics_id(base, key) == 0, "empty or duplicate semantics key");
+    ensure(len(name) > 0, "empty semantics name");
+    let row = semantics_row(base, count);
+    semantics_store(plus(row, 12), key, 63);
+    semantics_store(plus(row, 76), name, 127);
+    set_cell(row, id);
+    set_cell(plus(row, 1), kind);
+    set_cell(plus(row, 2), if disabled { 1 } else { 0 });
+    set_cell(plus(row, 3), value);
+    set_cell(plus(row, 7), 0);
+    set_cell(plus(row, 204), 0);
+    set_cell(plus(base, 1), plus(count, 1));
+    row
+}
+
+// A group has at most one selected option. Checkbox state 2 means mixed.
+fn semantics_control(base: u64, id: u64, key: bytes, role: bytes, name: bytes, state: u64, disabled: bool) -> unit needs { native } {
+    let kind = fold k in range(5) with found = 5 {
+        if equal(role, semantics_role(k)) { k } else { found }
+    };
+    ensure(kind < 5, "unknown semantics control");
+    ensure(state <= (if kind < 2 { 0 } else { if kind == 3 { 2 } else { 1 } }), "invalid semantics state");
+    if kind == 4 && state == 1 {
+        for i in range(cell(plus(base, 1))) {
+            let row = semantics_row(base, i);
+            ensure(cell(plus(row, 1)) != 4 || cell(plus(row, 3)) == 0, "multiple selected options")
+        }
+    };
+    let row = semantics_append(base, id, key, kind, name, state, disabled);
+}
+
+// The owner can publish new limits and their current value together
+// without replacing the identity, focus or disabled state of the slider.
+fn semantics_set_range(base: u64, id: u64, lo: u64, hi: u64, step: u64, value: u64) -> unit needs { native } {
+    let row = semantics_require(base, id);
+    ensure(cell(plus(row, 1)) == 5, "expected semantics slider");
+    ensure(lo < hi && hi <= 4294967295 && lo <= value && value <= hi && step > 0, "invalid semantics range");
+    if step > 0 {
+        ensure(minus(hi, lo) % step == 0 && minus(value, lo) % step == 0, "off-grid semantics range")
+    };
+    set_cell(plus(row, 3), value);
+    set_cell(plus(row, 4), lo);
+    set_cell(plus(row, 5), hi);
+    set_cell(plus(row, 6), step);
+    set_cell(plus(row, 204), 0);
+    set_cell(plus(row, 268), 0)
+}
+
+fn semantics_slider(base: u64, id: u64, key: bytes, name: bytes, lo: u64, hi: u64, step: u64, value: u64, disabled: bool) -> unit needs { native } {
+    let row = semantics_append(base, id, key, 5, name, value, disabled);
+    semantics_set_range(base, id, lo, hi, step, value)
+}
+
+fn semantics_label(base: u64, id: u64, name: bytes) -> unit needs { native } {
+    ensure(len(name) > 0, "empty semantics name");
+    semantics_store(plus(semantics_require(base, id), 76), name, 127)
+}
+
+fn semantics_value_text(base: u64, id: u64, value: bytes) -> unit needs { native } {
+    let row = semantics_require(base, id);
+    ensure(cell(plus(row, 1)) == 5, "expected semantics slider");
+    semantics_store(plus(row, 204), value, 63)
+}
+
+fn semantics_mixed(base: u64, id: u64) -> unit needs { native } {
+    let row = semantics_require(base, id);
+    ensure(cell(plus(row, 1)) == 5, "expected semantics slider");
+    semantics_store(plus(row, 204), "Mixed", 63);
+    set_cell(plus(row, 268), 1)
+}
+
+fn semantics_bounds(base: u64, id: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let row = semantics_require(base, id);
+    set_cell(plus(row, 7), 1);
+    set_cell(plus(row, 8), x);
+    set_cell(plus(row, 9), y);
+    set_cell(plus(row, 10), w);
+    set_cell(plus(row, 11), h)
+}
+
+fn semantics_disabled(base: u64, id: u64, disabled: bool) -> unit needs { native } {
+    let row = semantics_require(base, id);
+    set_cell(plus(row, 2), if disabled { 1 } else { 0 });
+    if disabled && semantics_focus(base) == id { set_cell(plus(base, 3), 0) }
+}
+
+// Inspection and dispatch use the same eligibility check.
+fn semantics_supports(row: u64, action: bytes) -> bool needs { native } {
+    let kind = cell(plus(row, 1));
+    cell(plus(row, 2)) == 0 && kind != 0 && (equal(action, "focus") ||
+        (kind != 5 && equal(action, "click")) ||
+        (kind == 5 && (equal(action, "increment") || equal(action, "decrement") || equal(action, "set-value"))))
+}
+
+fn semantics_adjust(row: u64, action: bytes, value: u64) -> unit needs { native } {
+    let current = cell(plus(row, 3));
+    let lo = cell(plus(row, 4));
+    let hi = cell(plus(row, 5));
+    let step = cell(plus(row, 6));
+    let target = if equal(action, "increment") { plus(current, step) } else {
+        if equal(action, "decrement") { minus(current, step) } else { value }
+    };
+    // Clamp first. The step and span fit 32 bits, so adding half a step is safe.
+    let offset = minus(minimum(target, hi), lo);
+    if step > 0 {
+        let next = plus(lo, times(plus(offset, step / 2) / step, step));
+        if next != current || cell(plus(row, 268)) != 0 {
+            set_cell(plus(row, 3), next);
+            set_cell(plus(row, 204), 0);
+            set_cell(plus(row, 268), 0)
+        }
+    }
+}
+
+fn semantics_click(base: u64, row: u64) -> unit needs { native } {
+    let kind = cell(plus(row, 1));
+    if kind == 2 || kind == 3 {
+        let at = plus(row, 3);
+        set_cell(at, if cell(at) == 1 { 0 } else { 1 })
+    };
+    if kind == 4 {
+        for i in range(cell(plus(base, 1))) {
+            let other = semantics_row(base, i);
+            if cell(plus(other, 1)) == 4 { set_cell(plus(other, 3), if other == row { 1 } else { 0 }) }
+        }
+    }
+}
+
+// Saved requests carry the generation inspected by the caller.
+fn semantics_target(base: u64, generation: u64, id: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if generation != cell(plus(base, 2)) { err(5) } else {
+            let row = semantics_find(base, id);
+            if row == 0 { err(2) } else {
+                if cell(plus(row, 2)) != 0 { err(1) } else { ok(row & 4194303) }
+            }
+        }
+    }
+}
+
+// Validate everything before changing the group. Successful actions return
+// the ID, including button clicks whose effect belongs to the consumer.
+fn semantics_dispatch(base: u64, generation: u64, id: u64, action: bytes, value: u64, allowed: bool) -> result needs { native } {
+    match semantics_target(base, generation, id, allowed) {
+        ok(row) {
+            if !semantics_supports(row, action) { err(3) } else {
+                if value > 4294967295 || (value != 0 && !equal(action, "set-value")) { err(4) } else {
+                    if equal(action, "focus") {
+                        set_cell(plus(base, 3), id)
+                    } else {
+                        if equal(action, "click") { semantics_click(base, row) } else {
+                            semantics_adjust(row, action, value)
+                        }
+                    };
+                    ok(id & 4294967295)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn semantics_action(base: u64, key: bytes, action: bytes, value: u64, allowed: bool) -> result needs { native } {
+    semantics_dispatch(base, cell(plus(base, 2)), semantics_id(base, key), action, value, allowed)
+}
+
+fn semantics_tab(base: u64, back: bool, allowed: bool) -> result needs { native } {
+    let n = cell(plus(base, 1));
+    let focused = semantics_focus(base);
+    let start = fold i in range(n) with pos = if back { 0 } else { minus(n, 1) } {
+        if cell(semantics_row(base, i)) == focused { i } else { pos }
+    };
+    let id = fold j in range(n) with next = 0 {
+        let pos = if back { minus(plus(start, n), plus(j, 1)) } else { plus(start, plus(j, 1)) };
+        let row = semantics_row(base, if pos >= n { minus(pos, n) } else { pos });
+        if next == 0 && semantics_supports(row, "focus") { cell(row) } else { next }
+    };
+    semantics_dispatch(base, cell(plus(base, 2)), id, "focus", 0, allowed)
+}
+
+fn semantics_string(at: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for i in range(cell(at)) {
+        let b = cell(plus(at, plus(i, 1)));
+        if b < 32 {
+            write("\\u00");
+            write(b / 16);
+            let digit = emit_byte(byte_or("0123456789abcdef", b % 16, 0));
+        } else {
+            if b == 34 || b == 92 { write("\\") };
+            let sent = emit_byte(b);
+        }
+    };
+    write("\"")
+}
+
+fn semantics_state(row: u64, focused: bool) -> unit needs { native, stdout } {
+    let kind = cell(plus(row, 1));
+    let disabled = cell(plus(row, 2)) != 0;
+    let choice = kind >= 2 && kind <= 4;
+    if focused || disabled || choice {
+        write(",\"states\":[");
+        // Disabling a control clears focus, so these states are exclusive.
+        if focused { write("\"focused\"") };
+        if disabled { write("\"disabled\"") };
+        if choice {
+            if focused || disabled { write(",") };
+            let state = cell(plus(row, 3));
+            if kind == 4 {
+                write(if state == 1 { "\"selected\"" } else { "\"unselected\"" })
+            } else {
+                write(if state == 2 { "\"mixed\"" } else {
+                    if state == 1 { "\"checked\"" } else { "\"unchecked\"" }
+                })
+            }
+        };
+        write("]")
+    }
+}
+
+fn semantics_action_name(i: u64) -> bytes {
+    if i == 0 { "click" } else {
+        if i == 1 { "focus" } else {
+            if i == 2 { "increment" } else {
+                if i == 3 { "decrement" } else { "set-value" }
+            }
+        }
+    }
+}
+
+fn semantics_actions(row: u64) -> unit needs { native, stdout } {
+    let any = fold i in range(5) with seen = false {
+        let action = semantics_action_name(i);
+        if semantics_supports(row, action) {
+            write(if seen { "," } else { ",\"actions\":[" });
+            write("\"");
+            write(action);
+            write("\"");
+            true
+        } else { seen }
+    };
+    if any { write("]") }
+}
+
+fn semantics_numbers(at: u64, mixed: bool) -> unit needs { native, stdout } {
+    write("[");
+    for j in range(4) {
+        if j != 0 { write(",") };
+        if mixed && j == 0 { write("null") } else { write(cell(plus(at, j))) }
+    };
+    write("]")
+}
+
+fn semantics_dump(base: u64) -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"generation\":");
+    write(cell(plus(base, 2)));
+    write(",\"children\":[");
+    for i in range(cell(plus(base, 1))) {
+        let row = semantics_row(base, i);
+        let kind = cell(plus(row, 1));
+        if i != 0 { write(",") };
+        write("{\"id\":");
+        write(cell(row));
+        write(",\"key\":");
+        semantics_string(plus(row, 12));
+        write(",\"role\":\"");
+        write(semantics_inspection_role(kind));
+        write("\",\"name\":");
+        semantics_string(plus(row, 76));
+        semantics_state(row, cell(row) == semantics_focus(base));
+        semantics_actions(row);
+        if kind == 5 {
+            write(",\"range\":");
+            semantics_numbers(plus(row, 3), cell(plus(row, 268)) != 0);
+            if cell(plus(row, 204)) != 0 {
+                write(",\"value\":");
+                semantics_string(plus(row, 204))
+            }
+        };
+        if cell(plus(row, 7)) != 0 {
+            write(",\"bounds\":");
+            semantics_numbers(plus(row, 8), false)
+        };
+        write("}")
+    };
+    print("]}")
+}
