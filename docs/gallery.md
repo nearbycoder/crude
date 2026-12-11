@@ -59,7 +59,8 @@ workspace and relative clock. Returning focus with F1 preserves the scene.
 - `denied` submits the same input without permission. Ticks still run.
   `paint-tree` checks the semantic state after painting.
 
-See [frame strips](strip.md) to capture multiple frames in one image.
+See [frame strips](strip.md) to capture multiple frames in one image or
+[motion traces](trace.md) to report geometry and changed pixels as JSONL.
 Use [`--image FILE`](image.md) to import a PNG in the bitmap scene.
 [Pixeldiff](pixeldiff.md) compares saved RGB frames with a per-channel
 tolerance and reports changed pixel bounds.
@@ -74,7 +75,7 @@ including events at that instant. Omit it to run through the final event.
 |---|---|
 | `{"type":"key","name":"Right","t":0.1}` | Named key, normalized to lower case |
 | `{"type":"tap","x":224,"y":300}` | Immediate primary tap, also accepts `click` or an omitted type |
-| `{"type":"type","text":"Mt Hood","every":0.05}` | Printable characters, case preserved, first at `t`, default spacing 0.035 seconds |
+| `{"type":"type","text":"Mt Hood","every":0.05}` | UTF-8 scalars, case preserved, first at `t`, default spacing 0.035 seconds |
 | `{"type":"shortcut","chord":"Ctrl+Shift+B"}` | Named chord in the shortcuts scene |
 | `{"type":"down","x":248,"y":144}` | Capture a control, follow with `move` and `up` at integer coordinates |
 | `{"type":"cancel"}` | Cancel the active capture |
@@ -83,8 +84,11 @@ including events at that instant. Omit it to run through the final event.
 An omitted `t` means zero. Use ordered, non-overlapping events. The parser
 checks all event shapes, including events after a cutoff. Only dispatched
 events undergo scene-specific checks. The limits are 4,096 objects, 1 MiB
-of input, one day, millisecond precision and 63 plain ASCII bytes per
-string without JSON escapes. Bad input fails before opening the output.
+of input, one day and millisecond precision. The `text` field accepts UTF-8
+and JSON escapes, including paired UTF-16 surrogates, up to 128 decoded
+bytes. NUL and invalid UTF-8 are rejected. The active scene decides which
+characters it accepts. Other strings take at most 63 plain ASCII bytes
+without escapes. Bad input fails before opening the output.
 Buttons, split dividers, scroll thumbs, color controls and decimal sliders
 accept pointer capture. Use `grab X Y`, `move X Y`, `release X Y` or
 `escape` on the command line. The browser routes captured input outside
@@ -102,8 +106,11 @@ socket="/tmp/.X11-unix/X${number%%.*}"
 xauth list "$DISPLAY" | awk '$2 == "MIT-MAGIC-COOKIE-1" {print $3; exit}' | out/gallery window "$socket" --cookie
 ```
 
-Only send credentials to your own trusted display. The window uses a fixed
-size. Click a scene or browse with arrows, Page Up, Page Down, Home and End.
+Only send credentials to your own trusted display. Append `--scene NAME`
+after `--cookie` to open a scene directly. Use `--image PATH` with
+`--scene bitmap` or the browser to load a PNG on startup.
+
+In the browser, click a scene or browse with arrows, Page Up, Page Down, Home and End.
 Enter activates the preview. F1 switches between preview and list.
 Use Ctrl+Q or the window close button to exit and print the final tree.
 The mouse wheel sends Up or Down to the current focus. The host uses the

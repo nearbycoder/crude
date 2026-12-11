@@ -1,0 +1,96 @@
+// Per-frame RGB change bounds and stable, sampled rectangles. Retain a
+// single previous frame plus 40 words per sample in the packed arena.
+// The trace is buffered until the entire input has been validated.
+fn trace_record(frame: u64) -> u64 {
+    plus(4194304, times(frame, 40))
+}
+
+fn trace_init(b: u64, w: u64, h: u64, count: u64) -> unit needs { native } {
+    ensure(plus(b, 9) <= 4194304 && w > 0 && w <= 2048 && h > 0 && h <= 2016, "invalid trace extent");
+    ensure(count > 0 && count <= 9999 && trace_record(count) <= pixel_capacity(), "invalid trace length");
+    set_cell(b, w);
+    set_cell(plus(b, 1), h);
+    set_cell(plus(b, 7), count);
+    set_cell(plus(b, 8), 0)
+}
+
+fn trace_store(at: u64, value: u64) -> unit needs { native } {
+    let stored = pixel_store(at, value);
+}
+
+// Return the frame record to which the caller may append up to six
+// rectangles. The first frame is fully dirty. Right and bottom are exclusive.
+fn trace_capture(b: u64, time_ms: u64, scene: u64) -> u64 needs { native } {
+    let n = cell(plus(b, 8));
+    ensure(n < cell(plus(b, 7)) && width() == cell(b) && height() == cell(plus(b, 1)), "trace size changed");
+    let r = trace_record(n);
+    trace_store(r, time_ms);
+    trace_store(plus(r, 1), scene);
+    trace_store(plus(r, 7), 0);
+    set_cell(plus(b, 2), width());
+    set_cell(plus(b, 3), height());
+    set_cell(plus(b, 4), 0);
+    set_cell(plus(b, 5), 0);
+    let w = width();
+    let count = fold y in range(height()) with changed = 0 {
+        let row = times(y, w);
+        let diff = fold x in range(w) with pixels = 0 {
+            let position = plus(row, x);
+            let color = cell(plus(65536, position));
+            if n > 0 && color == pixel_load(position) { pixels } else {
+                trace_store(position, color);
+                if x < cell(plus(b, 2)) { set_cell(plus(b, 2), x) };
+                if x >= cell(plus(b, 4)) { set_cell(plus(b, 4), plus(x, 1)) };
+                plus(pixels, 1)
+            }
+        };
+        if diff > 0 {
+            if changed == 0 { set_cell(plus(b, 3), y) };
+            set_cell(plus(b, 5), plus(y, 1))
+        };
+        plus(changed, diff)
+    };
+    trace_store(plus(r, 2), count);
+    for i in range(4) { trace_store(plus(plus(r, 3), i), cell(plus(plus(b, 2), i))) };
+    set_cell(plus(b, 8), plus(n, 1));
+    r
+}
+
+fn trace_rect(r: u64, x: u64, y: u64, w: u64, h: u64, radius: u64) -> unit needs { native } {
+    let n = pixel_load(plus(r, 7));
+    ensure(n < 6, "too many traced rectangles");
+    let at = plus(plus(r, 8), times(5, n));
+    trace_store(at, x);
+    trace_store(plus(at, 1), y);
+    trace_store(plus(at, 2), w);
+    trace_store(plus(at, 3), h);
+    trace_store(plus(at, 4), radius);
+    trace_store(plus(r, 7), plus(n, 1))
+}
+
+fn trace_dirty(r: u64) -> unit needs { native, stdout } {
+    let count = pixel_load(plus(r, 2));
+    write(",\"changedPixels\":");
+    write(count);
+    write(",\"dirtyPx\":");
+    if count == 0 { write("null") } else {
+        write("[");
+        for i in range(4) {
+            if i > 0 { write(",") };
+            write(pixel_load(plus(plus(r, 3), i)))
+        };
+        write("]")
+    }
+}
+
+fn trace_element(id: u64, at: u64) -> unit needs { native, stdout } {
+    write("[");
+    write(id);
+    for j in range(4) {
+        write(",");
+        write(pixel_load(plus(at, j)))
+    };
+    write(",1,");
+    write(pixel_load(plus(at, 4)));
+    write(",0]")
+}

@@ -48,6 +48,28 @@ fn read_name(at: u64, lowercase: bool) -> unit needs { native, stdin } {
     script_consume(34)
 }
 
+// Only gallery text accepts JSON escapes and non-ASCII input. Keep its
+// source bytes intact for validation and scalar decoding by the host.
+fn script_text_byte() -> unit needs { native, stdin } {
+    let n = cell(36864);
+    script_check(cell(60) >= 32 && cell(60) < 256 && n < 768, "invalid or oversized text at byte");
+    set_cell(plus(36865, n), cell(60));
+    set_cell(36864, plus(n, 1));
+    script_advance()
+}
+
+fn script_text() -> unit needs { native, stdin } {
+    script_check(cell(60) == 34, "expected text at byte");
+    script_advance();
+    set_cell(36864, 0);
+    while cell(60) != 34 {
+        let escape = cell(60) == 92;
+        script_text_byte();
+        if escape { script_text_byte() }
+    };
+    script_consume(34)
+}
+
 fn digit(c: u64) -> bool {
     c >= 48 && c <= 57
 }
@@ -124,7 +146,7 @@ fn read_fields(allow_text: bool) -> u64 needs { native, stdin } {
         set_cell(70, cell(70) | field);
         script_consume(58);
         if field >= 1024 { script_check(allow_text, "unexpected scene field at byte") };
-        if field == 1024 { read_name(40500, false) };
+        if field == 1024 { script_text() };
         if field == 2048 { set_cell(69, read_decimal(true)) };
         if field == 4096 { read_name(40600, true) };
         if field == 1 { read_name(40100, false) };
@@ -281,7 +303,7 @@ fn size_component(size: bytes, horizontal: bool) -> u64 needs { native } {
 // Extra gallery flags share the same duplicate and output checks.
 fn script_option(flag: bytes, scenes: bool) -> u64 {
     let output = equal(flag, "--snap") || equal(flag, "--tree") || equal(flag, "--a11y") ||
-        equal(flag, "--rgb") || (scenes && equal(flag, "--strip"));
+        equal(flag, "--rgb") || (scenes && (equal(flag, "--strip") || equal(flag, "--trace")));
     let common = if output { 64 } else {
         field_bit(flag, "--script", 65) | field_bit(flag, "--at", 66) | field_bit(flag, "--size", 67)
     };
@@ -330,7 +352,13 @@ fn script_destination() -> bytes needs { args, native, fs } {
     if !equal(path, "-") { let opened = redirect(path, 2); };
     let mode = arg(minus(cell(64), 1));
     if equal(mode, "--snap") { "png" } else {
-        if equal(mode, "--tree") { "tree" } else { if equal(mode, "--rgb") { "rgb" } else { if equal(mode, "--strip") { "strip" } else { "a11y" } } }
+        if equal(mode, "--tree") { "tree" } else {
+            if equal(mode, "--rgb") { "rgb" } else {
+                if equal(mode, "--strip") { "strip" } else {
+                    if equal(mode, "--trace") { "trace" } else { "a11y" }
+                }
+            }
+        }
     }
 }
 

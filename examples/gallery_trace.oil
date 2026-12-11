@@ -1,0 +1,107 @@
+// Keep the root and a small set of model-backed elements in a stable
+// order per scene. IDs remain valid when the user switches away and back.
+fn gallery_trace_sample() -> unit needs { native } {
+    let scene = gallery_name(cell(80));
+    let dx = if cell(83) == 1 { 272 } else { 0 };
+    let dy = if cell(83) == 1 { 88 } else { 0 };
+    let r = trace_capture(100, cell(82), cell(80));
+    trace_rect(r, dx, dy, if dx > 0 { 496 } else { width() }, if dy > 0 { 368 } else { height() }, 0);
+    if equal(scene, "motion") {
+        let x = motion_car_x();
+        trace_rect(r, plus(dx, minus(x, 26)), plus(dy, minus(motion_cable_y(x), 3)), 53, 58, 0)
+    };
+    if equal(scene, "spring") {
+        let cx = plus(80, minimum(360, minus(spring_value(41000), 80)));
+        trace_rect(r, plus(dx, minus(cx, 19)), plus(dy, 138), 39, 39, 19)
+    };
+    if equal(scene, "precision") {
+        for i in range(3) {
+            trace_rect(r, plus(dx, minus(slider_x(i), 8)), plus(dy, plus(prop(i, 1), 40)), 17, 17, 8)
+        }
+    };
+    if equal(scene, "scroll") {
+        trace_rect(r, plus(dx, 461), plus(dy, scroll_thumb_y(41000)), 6, scroll_thumb_height(41000), 3)
+    }
+}
+
+fn gallery_trace_label(scene: bytes, index: u64) -> bytes {
+    if index == 0 { scene } else {
+        if equal(scene, "precision") {
+            if index == 1 { "gain" } else { if index == 2 { "tune" } else { "pan" } }
+        } else {
+            if equal(scene, "motion") { "cable car" } else {
+                if equal(scene, "spring") { "spring mass" } else { "scroll thumb" }
+            }
+        }
+    }
+}
+
+fn gallery_trace_id(scene: u64, index: u64) -> u64 {
+    plus(plus(times(scene, 8), 1), index)
+}
+
+fn gallery_trace_line(i: u64) -> unit needs { native, stdout } {
+    let r = trace_record(i);
+    let prev = trace_record(minus(i, 1));
+    let id = pixel_load(plus(r, 1));
+    let scene = gallery_name(id);
+    let old = pixel_load(plus(prev, 1));
+    let n = pixel_load(plus(r, 7));
+    let fresh = i == 0 || id != old;
+    write("{\"t\":");
+    write(pixel_load(r));
+    write(",\"n\":1,\"scene\":\"");
+    write(scene);
+    write("\"");
+    if i == 0 { write(",\"k\":1") };
+    if old != id {
+        write(",\"g\":[");
+        for gone in range(pixel_load(plus(prev, 7))) {
+            if gone > 0 { write(",") };
+            write(gallery_trace_id(old, gone))
+        };
+        write("]")
+    };
+    if fresh {
+        write(",\"m\":[");
+        for j in range(n) {
+            if j != 0 { write(",") };
+            write("{\"id\":");
+            write(gallery_trace_id(id, j));
+            write(",\"cls\":\"crude\",\"host\":\"crude\",\"nm\":\"");
+            write(gallery_trace_label(scene, j));
+            write("\",\"role\":\"");
+            write(if j == 0 { "group" } else { "img" });
+            write("\"}")
+        };
+        write("]")
+    };
+    write(",\"e\":[");
+    let sent = fold k in range(n) with dirty = 0 {
+        let pos = plus(8, times(5, k));
+        let changed = fold word in range(5) with different = fresh {
+            let p = plus(pos, word);
+            different || pixel_load(plus(r, p)) != pixel_load(plus(prev, p))
+        };
+        if changed {
+            if dirty > 0 { write(",") };
+            trace_element(gallery_trace_id(id, k), plus(r, pos));
+            plus(dirty, 1)
+        } else { dirty }
+    };
+    write("]");
+    trace_dirty(r);
+    print("}")
+}
+
+fn gallery_trace_output() -> unit needs { native, stdout } {
+    ensure(cell(108) == cell(107), "incomplete trace");
+    write("{\"type\":\"header\",\"launch\":\"crude\",\"width\":");
+    write(cell(100));
+    write(",\"height\":");
+    write(cell(101));
+    write(",\"hz\":");
+    write(cell(97));
+    print(",\"scale\":1,\"platform\":\"linux\",\"units\":\"pt\",\"clock\":\"virtual\"}");
+    for i in range(cell(108)) { gallery_trace_line(i) }
+}

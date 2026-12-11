@@ -48,19 +48,47 @@ fn gallery_key_name() -> bytes needs { native } {
     }
 }
 
-fn gallery_open(path: bytes, cookie: bool) -> unit needs { native, stdin, local } {
-    gallery_begin("gallery");
+fn gallery_open(path: bytes, cookie: bool, name: bytes) -> unit needs { native, stdin, local } {
+    gallery_begin(name);
     gallery_render();
     x_connect(path, cookie);
-    x_window_limits("Crude / Gallery", width(), height(), width(), height());
+    x_window_limits(if cell(83) == 1 { "Crude / Gallery" } else { name }, width(), height(), width(), height());
     x_present();
     gallery_local()
 }
 
+fn gallery_viewport() -> unit needs { native } {
+    if cell(83) != 0 {
+        set_cell(0, 800);
+        set_cell(1, 512)
+    }
+}
+
+// The cookie precedes flag pairs and is read only after argument validation.
+fn gallery_window_args() -> unit needs { args, native, fs, stdin, local } {
+    let cookie = equal(arg(2), "--cookie");
+    let start = if cookie { 3 } else { 2 };
+    let n = minus(argc(), start);
+    ensure(argc() >= start && n % 2 == 0, "expected window SOCKET [--cookie] [--scene NAME] [--image PNG]");
+    set_cell(68, 0);
+    set_cell(87, 0);
+    for i in range(n / 2) {
+        let index = plus(start, times(i, 2));
+        let slot = script_option(arg(index), true);
+        ensure((slot == 68 || slot == 87) && cell(slot) == 0, "unknown or repeated window flag");
+        set_cell(slot, plus(index, 1))
+    };
+    let name = if cell(68) == 0 { "gallery" } else { arg(cell(68)) };
+    if cell(87) != 0 {
+        ensure(equal(name, "bitmap") || equal(name, "gallery"), "image requires bitmap or gallery scene");
+        gallery_image(arg(cell(87)))
+    };
+    gallery_open(arg(1), cookie, name)
+}
+
 fn gallery_input(event: u64) -> bool needs { native, local } {
     if event == 12 && x_short(16) == 0 {
-        set_cell(0, 800);
-        set_cell(1, 512);
+        gallery_viewport();
         x_expose();
         gallery_local()
     };

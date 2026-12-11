@@ -25,6 +25,7 @@ from the reference. The gallery is also available as a fixed-size X11 window.
 | Control states, layout, lists, motion and drawing primitives | [Module index](gallery.md#scene-index) links each implementation to its example, tests and limits |
 | Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
 | Timed frame strips and pixel crops | [Strip tests](../tests/strip.py) check sampled motion, text, scene changes, padding and cross-target PNGs |
+| Sampled geometry and RGB changes | [Trace tests](../tests/trace.py) reconstruct element updates and compare counts and bounds with independently sampled frames |
 | PNG assets and RGB regression checks | [Decode tests](../tests/image.py) and [pixel comparisons](../tests/pixeldiff.py) check formats, tolerance and outlier bounds |
 | Generation-checked accessibility actions and variable-height lists | [Studio](semantics.md) and [Build History](virtuallist.md) use shared state for inspection and painting |
 
@@ -48,7 +49,7 @@ observable check before it can be counted as working.
 |---|---|
 | Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Extend keyed state to nested views. Compose intrinsic sizing, wrapping, clipping, scrolling and overlays in one adaptive hierarchy. |
-| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, traces, video and window selection. |
+| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video and window selection. |
 | Motion, graphics and media | Compare sampled curves and raster output directly against Rune. Add transitions, effects, video and GPU presentation. |
 | Text and accessibility | Extend scalar navigation and ASCII editing to graphemes, shaped text, IME and clipboard input. Inspect native accessibility actions. |
 | Components and tooling | Complete the remaining controls, arbitrary content slots, forms, shell, rich editors, project scaffolding and live reload. |

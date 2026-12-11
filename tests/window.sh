@@ -28,6 +28,7 @@ tools/build-gallery.sh "$d/gallery"
 "$d/gallery" rgb gallery pagedown down down down down down down down down down press ctrl+shift+b >"$d/mixer"
 "$d/gallery" tree gallery pagedown down down down down down down down down press ctrl+a Q space q >"$d/notes"
 "$d/gallery" rgb gallery pagedown pagedown pagedown down down grab 520 232 move 605 402 release 648 481 >"$d/drag"
+"$d/gallery" rgb colorpicker grab 310 185 move 290 164 release 290 164 >"$d/direct"
 # FamilyWild, empty address and display number, 18-byte name, 16-byte cookie.
 head -c 16 /dev/urandom >"$d/cookie"
 printf '\377\377\0\0\0\0\0\022MIT-MAGIC-COOKIE-1\0\020' >"$d/auth"
@@ -64,7 +65,7 @@ check_window() {
     head -c "$bytes" "$d/tiles" | cmp - <(tail -c "$bytes" "$d/tiles")
     tools/build-gallery.sh "$d/gallery-$target" "$target" window-test
     local gallery=(timeout 30 "$@" "$d/gallery-$target" "$socket")
-    for scene in layers mixer notes drag; do
+    for scene in layers mixer notes drag direct; do
         "${gallery[@]}" "$scene" <"$d/hex" | cmp - "$d/$scene"
     done
     echo "Verified $target gallery keyboard, pointer, shortcuts and text input"

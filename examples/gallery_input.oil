@@ -44,8 +44,8 @@ fn gallery_args(denied: bool) -> unit needs { args, native } {
     };
 }
 
-// Stop dispatching at the first rejected character. Each byte is a single
-// printable key, so a token such as "end" inserts three characters.
+// Stop at the first rejected scalar. Text such as "end" inserts three
+// characters, with no accidental navigation command.
 fn gallery_type(cutoff: u64) -> result needs { native } {
     fold i in range(cell(40500)) with state = ok(0) {
         match state {
@@ -53,8 +53,9 @@ fn gallery_type(cutoff: u64) -> result needs { native } {
                 let ms = plus(cell(71), times(i, cell(69)));
                 if ms > cutoff { state } else {
                     gallery_advance(ms);
-                    let at = plus(40501, i);
-                    gallery_press(if cell(at) == 32 { "space" } else { bytes_from_cells(at, 1) }, true)
+                    let at = cell(plus(38200, i));
+                    let width_bytes = minus(cell(plus(38201, i)), at);
+                    gallery_press(if cell(at) == 32 { "space" } else { bytes_from_cells(at, width_bytes) }, true)
                 }
             }
             err(code) { err(code) }
@@ -80,6 +81,7 @@ fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
     if shortcut { script_check(fields == 4097 && cell(40600) > 0, "expected chord at byte") };
     if typing {
         script_check(fields == 1025 || fields == 3073, "expected text at byte");
+        gallery_decode_text();
         let end = plus(at, times(minus(cell(40500), 1), cell(69)));
         script_check(end <= 86400000, "typing exceeds one day at byte");
         set_cell(62, end)
@@ -148,5 +150,7 @@ fn gallery_snapshot(mode: bytes) -> unit needs { native, stdout } {
 }
 
 fn gallery_output(mode: bytes) -> unit needs { native, stdout } {
-    if equal(mode, "strip") && cell(94) == 1 { strip_png(100) } else { gallery_snapshot(mode) }
+    if equal(mode, "strip") && cell(94) == 1 { strip_png(100) } else {
+        if equal(mode, "trace") && cell(94) == 2 { gallery_trace_output() } else { gallery_snapshot(mode) }
+    }
 }

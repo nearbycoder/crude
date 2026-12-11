@@ -1,12 +1,19 @@
 // Exercise the live event loop on the private display used by window.sh.
 fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
-    gallery_open(arg(0), true);
+    let direct = equal(arg(1), "direct");
+    gallery_open(arg(0), true, if direct { "colorpicker" } else { "gallery" });
     let notes = equal(arg(1), "notes");
-    if equal(arg(1), "layers") {
-        test_key(65364);
-        test_key(65293);
-        test_key(32);
-        test_tap(374, 334);
+    if direct || equal(arg(1), "layers") {
+        if direct {
+            test_event(4, 1, 310, 185);
+            test_event(6, 0, 290, 164);
+            test_event(5, 1, 290, 164)
+        } else {
+            test_key(65364);
+            test_key(65293);
+            test_key(32);
+            test_tap(374, 334)
+        };
         test_event(33, 32, 0, 0)
     } else {
         if equal(arg(1), "drag") {
@@ -35,8 +42,7 @@ fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
     };
     gallery_loop();
     if notes { gallery_dump() } else {
-        set_cell(0, 800);
-        set_cell(1, 512);
+        gallery_viewport();
         read_window()
     };
     x_close()

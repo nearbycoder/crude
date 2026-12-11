@@ -43,6 +43,7 @@ out/gallery tree calendar right
 out/gallery png vector right > out/fox.png
 out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/car.png
 out/gallery --scene motion --fps 2 --frames 8 --cols 2 --strip out/ride.png
+out/gallery --scene motion --fps 8 --frames 16 --trace out/ride.jsonl
 ```
 
 The gallery compiles Oil's fixed and decimal source files from the same
@@ -50,7 +51,8 @@ checkout. Set `OIL_HOME` if that checkout is outside `../oil`.
 The [gallery guide](docs/gallery.md) includes all controls, script syntax,
 [window instructions](docs/gallery.md#desktop) and example-specific limits.
 
-[Capture frame strips](docs/strip.md) with a virtual clock. [Load a PNG](docs/image.md) with `--image` in the bitmap scene, drive
+[Capture frame strips](docs/strip.md) and [trace movement](docs/trace.md)
+with a virtual clock. [Load a PNG](docs/image.md) with `--image` in the bitmap scene, drive
 [keyed accessibility actions](docs/semantics.md) in Studio, or exercise
 [one million variable-height rows](docs/virtuallist.md) in Build History.
 [Pixeldiff](docs/pixeldiff.md) reports RGB differences, bounds and the first

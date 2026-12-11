@@ -178,3 +178,11 @@ reject tree precision set -1.1234567
 reject tree precision grab 242 144 tab
 reject --scene precision --script - --snap "$d/invalid.png" <<<'[{"type":"drag","x":248,"y":144},{"t":0.1,"type":"key","name":"left"}]'
 echo "Verified signed decimals, live pointer routing, timed drags and cancellation"
+python3 tests/trace.py "$app" "${arm[@]}"
+"$app" --scene editor --script - --tree - <<<'[{"type":"type","text":"\u0041\/\\\""}]' |
+    cmp - <("$app" tree editor A / '\' '"')
+for escaped in '\uD800' '\uDC00' '\uDA09\u0041' '\u0000' '\q' '\u1fff\uZ000'; do
+    reject --scene editor --script - --at 0 --tree - <<<"[{\"type\":\"type\",\"text\":\"$escaped\",\"t\":1}]"
+done
+reject window /tmp/unused --scene button --scene editor
+reject window /tmp/unused --scene vector --image examples/slider.png

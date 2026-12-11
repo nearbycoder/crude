@@ -7,7 +7,7 @@ case "$(uname -m)" in
     *) exit 1 ;;
 esac
 oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
-d=$(mktemp -d tests/virtuallist.XXXXXX)
+d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 logic=(src/surface.oil src/virtuallist.oil tests/virtuallist.oil)
 example=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/virtuallist.oil examples/virtuallist.oil examples/history.oil)
