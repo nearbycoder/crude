@@ -1,0 +1,159 @@
+// Slots 4..9 hold the element count, focused index and column cursor.
+// Nodes store immutable labels, geometry and toggle values. Services use
+// separate application slots below 128. Pixel data starts at 65536.
+fn node(index: u64) -> u64 {
+    plus(128, times(96, index))
+}
+
+fn prop(index: u64, k: u64) -> u64 needs { native } {
+    cell(plus(node(index), k))
+}
+
+fn assign(index: u64, k: u64, v: u64) -> unit needs { native } {
+    set_cell(plus(node(index), k), v)
+}
+
+fn column(x: u64, y: u64, w: u64, gap: u64) -> unit needs { native } {
+    ensure(w >= 170 && plus(x, w) <= width(), "invalid column");
+    set_cell(4, 0);
+    set_cell(6, x);
+    set_cell(7, y);
+    set_cell(8, w);
+    set_cell(9, gap)
+}
+
+fn toggle(label: bytes, enabled: bool) -> unit needs { native } {
+    let index = cell(4);
+    ensure(index < 512 && len(label) > 0 && len(label) <= 80, "node capacity");
+    ensure(plus(cell(7), 72) <= height() && plus(times(len(label), 12), 154) <= cell(8), "toggle outside column");
+    assign(index, 0, cell(6));
+    assign(index, 1, cell(7));
+    assign(index, 2, cell(8));
+    assign(index, 3, 72);
+    assign(index, 4, if enabled {
+        1
+    } else {
+        0
+    });
+    assign(index, 5, len(label));
+    for j in range(len(label)) {
+        let b = byte_or(label, j, 0);
+        ensure(b >= 32 && b < 127 && b != 34 && b != 92, "unsupported label");
+        assign(index, plus(6, j), b)
+    };
+    set_cell(4, plus(index, 1));
+    set_cell(7, plus(cell(7), plus(72, cell(9))))
+}
+
+fn hit(x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(cell(4)) with found = 512 {
+        let left = prop(i, 0);
+        let top = prop(i, 1);
+        if x >= left && y >= top && x < plus(left, prop(i, 2)) && y < plus(top, prop(i, 3)) {
+            i
+        } else {
+            found
+        }
+    }
+}
+
+fn dump_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"column\",\"children\":[");
+    for i in range(cell(4)) {
+        if i > 0 {
+            write(",")
+        };
+        write("{\"id\":");
+        write(i);
+        write(",\"role\":\"switch\",\"label\":\"");
+        for j in range(prop(i, 5)) {
+            let sent = emit_byte(prop(i, plus(j, 6)));
+        };
+        write("\",\"focused\":");
+        write(if cell(5) == i {
+            "true"
+        } else {
+            "false"
+        });
+        write(",\"checked\":");
+        write(if prop(i, 4) != 0 {
+            "true"
+        } else {
+            "false"
+        });
+        write(",\"bounds\":[");
+        for k in range(4) {
+            if k != 0 {
+                write(",")
+            };
+            write(prop(i, k))
+        };
+        write("]}")
+    };
+    print("]}")
+}
+
+// Deferred input handlers share a typed enabled service. None execute
+// while a plan is being composed. Errors flow back to the caller.
+fn target(index: u64, allowed: bool) -> result needs { native } {
+    if !allowed {
+        err(1)
+    } else {
+        if index >= cell(4) {
+            err(2)
+        } else {
+            ok(index & 511)
+        }
+    }
+}
+
+fn focus(index: u64, allowed: bool) -> result needs { native } {
+    if !allowed || index >= cell(4) {
+        err(2)
+    } else {
+        set_cell(5, index);
+        ok(index & 511)
+    }
+}
+
+fn flip(index: u64, allowed: bool) -> result needs { native } {
+    if !allowed || index >= cell(4) {
+        err(2)
+    } else {
+        assign(index, 4, prop(index, 4) ^ 1);
+        ok(index & 511)
+    }
+}
+
+fn activate(index: u64, allowed: bool) -> result needs { native } {
+    let selected = and_then(defer(target, index), focus);
+    let action = and_then(selected, flip);
+    run(action, allowed)
+}
+
+fn handle(event: bytes, allowed: bool) -> result needs { native } {
+    if equal(event, "tab") {
+        let next = plus(cell(5), 1);
+        let moved = defer(focus, if next < cell(4) {
+            next
+        } else {
+            0
+        });
+        run(moved, allowed)
+    } else {
+        if equal(event, "back") {
+            let prev = if cell(5) == 0 {
+                minus(cell(4), 1)
+            } else {
+                minus(cell(5), 1)
+            };
+            run(defer(focus, prev), allowed)
+        } else {
+            if equal(event, "press") {
+                activate(cell(5), allowed)
+            } else {
+                err(3)
+            }
+        }
+    }
+}
