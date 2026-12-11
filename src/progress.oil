@@ -1,0 +1,223 @@
+// Stateless indicators. A zero total means the amount of work is unknown.
+// Products of a clamped count and a pixel span or 10000 fit in a u64.
+fn progress_scale(value: u64, total: u64, extent: u64) -> u64 needs { native } {
+    ensure(total <= 4294967295 && extent <= 4294967295, "progress range too large");
+    if total > 0 {
+        plus(times(minimum(value, total), extent), total / 2) / total
+    } else { 0 }
+}
+
+// Pill test in doubled coordinates, sampling pixel centres.
+fn progress_inside(x: u64, y: u64, w: u64, h: u64) -> bool {
+    let r = minimum(w, h);
+    let dx = minus(distance(plus(times(x, 2), 1), w), minus(w, r));
+    let dy = minus(distance(plus(times(y, 2), 1), h), minus(h, r));
+    x < w && y < h && plus(times(dx, dx), times(dy, dy)) <= times(r, r)
+}
+
+// The leading edge travels from zero to one segment past the right edge.
+fn progress_slide(w: u64, ms: u64, reduced: bool) -> u64 {
+    let travel = plus(w, plus(w, 2) / 4);
+    if reduced { travel / 2 } else { plus(times(ms % 1400, travel), 700) / 1400 }
+}
+
+fn progress_linear(x: u64, y: u64, w: u64, h: u64, value: u64, total: u64, ms: u64, reduced: bool, ink: u64, track: u64) -> unit needs { native } {
+    ensure(w <= 2048 && h <= 2016, "progress bar too large");
+    let span = if total == 0 { plus(w, 2) / 4 } else { progress_scale(value, total, w) };
+    let head = if total == 0 { progress_slide(w, ms, reduced) } else { span };
+    for j in range(minimum(h, minus(height(), y))) {
+        for i in range(minimum(w, minus(width(), x))) {
+            if progress_inside(i, j, w, h) {
+                let padded = plus(i, span);
+                let filled = padded >= head && progress_inside(minus(padded, head), j, span, h);
+                pixel(plus(x, i), plus(y, j), if filled { ink } else { track })
+            }
+        }
+    }
+}
+
+// A 1.8 second sweep, sampled at 30 Hz. Use ten-thousandths of a turn.
+fn progress_phase(ms: u64, reduced: bool) -> u64 {
+    let frame = times(ms % 1800, 30) / 1000;
+    if reduced { 2000 } else { times(frame, 10000) / 54 }
+}
+
+fn progress_mix(a: u64, b: u64, percent: u64) -> u64 {
+    let rest = minus(100, percent);
+    // Each weighted sum fits in 16 bits, so red and blue share a product.
+    let rb = plus(times(a & 16711935, rest), times(b & 16711935, percent));
+    let r = (rb / 65536) / 100;
+    let g = plus(times((a / 256) & 255, rest), times((b / 256) & 255, percent)) / 100;
+    rgb(r, g, (rb & 65535) / 100)
+}
+
+// Bhaskara's sine approximation keeps the arc's endpoints in the same
+// unsigned, eighth-pixel coordinates as the coverage samples below.
+fn progress_endpoint(c: u64, r: u64, angle: u64) -> u64 {
+    let a = angle % 5000;
+    let t = times(a, minus(5000, a));
+    let divisor = minus(125000000, times(4, t));
+    let offset = if divisor > 0 { plus(times(times(16, t), r), divisor / 2) / divisor } else { 0 };
+    if angle % 10000 < 5000 { plus(c, offset) } else { minus(c, offset) }
+}
+
+fn progress_square(x: u64, y: u64, a: u64, b: u64) -> u64 {
+    let dx = distance(x, a);
+    let dy = distance(y, b);
+    plus(times(dx, dx), times(dy, dy))
+}
+
+// Test the side of a ray from (c,c) without signed subtraction.
+fn progress_clockwise(c: u64, ax: u64, ay: u64, bx: u64, by: u64) -> bool {
+    plus(times(ax, by), times(c, plus(ay, bx))) >= plus(times(ay, bx), times(c, plus(ax, by)))
+}
+
+fn progress_circle(x: u64, y: u64, size: u64, thickness: u64, value: u64, total: u64, ms: u64, reduced: bool, ink: u64, track: u64) -> unit needs { native } {
+    ensure(size <= 2048, "progress circle too large");
+    let c = times(size, 4);
+    let outer = times(size, 7) / 2;
+    let stroke = minimum(outer, times(minimum(size, thickness), 8));
+    let inner = minus(outer, stroke);
+    let radius = minus(outer, stroke / 2);
+    let cap = times(stroke / 2, stroke / 2);
+    let start = if total == 0 { progress_phase(ms, reduced) } else { 0 };
+    let span = if total == 0 { 2500 } else { progress_scale(value, total, 10000) };
+    let end = plus(start, span);
+    let sx = progress_endpoint(c, radius, start);
+    let sy = progress_endpoint(c, radius, plus(start, 7500));
+    let ex = progress_endpoint(c, radius, end);
+    let ey = progress_endpoint(c, radius, plus(end, 7500));
+    if stroke > 0 {
+        for j in range(minimum(size, minus(height(), y))) {
+            for i in range(minimum(size, minus(width(), x))) {
+                // Count ring samples in the high nibble and fill in the low.
+                let coverage = fold k in range(4) with count = 0 {
+                    let px = plus(times(i, 8), if k % 2 == 0 { 2 } else { 6 });
+                    let py = plus(times(j, 8), if k < 2 { 2 } else { 6 });
+                    let d = progress_square(px, py, c, c);
+                    if d < times(inner, inner) || d > times(outer, outer) { count } else {
+                        let after = progress_clockwise(c, sx, sy, px, py);
+                        let before = progress_clockwise(c, px, py, ex, ey);
+                        let arc = if span > 5000 { after || before } else { (sx != ex || sy != ey) && after && before };
+                        let round = progress_square(px, py, sx, sy) <= cap || progress_square(px, py, ex, ey) <= cap;
+                        plus(count, if span > 0 && (arc || round) { 17 } else { 16 })
+                    }
+                };
+                let samples = coverage / 16;
+                if samples > 0 {
+                    let tone = progress_mix(track, ink, times(100, coverage % 16) / samples);
+                    let px = plus(x, i);
+                    let py = plus(y, j);
+                    pixel(px, py, progress_mix(cell(pixel_index(px, py)), tone, times(samples, 25)))
+                }
+            }
+        }
+    }
+}
+
+// Index the two square rings clockwise from the top centre. The middle
+// dot stays constant, while each moving head leaves a dimming trail.
+fn progress_intensity(i: u64, j: u64, phase: u64) -> u64 {
+    let r = if i == 0 || i == 4 || j == 0 || j == 4 { 2 } else { 1 };
+    let index = if j == minus(2, r) {
+        minus(plus(times(8, r), i), 2)
+    } else {
+        if i == plus(2, r) { minus(plus(times(2, r), j), 2) } else {
+            if j == plus(2, r) { minus(plus(times(4, r), 2), i) } else { minus(plus(times(6, r), 2), j) }
+        }
+    };
+    let position = times(index, if r == 2 { 625 } else { 1250 }) % 10000;
+    let trail = minus(7000, minus(plus(10000, phase), position) % 10000);
+    if i == 2 && j == 2 { 64 } else { plus(20, times(times(80, trail), trail) / 49000000) }
+}
+
+// Fractional dot positions matter at 14-18px. Measure coverage on a
+// 4x4 grid with coordinates in sixteenths of a pixel.
+fn progress_dot(x: u64, y: u64, cx: u64, cy: u64, r: u64, color: u64, background: u64) -> unit needs { native } {
+    let left = minus(cx, r) / 16;
+    let top = minus(cy, r) / 16;
+    let w = minus(plus(plus(cx, r), 15) / 16, left);
+    let h = minus(plus(plus(cy, r), 15) / 16, top);
+    for j in range(h) {
+        for i in range(w) {
+            let a = plus(left, i);
+            let b = plus(top, j);
+            let samples = fold n in range(16) with count = 0 {
+                let px = plus(times(a, 16), plus(2, times(n % 4, 4)));
+                let py = plus(times(b, 16), plus(2, times(n / 4, 4)));
+                if progress_square(px, py, cx, cy) <= times(r, r) { plus(count, 1) } else { count }
+            };
+            if samples > 0 {
+                pixel(plus(x, a), plus(y, b), progress_mix(background, color, times(samples, 100) / 16))
+            }
+        }
+    }
+}
+
+fn progress_spinner(x: u64, y: u64, size: u64, ms: u64, reduced: bool, ink: u64, background: u64) -> unit needs { native } {
+    ensure(size <= 2048, "progress spinner too large");
+    let phase = progress_phase(ms, reduced);
+    for j in range(5) {
+        for i in range(5) {
+            let cx = times(size, plus(2, times(i, 3)));
+            let cy = times(size, plus(2, times(j, 3)));
+            let color = progress_mix(background, ink, progress_intensity(i, j, phase));
+            progress_dot(x, y, cx, cy, size, color, background)
+        }
+    }
+}
+
+fn progress_printable(s: bytes) -> bool {
+    fold i in range(len(s)) with valid = true {
+        let ch = byte_or(s, i, 0);
+        valid && ch >= 32 && ch < 127
+    }
+}
+
+fn progress_string(s: bytes) -> unit needs { native, stdout } {
+    write("\"");
+    for i in range(len(s)) {
+        let ch = byte_or(s, i, 0);
+        if ch == 34 || ch == 92 { write("\\") };
+        let emitted = emit_byte(ch);
+    };
+    write("\"")
+}
+
+// Emit a single read-only child. Animation phase has no semantic value.
+fn progress_node(name: bytes, description: bytes, x: u64, y: u64, w: u64, h: u64, value: u64, total: u64) -> unit needs { native, stdout } {
+    ensure(len(name) > 0, "missing progress name");
+    ensure(progress_printable(name) && progress_printable(description), "expected printable progress text");
+    let unit = progress_scale(value, total, 10000);
+    write("{\"role\":\"progressbar\",\"name\":");
+    progress_string(name);
+    write(",\"bounds\":[");
+    write(x);
+    write(",");
+    write(y);
+    write(",");
+    write(w);
+    write(",");
+    write(h);
+    write("]");
+    if total > 0 {
+        write(",\"range\":[");
+        write(unit / 10000);
+        write(".");
+        write((unit / 1000) % 10);
+        write((unit / 100) % 10);
+        write((unit / 10) % 10);
+        write(unit % 10);
+        write(",0,1,null]");
+        if len(description) == 0 {
+            write(",\"value\":\"");
+            write(progress_scale(value, total, 100));
+            write("%\"")
+        }
+    };
+    if len(description) > 0 {
+        write(",\"value\":");
+        progress_string(description)
+    };
+    write("}")
+}

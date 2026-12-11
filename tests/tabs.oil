@@ -1,0 +1,133 @@
+fn tabs_ok(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == expected, "wrong tab") }
+        err(code) { let stopped = fault("tabs rejected event", code); }
+    }
+}
+
+fn tabs_err(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let stopped = fault("tabs accepted event", i); }
+        err(code) { ensure(code == expected, "wrong tabs error") }
+    }
+}
+
+fn tabs_check_atlas() -> unit needs { native } {
+    tabs_scene_setup();
+    ensure(width() == 496 && height() == 368 && !tabs_scene_tick(1000), "static frame");
+    tabs_scene_paint();
+    let halo = cell(pixel_index(145, 200));
+    ensure(cell(pixel_index(80, 101)) == amber(), "selected bar");
+    ensure(cell(pixel_index(80, 68)) == ivory(), "initial focus ring");
+    tabs_ok(tabs_scene_key("right", true), 1);
+    tabs_scene_paint();
+    ensure(tabs_selected(41000) == 0 && tabs_cursor(41000) == 1, "manual focus");
+    ensure(cell(pixel_index(192, 68)) == ivory() && cell(pixel_index(80, 68)) != ivory(), "moved ring");
+    ensure(cell(pixel_index(145, 200)) == halo && cell(pixel_index(80, 101)) == amber(), "early panel change");
+    tabs_err(tabs_scene_key("enter", false), 1);
+    tabs_err(tabs_scene_key("right", false), 1);
+    tabs_err(tabs_scene_key("tab", false), 1);
+    tabs_err(tabs_scene_key("other", false), 1);
+    tabs_err(tabs_scene_key("other", true), 3);
+    tabs_err(tabs_scene_tap(256, 80, false), 1);
+    tabs_err(tabs_scene_tap(499, 800, false), 1);
+    tabs_err(tabs_scene_tap(360, 66, true), 1);
+    tabs_err(tabs_scene_tap(472, 66, true), 2);
+    tabs_err(tabs_scene_tap(23, 66, true), 2);
+    tabs_err(tabs_scene_tap(24, 65, true), 2);
+    tabs_err(tabs_scene_tap(24, 110, true), 2);
+    tabs_err(tabs_scene_tap(145, 200, true), 2);
+    ensure(tabs_selected(41000) == 0 && tabs_cursor(41000) == 1 && !tabs_in_panel(41000), "rejected input mutated state");
+    tabs_ok(tabs_scene_key("enter", true), 1);
+    tabs_scene_paint();
+    ensure(cell(pixel_index(145, 200)) != halo && cell(pixel_index(192, 101)) == amber(), "panel and selected bar");
+    tabs_ok(tabs_scene_tap(24, 66, true), 0);
+    tabs_ok(tabs_scene_tap(359, 109, true), 2);
+    ensure(tabs_selected(41000) == 2 && tabs_cursor(41000) == 2, "tap commits");
+    tabs_ok(tabs_scene_key("right", true), 0);
+    tabs_ok(tabs_scene_key("left", true), 2);
+    tabs_ok(tabs_scene_key("home", true), 0);
+    tabs_ok(tabs_scene_key("space", true), 0);
+    tabs_ok(tabs_scene_key("end", true), 2);
+    tabs_ok(tabs_scene_key("down", true), 2);
+    tabs_ok(tabs_scene_key("up", true), 2);
+    ensure(tabs_selected(41000) == 0, "cross-axis selected");
+    tabs_ok(tabs_scene_key("tab", true), 0);
+    ensure(tabs_in_panel(41000) && tabs_cursor(41000) == 0, "selected panel focus");
+    tabs_scene_paint();
+    ensure(cell(pixel_index(120, 122)) == ivory(), "panel focus ring");
+    tabs_err(tabs_scene_key("left", true), 3);
+    tabs_err(tabs_scene_key("press", true), 3);
+    tabs_err(tabs_scene_key("back", false), 1);
+    tabs_err(tabs_scene_tap(135, 109, false), 1);
+    ensure(tabs_in_panel(41000), "panel lost focus");
+    tabs_ok(tabs_scene_key("back", true), 0);
+    tabs_ok(tabs_scene_tap(136, 66, true), 1);
+    tabs_ok(tabs_scene_key("right", true), 2);
+    tabs_ok(tabs_scene_key("press", true), 2);
+    tabs_ok(tabs_scene_key("press", true), 2);
+    ensure(tabs_selected(41000) == 2 && !tabs_in_panel(41000), "repeat press");
+    tabs_scene_setup();
+    ensure(tabs_selected(41000) == 0 && tabs_cursor(41000) == 0, "stale setup")
+}
+
+fn tabs_check_vertical() -> unit needs { native } {
+    let base = 42000;
+    tabs_init(base, 5, 18, 11, 350, 231, true, true, false);
+    tabs_add(base, "FIRST", "", true);
+    tabs_add(base, "SECOND", "", false);
+    tabs_add(base, "THIRD", "", true);
+    tabs_add(base, "FOURTH", "", false);
+    tabs_add(base, "LAST", "", true);
+    ensure(tabs_selected(base) == 1 && tabs_cursor(base) == 1, "initial disabled");
+    ensure(tabs_bound(base, 5, 0) == 150 && tabs_bound(base, 5, 2) == 218, "vertical panel");
+    ensure(tabs_bound(base, 4, 1) == 195 && tabs_bound(base, 4, 3) == 47, "last fractional row");
+    tabs_ok(tabs_key(base, "up", true), 1);
+    tabs_ok(tabs_key(base, "right", true), 1);
+    tabs_ok(tabs_key(base, "down", true), 3);
+    tabs_ok(tabs_key(base, "down", true), 3);
+    tabs_ok(tabs_key(base, "left", true), 3);
+    ensure(tabs_selected(base) == 3 && tabs_cursor(base) == 3, "automatic or wrap disabled");
+    tabs_paint(base);
+    ensure(cell(pixel_index(24, 169)) == amber(), "vertical selected bar");
+    tabs_ok(tabs_key(base, "home", true), 1);
+    tabs_ok(tabs_key(base, "end", true), 3);
+    tabs_ok(tabs_key(base, "up", true), 1);
+    tabs_err(tabs_select(base, 5, true), 2);
+    tabs_err(tabs_select(base, 3, false), 1);
+    tabs_err(tabs_tap(base, 138, 149, true), 2);
+    tabs_err(tabs_tap(base, 18, 195, true), 1);
+    ensure(tabs_selected(base) == 1, "vertical denial");
+    tabs_ok(tabs_tap(base, 137, 194, true), 3);
+    ensure(tabs_selected(41000) == 0 && tabs_cursor(41000) == 0, "strips shared state")
+}
+
+fn tabs_check_limits() -> unit needs { native } {
+    ensure(!tabs_text_valid("a\"b", 4) && !tabs_text_valid("a\\b", 4), "JSON escapes");
+    ensure(!tabs_text_valid("a\nb", 4) && !tabs_text_valid("toolong", 2), "text bounds");
+    let base = minus(49000, tabs_cells(3));
+    tabs_init(base, 3, 0, 0, 481, 120, false, true, true);
+    tabs_add(base, "A", "", true);
+    tabs_add(base, "B", "", true);
+    tabs_add(base, "C", "", true);
+    tabs_err(tabs_key(base, "right", true), 2);
+    tabs_err(tabs_tap(base, 480, 0, true), 1);
+    ensure(tabs_selected(base) == 3 && tabs_cursor(base) == 3, "all disabled");
+    tabs_paint(base);
+    tabs_init(base, 3, 0, 0, 481, 120, false, true, true);
+    tabs_add(base, "A", "", true);
+    tabs_add(base, "B", "", true);
+    tabs_add(base, "ABCDEFGHIJKLMNOPQRSTUVWX", "01234567890123456789012345678901234567890123456789012345678901234567890123456789", false);
+    ensure(cell(48999) == 57, "last description byte");
+    tabs_ok(tabs_key(base, "left", true), 2);
+    tabs_ok(tabs_key(base, "right", true), 2);
+    tabs_ok(tabs_tap(base, 480, 43, true), 2);
+    tabs_err(tabs_tap(base, 481, 43, true), 2);
+    tabs_paint(base)
+}
+
+fn main() -> unit needs { native } {
+    tabs_check_atlas();
+    tabs_check_vertical();
+    tabs_check_limits()
+}

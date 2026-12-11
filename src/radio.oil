@@ -1,0 +1,280 @@
+// A caller owns one header and one 64-cell record per radio. In the header,
+// 0..3 are capacity, count, focus and selection (512 means none), 4..8
+// hold row geometry, 9..13 hold disabled, wrap, RTL, Return and axis.
+// Strings store a length followed by one cell per byte.
+fn radio_cells(capacity: u64) -> u64 needs { native } {
+    ensure(capacity > 0 && capacity <= 124, "radio capacity");
+    times(64, plus(capacity, 1))
+}
+
+fn radio_store(slot: u64, s: bytes, limit: u64) -> unit needs { native } {
+    ensure(len(s) > 0 && len(s) <= limit, "radio text length");
+    set_cell(slot, len(s));
+    for j in range(len(s)) {
+        let b = byte_or(s, j, 0);
+        ensure(b >= 32 && b < 127 && b != 34 && b != 92, "unsupported radio text");
+        set_cell(plus(slot, plus(j, 1)), b)
+    }
+}
+
+fn radio_group(base: u64, capacity: u64, label: bytes, x: u64, y: u64, w: u64, h: u64, gap: u64) -> unit needs { native } {
+    ensure(base >= 41000 && plus(base, radio_cells(capacity)) <= 49000, "radio storage");
+    ensure(w >= 96 && h >= 36 && plus(x, w) <= width() && plus(y, h) <= height() && gap <= height(), "radio geometry");
+    set_cell(base, capacity);
+    set_cell(plus(base, 1), 0);
+    set_cell(plus(base, 2), 512);
+    set_cell(plus(base, 3), 512);
+    set_cell(plus(base, 4), x);
+    set_cell(plus(base, 5), y);
+    set_cell(plus(base, 6), w);
+    set_cell(plus(base, 7), h);
+    set_cell(plus(base, 8), gap);
+    set_cell(plus(base, 9), 0);
+    set_cell(plus(base, 10), 1);
+    set_cell(plus(base, 11), 0);
+    set_cell(plus(base, 12), 1);
+    set_cell(plus(base, 13), 0);
+    radio_store(plus(base, 15), label, 48)
+}
+
+fn radio_options(base: u64, axis: bytes, wrap: bool, rtl: bool, press_on_return: bool) -> unit needs { native } {
+    let horizontal = equal(axis, "horizontal");
+    let vertical = equal(axis, "vertical");
+    ensure(horizontal || vertical || equal(axis, "both"), "invalid radio axis");
+    set_cell(plus(base, 10), if wrap { 1 } else { 0 });
+    set_cell(plus(base, 11), if rtl { 1 } else { 0 });
+    set_cell(plus(base, 12), if press_on_return { 1 } else { 0 });
+    set_cell(plus(base, 13), if horizontal { 1 } else { if vertical { 2 } else { 0 } })
+}
+
+fn radio_count(base: u64) -> u64 needs { native } {
+    cell(plus(base, 1))
+}
+
+fn radio_focused(base: u64) -> u64 needs { native } {
+    cell(plus(base, 2))
+}
+
+fn radio_selected(base: u64) -> u64 needs { native } {
+    cell(plus(base, 3))
+}
+
+fn radio_record(base: u64, i: u64) -> u64 needs { native } {
+    ensure(i < radio_count(base), "radio index");
+    plus(base, times(64, plus(i, 1)))
+}
+
+fn radio_disabled(base: u64, i: u64) -> bool needs { native } {
+    cell(radio_record(base, i)) != 0 || cell(plus(base, 9)) != 0
+}
+
+fn radio_find(base: u64, key: bytes) -> u64 needs { native } {
+    fold i in range(radio_count(base)) with found = 512 {
+        let slot = plus(radio_record(base, i), 1);
+        if cell(slot) != len(key) { found } else {
+            let same = fold j in range(len(key)) with matches = true {
+                matches && cell(plus(slot, plus(j, 1))) == byte_or(key, j, 0)
+            };
+            if same { i } else { found }
+        }
+    }
+}
+
+fn radio_top(base: u64, i: u64) -> u64 needs { native } {
+    let stride = plus(cell(plus(base, 7)), cell(plus(base, 8)));
+    plus(cell(plus(base, 5)), times(i, stride))
+}
+
+fn radio_item(base: u64, key: bytes, label: bytes, checked: bool, disabled: bool) -> unit needs { native } {
+    let i = radio_count(base);
+    ensure(i < cell(base) && radio_find(base, key) == 512, "radio capacity or duplicate key");
+    ensure(!checked || radio_selected(base) == 512, "multiple checked radios");
+    ensure(plus(radio_top(base, i), cell(plus(base, 7))) <= height(), "radio outside surface");
+    ensure(plus(times(len(label), 12), 72) <= cell(plus(base, 6)), "radio label too wide");
+    set_cell(plus(base, 1), plus(i, 1));
+    let slot = radio_record(base, i);
+    set_cell(slot, if disabled { 1 } else { 0 });
+    radio_store(plus(slot, 1), key, 16);
+    radio_store(plus(slot, 18), label, 45);
+    if checked { set_cell(plus(base, 3), i) };
+    if !radio_disabled(base, i) && (checked || radio_focused(base) == 512) {
+        set_cell(plus(base, 2), i)
+    }
+}
+
+// Scan from the adjacent item. With no starting item, scan from an end.
+fn radio_step(base: u64, start: u64, back: bool) -> u64 needs { native } {
+    let n = radio_count(base);
+    let wrap = cell(plus(base, 10)) != 0;
+    // Count forward in scan order, mirroring the resulting index for Up.
+    let origin = if start >= n { 0 } else { if back { minus(n, start) } else { plus(start, 1) } };
+    let found = fold j in range(n) with hit_index = 512 {
+        let raw = plus(origin, j);
+        let offset = if raw >= n { minus(raw, n) } else { raw };
+        let i = if back { minus(minus(n, 1), offset) } else { offset };
+        if hit_index == 512 && (wrap || raw < n) && !radio_disabled(base, i) { i } else { hit_index }
+    };
+    if found == 512 && start < n && !radio_disabled(base, start) { start } else { found }
+}
+
+fn radio_entry(base: u64) -> u64 needs { native } {
+    let checked = radio_selected(base);
+    if checked < radio_count(base) && !radio_disabled(base, checked) { checked } else {
+        radio_step(base, 512, false)
+    }
+}
+
+fn radio_blur(base: u64) -> unit needs { native } {
+    set_cell(plus(base, 2), 512)
+}
+
+fn radio_set_group_disabled(base: u64, disabled: bool) -> unit needs { native } {
+    set_cell(plus(base, 9), if disabled { 1 } else { 0 });
+    if disabled { radio_blur(base) }
+}
+
+fn radio_set_disabled(base: u64, i: u64, disabled: bool) -> unit needs { native } {
+    set_cell(radio_record(base, i), if disabled { 1 } else { 0 });
+    if disabled && radio_focused(base) == i {
+        set_cell(plus(base, 2), radio_entry(base))
+    }
+}
+
+fn radio_select(base: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(base, 9)) != 0 { err(1) } else {
+        if i >= radio_count(base) { err(2) } else {
+            if radio_disabled(base, i) { err(1) } else {
+                set_cell(plus(base, 2), i);
+                set_cell(plus(base, 3), i);
+                ok(i & 127)
+            }
+        }
+    }
+}
+
+fn radio_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(base, 9)) != 0 { err(1) } else {
+        if equal(key, "tab") || equal(key, "back") {
+            let entry = radio_entry(base);
+            if entry == 512 { err(2) } else {
+                set_cell(plus(base, 2), entry);
+                ok(entry & 127)
+            }
+        } else {
+            let rtl = cell(plus(base, 11)) != 0;
+            let axis = cell(plus(base, 13));
+            let prev = (axis != 1 && equal(key, "up")) || (axis != 2 && equal(key, if rtl { "right" } else { "left" }));
+            let next = (axis != 1 && equal(key, "down")) || (axis != 2 && equal(key, if rtl { "left" } else { "right" }));
+            let home = equal(key, "home");
+            let end = equal(key, "end");
+            let press = equal(key, "press") || equal(key, "space") || (equal(key, "enter") && cell(plus(base, 12)) != 0);
+            let current = radio_focused(base);
+            if press { radio_select(base, current, true) } else {
+                if prev || next || home || end {
+                    let start = if home || end { 512 } else { current };
+                    radio_select(base, radio_step(base, start, prev || end), true)
+                } else { err(3) }
+            }
+        }
+    }
+}
+
+fn radio_tap(base: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let left = cell(plus(base, 4));
+        let right = plus(left, cell(plus(base, 6)));
+        let h = cell(plus(base, 7));
+        let i = fold j in range(radio_count(base)) with found = 512 {
+            let top = radio_top(base, j);
+            if x >= left && x < right && y >= top && y < plus(top, h) { j } else { found }
+        };
+        if i == 512 { err(2) } else { radio_select(base, i, true) }
+    }
+}
+
+fn radio_paint(base: u64) -> unit needs { native } {
+    let x = cell(plus(base, 4));
+    let w = cell(plus(base, 6));
+    let h = cell(plus(base, 7));
+    for i in range(radio_count(base)) {
+        let y = radio_top(base, i);
+        let cy = plus(y, h / 2);
+        let cx = plus(x, 28);
+        let focused = radio_focused(base) == i;
+        let checked = radio_selected(base) == i;
+        let disabled = radio_disabled(base, i);
+        let muted = rgb(105, 106, 109);
+        let fill = if disabled { rgb(20, 21, 23) } else {
+            if checked { rgb(42, 36, 27) } else { rgb(26, 27, 30) }
+        };
+        let ring = if disabled { muted } else { if checked || focused { amber() } else { dim() } };
+        let edge = if focused { amber() } else { if disabled { rgb(42, 43, 45) } else { rgb(57, 58, 60) } };
+        panel(x, y, w, h, 12, edge);
+        panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 10, fill);
+        circle(cx, cy, 10, ring);
+        circle(cx, cy, 8, fill);
+        if checked { circle(cx, cy, 5, ring) };
+        let label = plus(radio_record(base, i), 18);
+        for j in range(cell(label)) {
+            let ch = cell(plus(label, plus(j, 1)));
+            letter(plus(plus(x, 52), times(j, 12)), minus(cy, 7), ch, 2, if disabled { muted } else { ivory() })
+        }
+    }
+}
+
+fn radio_dump_text(slot: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for j in range(cell(slot)) {
+        let sent = emit_byte(cell(plus(slot, plus(j, 1))));
+    };
+    write("\"")
+}
+
+fn radio_dump_bounds(base: u64, y: u64, h: u64) -> unit needs { native, stdout } {
+    write(",\"bounds\":[");
+    write(cell(plus(base, 4)));
+    write(",");
+    write(y);
+    write(",");
+    write(cell(plus(base, 6)));
+    write(",");
+    write(h);
+    write("]")
+}
+
+fn radio_tree(base: u64) -> unit needs { native, stdout } {
+    let n = radio_count(base);
+    let top = cell(plus(base, 5));
+    let h = cell(plus(base, 7));
+    let span = if n == 0 { 0 } else { plus(minus(radio_top(base, minus(n, 1)), top), h) };
+    write("{\"role\":\"radiogroup\",\"name\":");
+    radio_dump_text(plus(base, 15));
+    write(",\"disabled\":");
+    write(if cell(plus(base, 9)) != 0 { "true" } else { "false" });
+    write(",\"value\":");
+    if radio_selected(base) == 512 { write("null") } else {
+        radio_dump_text(plus(radio_record(base, radio_selected(base)), 1))
+    };
+    radio_dump_bounds(base, top, span);
+    let entry = if radio_focused(base) == 512 { radio_entry(base) } else { radio_focused(base) };
+    write(",\"children\":[");
+    for i in range(n) {
+        if i > 0 { write(",") };
+        let slot = radio_record(base, i);
+        write("{\"role\":\"radio\",\"key\":");
+        radio_dump_text(plus(slot, 1));
+        write(",\"name\":");
+        radio_dump_text(plus(slot, 18));
+        write(",\"checked\":");
+        write(if i == radio_selected(base) { "true" } else { "false" });
+        write(",\"disabled\":");
+        write(if radio_disabled(base, i) { "true" } else { "false" });
+        write(",\"focused\":");
+        write(if i == radio_focused(base) { "true" } else { "false" });
+        write(",\"tabIndex\":");
+        write(if i == entry { "0" } else { "-1" });
+        radio_dump_bounds(base, radio_top(base, i), h);
+        write("}")
+    };
+    print("]}")
+}

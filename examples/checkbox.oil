@@ -1,0 +1,102 @@
+// The map and the accessibility tree read the same layer selection.
+fn checkbox_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    checkbox_init(41000, 5, true);
+    checkbox_add(41000, "SELECT ALL", 24, 74, 200, 46, false, false);
+    checkbox_add(41000, "PARKS", 36, 130, 188, 40, false, false);
+    checkbox_add(41000, "LINES", 36, 178, 188, 40, true, false);
+    checkbox_add(41000, "STOPS", 36, 226, 188, 40, true, false);
+    checkbox_add(41000, "BASE MAP", 36, 274, 188, 40, true, true)
+}
+
+fn checkbox_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    checkbox_key(41000, key, allowed)
+}
+
+fn checkbox_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    checkbox_tap(41000, x, y, allowed)
+}
+
+fn checkbox_scene_tick(ms: u64) -> bool needs { native } {
+    false
+}
+
+fn checkbox_stop(x: u64, y: u64, r: u64) -> unit needs { native } {
+    circle(x, y, r, rgb(19, 22, 25));
+    circle(x, y, minus(r, 2), ivory())
+}
+
+fn checkbox_map() -> unit needs { native } {
+    panel(240, 74, 232, 240, 14, rgb(58, 61, 64));
+    panel(242, 76, 228, 236, 12, rgb(35, 38, 42));
+    let street = rgb(49, 53, 59);
+    for i in range(10) {
+        panel(plus(255, times(i, 22)), 77, 3, 234, 0, street);
+        panel(243, plus(96, times(i, 22)), 226, 3, 0, street)
+    };
+    if checkbox_state(41000, 1) == 1 {
+        let park = rgb(37, 87, 69);
+        panel(259, 100, 61, 39, 5, park);
+        panel(281, 122, 39, 39, 5, park);
+        panel(391, 166, 61, 61, 5, park);
+        panel(303, 254, 39, 39, 5, park)
+    };
+    for i in range(236) {
+        let bend = minimum(minus(i, 26), 84);
+        let bank = minus(plus(295, bend), minimum(minus(i, 158), 38));
+        panel(bank, plus(76, i), 16, 1, 0, rgb(42, 75, 99))
+    };
+    if checkbox_state(41000, 2) == 1 {
+        let teal = rgb(100, 209, 196);
+        panel(262, 152, 56, 7, 3, teal);
+        for i in range(95) { circle(plus(315, i), plus(155, i), 3, teal) };
+        panel(406, 246, 46, 7, 3, teal);
+        panel(259, 253, 44, 7, 3, amber());
+        for i in range(59) { circle(plus(300, i), minus(256, i), 3, amber()) };
+        panel(355, 131, 7, 67, 0, amber());
+        for i in range(28) { circle(plus(358, i), minus(131, i), 3, amber()) };
+        panel(385, 101, 68, 7, 3, amber())
+    };
+    if checkbox_state(41000, 3) == 1 {
+        checkbox_stop(262, 256, 6);
+        checkbox_stop(300, 256, 6);
+        checkbox_stop(329, 227, 6);
+        checkbox_stop(358, 155, 6);
+        checkbox_stop(385, 104, 6);
+        checkbox_stop(449, 104, 6);
+        checkbox_stop(265, 155, 6);
+        checkbox_stop(315, 155, 6);
+        checkbox_stop(409, 249, 6);
+        checkbox_stop(449, 249, 6);
+        checkbox_stop(358, 198, 10);
+        circle(358, 198, 4, rgb(19, 22, 25))
+    };
+    panel(258, 290, 42, 2, 0, dim());
+    panel(258, 286, 2, 6, 0, dim());
+    panel(298, 286, 2, 6, 0, dim());
+    text(268, 277, "1 KM", 1, dim())
+}
+
+fn checkbox_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(24, 28, "TRANSIT MAP", 3, ivory());
+    let count = fold j in range(3) with n = 0 {
+        plus(n, checkbox_state(41000, plus(j, 1)))
+    };
+    letter(328, 32, plus(48, count), 2, amber());
+    text(340, 32, " / 3 LAYERS", 2, dim());
+    checkbox_paint(41000);
+    // The base map remains visible and locked during bulk edits.
+    panel(195, 286, 10, 11, 5, dim());
+    panel(197, 288, 6, 7, 3, rgb(27, 28, 30));
+    panel(193, 293, 14, 10, 2, dim());
+    checkbox_map();
+    text(104, 335, "TAB", 2, amber());
+    text(152, 335, "FOCUS", 2, dim());
+    text(248, 335, "SPACE", 2, amber());
+    text(320, 335, "TOGGLE", 2, dim())
+}
+
+fn checkbox_scene_tree() -> unit needs { native, stdout } {
+    checkbox_tree(41000, "TRANSIT MAP LAYERS")
+}

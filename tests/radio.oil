@@ -1,0 +1,137 @@
+fn radio_accept(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == expected, "wrong radio target") }
+        err(code) { let ignored = fault("unexpected radio error", code); }
+    }
+}
+
+fn radio_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let ignored = fault("unexpected radio success", i); }
+        err(code) { ensure(code == expected, "wrong radio error") }
+    }
+}
+
+fn radio_expect(base: u64, focused: u64, checked: u64) -> unit needs { native } {
+    ensure(radio_focused(base) == focused && radio_selected(base) == checked, "radio state mismatch")
+}
+
+fn radio_test_input() -> unit needs { native } {
+    radio_scene_setup();
+    ensure(radio_find(41000, "square") == 3 && radio_find(41000, "s") == 512, "key lookup");
+    ensure(radio_count(41000) == 4 && radio_disabled(41000, 2), "radio setup");
+    radio_reject(radio_scene_key("right", false), 1);
+    radio_reject(radio_scene_key("unknown", false), 1);
+    radio_reject(radio_scene_tap(80, 300, false), 1);
+    radio_reject(radio_scene_tap(0, 0, false), 1);
+    radio_reject(radio_scene_key("pageup", true), 3);
+    radio_reject(radio_select(41000, 4, true), 2);
+    radio_reject(radio_scene_tap(23, 164, true), 2);
+    radio_reject(radio_scene_tap(472, 164, true), 2);
+    radio_reject(radio_scene_tap(340, 71, true), 2);
+    radio_reject(radio_scene_tap(340, 128, true), 2);
+    radio_reject(radio_scene_tap(340, 320, true), 2);
+    radio_reject(radio_scene_tap(340, 228, true), 1);
+    radio_expect(41000, 0, 0);
+    radio_accept(radio_scene_tap(471, 319, true), 3);
+    radio_accept(radio_scene_tap(24, 72, true), 0);
+    radio_accept(radio_scene_key("up", true), 3);
+    radio_accept(radio_scene_key("right", true), 0);
+    radio_accept(radio_scene_key("left", true), 3);
+    radio_accept(radio_scene_key("up", true), 1);
+    radio_accept(radio_scene_key("down", true), 3);
+    radio_accept(radio_scene_key("home", true), 0);
+    radio_accept(radio_scene_key("end", true), 3);
+    radio_accept(radio_scene_key("enter", true), 3);
+    radio_accept(radio_scene_key("space", true), 3);
+    radio_accept(radio_scene_key("press", true), 3);
+    radio_expect(41000, 3, 3);
+    radio_blur(41000);
+    radio_reject(radio_scene_key("tab", false), 1);
+    radio_expect(41000, 512, 3);
+    radio_accept(radio_scene_key("back", true), 3);
+    radio_expect(41000, 3, 3)
+}
+
+fn radio_test_options() -> unit needs { native } {
+    radio_options(41000, "horizontal", false, true, false);
+    radio_reject(radio_scene_key("down", true), 3);
+    radio_reject(radio_scene_key("enter", true), 3);
+    radio_accept(radio_scene_key("left", true), 3);
+    radio_accept(radio_scene_key("right", true), 1);
+    radio_accept(radio_scene_key("right", true), 0);
+    radio_accept(radio_scene_key("right", true), 0);
+    radio_accept(radio_scene_key("left", true), 1);
+    radio_options(41000, "vertical", true, true, false);
+    radio_reject(radio_scene_key("left", true), 3);
+    radio_accept(radio_scene_key("down", true), 3);
+    radio_set_disabled(41000, 3, true);
+    radio_expect(41000, 0, 3);
+    radio_accept(radio_scene_key("end", true), 1);
+    radio_set_disabled(41000, 0, true);
+    radio_accept(radio_scene_key("home", true), 1);
+    radio_accept(radio_scene_key("up", true), 1);
+    radio_set_group_disabled(41000, true);
+    radio_reject(radio_scene_key("home", true), 1);
+    radio_reject(radio_scene_tap(330, 164, true), 1);
+    radio_expect(41000, 512, 1);
+    radio_set_group_disabled(41000, false);
+    radio_accept(radio_scene_key("tab", true), 1);
+    radio_expect(41000, 1, 1)
+}
+
+fn radio_test_groups() -> unit needs { native } {
+    let base = 48808;
+    ensure(plus(base, radio_cells(2)) == 49000, "radio storage limit");
+    radio_group(base, 2, "Color", 0, 0, 180, 36, 0);
+    radio_reject(radio_key(base, "home", true), 2);
+    radio_reject(radio_tap(base, 0, 0, true), 2);
+    radio_item(base, "red", "Red", false, true);
+    radio_item(base, "blue", "Blue", false, true);
+    radio_reject(radio_key(base, "end", true), 2);
+    radio_reject(radio_key(base, "tab", true), 2);
+    radio_reject(radio_tap(base, 0, 36, true), 1);
+    radio_expect(base, 512, 512);
+    radio_set_disabled(base, 1, false);
+    radio_accept(radio_key(base, "tab", true), 1);
+    radio_expect(base, 1, 512);
+    radio_accept(radio_key(base, "press", true), 1);
+    radio_expect(base, 1, 1);
+    radio_set_disabled(base, 0, false);
+    radio_accept(radio_tap(base, 0, 35, true), 0);
+    radio_accept(radio_tap(base, 0, 36, true), 1);
+    radio_group(base, 2, "Color", 0, 0, 180, 36, 0);
+    radio_item(base, "green", "Green", false, false);
+    radio_expect(base, 0, 512);
+    radio_item(base, "grey", "Grey", true, false);
+    radio_expect(base, 1, 1);
+    ensure(radio_find(base, "blue") == 512, "stale radio key");
+    radio_accept(radio_key(base, "down", true), 0);
+    radio_expect(41000, 1, 1)
+}
+
+fn radio_test_paint() -> unit needs { native } {
+    radio_scene_setup();
+    radio_scene_paint();
+    ensure(width() == 496 && height() == 368 && !radio_scene_tick(1000), "static scene");
+    ensure(cell(pixel_index(52, 100)) == amber() && cell(pixel_index(24, 100)) == amber(), "selected row");
+    ensure(cell(pixel_index(52, 292)) != amber() && cell(pixel_index(24, 292)) != amber(), "idle row");
+    radio_accept(radio_scene_tap(340, 164, true), 1);
+    radio_accept(radio_scene_key("down", true), 3);
+    pixel(0, 0, ivory());
+    radio_scene_paint();
+    ensure(cell(pixel_index(0, 0)) == rgb(12, 13, 15), "incomplete repaint");
+    ensure(cell(pixel_index(52, 100)) != amber() && cell(pixel_index(24, 100)) != amber(), "stale highlight");
+    ensure(cell(pixel_index(52, 292)) == amber() && cell(pixel_index(24, 292)) == amber(), "missing highlight");
+    radio_blur(41000);
+    radio_scene_paint();
+    ensure(cell(pixel_index(52, 292)) == amber() && cell(pixel_index(24, 292)) != amber(), "focus vs checked");
+    radio_expect(41000, 512, 3)
+}
+
+fn main() -> unit needs { native } {
+    radio_test_input();
+    radio_test_options();
+    radio_test_groups();
+    radio_test_paint()
+}

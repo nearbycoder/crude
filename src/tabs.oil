@@ -1,0 +1,326 @@
+// Caller-owned strip. Header: x, y, w, h, capacity, count, selected, roving
+// index, vertical, automatic, wrap, panel focus. Each item holds a disabled
+// flag, label length and 24 characters, description length and 80 characters.
+fn tabs_cells(count: u64) -> u64 {
+    plus(12, times(count, 107))
+}
+
+fn tabs_count(base: u64) -> u64 needs { native } {
+    ensure(base >= 41000 && base <= 48988, "invalid tabs base");
+    let n = cell(plus(base, 4));
+    ensure(n > 0 && n <= 32 && plus(base, tabs_cells(n)) <= 49000, "invalid tabs capacity");
+    n
+}
+
+fn tabs_vertical(base: u64) -> bool needs { native } {
+    let n = tabs_count(base);
+    cell(plus(base, 8)) != 0
+}
+
+fn tabs_init(base: u64, n: u64, x: u64, y: u64, w: u64, h: u64, vertical: bool, automatic: bool, wrap: bool) -> unit needs { native } {
+    ensure(base >= 41000 && n > 0 && n <= 32 && plus(base, tabs_cells(n)) <= 49000, "invalid tabs storage");
+    ensure(plus(x, w) <= width() && plus(y, h) <= height(), "tabs outside surface");
+    if vertical {
+        ensure(w >= 164 && h >= times(n, 36), "vertical tabs too small")
+    } else {
+        ensure(w >= times(n, 40) && h >= 88, "horizontal tabs too small")
+    };
+    set_cell(base, x);
+    set_cell(plus(base, 1), y);
+    set_cell(plus(base, 2), w);
+    set_cell(plus(base, 3), h);
+    set_cell(plus(base, 4), n);
+    set_cell(plus(base, 5), 0);
+    set_cell(plus(base, 6), n);
+    set_cell(plus(base, 7), n);
+    set_cell(plus(base, 8), if vertical { 1 } else { 0 });
+    set_cell(plus(base, 9), if automatic { 1 } else { 0 });
+    set_cell(plus(base, 10), if wrap { 1 } else { 0 });
+    set_cell(plus(base, 11), 0)
+}
+
+// Geometry queries accept indices 0..n inclusive. Index n is the panel.
+// Divide at edges so fractional widths do not leave gaps.
+fn tabs_edge(span: u64, i: u64, n: u64) -> u64 {
+    if n > 0 { times(span, i) / n } else { 0 }
+}
+
+fn tabs_bound(base: u64, i: u64, axis: u64) -> u64 needs { native } {
+    let n = tabs_count(base);
+    ensure(i <= n && axis < 4, "invalid tabs bounds");
+    let horizontal = axis & 1 == 0;
+    let start = cell(plus(base, axis & 1));
+    let span = cell(plus(base, plus(2, axis & 1)));
+    let along = horizontal != tabs_vertical(base);
+    let rail = if horizontal { 120 } else { 44 };
+    if i == n {
+        let inset = if along { 0 } else { plus(rail, 12) };
+        if axis < 2 { plus(start, inset) } else { minus(span, inset) }
+    } else {
+        let pos = if along { tabs_edge(span, i, n) } else { 0 };
+        if axis < 2 { plus(start, pos) } else {
+            if along { minus(tabs_edge(span, plus(i, 1), n), pos) } else { rail }
+        }
+    }
+}
+
+fn tabs_text_valid(s: bytes, limit: u64) -> bool {
+    let valid = fold i in range(len(s)) with good = true {
+        let c = byte_or(s, i, 0);
+        good && c >= 32 && c < 127 && c != 34 && c != 92
+    };
+    valid && len(s) <= limit
+}
+
+fn tabs_store(at: u64, s: bytes) -> unit needs { native } {
+    set_cell(at, len(s));
+    for j in range(len(s)) { set_cell(plus(plus(at, 1), j), byte_or(s, j, 0)) }
+}
+
+fn tabs_add(base: u64, label: bytes, description: bytes, disabled: bool) -> unit needs { native } {
+    let n = tabs_count(base);
+    let i = cell(plus(base, 5));
+    ensure(i < n, "too many tabs");
+    ensure(len(label) > 0 && tabs_text_valid(label, 24) && tabs_text_valid(description, 80), "invalid tab text");
+    ensure(plus(times(len(label), 6), 16) <= tabs_bound(base, i, 2), "tab label too wide");
+    let at = plus(base, tabs_cells(i));
+    set_cell(at, if disabled { 1 } else { 0 });
+    tabs_store(plus(at, 1), label);
+    tabs_store(plus(at, 26), description);
+    if !disabled && cell(plus(base, 6)) == n {
+        set_cell(plus(base, 6), i);
+        set_cell(plus(base, 7), i)
+    };
+    set_cell(plus(base, 5), plus(i, 1))
+}
+
+fn tabs_ready(base: u64) -> u64 needs { native } {
+    let n = tabs_count(base);
+    ensure(cell(plus(base, 5)) == n, "incomplete tabs");
+    n
+}
+
+fn tabs_disabled(base: u64, i: u64) -> bool needs { native } {
+    ensure(i < tabs_ready(base), "invalid tab");
+    cell(plus(base, tabs_cells(i))) != 0
+}
+
+fn tabs_selected(base: u64) -> u64 needs { native } {
+    let n = tabs_ready(base);
+    cell(plus(base, 6))
+}
+
+fn tabs_cursor(base: u64) -> u64 needs { native } {
+    let n = tabs_ready(base);
+    cell(plus(base, 7))
+}
+
+fn tabs_in_panel(base: u64) -> bool needs { native } {
+    let n = tabs_ready(base);
+    cell(plus(base, 11)) != 0
+}
+
+fn tabs_select(base: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= tabs_ready(base) { err(2) } else {
+            if tabs_disabled(base, i) { err(1) } else {
+                set_cell(plus(base, 6), i);
+                set_cell(plus(base, 7), i);
+                set_cell(plus(base, 11), 0);
+                ok(i & 31)
+            }
+        }
+    }
+}
+
+fn tabs_tap(base: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = tabs_ready(base);
+        let index = fold i in range(n) with found = n {
+            let left = tabs_bound(base, i, 0);
+            let top = tabs_bound(base, i, 1);
+            if x >= left && y >= top && x < plus(left, tabs_bound(base, i, 2)) && y < plus(top, tabs_bound(base, i, 3)) {
+                i
+            } else { found }
+        };
+        tabs_select(base, index, true)
+    }
+}
+
+fn tabs_next(base: u64, backwards: bool, edge: bool) -> u64 needs { native } {
+    let n = tabs_ready(base);
+    let current = tabs_cursor(base);
+    let start = if edge { 0 } else {
+        if backwards { minus(n, current) } else { plus(current, 1) }
+    };
+    let wrap = cell(plus(base, 10)) != 0;
+    fold j in range(n) with found = n {
+        let raw = plus(start, j);
+        let offset = if raw >= n { minus(raw, n) } else { raw };
+        let i = if backwards { minus(minus(n, 1), offset) } else { offset };
+        if found == n && (raw < n || wrap) && !tabs_disabled(base, i) { i } else { found }
+    }
+}
+
+fn tabs_navigate(base: u64, key: bytes) -> result needs { native } {
+    let v = tabs_vertical(base);
+    let prev = equal(key, if v { "up" } else { "left" });
+    let next = equal(key, if v { "down" } else { "right" });
+    let home = equal(key, "home");
+    let end = equal(key, "end");
+    let current = tabs_cursor(base);
+    if prev || next || home || end {
+        let i = tabs_next(base, prev || end, home || end);
+        if i == tabs_count(base) { ok(current & 31) } else {
+            if cell(plus(base, 9)) != 0 { tabs_select(base, i, true) } else {
+                set_cell(plus(base, 7), i);
+                ok(i & 31)
+            }
+        }
+    } else {
+        let cross = equal(key, if v { "left" } else { "up" }) || equal(key, if v { "right" } else { "down" });
+        if cross { ok(current & 31) } else { err(3) }
+    }
+}
+
+fn tabs_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let current = tabs_cursor(base);
+        if current == tabs_count(base) { err(2) } else {
+            if equal(key, "tab") || equal(key, "back") {
+                let selected = tabs_selected(base);
+                set_cell(plus(base, 7), selected);
+                set_cell(plus(base, 11), if tabs_in_panel(base) { 0 } else { 1 });
+                ok(selected & 31)
+            } else {
+                if tabs_in_panel(base) { err(3) } else {
+                    if equal(key, "press") || equal(key, "space") || equal(key, "enter") {
+                        tabs_select(base, current, true)
+                    } else { tabs_navigate(base, key) }
+                }
+            }
+        }
+    }
+}
+
+fn tabs_paint(base: u64) -> unit needs { native } {
+    let n = tabs_ready(base);
+    let selected = tabs_selected(base);
+    let cursor = tabs_cursor(base);
+    let inside = tabs_in_panel(base);
+    for i in range(n) {
+        let x = tabs_bound(base, i, 0);
+        let y = tabs_bound(base, i, 1);
+        let w = tabs_bound(base, i, 2);
+        let h = tabs_bound(base, i, 3);
+        let body = if selected == i { rgb(47, 38, 26) } else { rgb(27, 28, 31) };
+        let tone = if tabs_disabled(base, i) { rgb(102, 102, 103) } else {
+            if selected == i { amber() } else { ivory() }
+        };
+        panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 10, if cursor == i && !inside { ivory() } else { body });
+        panel(plus(x, 4), plus(y, 4), minus(w, 8), minus(h, 8), 8, body);
+        let at = plus(base, tabs_cells(i));
+        let size = cell(plus(at, 1));
+        let scale = if plus(times(size, 12), 20) <= w { 2 } else { 1 };
+        let left = plus(x, minus(w, times(minus(times(size, 6), 1), scale)) / 2);
+        let top = plus(y, minus(h, times(7, scale)) / 2);
+        for j in range(size) {
+            letter(plus(left, times(j, times(6, scale))), top, cell(plus(plus(at, 2), j)), scale, tone)
+        };
+        if selected == i {
+            if tabs_vertical(base) {
+                panel(plus(x, 6), plus(y, h / 4), 3, h / 2, 1, amber())
+            } else {
+                panel(plus(x, w / 4), minus(plus(y, h), 9), w / 2, 3, 1, amber())
+            }
+        }
+    };
+    if selected < n {
+        let px = tabs_bound(base, n, 0);
+        let py = tabs_bound(base, n, 1);
+        let pw = tabs_bound(base, n, 2);
+        let ph = tabs_bound(base, n, 3);
+        panel(px, py, pw, ph, 16, if inside { ivory() } else { rgb(55, 56, 62) });
+        panel(plus(px, 2), plus(py, 2), minus(pw, 4), minus(ph, 4), 14, rgb(23, 24, 29))
+    }
+}
+
+fn tabs_dump_bounds(base: u64, i: u64) -> unit needs { native, stdout } {
+    write(",\"bounds\":[");
+    for k in range(4) {
+        if k > 0 { write(",") };
+        write(tabs_bound(base, i, k))
+    };
+    write("]")
+}
+
+fn tabs_dump_text(at: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for j in range(cell(at)) { let sent = emit_byte(cell(plus(plus(at, 1), j))); };
+    write("\"")
+}
+
+fn tabs_dump_key(base: u64, i: u64, is_panel: bool) -> unit needs { stdout } {
+    write("\"tabs-");
+    write(base);
+    write(if is_panel { "-panel-" } else { "-tab-" });
+    write(i);
+    write("\"")
+}
+
+fn tabs_tree(base: u64, label: bytes) -> unit needs { native, stdout } {
+    let n = tabs_ready(base);
+    let selected = tabs_selected(base);
+    let cursor = tabs_cursor(base);
+    let inside = tabs_in_panel(base);
+    ensure(len(label) > 0 && tabs_text_valid(label, 80), "invalid tablist label");
+    write("{\"role\":\"group\",\"children\":[{\"role\":\"tablist\",\"key\":\"tabs-");
+    write(base);
+    write("-tablist\",\"label\":\"");
+    write(label);
+    write("\",\"orientation\":");
+    write(if tabs_vertical(base) { "\"vertical\"" } else { "\"horizontal\"" });
+    write(",\"activation\":");
+    write(if cell(plus(base, 9)) != 0 { "\"automatic\"" } else { "\"manual\"" });
+    write(",\"children\":[");
+    for i in range(n) {
+        if i > 0 { write(",") };
+        write("{\"role\":\"tab\",\"key\":");
+        tabs_dump_key(base, i, false);
+        write(",\"label\":");
+        tabs_dump_text(plus(plus(base, tabs_cells(i)), 1));
+        write(",\"controls\":[");
+        tabs_dump_key(base, i, true);
+        write("],\"selected\":");
+        write(if selected == i { "true" } else { "false" });
+        write(",\"focused\":");
+        write(if cursor == i && !inside { "true" } else { "false" });
+        write(",\"tabIndex\":");
+        write(if cursor == i { "0" } else { "-1" });
+        write(",\"disabled\":");
+        write(if tabs_disabled(base, i) { "true" } else { "false" });
+        tabs_dump_bounds(base, i);
+        write("}")
+    };
+    write("]}");
+    for i in range(n) {
+        let at = plus(base, tabs_cells(i));
+        write(",{\"role\":\"tabpanel\",\"key\":");
+        tabs_dump_key(base, i, true);
+        write(",\"labelledBy\":[");
+        tabs_dump_key(base, i, false);
+        write("],\"label\":");
+        tabs_dump_text(plus(at, 1));
+        write(",\"description\":");
+        tabs_dump_text(plus(at, 26));
+        write(",\"hidden\":");
+        write(if selected == i { "false" } else { "true" });
+        write(",\"focused\":");
+        write(if selected == i && inside { "true" } else { "false" });
+        write(",\"tabIndex\":");
+        write(if selected == i { "0" } else { "-1" });
+        tabs_dump_bounds(base, n);
+        write("}")
+    };
+    print("]}")
+}

@@ -1,0 +1,264 @@
+// Five trail markers share a single floating surface at 41000.
+// 41016..41018 hold the active marker, preferred side and alignment.
+fn overlay_pin_x(i: u64) -> u64 {
+    if i < 2 { 55 } else { if i == 2 { 248 } else { 441 } }
+}
+
+fn overlay_pin_y(i: u64) -> u64 {
+    if i == 2 { 194 } else { if i == 0 || i == 3 { 104 } else { 284 } }
+}
+
+fn overlay_pin_name(i: u64) -> bytes {
+    if i == 0 { "QUARTZ GAP" } else { if i == 1 { "CEDAR RUN" } else {
+        if i == 2 { "TWIN LAKES" } else { if i == 3 { "BEAR RIDGE" } else { "STONE PEAK" } }
+    } }
+}
+
+fn overlay_side_name(side: u64) -> bytes {
+    if side == 0 { "BOTTOM" } else { if side == 1 { "TOP" } else {
+        if side == 2 { "RIGHT" } else { "LEFT" }
+    } }
+}
+
+fn overlay_align_name(align: u64) -> bytes {
+    if align == 0 { "START" } else { if align == 1 { "CENTER" } else { "END" } }
+}
+
+fn overlay_show(i: u64, side: u64, align: u64) -> result needs { native } {
+    let x = minus(overlay_pin_x(i), 15);
+    let y = minus(overlay_pin_y(i), 15);
+    match overlay_place(41000, x, y, 30, 30, 164, 86, side, align, 10) {
+        ok(placed) {
+            set_cell(41016, i);
+            set_cell(41017, side);
+            set_cell(41018, align);
+            overlay_set_open(41000, true, true)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn overlay_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let init = overlay_init(41000, 18, 68, 460, 252, 8);
+    let shown = overlay_show(4, 0, 1);
+}
+
+fn overlay_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = cell(41016);
+        let side = cell(41017);
+        let align = cell(41018);
+        let next = if equal(key, "down") { 0 } else { if equal(key, "up") { 1 } else {
+            if equal(key, "right") { 2 } else { if equal(key, "left") { 3 } else { 4 } }
+        } };
+        if next < 4 { overlay_show(i, next, align) } else {
+            if equal(key, "tab") || equal(key, "back") {
+                overlay_show(plus(i, if equal(key, "tab") { 1 } else { 4 }) % 5, side, align)
+            } else {
+                if equal(key, "pageup") || equal(key, "pagedown") {
+                    overlay_show(i, side, plus(align, if equal(key, "pageup") { 2 } else { 1 }) % 3)
+                } else { overlay_key(41000, key, true) }
+            }
+        }
+    }
+}
+
+fn overlay_inside(x: u64, y: u64, left: u64, top: u64, d: u64) -> bool {
+    x >= left && y >= top && x < plus(left, d) && y < plus(top, d)
+}
+
+fn overlay_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if overlay_hit(41000, x, y) == 2 {
+            if overlay_inside(x, y, plus(overlay_x(41000), 134), plus(overlay_y(41000), 5), 24) {
+                overlay_set_open(41000, false, true)
+            } else { overlay_tap(41000, x, y, true) }
+        } else {
+            let pin = fold i in range(5) with found = 5 {
+                if overlay_inside(x, y, minus(overlay_pin_x(i), 15), minus(overlay_pin_y(i), 15), 30) {
+                    i
+                } else { found }
+            };
+            if pin < 5 && pin != cell(41016) { overlay_show(pin, cell(41017), cell(41018)) } else {
+                overlay_tap(41000, x, y, true)
+            }
+        }
+    }
+}
+
+fn overlay_scene_tick(ms: u64) -> bool needs { native } { false }
+
+// Smooth hills add together before contouring. The dot grid and trail
+// are on separate paint layers, underneath every marker and popup.
+fn overlay_hill(x: u64, y: u64, cx: u64, cy: u64) -> u64 {
+    let dx = distance(x, cx);
+    let dy = distance(y, cy);
+    let slope = minus(24000, plus(times(dx, dx), times(2, times(dy, dy))));
+    times(slope, slope) / 480000
+}
+
+fn overlay_map() -> unit needs { native } {
+    panel(18, 68, 460, 252, 14, rgb(58, 68, 66));
+    for j in range(250) {
+        let y = plus(j, 69);
+        let dy = outside(j, 250, 13);
+        for i in range(458) {
+            let x = plus(i, 19);
+            let dx = outside(i, 458, 13);
+            if plus(times(dx, dx), times(dy, dy)) <= 169 {
+                let a = plus(overlay_hill(x, y, 112, 93), overlay_hill(x, y, 214, 134));
+                let b = plus(overlay_hill(x, y, 319, 271), overlay_hill(x, y, 438, 198));
+                let z = plus(plus(a, b), overlay_hill(x, y, 96, 317));
+                let tint = z / 160;
+                let line = if z % 126 < 11 { 13 } else { 0 };
+                let shade = plus(line, tint);
+                pixel(x, y, rgb(plus(17, shade), plus(26, plus(shade, tint)), plus(27, shade)))
+            }
+        }
+    };
+    for j in range(10) {
+        for i in range(19) { pixel(plus(32, times(i, 24)), plus(86, times(j, 24)), rgb(100, 120, 110)) }
+    }
+}
+
+fn overlay_leg(x: u64, y: u64, end_x: u64, end_y: u64) -> unit needs { native } {
+    let steps = plus(distance(x, end_x), distance(y, end_y)) / 7;
+    if steps > 0 {
+        for i in range(steps) {
+            let px = plus(times(minus(steps, i), x), times(i, end_x)) / steps;
+            let py = plus(times(minus(steps, i), y), times(i, end_y)) / steps;
+            circle(px, py, 1, rgb(205, 180, 127))
+        }
+    }
+}
+
+fn overlay_trail() -> unit needs { native } {
+    overlay_leg(55, 104, 127, 156);
+    overlay_leg(127, 156, 83, 184);
+    overlay_leg(83, 184, 118, 229);
+    overlay_leg(118, 229, 55, 284);
+    overlay_leg(55, 284, 183, 265);
+    overlay_leg(183, 265, 248, 194);
+    overlay_leg(248, 194, 314, 120);
+    overlay_leg(314, 120, 363, 142);
+    overlay_leg(363, 142, 441, 104);
+    overlay_leg(441, 104, 420, 189);
+    overlay_leg(420, 189, 367, 229);
+    overlay_leg(367, 229, 441, 284);
+    for i in range(5) {
+        let cx = overlay_pin_x(i);
+        let cy = overlay_pin_y(i);
+        let selected = i == cell(41016);
+        let fill = rgb(22, 27, 28);
+        if selected {
+            circle(cx, cy, 19, amber());
+            circle(cx, cy, 18, fill)
+        };
+        circle(cx, cy, 14, if selected { amber() } else { ivory() });
+        if !selected { circle(cx, cy, 12, fill) };
+        letter(minus(cx, 5), minus(cy, 7), plus(49, i), 2, if selected { fill } else { ivory() })
+    }
+}
+
+fn overlay_card() -> unit needs { native } {
+    let x = overlay_x(41000);
+    let y = overlay_y(41000);
+    let side = overlay_side(41000);
+    let align = overlay_align(41000);
+    let i = cell(41016);
+    panel(plus(x, 3), plus(y, 5), 164, 86, 10, rgb(9, 12, 12));
+    for j in range(7) {
+        let span = minus(13, times(j, 2));
+        if side < 2 {
+            let py = if side == 0 { minus(y, j) } else { plus(plus(y, 85), j) };
+            panel(minus(overlay_pin_x(i), minus(6, j)), py, span, 1, 0, amber())
+        } else {
+            let px = if side == 2 { minus(x, j) } else { plus(plus(x, 163), j) };
+            panel(px, minus(overlay_pin_y(i), minus(6, j)), 1, span, 0, amber())
+        }
+    };
+    panel(x, y, 164, 86, 10, amber());
+    panel(plus(x, 1), plus(y, 1), 162, 84, 9, rgb(37, 33, 28));
+    let left = plus(x, 14);
+    text(left, plus(y, 13), "WAYPOINT 0", 1, amber());
+    letter(plus(left, 60), plus(y, 13), plus(49, i), 1, amber());
+    panel(plus(x, 134), plus(y, 5), 24, 24, 8, rgb(60, 54, 46));
+    text(plus(x, 144), plus(y, 13), "X", 1, ivory());
+    text(left, plus(y, 31), overlay_pin_name(i), 2, ivory());
+    text(left, plus(y, 55), overlay_side_name(side), 1, ivory());
+    text(plus(left, 42), plus(y, 55), "/", 1, dim());
+    text(plus(left, 54), plus(y, 55), overlay_align_name(align), 1, ivory());
+    let flipped = side != cell(41017) || align != cell(41018);
+    let shifted = overlay_shifted(41000);
+    text(left, plus(y, 69), if flipped {
+        if shifted { "FLIP + SHIFT" } else { "FLIP" }
+    } else { if shifted { "SHIFT" } else { "AS REQUESTED" } }, 1, amber())
+}
+
+fn overlay_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(22, 24, "TRAIL MAP", 3, ivory());
+    text(284, 18, "PREFERRED", 1, dim());
+    text(284, 34, overlay_side_name(cell(41017)), 2, amber());
+    text(367, 34, "/", 2, dim());
+    text(390, 34, overlay_align_name(cell(41018)), 2, amber());
+    overlay_map();
+    overlay_trail();
+    if overlay_open(41000) { overlay_card() };
+    text(22, 340, "TAB PIN", 1, ivory());
+    text(93, 340, "ARROWS SIDE", 1, ivory());
+    text(186, 340, "PGUP/DN ALIGN", 1, ivory());
+    text(290, 340, "ENTER TOGGLE", 1, ivory());
+    text(390, 340, "ESC CLOSE", 1, ivory())
+}
+
+fn overlay_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { stdout } {
+    write(",\"bounds\":[");
+    write(x);
+    write(",");
+    write(y);
+    write(",");
+    write(w);
+    write(",");
+    write(h);
+    write("]")
+}
+
+fn overlay_scene_tree() -> unit needs { native, stdout } {
+    let open = overlay_open(41000);
+    write("{\"role\":\"group\",\"name\":\"Trail map\",\"preferredSide\":\"");
+    write(overlay_side_name(cell(41017)));
+    write("\",\"preferredAlign\":\"");
+    write(overlay_align_name(cell(41018)));
+    write("\",\"children\":[");
+    for i in range(5) {
+        let active = i == cell(41016);
+        if i != 0 { write(",") };
+        write("{\"role\":\"button\",\"name\":\"");
+        write(overlay_pin_name(i));
+        write("\",\"hasPopup\":\"dialog\",\"focused\":");
+        write(if active && !open { "true" } else { "false" });
+        write(",\"expanded\":");
+        write(if active && open { "true,\"controls\":\"waypoint\"" } else { "false" });
+        overlay_bounds(minus(overlay_pin_x(i), 15), minus(overlay_pin_y(i), 15), 30, 30);
+        write("}")
+    };
+    if open {
+        let x = overlay_x(41000);
+        let y = overlay_y(41000);
+        write(",{\"role\":\"dialog\",\"key\":\"waypoint\",\"name\":\"");
+        write(overlay_pin_name(cell(41016)));
+        write("\",\"side\":\"");
+        write(overlay_side_name(overlay_side(41000)));
+        write("\",\"align\":\"");
+        write(overlay_align_name(overlay_align(41000)));
+        write("\",\"shifted\":");
+        write(if overlay_shifted(41000) { "true" } else { "false" });
+        overlay_bounds(x, y, overlay_width(41000), overlay_height(41000));
+        write(",\"children\":[{\"role\":\"button\",\"name\":\"Close\",\"focused\":true");
+        overlay_bounds(plus(x, 134), plus(y, 5), 24, 24);
+        write("}]}")
+    };
+    print("]}")
+}

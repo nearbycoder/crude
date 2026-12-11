@@ -1,0 +1,286 @@
+// A caller-owned group. Header: capacity, count, focus, capture, armed,
+// hover. Records: x, y, w, h, variant, availability, Enter, length, label.
+// Event success carries the activated index, or 512 when no action fired.
+fn button_slots(capacity: u64) -> u64 {
+    if capacity > 0 && capacity <= 64 { plus(6, times(capacity, 48)) } else { 0 }
+}
+
+fn button_init(base: u64, capacity: u64) -> unit needs { native } {
+    let slots = button_slots(capacity);
+    ensure(slots > 0 && base >= 41000 && plus(base, slots) <= 49000, "invalid button storage");
+    set_cell(base, capacity);
+    set_cell(plus(base, 1), 0);
+    for j in range(4) { set_cell(plus(base, plus(2, j)), 512) }
+}
+
+fn button_count(base: u64) -> u64 needs { native } {
+    ensure(base >= 41000 && base < 49000, "invalid button base");
+    let slots = button_slots(cell(base));
+    ensure(slots > 0 && plus(base, slots) <= 49000, "uninitialized buttons");
+    let count = cell(plus(base, 1));
+    ensure(count <= cell(base), "invalid button count");
+    count
+}
+
+fn button_record(base: u64, i: u64) -> u64 needs { native } {
+    ensure(i < button_count(base), "unknown button");
+    plus(plus(base, 6), times(i, 48))
+}
+
+fn button_focus_index(base: u64) -> u64 needs { native } {
+    let count = button_count(base);
+    cell(plus(base, 2))
+}
+
+fn button_pressed(base: u64, i: u64) -> bool needs { native } {
+    i < button_count(base) && cell(plus(base, 4)) == i
+}
+
+fn button_style(name: bytes) -> u64 {
+    if equal(name, "neutral") { 0 } else {
+        if equal(name, "contrast") { 1 } else {
+            if equal(name, "outline") { 2 } else {
+                if equal(name, "danger") { 3 } else { 512 }
+            }
+        }
+    }
+}
+
+fn button_add(base: u64, label: bytes, style: bytes, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let count = button_count(base);
+    let variant = button_style(style);
+    ensure(count < cell(base) && variant != 512, "button capacity or variant");
+    ensure(len(label) > 0 && len(label) <= 40, "invalid button label length");
+    ensure(w >= plus(20, times(12, len(label))) && h >= 36 &&
+        plus(x, w) <= width() && plus(y, h) <= height(), "invalid button bounds");
+    let visible = fold j in range(len(label)) with shown = false {
+        let c = byte_or(label, j, 0);
+        ensure(c == 32 || c == 43 || (c >= 45 && c <= 58) || (c >= 65 && c <= 90) ||
+            (c >= 97 && c <= 122), "unsupported button label");
+        shown || c != 32
+    };
+    ensure(visible, "empty button");
+    set_cell(plus(base, 1), plus(count, 1));
+    let p = button_record(base, count);
+    set_cell(p, x);
+    set_cell(plus(p, 1), y);
+    set_cell(plus(p, 2), w);
+    set_cell(plus(p, 3), h);
+    set_cell(plus(p, 4), variant);
+    set_cell(plus(p, 5), 0);
+    set_cell(plus(p, 6), 1);
+    set_cell(plus(p, 7), len(label));
+    for j in range(len(label)) { set_cell(plus(p, plus(8, j)), byte_or(label, j, 32)) };
+    if button_focus_index(base) == 512 { set_cell(plus(base, 2), count) }
+}
+
+fn button_press_on_return(base: u64, i: u64, enabled: bool) -> unit needs { native } {
+    set_cell(plus(button_record(base, i), 6), if enabled { 1 } else { 0 })
+}
+
+fn button_next(base: u64, back: bool) -> u64 needs { native } {
+    let n = button_count(base);
+    let focus = button_focus_index(base);
+    let start = if focus < n { focus } else { if back { 0 } else { minus(n, 1) } };
+    fold j in range(n) with found = 512 {
+        let pos = if back { minus(plus(n, start), plus(1, j)) } else { plus(start, plus(1, j)) };
+        let i = if pos >= n { minus(pos, n) } else { pos };
+        if found == 512 && cell(plus(button_record(base, i), 5)) != 1 { i } else { found }
+    }
+}
+
+fn button_reset_capture(base: u64) -> unit needs { native } {
+    let count = button_count(base);
+    set_cell(plus(base, 3), 512);
+    set_cell(plus(base, 4), 512)
+}
+
+// Availability 1 removes the control from traversal. 2 keeps it focusable
+// but still rejects activation, like aria-disabled.
+fn button_disabled(base: u64, i: u64, disabled: bool, focusable: bool) -> unit needs { native } {
+    let p = button_record(base, i);
+    let mode = if disabled { if focusable { 2 } else { 1 } } else { 0 };
+    set_cell(plus(p, 5), mode);
+    if disabled && cell(plus(base, 3)) == i { button_reset_capture(base) };
+    if disabled && cell(plus(base, 5)) == i { set_cell(plus(base, 5), 512) };
+    if mode == 1 && button_focus_index(base) == i { set_cell(plus(base, 2), button_next(base, false)) };
+    if mode != 1 && button_focus_index(base) == 512 { set_cell(plus(base, 2), i) }
+}
+
+fn button_hit(base: u64, x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(button_count(base)) with found = 512 {
+        let p = button_record(base, i);
+        let left = cell(p);
+        let top = cell(plus(p, 1));
+        if x >= left && x < plus(left, cell(plus(p, 2))) &&
+            y >= top && y < plus(top, cell(plus(p, 3))) { i } else { found }
+    }
+}
+
+fn button_target(base: u64, i: u64, focus_only: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= button_count(base) { err(2) } else {
+            let mode = cell(plus(button_record(base, i), 5));
+            if mode == 1 || (mode == 2 && !focus_only) { err(1) } else {
+                if cell(plus(base, 3)) != 512 { err(3) } else { ok(i & 511) }
+            }
+        }
+    }
+}
+
+// Addressed actions leave keyboard focus alone. Callers dispatch the
+// returned index, keeping application effects separate from button state.
+fn button_action(base: u64, i: u64, allowed: bool) -> result needs { native } {
+    button_target(base, i, false, allowed)
+}
+
+fn button_focus(base: u64, i: u64, allowed: bool) -> result needs { native } {
+    match button_target(base, i, true, allowed) {
+        ok(index) {
+            set_cell(plus(base, 2), index);
+            ok(512)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn button_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = button_focus_index(base);
+        let busy = cell(plus(base, 3)) != 512;
+        if equal(key, "escape") && busy {
+            button_reset_capture(base);
+            ok(512)
+        } else {
+            if busy { err(3) } else {
+                if equal(key, "tab") || equal(key, "back") {
+                    button_focus(base, button_next(base, equal(key, "back")), allowed)
+                } else {
+                    let enter = equal(key, "enter");
+                    if !(enter || equal(key, "space") || equal(key, "press")) ||
+                        (enter && i != 512 && cell(plus(button_record(base, i), 6)) == 0) {
+                        err(3)
+                    } else { button_action(base, i, allowed) }
+                }
+            }
+        }
+    }
+}
+
+fn button_pointer(base: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let hit = button_hit(base, x, y);
+        let capture = cell(plus(base, 3));
+        let tap = equal(phase, "tap");
+        if tap || equal(phase, "grab") {
+            match button_action(base, hit, allowed) {
+                ok(i) {
+                    set_cell(plus(base, 2), i);
+                    set_cell(plus(base, 5), if tap { 512 } else { i });
+                    if tap { ok(i) } else {
+                        set_cell(plus(base, 3), i);
+                        set_cell(plus(base, 4), i);
+                        ok(512)
+                    }
+                }
+                err(code) { err(code) }
+            }
+        } else {
+            let release = equal(phase, "release");
+            if equal(phase, "move") || (release && capture != 512) {
+                let inside = hit == capture && capture != 512;
+                set_cell(plus(base, 5), if capture == 512 || inside { hit } else { 512 });
+                if release {
+                    button_reset_capture(base);
+                    if inside { button_action(base, capture, allowed) } else { ok(512) }
+                } else {
+                    set_cell(plus(base, 4), if inside { capture } else { 512 });
+                    ok(512)
+                }
+            } else {
+                if equal(phase, "cancel") && capture != 512 {
+                    button_reset_capture(base);
+                    set_cell(plus(base, 5), 512);
+                    ok(512)
+                } else { err(3) }
+            }
+        }
+    }
+}
+
+fn button_paint(base: u64) -> unit needs { native } {
+    for i in range(button_count(base)) {
+        let p = button_record(base, i);
+        let x = cell(p);
+        let y = cell(plus(p, 1));
+        let w = cell(plus(p, 2));
+        let h = cell(plus(p, 3));
+        let style = cell(plus(p, 4));
+        let disabled = cell(plus(p, 5)) != 0;
+        let down = button_pressed(base, i);
+        let hover = cell(plus(base, 5)) == i;
+        let solid = style == 1;
+        let ink = if disabled { rgb(120, 120, 121) } else {
+            if solid { rgb(31, 23, 12) } else { if style == 3 { rgb(255, 144, 129) } else { ivory() } }
+        };
+        let fill = if disabled { rgb(26, 27, 30) } else {
+            if solid {
+                if down { rgb(206, 140, 45) } else { if hover { rgb(255, 206, 119) } else { amber() } }
+            } else {
+                if down { rgb(69, 64, 55) } else {
+                    if hover { rgb(54, 55, 58) } else { if style == 2 { rgb(16, 17, 20) } else { rgb(38, 39, 43) } }
+                }
+            }
+        };
+        let edge = if disabled { rgb(41, 42, 45) } else {
+            if solid { fill } else { if style == 2 { rgb(101, 102, 105) } else { rgb(60, 61, 64) } }
+        };
+        if button_focus_index(base) == i {
+            panel(x, y, w, h, 13, amber());
+            panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 11, rgb(12, 13, 15))
+        };
+        panel(plus(x, 4), plus(y, 4), minus(w, 8), minus(h, 8), 9, edge);
+        panel(plus(x, 5), plus(y, 5), minus(w, 10), minus(h, 10), 8, fill);
+        let n = cell(plus(p, 7));
+        let left = plus(x, minus(w, minus(times(n, 12), 2)) / 2);
+        let top = plus(y, minus(h / 2, if down { 5 } else { 7 }));
+        for j in range(n) {
+            letter(plus(left, times(j, 12)), top, cell(plus(p, plus(8, j))), 2, ink)
+        }
+    }
+}
+
+fn button_dump(base: u64) -> unit needs { native, stdout } {
+    write("[");
+    for i in range(button_count(base)) {
+        let p = button_record(base, i);
+        let mode = cell(plus(p, 5));
+        let style = cell(plus(p, 4));
+        if i > 0 { write(",") };
+        write("{\"role\":\"button\",\"id\":");
+        write(i);
+        write(",\"label\":\"");
+        for j in range(cell(plus(p, 7))) { let sent = emit_byte(cell(plus(p, plus(8, j)))); };
+        write("\",\"variant\":\"");
+        write(if style == 0 { "neutral" } else {
+            if style == 1 { "contrast" } else { if style == 2 { "outline" } else { "danger" } }
+        });
+        write("\",\"pressOnReturn\":");
+        write(if cell(plus(p, 6)) == 1 { "true" } else { "false" });
+        write(",\"focused\":");
+        write(if button_focus_index(base) == i { "true" } else { "false" });
+        write(",\"focusable\":");
+        write(if mode != 1 { "true" } else { "false" });
+        write(",\"disabled\":");
+        write(if mode != 0 { "true" } else { "false" });
+        write(",\"held\":");
+        write(if button_pressed(base, i) { "true" } else { "false" });
+        write(",\"bounds\":[");
+        for j in range(4) {
+            if j != 0 { write(",") };
+            write(cell(plus(p, j)))
+        };
+        write("]}")
+    };
+    write("]")
+}

@@ -1,0 +1,141 @@
+fn dialog_expect(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { ensure(expected == value, "wrong modal action") }
+        err(code) { let failed = fault("unexpected rejection", code); }
+    }
+}
+
+fn dialog_reject(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { let failed = fault("unexpected action", value); }
+        err(code) { ensure(expected == code, "wrong rejection") }
+    }
+}
+
+fn dialog_test_module() -> unit needs { native } {
+    surface(383, 192, 0);
+    dialog_init(48997, 42);
+    dialog_reject(dialog_open(48997, 9, false, true), 3);
+    ensure(dialog_focus(48997) == 42, "too small lost focus");
+    surface(384, 191, 0);
+    dialog_reject(dialog_open(48997, 9, false, true), 3);
+    surface(384, 192, 0);
+    dialog_reject(dialog_open(48997, 9, false, false), 1);
+    dialog_reject(dialog_key(48997, "escape", true), 3);
+    dialog_reject(dialog_action(48997, 2, true), 3);
+    dialog_reject(dialog_tap(48997, 345, 22, true), 2);
+    dialog_reject(dialog_set_trigger(48997, 87, false), 1);
+    ensure(dialog_focus(48997) == 42 && !dialog_active(48997), "closed state");
+    dialog_expect(dialog_open(48997, 38, false, true), 0);
+    ensure(dialog_x() == 0 && dialog_y() == 0 && dialog_focus(48997) == 0, "minimum surface");
+    dialog_reject(dialog_open(48997, 57, true, true), 3);
+    dialog_reject(dialog_set_trigger(48997, 4, true), 3);
+    dialog_reject(dialog_action(48997, 2, false), 1);
+    dialog_reject(dialog_action(48997, 3, true), 3);
+    dialog_reject(dialog_key(48997, "tab", false), 1);
+    dialog_reject(dialog_tap(48997, 210, 150, false), 1);
+    ensure(dialog_trigger(48997) == 38 && dialog_focus(48997) == 0, "reentry changed focus");
+    surface(497, 369, 0);
+    ensure(dialog_x() == 56 && dialog_y() == 88, "odd centered bounds");
+    dialog_reject(dialog_tap(48997, 0, 0, true), 2);
+    dialog_expect(dialog_key(48997, "escape", true), 1);
+    ensure(dialog_focus(48997) == 38, "escape focus");
+    ensure(!dialog_valid_label("BAD\"", 12) && !dialog_valid_label("BAD\\", 12), "unsafe JSON");
+    ensure(!dialog_valid_label("", 6) && !dialog_valid_label("ABC", 2) && dialog_valid_label("ABC", 3), "label limit")
+}
+
+fn dialog_test_keyboard() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_reject(dialog_scene_key("tab", false), 1);
+    dialog_reject(dialog_scene_key("escape", true), 3);
+    dialog_reject(dialog_scene_key("press", false), 1);
+    dialog_reject(dialog_scene_tap(397, 246, false), 1);
+    ensure(!dialog_active(41000) && dialog_focus(41000) == 0, "denied background input");
+    dialog_expect(dialog_scene_key("back", true), 0);
+    dialog_expect(dialog_scene_key("press", true), 0);
+    ensure(dialog_focus(41000) == 0 && dialog_trigger(41000) == 1, "initial focus");
+    for i in range(6) {
+        dialog_expect(dialog_scene_key("tab", true), 0);
+        ensure(dialog_focus(41000) == plus(i, 1) % 3 && dialog_trigger(41000) == 1, "focus trap")
+    };
+    dialog_expect(dialog_scene_key("back", true), 0);
+    dialog_reject(dialog_scene_key("unknown", true), 3);
+    dialog_reject(dialog_scene_key("escape", false), 1);
+    dialog_reject(dialog_scene_key("back", false), 1);
+    dialog_reject(dialog_scene_key("enter", false), 1);
+    dialog_reject(dialog_scene_tap(300, 224, false), 1);
+    dialog_reject(dialog_scene_tap(45, 101, false), 1);
+    ensure(dialog_focus(41000) == 2 && !dialog_archived(1), "denial changed decision");
+    dialog_expect(dialog_scene_key("enter", true), 2);
+    ensure(!dialog_active(41000) && dialog_focus(41000) == 1, "return from confirm");
+    ensure(!dialog_archived(0) && dialog_archived(1), "wrong commit target");
+    dialog_expect(dialog_scene_key("press", true), 0);
+    dialog_expect(dialog_scene_key("tab", true), 0);
+    dialog_expect(dialog_scene_key("press", true), 1);
+    ensure(dialog_archived(1) && dialog_focus(41000) == 1, "cancel committed restore");
+    dialog_expect(dialog_scene_key("enter", true), 0);
+    dialog_expect(dialog_scene_key("press", true), 1);
+    ensure(dialog_archived(1) && !dialog_active(41000), "default button changed data");
+    dialog_expect(dialog_scene_key("press", true), 0);
+    dialog_expect(dialog_scene_key("back", true), 0);
+    dialog_expect(dialog_scene_key("escape", true), 1);
+    ensure(dialog_archived(1) && dialog_focus(41000) == 1, "escape committed restore")
+}
+
+fn dialog_test_pointer() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_reject(dialog_scene_tap(472, 76, true), 2);
+    dialog_reject(dialog_scene_tap(24, 180, true), 2);
+    dialog_expect(dialog_scene_tap(471, 297, true), 0);
+    dialog_expect(dialog_scene_key("tab", true), 0);
+    dialog_reject(dialog_scene_tap(496, 0, true), 2);
+    dialog_reject(dialog_scene_tap(0, 368, true), 2);
+    dialog_reject(dialog_scene_tap(56, 88, true), 2);
+    dialog_reject(dialog_scene_tap(439, 279, true), 2);
+    dialog_reject(dialog_scene_tap(240, 208, true), 2);
+    dialog_reject(dialog_scene_tap(416, 255, true), 2);
+    dialog_reject(dialog_scene_tap(256, 256, true), 2);
+    dialog_reject(dialog_scene_tap(424, 143, true), 2);
+    ensure(dialog_active(41000) && dialog_focus(41000) == 1, "body lost focus");
+    // The backdrop point is also on the first trigger. It must only close.
+    dialog_expect(dialog_scene_tap(440, 120, true), 1);
+    ensure(!dialog_active(41000) && dialog_focus(41000) == 1, "backdrop clicked through");
+    dialog_expect(dialog_scene_tap(24, 76, true), 0);
+    dialog_expect(dialog_scene_tap(384, 104, true), 1);
+    ensure(dialog_focus(41000) == 0 && !dialog_archived(0), "close committed");
+    dialog_expect(dialog_scene_tap(24, 76, true), 0);
+    dialog_expect(dialog_scene_tap(239, 255, true), 1);
+    ensure(!dialog_archived(0), "cancel committed");
+    dialog_expect(dialog_scene_tap(24, 76, true), 0);
+    dialog_expect(dialog_scene_tap(256, 208, true), 2);
+    ensure(dialog_archived(0) && !dialog_archived(1), "archive tap");
+    dialog_expect(dialog_scene_key("enter", true), 0);
+    dialog_expect(dialog_scene_tap(415, 255, true), 2);
+    ensure(!dialog_archived(0) && dialog_focus(41000) == 0, "restore tap")
+}
+
+fn dialog_test_paint() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_scene_paint();
+    ensure(cell(pixel_index(24, 120)) == amber(), "trigger ring");
+    let sample = cell(pixel_index(45, 36));
+    dialog_expect(dialog_scene_tap(397, 246, true), 0);
+    dialog_scene_paint();
+    ensure(cell(pixel_index(404, 100)) == amber(), "close ring");
+    ensure(cell(pixel_index(45, 36)) == rgb(63, 47, 19) && sample == amber(), "scrim color");
+    dialog_expect(dialog_scene_key("back", true), 0);
+    dialog_scene_paint();
+    ensure(cell(pixel_index(332, 204)) == ivory(), "confirm ring");
+    ensure(cell(pixel_index(45, 36)) == rgb(63, 47, 19), "compounded scrim");
+    ensure(!dialog_scene_tick(1000) && dialog_focus(41000) == 2, "paint or tick moved focus");
+    dialog_expect(dialog_scene_key("escape", true), 1);
+    dialog_scene_paint();
+    ensure(cell(pixel_index(24, 250)) == amber() && cell(pixel_index(45, 36)) == sample, "restore pixels")
+}
+
+fn main() -> unit needs { native } {
+    dialog_test_module();
+    dialog_test_keyboard();
+    dialog_test_pointer();
+    dialog_test_paint()
+}

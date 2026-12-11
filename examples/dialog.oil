@@ -1,0 +1,159 @@
+// Each snapshot has a reversible archive flag. The modal owns focus until
+// it closes, and only a confirmed action changes a snapshot.
+fn dialog_archived(i: u64) -> bool needs { native } {
+    cell(plus(41003, i)) != 0
+}
+
+fn dialog_name(i: u64) -> bytes {
+    if i == 0 { "DUNE" } else { "GLACIER" }
+}
+
+fn dialog_verb(i: u64) -> bytes needs { native } {
+    if dialog_archived(i) { "RESTORE" } else { "ARCHIVE" }
+}
+
+fn dialog_title(i: u64) -> bytes needs { native } {
+    if dialog_archived(i) {
+        if i == 0 { "RESTORE DUNE" } else { "RESTORE GLACIER" }
+    } else {
+        if i == 0 { "ARCHIVE DUNE" } else { "ARCHIVE GLACIER" }
+    }
+}
+
+fn dialog_detail(i: u64) -> bytes needs { native } {
+    if dialog_archived(i) { "RETURN THIS SNAPSHOT TO YOUR ACTIVE SET." } else {
+        "YOU CAN RESTORE THIS SNAPSHOT FROM THE ARCHIVE."
+    }
+}
+
+fn dialog_row_y(i: u64) -> u64 { plus(76, times(i, 118)) }
+
+fn dialog_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    dialog_init(41000, 0);
+    set_cell(41003, 0);
+    set_cell(41004, 0)
+}
+
+fn dialog_apply(event: result) -> result needs { native } {
+    match event {
+        ok(action) {
+            if action == 2 {
+                let index = plus(41003, dialog_trigger(41000));
+                set_cell(index, cell(index) ^ 1)
+            };
+            ok(action)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn dialog_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if dialog_active(41000) { dialog_apply(dialog_key(41000, key, allowed)) } else {
+            let row = dialog_focus(41000);
+            if equal(key, "tab") || equal(key, "back") {
+                dialog_set_trigger(41000, row ^ 1, allowed)
+            } else {
+                if equal(key, "press") || equal(key, "enter") {
+                    dialog_open(41000, row, true, allowed)
+                } else { err(3) }
+            }
+        }
+    }
+}
+
+fn dialog_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if dialog_active(41000) { dialog_apply(dialog_tap(41000, x, y, allowed)) } else {
+            let row = if y < dialog_row_y(1) { 0 } else { 1 };
+            if dialog_inside(x, y, 24, dialog_row_y(row), 448, 104) {
+                dialog_open(41000, row, true, allowed)
+            } else { err(2) }
+        }
+    }
+}
+
+fn dialog_scene_tick(ms: u64) -> bool needs { native } { false }
+
+// Two miniature landscapes built from layers of vertical color runs.
+fn dialog_landscape(y: u64, desert: bool) -> unit needs { native } {
+    panel(40, y, 108, 72, 0, if desert { rgb(194, 94, 56) } else { rgb(54, 86, 119) });
+    circle(if desert { 115 } else { 67 }, plus(y, 23), 13, if desert { rgb(255, 210, 113) } else { rgb(195, 228, 234) });
+    for j in range(108) {
+        let x = plus(40, j);
+        let far = if desert { plus(24, distance(j, 30) / 3) } else {
+            minimum(plus(27, distance(j, 34)), plus(10, distance(j, 75)))
+        };
+        let mid = if desert { plus(35, distance(j, 84) / 4) } else {
+            minimum(plus(18, distance(j, 100)), plus(29, distance(j, 0)))
+        };
+        let near = if desert { plus(45, distance(j, 0) / 5) } else {
+            plus(48, distance(j, 107) / 7)
+        };
+        panel(x, plus(y, far), 1, minus(72, far), 0, if desert { rgb(244, 162, 79) } else { rgb(144, 190, 204) });
+        panel(x, plus(y, mid), 1, minus(72, mid), 0, if desert { rgb(166, 74, 42) } else { rgb(46, 69, 92) });
+        panel(x, plus(y, near), 1, minus(72, near), 0, if desert { rgb(87, 43, 36) } else { rgb(26, 45, 64) })
+    }
+}
+
+fn dialog_paint_row(i: u64) -> unit needs { native } {
+    let top = dialog_row_y(i);
+    let active = !dialog_active(41000) && dialog_focus(41000) == i;
+    let edge = if active { amber() } else { rgb(58, 59, 64) };
+    panel(24, top, 448, 104, 14, edge);
+    panel(26, plus(top, 2), 444, 100, 12, if active { rgb(42, 36, 27) } else { rgb(25, 26, 29) });
+    dialog_landscape(plus(top, 16), i == 0);
+    text(170, plus(top, 32), dialog_name(i), 2, ivory());
+    text(170, plus(top, 63), if i == 0 { "38 MB" } else { "64 MB" }, 1, dim());
+    circle(211, plus(top, 66), 1, dim());
+    text(224, plus(top, 63), if dialog_archived(i) { "ARCHIVED" } else { "ACTIVE" }, 1, dim());
+    panel(342, plus(top, 33), 112, 38, 9, if active { amber() } else { rgb(46, 47, 52) });
+    text(357, plus(top, 45), dialog_verb(i), 2, if active { rgb(26, 23, 18) } else { ivory() })
+}
+
+fn dialog_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let row = dialog_trigger(41000);
+    for i in range(3) {
+        panel(plus(24, times(i, 4)), minus(36, times(i, 5)), 26, 20, 3, amber());
+        panel(plus(26, times(i, 4)), minus(38, times(i, 5)), 22, 16, 1, rgb(12, 13, 15))
+    };
+    circle(45, 36, 3, amber());
+    text(73, 30, "SNAPSHOTS", 3, ivory());
+    panel(368, 26, 104, 29, 14, rgb(36, 34, 29));
+    circle(385, 40, 3, amber());
+    let count = plus(cell(41003), cell(41004));
+    text(398, 37, if count == 0 { "2 ACTIVE" } else { if count == 1 { "1 ACTIVE" } else { "0 ACTIVE" } }, 1, ivory());
+    for i in range(2) { dialog_paint_row(i) };
+    panel(24, 320, 448, 1, 0, rgb(45, 46, 49));
+    text(26, 340, "TAB", 1, amber());
+    text(55, 340, "NEXT", 1, dim());
+    text(138, 340, "SHIFT+TAB", 1, amber());
+    text(205, 340, "BACK", 1, dim());
+    text(346, 340, "ENTER", 1, amber());
+    text(390, 340, "OPEN DIALOG", 1, dim());
+    dialog_paint(41000, dialog_title(row), dialog_detail(row), dialog_verb(row))
+}
+
+fn dialog_scene_tree() -> unit needs { native, stdout } {
+    let open = dialog_active(41000);
+    let row = dialog_trigger(41000);
+    write("{\"role\":\"group\",\"label\":\"SNAPSHOTS\",\"children\":[");
+    for i in range(2) {
+        if i > 0 { write(",") };
+        write("{\"role\":\"button\",\"label\":\"");
+        write(dialog_title(i));
+        write("\",\"archived\":");
+        write(if dialog_archived(i) { "true" } else { "false" });
+        write(",\"focused\":");
+        write(if !open && row == i { "true" } else { "false" });
+        write(",\"inert\":");
+        write(if open { "true" } else { "false" });
+        dialog_bounds(24, dialog_row_y(i), 448, 104);
+        write("}")
+    };
+    write("],\"dialog\":");
+    dialog_tree(41000, dialog_title(row), dialog_detail(row), dialog_verb(row));
+    print("}")
+}

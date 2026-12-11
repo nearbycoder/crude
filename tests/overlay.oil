@@ -1,0 +1,125 @@
+fn overlay_accept(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { ensure(n == expected, "wrong overlay result") }
+        err(code) { let ignored = fault("overlay rejected", code); }
+    }
+}
+
+fn overlay_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected overlay success", n); }
+        err(code) { ensure(code == expected, "wrong overlay error") }
+    }
+}
+
+fn overlay_geometry() -> unit needs { native } {
+    surface(400, 300, 0);
+    let b = 48984;
+    overlay_reject(overlay_init(40999, 0, 0, 400, 300, 8), 3);
+    overlay_reject(overlay_init(48985, 0, 0, 400, 300, 8), 3);
+    overlay_reject(overlay_init(b, 1, 0, 400, 300, 8), 3);
+    overlay_reject(overlay_init(b, 0, 0, 400, 300, 150), 3);
+    overlay_accept(overlay_init(b, 0, 0, 400, 300, 8), 0);
+    overlay_reject(overlay_set_open(b, true, true), 3);
+    // Rune Kit anchor_rect example, translated to x/y/width/height.
+    overlay_accept(overlay_place(b, 20, 250, 40, 20, 100, 80, 0, 0, 4), 0);
+    ensure(overlay_x(b) == 20 && overlay_y(b) == 166 && overlay_side(b) == 1, "flip above");
+    ensure(!overlay_shifted(b) && !overlay_fitted(b) && !overlay_open(b), "unnecessary adjustment");
+    overlay_accept(overlay_place(b, 360, 8, 30, 20, 100, 80, 1, 0, 4), 0);
+    ensure(overlay_x(b) == 290 && overlay_y(b) == 32, "flip below and align end");
+    ensure(overlay_side(b) == 0 && overlay_align(b) == 2 && !overlay_shifted(b), "swapped alignment");
+    overlay_accept(overlay_place(b, 12, 9, 20, 20, 100, 80, 3, 2, 4), 0);
+    ensure(overlay_side(b) == 2 && overlay_align(b) == 0, "left and end flip");
+    ensure(overlay_x(b) == 36 && overlay_y(b) == 9, "flip right");
+    overlay_accept(overlay_place(b, 350, 270, 20, 20, 100, 80, 2, 1, 4), 0);
+    ensure(overlay_side(b) == 3 && overlay_shifted(b), "right flip plus shift");
+    ensure(overlay_x(b) == 246 && overlay_y(b) == 212, "horizontal bounds");
+    overlay_accept(overlay_place(b, 120, 181, 21, 19, 100, 80, 0, 1, 12), 0);
+    ensure(overlay_x(b) == 81 && overlay_y(b) == 212 && !overlay_shifted(b), "half up exact fit");
+    overlay_accept(overlay_set_open(b, true, true), 1);
+    overlay_reject(overlay_place(b, 399, 0, 2, 1, 40, 50, 0, 0, 0), 3);
+    overlay_reject(overlay_place(b, 20, 20, 2, 1, 40, 50, 4, 0, 0), 3);
+    overlay_reject(overlay_place(b, 20, 20, 2, 1, 40, 50, 0, 3, 0), 3);
+    overlay_reject(overlay_place(b, 20, 20, 2, 1, 40, 0, 0, 0, 0), 3);
+    ensure(overlay_open(b) && overlay_x(b) == 81 && overlay_y(b) == 212, "failed place mutated");
+    overlay_accept(overlay_place(b, 120, 110, 20, 20, 300, 200, 0, 1, 4), 0);
+    ensure(overlay_open(b) && overlay_shifted(b) && !overlay_fitted(b), "relayout lost open state");
+    ensure(overlay_x(b) == 8 && overlay_y(b) == 92 && overlay_side(b) == 0, "neither side fits");
+    overlay_accept(overlay_init(41000, 0, 0, 100, 100, 0), 0);
+    overlay_accept(overlay_place(41000, 0, 5, 4, 5, 70, 20, 0, 1, 0), 0);
+    ensure(overlay_shifted(41000) && overlay_x(41000) == 0 && overlay_open(b), "zero inset or shared state")
+}
+
+fn overlay_input() -> unit needs { native } {
+    let b = 41000;
+    overlay_accept(overlay_init(b, 25, 25, 150, 90, 5), 0);
+    overlay_accept(overlay_place(b, 40, 40, 20, 20, 200, 180, 0, 1, 0), 0);
+    ensure(overlay_x(b) == 30 && overlay_y(b) == 30, "inset viewport");
+    ensure(overlay_fitted(b) && overlay_width(b) == 140 && overlay_height(b) == 80, "fit oversized");
+    overlay_reject(overlay_key(b, "press", false), 1);
+    overlay_reject(overlay_tap(b, 40, 40, false), 1);
+    overlay_reject(overlay_tap(b, 60, 59, true), 2);
+    overlay_reject(overlay_tap(b, 59, 60, true), 2);
+    overlay_accept(overlay_tap(b, 40, 40, true), 1);
+    overlay_accept(overlay_tap(b, 40, 40, true), 2);
+    ensure(overlay_hit(b, 169, 109) == 2 && overlay_hit(b, 170, 109) == 3, "right edge");
+    ensure(overlay_hit(b, 169, 110) == 3 && overlay_hit(b, 30, 30) == 2, "vertical edges");
+    overlay_reject(overlay_tap(b, 0, 0, false), 1);
+    overlay_reject(overlay_set_open(b, false, false), 1);
+    overlay_reject(overlay_key(b, "escape", false), 1);
+    overlay_reject(overlay_key(b, "unknown", true), 3);
+    overlay_reject(overlay_tap(b, 400, 0, true), 2);
+    ensure(overlay_open(b), "dismissed through front or denied");
+    overlay_accept(overlay_tap(b, 170, 109, true), 3);
+    overlay_reject(overlay_tap(b, 170, 109, true), 2);
+    overlay_accept(overlay_key(b, "press", true), 1);
+    overlay_accept(overlay_key(b, "escape", true), 0);
+    ensure(!overlay_open(b), "escape")
+}
+
+fn overlay_demo() -> unit needs { native } {
+    overlay_scene_setup();
+    overlay_reject(overlay_scene_key("tab", false), 1);
+    overlay_reject(overlay_scene_tap(55, 104, false), 1);
+    overlay_reject(overlay_scene_key("invalid", true), 3);
+    overlay_scene_paint();
+    ensure(cell(41016) == 4 && cell(pixel_index(319, 173)) == amber(), "initial overlay edge");
+    ensure(cell(pixel_index(310, 207)) == rgb(37, 33, 28), "initial card fill");
+    overlay_accept(overlay_scene_tap(310, 207, true), 2);
+    overlay_accept(overlay_scene_tap(441, 180, true), 0);
+    ensure(!overlay_open(41000) && cell(41016) == 4, "close button lost trigger");
+    overlay_scene_paint();
+    ensure(cell(pixel_index(319, 173)) != amber(), "stale overlay pixels");
+    overlay_reject(overlay_scene_tap(10, 10, true), 2);
+    overlay_accept(overlay_scene_tap(55, 104, true), 1);
+    overlay_accept(overlay_scene_key("up", true), 1);
+    overlay_accept(overlay_scene_key("pagedown", true), 1);
+    ensure(overlay_side(41000) == 0 && overlay_align(41000) == 0, "replay did not flip both");
+    overlay_scene_paint();
+    ensure(cell(pixel_index(54, 129)) == amber(), "replay pixels");
+    overlay_accept(overlay_scene_key("back", true), 1);
+    ensure(cell(41016) == 4, "back wraps");
+    for i in range(5) {
+        overlay_accept(overlay_scene_key("tab", true), 1);
+        ensure(cell(41016) == i, "tab order");
+        for s in range(4) {
+            let key = if s == 0 { "down" } else { if s == 1 { "up" } else { if s == 2 { "right" } else { "left" } } };
+            overlay_accept(overlay_scene_key(key, true), 1);
+            for a in range(3) {
+                overlay_accept(overlay_scene_key("pagedown", true), 1);
+                let x = overlay_x(41000);
+                let y = overlay_y(41000);
+                ensure(cell(41017) == s && cell(41018) == a, "preferences");
+                ensure(x >= 26 && y >= 76 && x <= 306 && y <= 226, "card escaped map");
+                ensure(overlay_hit(41000, overlay_pin_x(i), overlay_pin_y(i)) == 1, "covered marker");
+                ensure(overlay_hit(41000, x, y) == 2, "card hit")
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native } {
+    overlay_geometry();
+    overlay_input();
+    overlay_demo()
+}

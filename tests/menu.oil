@@ -1,0 +1,126 @@
+fn menu_expect(event: result, action: u64) -> unit needs { native } {
+    match event {
+        ok(id) { ensure(id == action, "wrong menu command") }
+        err(code) { let ignored = fault("menu action failed", code); }
+    }
+}
+
+fn menu_reject(event: result, reason: u64) -> unit needs { native } {
+    match event {
+        ok(id) { let ignored = fault("unexpected menu command", id); }
+        err(code) { ensure(code == reason, "wrong menu error") }
+    }
+}
+
+fn menu_test_keyboard() -> unit needs { native } {
+    let b = 42000;
+    set_cell(minus(b, 1), 17);
+    set_cell(plus(b, menu_cells(9)), 18);
+    menu_init(b, menu_cells(9), "FILE", 8, 308, 120, 164);
+    menu_reject(menu_open(b, false, true), 2);
+    let start = menu_item(b, 0, "SAVE", true);
+    menu_reject(menu_key(b, "press", true), 2);
+    let branch = menu_submenu(b, "EXPORT", false);
+    let hidden = menu_item(b, branch, "WEB", true);
+    let first = menu_item(b, branch, "PNG", false);
+    let flag = menu_checkbox(b, 0, "PIN", false, false);
+    let subflag = menu_checkbox(b, branch, "COLOR", false, false);
+    let other = menu_submenu(b, "MORE", false);
+    let last = menu_item(b, other, "HELP", false);
+    let stop = menu_item(b, 0, "QUIT", true);
+    ensure(cell(minus(b, 1)) == 17 && cell(plus(b, menu_cells(9))) == 18, "capacity");
+    ensure(menu_top(b, 0) == 90 && menu_left(b, branch) == 176, "above and to the right");
+    menu_reject(menu_key(b, "press", false), 1);
+    menu_reject(menu_tap(b, 8, 308, false), 1);
+    menu_reject(menu_tap(b, 128, 308, true), 2);
+    menu_reject(menu_tap(b, 8, 348, true), 2);
+    ensure(!menu_is_open(b), "denied open");
+    menu_expect(menu_key(b, "up", true), 0);
+    ensure(menu_focus(b) == other, "last enabled row");
+    menu_expect(menu_key(b, "down", true), 0);
+    ensure(menu_focus(b) == branch, "wrap past disabled edges");
+    menu_reject(menu_activate(b, first, false, true), 2);
+    menu_reject(menu_activate(b, 127, false, true), 2);
+    menu_reject(menu_key(b, "right", false), 1);
+    ensure(menu_expanded(b) == 0 && menu_focus(b) == branch, "hidden row stole focus");
+    menu_expect(menu_key(b, "right", true), 0);
+    ensure(menu_focus(b) == first && menu_expanded(b) == branch, "skip disabled child");
+    menu_expect(menu_key(b, "up", true), 0);
+    ensure(menu_focus(b) == subflag, "wrap in child");
+    menu_expect(menu_key(b, "space", true), subflag);
+    ensure(menu_checked(b, subflag) && menu_expanded(b) == branch, "checkbox dismissed child");
+    menu_expect(menu_key(b, "escape", true), 0);
+    ensure(menu_expanded(b) == 0 && menu_focus(b) == branch, "escape to parent");
+    menu_expect(menu_key(b, "end", true), 0);
+    ensure(menu_focus(b) == other, "end skips disabled");
+    menu_expect(menu_key(b, "enter", true), 0);
+    ensure(menu_focus(b) == last && menu_expanded(b) == other, "second child");
+    menu_expect(menu_key(b, "press", true), last);
+    ensure(menu_focus(b) == 0 && menu_expanded(b) == 0, "command restores trigger");
+    menu_expect(menu_tap(b, 8, 308, true), 0);
+    ensure(menu_focus(b) == branch && !menu_focus_visible(b), "pointer focus");
+    menu_reject(menu_key(b, "down", false), 1);
+    ensure(!menu_focus_visible(b), "denied reveal");
+    menu_expect(menu_key(b, "down", true), 0);
+    ensure(menu_focus(b) == branch && menu_focus_visible(b), "first Down reveals focus");
+    menu_expect(menu_key(b, "down", true), 0);
+    ensure(menu_focus(b) == flag && !menu_checked(b, flag), "reopen clean");
+    menu_expect(menu_key(b, "home", true), 0);
+    ensure(menu_focus(b) == branch, "home skips disabled");
+    menu_expect(menu_key(b, "tab", true), 0);
+    ensure(!menu_is_open(b) && !menu_focus_visible(b), "focus return without pointer ring")
+}
+
+fn menu_test_scene() -> unit needs { native } {
+    let b = 41000;
+    menu_scene_setup();
+    menu_test_keyboard();
+    ensure(menu_focus(b) == 1 && menu_checked(b, 1), "menus must be independent");
+    menu_scene_paint();
+    ensure(cell(pixel_index(285, 73)) == amber(), "active fill");
+    ensure(cell(pixel_index(448, 88)) != amber(), "check mark contrast");
+    ensure(cell(pixel_index(112, 181)) == rgb(94, 121, 158), "guide line");
+    menu_reject(menu_scene_key("unknown", false), 1);
+    menu_reject(menu_scene_key("unknown", true), 3);
+    menu_reject(menu_scene_key("press", false), 1);
+    menu_reject(menu_scene_tap(272, 70, false), 1);
+    menu_reject(menu_scene_tap(465, 229, true), 1);
+    menu_reject(menu_scene_tap(466, 229, true), 2);
+    menu_reject(menu_scene_tap(271, 70, true), 2);
+    menu_reject(menu_scene_tap(496, 0, true), 2);
+    ensure(menu_checked(b, 1) && menu_focus(b) == 1, "denial moved focus or changed value");
+    menu_expect(menu_scene_tap(272, 70, true), 1);
+    menu_scene_paint();
+    ensure(!menu_checked(b, 1) && cell(pixel_index(112, 181)) != rgb(94, 121, 158), "guide toggle");
+    menu_expect(menu_scene_key("press", true), 1);
+    menu_expect(menu_scene_tap(318, 168, true), 0);
+    ensure(menu_focus(b) == 3 && menu_expanded(b) == 3 && menu_left(b, 3) == 56, "pointer submenu");
+    menu_expect(menu_scene_key("right", true), 0);
+    menu_expect(menu_scene_key("down", true), 0);
+    menu_reject(menu_scene_tap(100, 210, false), 1);
+    menu_reject(menu_scene_key("escape", false), 1);
+    menu_reject(menu_scene_tap(0, 0, false), 1);
+    ensure(menu_focus(b) == 7 && menu_checked(b, 6) && !menu_checked(b, 7), "denied submenu actions");
+    menu_expect(menu_scene_key("press", true), 7);
+    menu_expect(menu_scene_tap(100, 210, true), 7);
+    ensure(menu_checked(b, 7) && !menu_checked(b, 6) && !menu_checked(b, 8), "exclusive radio");
+    menu_expect(menu_scene_key("left", true), 0);
+    ensure(menu_expanded(b) == 0 && menu_focus(b) == 3, "left restores owner");
+    menu_expect(menu_scene_key("right", true), 0);
+    menu_expect(menu_scene_tap(0, 0, true), 0);
+    ensure(menu_expanded(b) == 0 && menu_focus(b) == 0, "outside closes all");
+    menu_reject(menu_scene_tap(0, 0, true), 2);
+    menu_expect(menu_scene_tap(471, 57, true), 0);
+    menu_expect(menu_scene_tap(328, 18, true), 0);
+    ensure(!menu_is_open(b), "trigger toggle");
+    menu_expect(menu_scene_key("up", true), 0);
+    menu_expect(menu_scene_key("press", true), 5);
+    ensure(menu_checked(b, 8) && !menu_is_open(b), "next map");
+    menu_expect(menu_scene_key("press", true), 0);
+    menu_expect(menu_scene_key("escape", true), 0);
+    ensure(menu_focus(b) == 0 && !menu_scene_tick(1000), "restored button")
+}
+
+fn main() -> unit needs { native } {
+    menu_test_scene()
+}

@@ -1,0 +1,113 @@
+fn progress_expect(action: result, error: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(error == 0, "unexpected success") }
+        err(code) { ensure(error != 0 && code == error, "wrong result") }
+    }
+}
+
+fn progress_at(x: u64, y: u64) -> u64 needs { native } {
+    cell(pixel_index(x, y))
+}
+
+fn progress_test_linear() -> unit needs { native } {
+    ensure(progress_scale(100, 0, 13) == 0, "unknown total");
+    ensure(progress_scale(1, 2, 13) == 7, "half up");
+    ensure(progress_scale(1, 3, 10000) == 3333, "third");
+    ensure(progress_scale(4294967296, 4294967295, 4294967295) == 4294967295, "large clamp");
+    surface(100, 24, 0);
+    progress_linear(10, 2, 80, 8, 0, 100, 0, false, amber(), dim());
+    ensure(progress_at(10, 2) == 0 && progress_at(10, 6) == dim(), "track cap");
+    progress_linear(10, 2, 80, 8, 1, 2, 1400, false, amber(), dim());
+    ensure(progress_at(49, 6) == amber() && progress_at(50, 6) == dim(), "half bar");
+    progress_linear(10, 2, 80, 8, 101, 100, 0, true, amber(), dim());
+    ensure(progress_at(89, 6) == amber() && progress_at(90, 6) == 0, "clamp full");
+    progress_linear(10, 2, 80, 8, 57, 0, 700, false, amber(), dim());
+    ensure(progress_at(39, 6) == dim() && progress_at(40, 6) == amber(), "segment left");
+    ensure(progress_at(59, 6) == amber() && progress_at(60, 6) == dim(), "quarter width");
+    progress_linear(10, 2, 80, 8, 0, 0, 140, false, amber(), dim());
+    ensure(progress_at(10, 2) == 0 && progress_at(10, 6) == amber(), "clipped entering segment");
+    ensure(progress_at(19, 6) == amber() && progress_at(20, 6) == dim(), "segment edge");
+    ensure(progress_slide(80, 1260, false) == 90 && progress_slide(80, 1400, false) == 0, "slide loop");
+    ensure(progress_slide(80, 0, true) == 50 && progress_slide(80, 999, true) == 50, "reduced slide");
+    progress_linear(98, 20, 40, 8, 1, 1, 0, false, amber(), dim());
+    ensure(progress_at(99, 23) == amber(), "surface clip")
+}
+
+fn progress_test_circle() -> unit needs { native } {
+    surface(48, 48, 0);
+    progress_circle(0, 0, 48, 6, 0, 100, 0, false, amber(), dim());
+    ensure(progress_at(24, 6) == dim() && progress_at(24, 24) == 0, "track only");
+    progress_circle(0, 0, 48, 6, 1, 2, 0, false, amber(), dim());
+    ensure(progress_at(24, 6) == amber() && progress_at(42, 24) == amber(), "clockwise start");
+    ensure(progress_at(24, 42) == amber() && progress_at(6, 24) == dim(), "clockwise end");
+    ensure(progress_at(23, 6) == amber() && progress_at(23, 42) == amber(), "rounded caps");
+    progress_circle(0, 0, 48, 6, 61, 100, 0, false, ivory(), 0);
+    let near = progress_at(9, 36);
+    progress_circle(0, 0, 48, 6, 62, 100, 0, false, ivory(), 0);
+    ensure(progress_at(9, 36) > near, "61 and 62 percent have distinct ends");
+    progress_circle(0, 0, 48, 6, 101, 100, 0, false, amber(), dim());
+    ensure(progress_at(6, 24) == amber() && progress_at(23, 6) == amber(), "closed circle");
+    progress_circle(0, 0, 48, 6, 0, 0, 0, false, amber(), dim());
+    ensure(progress_at(37, 11) == amber() && progress_at(37, 37) == dim(), "initial wheel");
+    progress_circle(0, 0, 48, 6, 0, 0, 450, false, amber(), dim());
+    ensure(progress_at(37, 11) == dim() && progress_at(37, 37) == amber(), "rotated wheel");
+    progress_circle(0, 0, 48, 0, 1, 1, 0, false, ivory(), ivory());
+    ensure(progress_at(37, 37) == amber(), "zero thickness");
+    progress_circle(38, 38, 16, 400, 1, 1, 0, false, amber(), dim());
+    ensure(progress_at(45, 45) == amber(), "clamped thick stroke")
+}
+
+fn progress_test_spinner() -> unit needs { native } {
+    ensure(progress_phase(33, false) == 0 && progress_phase(34, false) > 0, "30 fps");
+    ensure(progress_phase(1800, false) == 0 && progress_phase(1800, true) == 2000, "sweep loop");
+    surface(32, 16, 0);
+    progress_spinner(0, 0, 16, 0, false, ivory(), 0);
+    progress_spinner(16, 0, 16, 1800, false, ivory(), 0);
+    for j in range(16) {
+        for i in range(16) {
+            ensure(progress_at(i, j) == progress_at(plus(16, i), j), "spinners out of phase")
+        }
+    };
+    let center = progress_at(8, 8);
+    let head = progress_at(8, 2);
+    ensure(head > center && center > progress_at(14, 2) && progress_at(14, 2) > 0, "small dots");
+    progress_spinner(0, 0, 16, 450, false, ivory(), 0);
+    ensure(center == progress_at(8, 8) && head > progress_at(8, 2), "steady center")
+}
+
+fn progress_test_scene() -> unit needs { native } {
+    ensure(progress_printable("A \"name\"") && !progress_printable("two\nlines"), "progress text validation");
+    progress_scene_setup();
+    progress_expect(progress_scene_key("right", false), 1);
+    progress_expect(progress_scene_key("unknown", false), 1);
+    progress_expect(progress_scene_tap(342, 19, false), 1);
+    progress_expect(progress_scene_tap(0, 0, false), 1);
+    progress_expect(progress_scene_key("unknown", true), 3);
+    progress_expect(progress_scene_tap(472, 19, true), 2);
+    progress_expect(progress_scene_tap(342, 59, true), 2);
+    ensure(cell(41000) == 62 && cell(41001) == 0, "denial changed state");
+    ensure(!progress_scene_tick(0) && progress_scene_tick(300) && !progress_scene_tick(300), "absolute elapsed time");
+    ensure(!progress_scene_tick(12900) && progress_scene_tick(0), "full cycle and rewind");
+    progress_scene_paint();
+    ensure(progress_at(190, 282) == amber(), "initial slide position");
+    progress_expect(progress_scene_tap(342, 19, true), 0);
+    ensure(!progress_scene_tick(500), "reduced motion requested redraw");
+    progress_scene_paint();
+    ensure(progress_at(190, 282) != amber() && progress_at(299, 282) == amber(), "held position");
+    progress_expect(progress_scene_key("press", true), 0);
+    progress_expect(progress_scene_key("end", true), 0);
+    progress_expect(progress_scene_key("right", true), 0);
+    ensure(cell(41000) == 100 && cell(41001) == 0, "maximum");
+    progress_expect(progress_scene_key("home", true), 0);
+    progress_expect(progress_scene_key("left", true), 0);
+    ensure(cell(41000) == 0, "minimum");
+    progress_expect(progress_scene_key("up", true), 0);
+    ensure(cell(41000) == 5, "step")
+}
+
+fn main() -> unit needs { native } {
+    progress_test_linear();
+    progress_test_circle();
+    progress_test_spinner();
+    progress_test_scene()
+}

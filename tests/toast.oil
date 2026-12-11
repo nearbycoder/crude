@@ -1,0 +1,123 @@
+fn toast_accepted(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(id) { ensure(id == expected, "wrong toast ID") }
+        err(code) { let ignored = fault("rejected toast action", code); }
+    }
+}
+
+fn toast_rejected(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(id) { let ignored = fault("unexpected toast action", id); }
+        err(code) { ensure(code == expected, "wrong toast error") }
+    }
+}
+
+fn toast_test_registry() -> unit needs { native } {
+    let base = minus(48999, toast_cells());
+    set_cell(minus(base, 1), 123);
+    set_cell(48999, 321);
+    toast_init(base);
+    toast_rejected(toast_show(base, 0, "", "", 1, false), 3);
+    toast_rejected(toast_show(base, 0, "BAD\"", "", 1, false), 3);
+    toast_rejected(toast_show(base, 0, "TEST", "A\\B", 1, false), 3);
+    toast_rejected(toast_show(base, 0, "12345678901234567890", "", 1, false), 3);
+    toast_rejected(toast_show(base, 0, "TEST", "", 4294967296, false), 3);
+    ensure(toast_count(base) == 0, "invalid toast retained");
+    for j in range(8) {
+        toast_accepted(toast_show(base, j, "1234567890123456789",
+            "12345678901234567891234567890123456789", 1000, false), plus(j, 1))
+    };
+    toast_rejected(toast_show(base, 8, "FULL", "", 100, true), 4);
+    ensure(toast_count(base) == 8 && toast_id(base, 7) == 1, "overflow discarded a toast");
+    ensure(cell(minus(base, 1)) == 123 && cell(48999) == 321, "toast storage overrun");
+    ensure(toast_tick(base, 300), "countdown did not start");
+    toast_accepted(toast_show(base, 7, "UPDATE", "", 800, true), 8);
+    ensure(toast_remaining(base, 0) == 800 && toast_remaining(base, 1) == 700, "front refresh");
+    toast_accepted(toast_show(base, 3, "REISSUE", "", 900, false), 9);
+    ensure(toast_count(base) == 8 && toast_key(base, 0) == 3 && toast_duration(base, 0) == 900, "replace buried");
+    toast_rejected(toast_dismiss(base, 4), 2);
+    ensure(toast_id(base, 1) == 8 && toast_id(base, 4) == 5 && toast_id(base, 5) == 3, "reissue order");
+    toast_accepted(toast_dismiss(base, 8), 8);
+    ensure(toast_id(base, 1) == 7 && toast_id(base, 6) == 1, "dismiss order");
+    toast_accepted(toast_dismiss(base, 0), 0);
+    toast_rejected(toast_dismiss(base, 0), 2)
+}
+
+fn toast_test_clock() -> unit needs { native } {
+    let base = 42000;
+    toast_init(base);
+    ensure(!toast_tick(base, 1000), "empty tick repainted");
+    toast_accepted(toast_show(base, 1, "A", "", 200, false), 1);
+    toast_accepted(toast_show(base, 2, "B", "", 0, true), 2);
+    toast_accepted(toast_show(base, 3, "C", "", 200, false), 3);
+    toast_accepted(toast_show(base, 4, "D", "", 300, false), 4);
+    ensure(toast_tick(base, 1100), "running tick");
+    ensure(!toast_tick(base, 1100) && !toast_tick(base, 900), "clock moved backwards");
+    toast_expand(base, true);
+    toast_pause(base, true);
+    ensure(!toast_tick(base, 1300), "paused expiry");
+    toast_expand(base, false);
+    ensure(!toast_tick(base, 4000) && toast_remaining(base, 0) == 200, "pause precedence");
+    toast_pause(base, false);
+    ensure(toast_tick(base, 4099) && toast_count(base) == 4, "early expiry");
+    ensure(toast_tick(base, 4100) && toast_count(base) == 2, "simultaneous expiry");
+    ensure(toast_id(base, 1) == 2 && toast_remaining(base, 0) == 100, "survivor order");
+    toast_expand(base, true);
+    toast_accepted(toast_show(base, 5, "E", "", 100, false), 5);
+    ensure(!toast_tick(base, 5000) && toast_remaining(base, 0) == 100, "arrival during pause");
+    toast_expand(base, false);
+    ensure(toast_tick(base, 5100) && toast_id(base, 0) == 2, "paused arrival deadline");
+    ensure(!toast_tick(base, 5200) && toast_count(base) == 1, "persistent toast");
+    for j in range(3) {
+        toast_accepted(toast_show(base, plus(j, 7), "PIN", "", if j == 0 { 5 } else { 0 }, false), plus(j, 6))
+    };
+    ensure(!toast_tick(base, 5205) && toast_count(base) == 3, "invisible expiry repainted");
+    ensure(!toast_tick(base, 99999999) && toast_count(base) == 3, "persistent toast expired")
+}
+
+fn toast_test_scene() -> unit needs { native } {
+    toast_scene_setup();
+    toast_scene_paint();
+    ensure(width() == 496 && height() == 368, "toast viewport");
+    ensure(cell(pixel_index(451, 315)) == rgb(123, 223, 197), "countdown edge");
+    ensure(cell(pixel_index(452, 315)) != rgb(123, 223, 197), "countdown overflow");
+    toast_rejected(toast_scene_key("press", false), 1);
+    toast_rejected(toast_scene_key("tab", false), 1);
+    toast_rejected(toast_scene_key("escape", false), 1);
+    toast_rejected(toast_scene_key("invalid", true), 3);
+    toast_rejected(toast_scene_tap(440, 288, false), 1);
+    toast_rejected(toast_scene_tap(324, 22, false), 1);
+    toast_rejected(toast_scene_tap(464, 300, true), 2);
+    toast_rejected(toast_scene_tap(144, 320, true), 2);
+    toast_rejected(toast_scene_tap(151, 245, true), 2);
+    ensure(toast_count(41000) == 3 && !toast_paused(41000) && cell(41600) == 3, "denial mutation");
+    ensure(toast_scene_tick(2500), "halfway redraw");
+    toast_scene_paint();
+    ensure(cell(pixel_index(303, 315)) == rgb(123, 223, 197), "halfway edge");
+    ensure(cell(pixel_index(304, 315)) != rgb(123, 223, 197), "halfway overflow");
+    toast_accepted(toast_scene_tap(152, 244, true), 2);
+    toast_rejected(toast_scene_tap(200, 245, true), 2);
+    ensure(!toast_scene_tick(5000) && toast_remaining(41000, 0) == 2500, "tap pause");
+    toast_scene_paint();
+    ensure(cell(pixel_index(240, 104)) == amber(), "expanded border");
+    toast_accepted(toast_scene_tap(424, 196, true), 2);
+    ensure(toast_expanded(41000) && toast_count(41000) == 2, "middle dismiss");
+    toast_accepted(toast_scene_tap(455, 227, true), 1);
+    ensure(!toast_paused(41000), "single toast did not collapse");
+    ensure(toast_scene_tick(7500) && toast_count(41000) == 0, "resume expiry");
+    toast_rejected(toast_scene_key("escape", true), 2);
+    toast_accepted(toast_scene_tap(324, 22, true), 4);
+    toast_accepted(toast_scene_key("tab", true), 0);
+    toast_accepted(toast_scene_key("escape", true), 0);
+    toast_accepted(toast_scene_key("escape", true), 4);
+    toast_accepted(toast_scene_key("press", true), 5);
+    ensure(toast_key(41000, 0) == 1, "event order");
+    toast_scene_setup();
+    ensure(toast_id(41000, 0) == 3 && toast_remaining(41000, 0) == 5000, "setup did not reset")
+}
+
+fn main() -> unit needs { native } {
+    toast_test_registry();
+    toast_test_clock();
+    toast_test_scene()
+}

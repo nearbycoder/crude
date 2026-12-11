@@ -1,0 +1,153 @@
+fn button_ok(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { ensure(i == expected, "wrong button action") }
+        err(code) { let failed = fault("unexpected button rejection", code); }
+    }
+}
+
+fn button_error(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { let failed = fault("unexpected button action", i); }
+        err(code) { ensure(code == expected, "wrong button rejection") }
+    }
+}
+
+fn button_groups() -> unit needs { native } {
+    surface(520, 160, 0);
+    ensure(button_slots(64) == 3078 && button_slots(65) == 0 && button_slots(0) == 0, "capacity");
+    let a = 48946;
+    let b = 42000;
+    button_init(a, 1);
+    button_init(b, 3);
+    button_error(button_key(a, "space", true), 2);
+    button_error(button_key(a, "tab", true), 2);
+    button_error(button_key(a, "enter", false), 1);
+    button_add(a, "1234567890123456789012345678901234567890", "neutral", 0, 0, 500, 36);
+    ensure(cell(48999) == 48, "last label byte");
+    button_add(b, "FIRST", "contrast", 0, 40, 100, 40);
+    button_add(b, "SECOND", "outline", 110, 40, 100, 40);
+    button_add(b, "THIRD", "danger", 220, 40, 100, 40);
+    button_error(button_action(b, 3, true), 2);
+    button_error(button_action(b, 1, false), 1);
+    button_error(button_focus(b, 2, false), 1);
+    button_ok(button_action(b, 1, true), 1);
+    ensure(button_focus_index(b) == 0, "addressed action stole focus");
+    button_disabled(b, 0, true, false);
+    button_error(button_focus(b, 0, true), 1);
+    ensure(button_focus_index(b) == 1, "disabled focus retained");
+    button_disabled(b, 2, true, true);
+    button_ok(button_focus(b, 2, true), 512);
+    button_ok(button_focus(b, 1, true), 512);
+    button_ok(button_key(b, "back", true), 512);
+    ensure(button_focus_index(b) == 2, "focusable disabled skipped");
+    button_error(button_key(b, "space", true), 1);
+    button_error(button_action(b, 2, true), 1);
+    button_ok(button_key(b, "tab", true), 512);
+    button_error(button_pointer(b, "tap", 222, 41, true), 1);
+    ensure(button_focus_index(b) == 1, "disabled tap moved focus");
+    button_press_on_return(b, 1, false);
+    button_error(button_key(b, "enter", true), 3);
+    button_ok(button_key(b, "press", true), 1);
+    button_ok(button_key(b, "space", true), 1);
+    button_disabled(b, 2, true, false);
+    button_disabled(b, 1, true, false);
+    ensure(button_focus_index(b) == 512, "all disabled");
+    button_error(button_key(b, "tab", true), 2);
+    button_error(button_key(b, "enter", true), 2);
+    button_disabled(b, 1, false, false);
+    button_press_on_return(b, 1, true);
+    button_ok(button_key(b, "enter", true), 1);
+    button_ok(button_key(a, "enter", true), 0);
+    ensure(button_count(a) == 1 && button_count(b) == 3, "group independence")
+}
+
+fn button_pointer_checks() -> unit needs { native } {
+    button_scene_setup();
+    let b = 41000;
+    ensure(button_hit(b, 20, 252) == 0 && button_hit(b, 127, 309) == 0, "hit edges");
+    ensure(button_hit(b, 128, 308) == 512 && button_hit(b, 20, 310) == 512, "outer edges");
+    button_error(button_pointer(b, "release", 80, 280, true), 3);
+    button_error(button_pointer(b, "grab", 400, 280, false), 1);
+    button_error(button_pointer(b, "grab", 130, 280, true), 2);
+    button_error(button_pointer(b, "grab", 140, 280, true), 1);
+    button_error(button_pointer(b, "unknown", 40, 270, true), 3);
+    ensure(button_focus_index(b) == 0, "rejected grab changed focus");
+    button_ok(button_pointer(b, "move", 80, 280, true), 512);
+    button_scene_paint();
+    let hover = cell(pixel_index(36, 280));
+    ensure(hover != amber() && !button_pressed(b, 0), "hover");
+    button_ok(button_pointer(b, "grab", 80, 280, true), 512);
+    button_error(button_pointer(b, "grab", 400, 280, true), 3);
+    button_error(button_action(b, 0, true), 3);
+    button_error(button_focus(b, 2, true), 3);
+    button_error(button_key(b, "tab", true), 3);
+    button_error(button_key(b, "escape", false), 1);
+    button_error(button_pointer(b, "move", 300, 280, false), 1);
+    button_error(button_pointer(b, "release", 300, 280, false), 1);
+    ensure(button_pressed(b, 0), "denied event broke capture");
+    button_scene_paint();
+    let pressed = cell(pixel_index(36, 280));
+    ensure(pressed != hover && pressed != amber(), "pressed visual");
+    button_ok(button_pointer(b, "move", 300, 280, true), 512);
+    ensure(!button_pressed(b, 0) && !button_pressed(b, 2), "capture transferred");
+    button_scene_paint();
+    ensure(cell(pixel_index(36, 280)) == amber(), "drag-away visual");
+    button_ok(button_pointer(b, "release", 300, 280, true), 512);
+    button_error(button_pointer(b, "release", 80, 280, true), 3);
+    button_ok(button_pointer(b, "grab", 300, 280, true), 512);
+    button_ok(button_pointer(b, "move", 9999, 9999, true), 512);
+    button_ok(button_pointer(b, "move", 300, 280, true), 512);
+    ensure(button_pressed(b, 2) && button_focus_index(b) == 2, "re-entry");
+    button_ok(button_dispatch(button_pointer(b, "release", 300, 280, true), true), 2);
+    ensure(!button_pressed(b, 2) && cell(41200) == 4, "release did not remove one die");
+    button_ok(button_pointer(b, "grab", 300, 280, true), 512);
+    button_ok(button_key(b, "escape", true), 512);
+    button_error(button_pointer(b, "release", 300, 280, true), 3);
+    button_ok(button_pointer(b, "grab", 300, 280, true), 512);
+    button_ok(button_pointer(b, "cancel", 0, 0, true), 512);
+    ensure(!button_pressed(b, 2), "cancel did not clear press");
+    button_ok(button_pointer(b, "grab", 300, 280, true), 512);
+    button_disabled(b, 2, true, false);
+    ensure(!button_pressed(b, 2) && button_focus_index(b) == 3, "disable while held");
+    button_error(button_pointer(b, "release", 300, 280, true), 3)
+}
+
+fn button_tray_checks() -> unit needs { native } {
+    button_scene_setup();
+    button_scene_paint();
+    ensure(width() == 496 && height() == 368 && button_sum() == 19, "initial tray");
+    ensure(cell(pixel_index(20, 281)) == amber() && cell(pixel_index(136, 281)) == rgb(12, 13, 15), "focus ring");
+    ensure(cell(pixel_index(84, 154)) == rgb(38, 36, 34), "missing die center");
+    button_error(button_scene_key("unknown", true), 3);
+    button_error(button_scene_key("unknown", false), 1);
+    button_error(button_scene_key("tab", false), 1);
+    button_error(button_scene_key("press", false), 1);
+    button_error(button_scene_tap(305, 280, false), 1);
+    button_error(button_scene_tap(0, 0, true), 2);
+    button_error(button_scene_tap(152, 280, true), 1);
+    ensure(button_focus_index(41000) == 0 && button_sum() == 19 && cell(41201) == 97, "denied mutation");
+    button_ok(button_scene_tap(305, 280, true), 2);
+    button_ok(button_scene_key("back", true), 512);
+    button_ok(button_scene_key("back", true), 512);
+    button_ok(button_scene_key("press", true), 0);
+    ensure(button_sum() == 16 && cell(41200) == 4, "replay");
+    button_scene_paint();
+    ensure(cell(pixel_index(84, 154)) == rgb(33, 68, 57), "stale die");
+    button_ok(button_scene_key("back", true), 512);
+    button_ok(button_scene_key("enter", true), 3);
+    ensure(cell(41200) == 0 && button_sum() == 0 && button_focus_index(41000) == 1, "clear");
+    button_error(button_scene_tap(30, 280, true), 1);
+    for i in range(5) {
+        button_ok(button_scene_key("space", true), 1);
+        let die = cell(plus(41202, i));
+        ensure(die > 0 && die < 7 && cell(41200) == plus(i, 1), "new die")
+    };
+    ensure(button_focus_index(41000) == 2 && !button_scene_tick(300), "full tray");
+    button_error(button_scene_tap(152, 280, true), 1)
+}
+
+fn main() -> unit needs { native } {
+    button_groups();
+    button_pointer_checks();
+    button_tray_checks()
+}

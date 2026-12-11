@@ -1,0 +1,128 @@
+// Trail camera. Each new event advances through four simulated readings.
+fn toast_camera_event() -> result needs { native } {
+    let step = cell(41600);
+    let shown = if step == 0 {
+        toast_show(41000, 1, "BATTERY LOW", "12 PERCENT LEFT / CHANGE SOON", 0, true)
+    } else {
+        if step == 1 {
+            toast_show(41000, 2, "GPS LOCKED", "RIDGE TRAIL / ELEVATION 2380 M", 9000, false)
+        } else {
+            if step == 2 {
+                toast_show(41000, 3, "PHOTO SAVED", "FRAME 018.JPG / 4.2 MB", 5000, false)
+            } else {
+                toast_show(41000, 4, "SYNC COMPLETE", "18 PHOTOS BACKED UP", 6000, false)
+            }
+        }
+    };
+    match shown {
+        ok(id) {
+            set_cell(41600, plus(step, 1) % 4);
+            ok(id)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn toast_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    toast_init(41000);
+    set_cell(41600, 0);
+    for j in range(3) { let shown = toast_camera_event(); }
+}
+
+fn toast_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "press") || equal(key, "enter") { toast_camera_event() } else {
+            if equal(key, "tab") || equal(key, "escape") {
+                if toast_count(41000) == 0 { err(2) } else {
+                    if equal(key, "escape") && !toast_expanded(41000) {
+                        toast_dismiss(41000, toast_id(41000, 0))
+                    } else {
+                        toast_expand(41000, !toast_expanded(41000));
+                        ok(0)
+                    }
+                }
+            } else { err(3) }
+        }
+    }
+}
+
+fn toast_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 324 && x < 472 && y >= 22 && y < 62 { toast_camera_event() } else {
+            toast_tap(41000, 144, 320, x, y, true)
+        }
+    }
+}
+
+fn toast_scene_tick(ms: u64) -> bool needs { native } {
+    toast_tick(41000, ms)
+}
+
+fn toast_pine(x: u64, y: u64, size: u64, color: u64) -> unit needs { native } {
+    panel(minus(x, 1), y, 3, size, 0, color);
+    for j in range(4) {
+        let top = plus(y, times(j, size) / 6);
+        for k in range(size / 3) {
+            let w = times(k, plus(j, 2)) / 8;
+            panel(minus(x, w), plus(top, k), plus(times(2, w), 1), 1, 0, color)
+        }
+    }
+}
+
+fn toast_landscape() -> unit needs { native } {
+    for j in range(248) {
+        let t = minimum(j, 136);
+        let sky = rgb(plus(54, times(t, 190) / 136), plus(58, times(t, 78) / 136), plus(109, t / 11));
+        let inset = outside(j, 248, 12);
+        let edge = times(inset, inset) / 16;
+        panel(plus(24, edge), plus(80, j), minus(448, times(edge, 2)), 1, 0, sky)
+    };
+    for j in range(28) {
+        pixel(plus(40, times(j, 173) % 401), plus(86, times(j, j) % 51), ivory())
+    };
+    circle(118, 155, 32, rgb(255, 207, 124));
+    panel(51, 157, 59, 3, 1, rgb(213, 131, 121));
+    panel(74, 163, 56, 2, 1, rgb(227, 146, 118));
+    panel(144, 139, 47, 2, 1, rgb(205, 127, 128));
+    for i in range(448) {
+        let x = plus(24, i);
+        let far = minimum(plus(133, times(distance(x, 242), 2) / 3),
+            minimum(plus(161, distance(x, 64) / 2), plus(128, distance(x, 414) / 2)));
+        let peak = plus(far, plus(distance(i % 31, 17) / 2, distance(i % 11, 5) / 2));
+        panel(x, peak, 1, minus(260, peak), 0, rgb(104, 79, 110));
+        let near = minimum(plus(206, distance(x, 41) / 2), plus(165, distance(x, 285) / 2));
+        let ridge = plus(near, distance(i % 42, 21) / 3);
+        panel(x, ridge, 1, minus(280, ridge), 0, rgb(62, 57, 87));
+        let foot = plus(246, minimum(i, minus(448, i)) / 4);
+        let edge = outside(i, 448, 12);
+        panel(x, foot, 1, minus(minus(328, foot), times(edge, edge) / 16), 0, rgb(24, 31, 45))
+    };
+    for i in range(14) {
+        let h = plus(28, times(i, 19) % 47);
+        toast_pine(plus(40, times(i, 17)), minus(plus(266, times(i, 3)), h), h, rgb(24, 31, 45))
+    }
+}
+
+fn toast_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(24, 22, "FIELD LOG", 3, ivory());
+    text(25, 55, "TRAIL CAMERA / 18:42", 1, dim());
+    panel(324, 22, 148, 40, 10, amber());
+    text(357, 35, "+ EVENT", 2, rgb(31, 25, 19));
+    toast_landscape();
+    toast_paint(41000, 144, 320);
+    text(24, 345, "ENTER  ADD EVENT", 1, dim());
+    if toast_count(41000) > 0 {
+        let expanded = toast_expanded(41000);
+        text(196, 345, if expanded { "TAB  RESUME" } else { "TAB  EXPAND" }, 1, dim());
+        text(394, 345, if expanded { "ESC  COLLAPSE" } else { "ESC  DISMISS" }, 1, dim())
+    }
+}
+
+fn toast_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Field log\",\"children\":[");
+    write("{\"role\":\"button\",\"label\":\"Add event\",\"bounds\":[324,22,148,40]},");
+    toast_tree(41000, 144, 320);
+    print("]}")
+}

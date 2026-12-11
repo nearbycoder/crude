@@ -1,0 +1,130 @@
+// The four buttons occupy 41000..41197. Count, generator state and up
+// to five faces live at 41200..41206. A fixed seed makes replay stable.
+fn button_die() -> u64 needs { native } {
+    let next = times(cell(41201), 48271) % 2147483647;
+    set_cell(41201, next);
+    plus(1, next % 6)
+}
+
+fn button_update_tray() -> unit needs { native } {
+    let count = cell(41200);
+    button_disabled(41000, 0, count == 0, false);
+    button_disabled(41000, 1, count == 5, false);
+    button_disabled(41000, 2, count == 0, false);
+    button_disabled(41000, 3, count == 0, false)
+}
+
+fn button_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    button_init(41000, 4);
+    button_add(41000, "ROLL", "contrast", 20, 252, 108, 58);
+    button_add(41000, "+ DIE", "neutral", 136, 252, 108, 58);
+    button_add(41000, "- DIE", "outline", 252, 252, 108, 58);
+    button_add(41000, "CLEAR", "danger", 368, 252, 108, 58);
+    set_cell(41200, 5);
+    set_cell(41201, 97);
+    for i in range(5) { set_cell(plus(41202, i), minus(byte_or("53614", i, 48), 48)) };
+    button_update_tray()
+}
+
+fn button_apply(i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let count = cell(41200);
+        if i == 0 {
+            for j in range(count) { set_cell(plus(41202, j), button_die()) }
+        };
+        if i == 1 {
+            set_cell(plus(41202, count), button_die());
+            set_cell(41200, plus(count, 1))
+        };
+        if i == 2 { set_cell(41200, minus(count, 1)) };
+        if i == 3 { set_cell(41200, 0) };
+        button_update_tray();
+        ok(i & 511)
+    }
+}
+
+fn button_dispatch(event: result, allowed: bool) -> result needs { native } {
+    match event {
+        ok(i) {
+            if i == 512 { ok(512) } else { run(defer(button_apply, i), allowed) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn button_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    button_dispatch(button_key(41000, key, allowed), allowed)
+}
+
+fn button_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    button_dispatch(button_pointer(41000, "tap", x, y, allowed), allowed)
+}
+
+fn button_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn button_sum() -> u64 needs { native } {
+    fold i in range(cell(41200)) with total = 0 { plus(total, cell(plus(41202, i))) }
+}
+
+fn button_face(x: u64, y: u64, n: u64) -> unit needs { native } {
+    panel(x, plus(y, 8), 68, 68, 13, rgb(14, 34, 29));
+    panel(x, plus(y, 4), 68, 68, 13, rgb(187, 172, 143));
+    panel(x, y, 68, 68, 13, ivory());
+    let ink = rgb(38, 36, 34);
+    let cx = plus(x, 34);
+    let cy = plus(y, 34);
+    if n % 2 != 0 {
+        circle(cx, cy, if n == 1 { 8 } else { 5 }, if n == 1 { rgb(201, 71, 44) } else { ink })
+    };
+    if n >= 2 {
+        circle(minus(cx, 17), minus(cy, 17), 5, ink);
+        circle(plus(cx, 17), plus(cy, 17), 5, ink)
+    };
+    if n >= 4 {
+        circle(plus(cx, 17), minus(cy, 17), 5, ink);
+        circle(minus(cx, 17), plus(cy, 17), 5, ink)
+    };
+    if n == 6 {
+        circle(minus(cx, 17), cy, 5, ink);
+        circle(plus(cx, 17), cy, 5, ink)
+    }
+}
+
+fn button_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(24, 33, "DICE TRAY", 3, ivory());
+    text(346, 37, "TOTAL", 2, dim());
+    let start = number_right(476, 29, button_sum(), 4, amber());
+    panel(24, 83, 448, 148, 19, rgb(58, 91, 77));
+    panel(26, 85, 444, 144, 17, rgb(27, 53, 46));
+    panel(29, 90, 438, 137, 15, rgb(33, 68, 57));
+    for i in range(35) {
+        let x = plus(41, times(i, 12));
+        panel(x, 99, 6, 1, 0, rgb(84, 116, 102));
+        panel(x, 216, 6, 1, 0, rgb(84, 116, 102))
+    };
+    let count = cell(41200);
+    let left = minus(255, times(count, 41));
+    for j in range(count) {
+        button_face(plus(left, times(j, 82)), 120, cell(plus(41202, j)))
+    };
+    if count == 0 { text(195, 151, "ADD A DIE", 2, ivory()) };
+    button_paint(41000);
+    text(24, 336, "TAB / NEXT", 1, dim());
+    text(189, 336, "SHIFT TAB / PREVIOUS", 1, dim());
+    text(377, 336, "SPACE / ACTIVATE", 1, amber())
+}
+
+fn button_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Dice tray\",\"total\":");
+    write(button_sum());
+    write(",\"dice\":[");
+    for i in range(cell(41200)) {
+        if i != 0 { write(",") };
+        write(cell(plus(41202, i)))
+    };
+    write("],\"children\":");
+    button_dump(41000);
+    print("}")
+}

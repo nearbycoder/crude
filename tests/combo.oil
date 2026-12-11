@@ -1,0 +1,159 @@
+fn combo_ok(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(id) { ensure(id == expected, "unexpected combo choice") }
+        err(code) { let stopped = fault("unexpected combo rejection", code); }
+    }
+}
+
+fn combo_fail(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(id) { let stopped = fault("unexpected combo success", id); }
+        err(code) { ensure(code == expected, "wrong rejection code") }
+    }
+}
+
+fn combo_test_scene() -> unit needs { native } {
+    let b = 41000;
+    combo_scene_setup();
+    ensure(width() == 496 && height() == 368 && !combo_scene_tick(20), "scene size or tick");
+    ensure(combo_open(b) && combo_matches(b) == 12 && combo_visible(b) == 5, "initial page");
+    combo_scene_paint();
+    ensure(cell(pixel_index(100, 60)) == amber(), "search outline");
+    ensure(cell(pixel_index(29, 174)) == amber(), "initial highlight");
+    combo_fail(combo_scene_key("press", false), 1);
+    combo_fail(combo_scene_key("down", false), 1);
+    combo_fail(combo_scene_key("s", false), 1);
+    combo_fail(combo_scene_key("bad", false), 1);
+    combo_fail(combo_scene_key("bad", true), 3);
+    combo_fail(combo_scene_tap(24, 60, false), 1);
+    combo_fail(combo_scene_tap(24, 114, false), 1);
+    combo_fail(combo_scene_tap(23, 114, true), 2);
+    combo_fail(combo_scene_tap(472, 114, true), 2);
+    combo_fail(combo_scene_tap(24, 106, true), 2);
+    combo_fail(combo_scene_tap(24, 113, true), 2);
+    combo_fail(combo_scene_tap(24, 314, true), 2);
+    combo_fail(combo_scene_tap(24, 194, true), 1);
+    combo_fail(combo_pointer(b, 24, 194, false, true), 1);
+    ensure(combo_active(b) == 1 && combo_selected(b) == 1 && combo_matches(b) == 12, "denial mutated scene");
+    combo_ok(combo_scene_key("down", true), 3);
+    ensure(combo_selected(b) == 1, "navigation committed");
+    combo_scene_paint();
+    ensure(cell(pixel_index(29, 174)) != amber() && cell(pixel_index(29, 254)) == amber(), "moved highlight");
+    combo_ok(combo_scene_key("up", true), 1);
+    combo_ok(combo_scene_key("home", true), 0);
+    combo_ok(combo_scene_key("up", true), 11);
+    ensure(combo_first(b) == 7, "wrap reveal");
+    combo_ok(combo_scene_key("down", true), 0);
+    ensure(combo_first(b) == 0, "wrap to top");
+    combo_ok(combo_scene_key("pagedown", true), 6);
+    combo_ok(combo_scene_key("pageup", true), 0);
+    combo_ok(combo_scene_key("pageup", true), 0);
+    combo_ok(combo_scene_key("end", true), 11);
+    combo_ok(combo_pointer(b, 24, 114, false, true), 7);
+    ensure(combo_selected(b) == 1 && combo_first(b) == 7, "hover changed selection or scrolled");
+    combo_ok(combo_scene_tap(471, 313, true), 11);
+    ensure(!combo_open(b) && combo_selected(b) == 11, "scrolled tap");
+    combo_fail(combo_scene_tap(24, 114, true), 2);
+    combo_scene_paint();
+    ensure(cell(pixel_index(100, 60)) != amber(), "closed outline");
+    combo_ok(combo_scene_tap(24, 60, true), 11);
+    ensure(combo_first(b) == 7, "reopen on selection");
+    combo_ok(combo_scene_key("s", true), 5);
+    combo_ok(combo_scene_key("f", true), 5);
+    ensure(combo_matches(b) == 1 && combo_first(b) == 0, "detail filtering");
+    combo_fail(combo_choose(b, 0, true), 2);
+    combo_fail(combo_scene_tap(24, 154, true), 2);
+    combo_ok(combo_scene_tap(24, 114, true), 5);
+    ensure(combo_selected(b) == 5, "filtered tap");
+    combo_ok(combo_scene_key("press", true), 5);
+    combo_ok(combo_scene_key("down", true), 6);
+    combo_ok(combo_scene_key("escape", true), 512);
+    combo_ok(combo_scene_key("enter", true), 5);
+    combo_ok(combo_scene_key("down", true), 6);
+    combo_ok(combo_scene_key("press", true), 6);
+    ensure(combo_selected(b) == 6 && !combo_open(b), "keyboard commit");
+    combo_ok(combo_scene_key("z", true), 512);
+    combo_ok(combo_scene_key("press", true), 512);
+    ensure(combo_open(b) && combo_matches(b) == 0 && combo_selected(b) == 6, "no hits");
+    combo_scene_paint();
+    ensure(cell(pixel_index(68, 127)) == dim(), "empty label");
+    combo_ok(combo_scene_key("backspace", true), 0);
+    combo_ok(combo_scene_tap(471, 105, true), 512)
+}
+
+fn combo_test_rank() -> unit needs { native } {
+    let b = 42000;
+    combo_init(b, 6, 0, 0, 224, 2);
+    ensure(!combo_add(b, "", "", true, false), "empty label");
+    ensure(!combo_add(b, "Bad\n", "", true, false), "nonprintable");
+    ensure(!combo_add(b, "A", "", false, true), "disabled selection");
+    ensure(combo_add(b, "Alpha Beta", "", true, false), "entry");
+    ensure(combo_add(b, "Lab", "", true, false), "entry");
+    ensure(combo_add(b, "Detail", "aB", true, false), "entry");
+    ensure(combo_add(b, "AB", "", false, false), "disabled");
+    ensure(combo_add(b, "A-B", "", true, false), "entry");
+    ensure(combo_add(b, "A D", "B", true, false), "entry");
+    ensure(!combo_add(b, "Extra", "", true, false), "over capacity");
+    combo_fail(combo_search(b, "ab", false), 1);
+    combo_fail(combo_search(b, "a\nb", true), 3);
+    ensure(!combo_open(b), "invalid edit opened");
+    combo_ok(combo_search(b, " Ab ", true), 2);
+    ensure(combo_matches(b) == 5 && combo_id(b, 1) == 3, "detail tie / independent fields");
+    ensure(combo_id(b, 2) == 4 && combo_id(b, 3) == 1 && combo_id(b, 4) == 0, "rank order");
+    combo_fail(combo_choose(b, 3, true), 1);
+    combo_fail(combo_choose(b, 0, false), 1);
+    combo_ok(combo_key(b, "down", true), 4);
+    combo_ok(combo_key(b, "backspace", true), 2);
+    combo_ok(combo_search(b, "   ", true), 0);
+    ensure(combo_matches(b) == 6 && combo_id(b, 5) == 5 && combo_id(b, 6) == 512, "blank query");
+    combo_ok(combo_search(b, "A D", true), 5);
+    combo_ok(combo_choose(b, 5, true), 5);
+    combo_ok(combo_key(b, "space", true), 0);
+    combo_ok(combo_key(b, "a", true), 2)
+}
+
+fn combo_test_limits() -> unit needs { native } {
+    let b = 48824;
+    ensure(combo_cells(2) == 176 && combo_valid(b, 2) && !combo_valid(plus(b, 1), 2), "upper bound");
+    ensure(!combo_valid(40999, 1) && !combo_valid(b, 0) && !combo_valid(41000, 125), "capacity");
+    combo_init(b, 2, 0, 0, 224, 1);
+    combo_ok(combo_key(b, "press", true), 512);
+    combo_ok(combo_key(b, "down", true), 512);
+    combo_ok(combo_key(b, "enter", true), 512);
+    combo_fail(combo_tap(b, 12, 54, true), 2);
+    ensure(!combo_add(b, "Busy", "", true, false), "append while open");
+    combo_close(b);
+    ensure(combo_add(b, "Offline", "OFF", false, false), "append");
+    combo_ok(combo_key(b, "down", true), 512);
+    combo_ok(combo_key(b, "end", true), 512);
+    combo_ok(combo_key(b, "press", true), 512);
+    ensure(combo_matches(b) == 1 && combo_selected(b) == 512, "all disabled");
+    combo_close(b);
+    let full = "01234567890123456789012345678901";
+    ensure(combo_add(b, full, "123456789012345678901234", true, true), "last cell");
+    combo_ok(combo_search(b, full, true), 1);
+    combo_fail(combo_key(b, "a", true), 3);
+    combo_fail(combo_search(b, "012345678901234567890123456789012", true), 3);
+    ensure(combo_active(b) == 1 && combo_matches(b) == 1, "overflow mutation");
+    combo_paint(b);
+    combo_disable(b, true);
+    combo_fail(combo_key(b, "press", true), 1);
+    combo_fail(combo_tap(b, 0, 0, true), 1);
+    combo_fail(combo_search(b, "a", true), 1);
+    ensure(!combo_open(b) && combo_selected(b) == 1, "control disabled");
+    combo_disable(b, false);
+    combo_ok(combo_key(b, "press", true), 1);
+    ensure(combo_first(b) == 1, "selected on smallest page");
+    combo_init(b, 1, 0, 0, 224, 1);
+    ensure(combo_selected(b) == 512 && combo_count(b) == 0 && !combo_open(b), "stale state");
+    ensure(combo_add(b, "A\"b", "x\\Y", true, true), "printable punctuation");
+    combo_ok(combo_search(b, "\"B", true), 0);
+    combo_ok(combo_search(b, "\\y", true), 0);
+    ensure(combo_selected(42000) == 5 && combo_selected(41000) == 6, "instances interfered")
+}
+
+fn main() -> unit needs { native } {
+    combo_test_scene();
+    combo_test_rank();
+    combo_test_limits()
+}

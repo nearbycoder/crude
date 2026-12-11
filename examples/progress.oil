@@ -1,0 +1,102 @@
+// The ring and bar report the same transfer. The spinner and sliding bar
+// report an indexing job without a known total. Each has one semantic node.
+fn progress_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    set_cell(41000, 62);
+    set_cell(41001, 0);
+    set_cell(41002, 0)
+}
+
+fn progress_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "press") {
+            set_cell(41001, cell(41001) ^ 1);
+            ok(0)
+        } else {
+            let more = equal(key, "right") || equal(key, "up");
+            let less = equal(key, "left") || equal(key, "down");
+            if more || less || equal(key, "home") || equal(key, "end") {
+                let v = cell(41000);
+                set_cell(41000, if more { minimum(100, plus(v, 5)) } else {
+                    if less { minus(v, 5) } else { if equal(key, "end") { 100 } else { 0 } }
+                });
+                ok(1)
+            } else { err(3) }
+        }
+    }
+}
+
+fn progress_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 342 && x < 472 && y >= 19 && y < 59 { progress_scene_key("press", true) } else { err(2) }
+    }
+}
+
+// Start partway into the sweep so both indicators are visible at setup.
+fn progress_scene_time(ms: u64) -> u64 {
+    plus(ms % 12600, 400)
+}
+
+fn progress_scene_tick(ms: u64) -> bool needs { native } {
+    let old = progress_scene_time(cell(41002));
+    let now = progress_scene_time(ms);
+    set_cell(41002, ms);
+    cell(41001) == 0 && (progress_slide(300, old, false) != progress_slide(300, now, false) ||
+        progress_phase(old, false) != progress_phase(now, false))
+}
+
+fn progress_scene_percent(value: u64) -> unit needs { native } {
+    let digits = if value < 10 { 1 } else { if value < 100 { 2 } else { 3 } };
+    let mark = plus(77, times(digits, 6));
+    let start = number_right(mark, 126, value, 2, ivory());
+    letter(mark, 126, 47, 2, ivory());
+    panel(mark, 126, 4, 4, 1, ivory());
+    panel(plus(mark, 6), 136, 4, 4, 1, ivory())
+}
+
+fn progress_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let value = cell(41000);
+    let reduced = cell(41001) != 0;
+    let ms = progress_scene_time(cell(41002));
+    let face = rgb(27, 28, 30);
+    let track = rgb(64, 63, 62);
+    let edge = rgb(52, 53, 55);
+    text(25, 29, "LIBRARY SYNC", 3, ivory());
+    panel(342, 19, 130, 40, 13, amber());
+    panel(344, 21, 126, 36, 11, rgb(42, 36, 27));
+    text(357, 36, "MOTION", 1, ivory());
+    panel(409, 28, 48, 22, 11, if reduced { track } else { amber() });
+    circle(if reduced { 420 } else { 446 }, 39, 7, if reduced { ivory() } else { face });
+    for i in range(2) {
+        let y = plus(78, times(124, i));
+        panel(24, y, 448, 110, 15, edge);
+        panel(25, plus(y, 1), 446, 108, 14, face)
+    };
+    progress_circle(34, 85, 96, 9, value, 100, ms, reduced, amber(), track);
+    progress_scene_percent(value);
+    text(149, 101, "RAW PHOTOS", 2, ivory());
+    let digits = if value < 10 { 1 } else { if value < 100 { 2 } else { 3 } };
+    let right = plus(149, times(digits, 6));
+    let left = number_right(right, 129, value, 1, dim());
+    text(right, 129, " OF 100 UPLOADED", 1, dim());
+    progress_linear(149, 154, 300, 10, value, 100, ms, reduced, amber(), track);
+    progress_spinner(42, 217, 80, ms, reduced, amber(), face);
+    text(149, 225, "PHOTO INDEX", 2, ivory());
+    text(149, 253, "READING METADATA...", 1, dim());
+    progress_linear(149, 278, 300, 10, 0, 0, ms, reduced, amber(), track);
+    text(25, 340, "LEFT / RIGHT   ADJUST", 1, dim());
+    text(206, 340, "END   FINISH", 1, dim());
+    text(387, 340, "PRESS   MOTION", 1, amber())
+}
+
+fn progress_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"name\":\"Library sync\",\"children\":[");
+    write("{\"role\":\"switch\",\"name\":\"Motion\",\"bounds\":[342,19,130,40],\"focused\":true,\"checked\":");
+    write(if cell(41001) == 0 { "true" } else { "false" });
+    write("},");
+    progress_node("Raw photos", "", 24, 78, 448, 110, cell(41000), 100);
+    write(",");
+    progress_node("Photo index", "Reading metadata", 24, 202, 448, 110, 0, 0);
+    print("]}")
+}

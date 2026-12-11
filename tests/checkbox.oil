@@ -1,0 +1,114 @@
+fn checkbox_accept(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(i == expected, "unexpected checkbox target") }
+        err(code) { let ignored = fault("unexpected checkbox failure", code); }
+    }
+}
+
+fn checkbox_reject(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { let ignored = fault("unexpected checkbox success", i); }
+        err(code) { ensure(code == expected, "wrong checkbox error") }
+    }
+}
+
+fn checkbox_test_single() -> unit needs { native } {
+    let b = 48924;
+    checkbox_init(b, 1, false);
+    checkbox_reject(checkbox_key(b, "tab", true), 2);
+    checkbox_reject(checkbox_action(b, 0, true), 2);
+    checkbox_add(b, "SINGLE", 0, 0, 132, 36, true, true);
+    ensure(checkbox_count(b) == 1 && checkbox_focus(b) == 512, "disabled first item");
+    checkbox_reject(checkbox_action(b, 0, true), 1);
+    checkbox_reject(checkbox_tap(b, 131, 35, true), 1);
+    checkbox_disabled(b, 0, false);
+    ensure(checkbox_focus(b) == 0, "first enabled item takes focus");
+    checkbox_indeterminate(b, 0, true);
+    ensure(checkbox_state(b, 0) == 2, "mixed takes priority over checked");
+    checkbox_indeterminate(b, 0, false);
+    ensure(checkbox_state(b, 0) == 1, "mixed did not erase checked");
+    checkbox_accept(checkbox_tap(b, 0, 0, true), 0);
+    ensure(checkbox_state(b, 0) == 0, "checked to unchecked");
+    checkbox_indeterminate(b, 0, true);
+    checkbox_reject(checkbox_key(b, "space", false), 1);
+    ensure(checkbox_state(b, 0) == 2, "permission preserves mixed");
+    checkbox_accept(checkbox_key(b, "space", true), 0);
+    ensure(checkbox_state(b, 0) == 1 && checkbox_state(41000, 0) == 2, "independent groups");
+    checkbox_accept(checkbox_key(b, "back", true), 0);
+    ensure(!checkbox_valid_label("   ") && !checkbox_valid_label("A\"B") &&
+        !checkbox_valid_label("A\\B") && !checkbox_valid_label("A\nB"), "unsafe labels")
+}
+
+fn checkbox_test_group() -> unit needs { native } {
+    let b = 41000;
+    checkbox_reject(checkbox_scene_key("press", false), 1);
+    checkbox_reject(checkbox_scene_key("tab", false), 1);
+    checkbox_reject(checkbox_scene_key("invalid", false), 1);
+    checkbox_reject(checkbox_scene_tap(0, 0, false), 1);
+    checkbox_reject(checkbox_scene_tap(90, 150, false), 1);
+    checkbox_reject(checkbox_scene_key("enter", true), 3);
+    checkbox_reject(checkbox_scene_tap(224, 169, true), 2);
+    checkbox_reject(checkbox_scene_tap(223, 170, true), 2);
+    checkbox_reject(checkbox_scene_tap(35, 130, true), 2);
+    checkbox_reject(checkbox_scene_tap(87, 292, true), 1);
+    ensure(checkbox_state(b, 0) == 2 && checkbox_state(b, 1) == 0 &&
+        checkbox_state(b, 4) == 1 && checkbox_focus(b) == 0, "rejection mutated selection");
+    checkbox_accept(checkbox_scene_key("back", true), 3);
+    checkbox_accept(checkbox_scene_key("tab", true), 0);
+    checkbox_accept(checkbox_scene_tap(223, 169, true), 1);
+    ensure(checkbox_state(b, 0) == 1 && checkbox_focus(b) == 1, "last child completes selection");
+    checkbox_accept(checkbox_action(b, 0, true), 0);
+    ensure(checkbox_state(b, 0) == 0 && checkbox_focus(b) == 1, "targeted clear preserves focus");
+    for i in range(3) { ensure(checkbox_state(b, plus(i, 1)) == 0, "bulk clear failed") };
+    ensure(checkbox_state(b, 4) == 1, "bulk clear changed locked row");
+    checkbox_indeterminate(b, 2, true);
+    ensure(checkbox_state(b, 0) == 2, "mixed child makes parent mixed");
+    checkbox_accept(checkbox_scene_tap(24, 74, true), 0);
+    for i in range(5) { ensure(checkbox_state(b, i) == 1, "bulk select failed") };
+    checkbox_set(b, 1, false);
+    checkbox_disabled(b, 1, true);
+    ensure(checkbox_state(b, 0) == 1, "locked unchecked row excluded");
+    checkbox_accept(checkbox_scene_key("tab", true), 2);
+    checkbox_disabled(b, 2, true);
+    ensure(checkbox_focus(b) == 3, "disabling focused child");
+    checkbox_disabled(b, 3, true);
+    ensure(checkbox_focus(b) == 512 && checkbox_is_disabled(b, 0) &&
+        checkbox_state(b, 0) == 0, "no selectable children");
+    checkbox_reject(checkbox_action(b, 0, true), 1);
+    checkbox_reject(checkbox_scene_key("press", true), 2);
+    checkbox_reject(checkbox_scene_key("back", true), 2);
+    checkbox_disabled(b, 1, false);
+    ensure(checkbox_focus(b) == 0 && !checkbox_is_disabled(b, 0), "parent enabled again");
+    checkbox_accept(checkbox_scene_key("press", true), 0);
+    ensure(checkbox_state(b, 1) == 1 && checkbox_state(b, 0) == 1, "one available child")
+}
+
+fn checkbox_test_paint() -> unit needs { native } {
+    checkbox_scene_setup();
+    checkbox_scene_paint();
+    ensure(!checkbox_scene_tick(300) && width() == 496 && height() == 368, "static frame");
+    ensure(cell(pixel_index(24, 97)) == amber(), "parent focused");
+    ensure(cell(pixel_index(49, 97)) == rgb(42, 36, 27), "mixed dash");
+    ensure(cell(pixel_index(61, 150)) == rgb(27, 28, 30), "empty center");
+    ensure(cell(pixel_index(55, 198)) == rgb(27, 28, 30), "check stroke");
+    ensure(cell(pixel_index(265, 155)) == ivory(), "station absent");
+    checkbox_accept(checkbox_scene_key("press", true), 0);
+    checkbox_accept(checkbox_scene_tap(102, 246, true), 3);
+    checkbox_scene_paint();
+    ensure(checkbox_state(41000, 0) == 2 && checkbox_focus(41000) == 3, "paint changed selection");
+    ensure(cell(pixel_index(36, 246)) == amber() && cell(pixel_index(24, 97)) != amber(), "focus ring");
+    ensure(cell(pixel_index(265, 155)) != ivory(), "station remains");
+    ensure(cell(pixel_index(285, 110)) == rgb(37, 87, 69), "park absent");
+    ensure(cell(pixel_index(285, 256)) == amber(), "route absent");
+    checkbox_accept(checkbox_scene_key("back", true), 2);
+    checkbox_accept(checkbox_scene_key("press", true), 2);
+    checkbox_scene_paint();
+    ensure(cell(pixel_index(285, 256)) != amber(), "route remains")
+}
+
+fn main() -> unit needs { native } {
+    checkbox_scene_setup();
+    checkbox_test_single();
+    checkbox_test_group();
+    checkbox_test_paint()
+}

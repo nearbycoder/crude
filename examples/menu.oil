@@ -1,0 +1,182 @@
+// The three map options double as the application's selection model.
+fn menu_atlas_map() -> u64 needs { native } {
+    if menu_checked(41000, 6) { 6 } else { if menu_checked(41000, 7) { 7 } else { 8 } }
+}
+
+fn menu_atlas_title() -> bytes needs { native } {
+    let map = menu_atlas_map();
+    if map == 6 { "ORION" } else { if map == 7 { "CASSIOPEIA" } else { "BIG DIPPER" } }
+}
+
+fn menu_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    menu_init(41000, menu_cells(8), "DISPLAY", 328, 18, 144, 206);
+    let lines = menu_checkbox(41000, 0, "GUIDE LINES", false, true);
+    let names = menu_checkbox(41000, 0, "STAR NAMES", false, true);
+    let maps = menu_submenu(41000, "SKY MAP", false);
+    let print_map = menu_item(41000, 0, "PRINT", true);
+    let next = menu_item(41000, 0, "NEXT MAP", false);
+    let orion = menu_radio(41000, maps, "ORION", false, true);
+    let cassiopeia = menu_radio(41000, maps, "CASSIOPEIA", false, false);
+    let dipper = menu_radio(41000, maps, "BIG DIPPER", false, false);
+    let show = menu_open(41000, false, true);
+}
+
+fn menu_atlas_event(event: result) -> result needs { native } {
+    match event {
+        ok(id) {
+            if id == 5 {
+                let current = menu_atlas_map();
+                menu_check_radio(41000, if current == 8 { 6 } else { plus(current, 1) })
+            };
+            ok(id & 63)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn menu_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    menu_atlas_event(menu_key(41000, key, allowed))
+}
+
+fn menu_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    menu_atlas_event(menu_tap(41000, x, y, allowed))
+}
+
+fn menu_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn menu_atlas_star(x: u64, y: u64, bright: bool) -> unit needs { native } {
+    let glow = if bright { amber() } else { ivory() };
+    let arm = if bright { 9 } else { 5 };
+    circle(x, y, arm, if bright { rgb(67, 55, 41) } else { rgb(51, 62, 81) });
+    panel(minus(x, arm), y, plus(times(arm, 2), 1), 1, 0, glow);
+    panel(x, minus(y, arm), 1, plus(times(arm, 2), 1), 0, glow);
+    circle(x, y, if bright { 4 } else { 2 }, glow);
+    pixel(x, y, ivory())
+}
+
+fn menu_atlas_link(x: u64, y: u64, end_x: u64, end_y: u64) -> unit needs { native } {
+    if menu_checked(41000, 1) {
+        let n = plus(1, plus(distance(x, end_x), distance(y, end_y)));
+        if n > 0 {
+            for i in range(n) {
+                let a = plus(times(x, minus(n, i)), times(end_x, i)) / n;
+                let b = plus(times(y, minus(n, i)), times(end_y, i)) / n;
+                panel(a, b, 2, 2, 0, rgb(94, 121, 158))
+            }
+        }
+    }
+}
+
+fn menu_atlas_orion() -> unit needs { native } {
+    menu_atlas_link(95, 151, 133, 119);
+    menu_atlas_link(133, 119, 183, 140);
+    menu_atlas_link(95, 151, 129, 211);
+    menu_atlas_link(183, 140, 161, 194);
+    menu_atlas_link(129, 211, 161, 194);
+    menu_atlas_link(129, 211, 117, 271);
+    menu_atlas_link(161, 194, 191, 261);
+    menu_atlas_link(117, 271, 191, 261);
+    menu_atlas_star(95, 151, true);
+    menu_atlas_star(133, 119, false);
+    menu_atlas_star(183, 140, false);
+    menu_atlas_star(129, 211, false);
+    menu_atlas_star(145, 203, false);
+    menu_atlas_star(161, 194, false);
+    menu_atlas_star(117, 271, false);
+    menu_atlas_star(191, 261, true);
+    if menu_checked(41000, 2) {
+        text(45, 131, "BETELGEUSE", 1, ivory());
+        text(193, 136, "BELLATRIX", 1, dim());
+        text(77, 208, "ALNITAK", 1, dim());
+        text(201, 273, "RIGEL", 1, ivory())
+    }
+}
+
+fn menu_atlas_cassiopeia() -> unit needs { native } {
+    menu_atlas_link(51, 166, 99, 249);
+    menu_atlas_link(99, 249, 139, 178);
+    menu_atlas_link(139, 178, 192, 211);
+    menu_atlas_link(192, 211, 227, 132);
+    menu_atlas_star(51, 166, false);
+    menu_atlas_star(99, 249, true);
+    menu_atlas_star(139, 178, true);
+    menu_atlas_star(192, 211, false);
+    menu_atlas_star(227, 132, false);
+    if menu_checked(41000, 2) {
+        text(40, 146, "CAPH", 1, dim());
+        text(70, 266, "SCHEDAR", 1, ivory());
+        text(116, 154, "GAMMA", 1, ivory());
+        text(178, 226, "RUCHBAH", 1, dim());
+        text(183, 118, "SEGIN", 1, dim())
+    }
+}
+
+fn menu_atlas_dipper() -> unit needs { native } {
+    menu_atlas_link(49, 135, 92, 155);
+    menu_atlas_link(92, 155, 113, 187);
+    menu_atlas_link(113, 187, 149, 206);
+    menu_atlas_link(149, 206, 155, 249);
+    menu_atlas_link(155, 249, 214, 264);
+    menu_atlas_link(214, 264, 236, 218);
+    menu_atlas_link(236, 218, 149, 206);
+    menu_atlas_star(49, 135, true);
+    menu_atlas_star(92, 155, false);
+    menu_atlas_star(113, 187, false);
+    menu_atlas_star(149, 206, false);
+    menu_atlas_star(155, 249, false);
+    menu_atlas_star(214, 264, false);
+    menu_atlas_star(236, 218, true);
+    if menu_checked(41000, 2) {
+        text(43, 115, "ALKAID", 1, ivory());
+        text(103, 146, "MIZAR", 1, dim());
+        text(65, 186, "ALIOTH", 1, dim());
+        text(195, 197, "DUBHE", 1, ivory());
+        text(196, 279, "MERAK", 1, dim())
+    }
+}
+
+fn menu_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    circle(38, 38, 10, amber());
+    circle(38, 38, 8, rgb(12, 13, 15));
+    panel(37, 23, 2, 31, 0, amber());
+    panel(23, 37, 31, 2, 0, amber());
+    text(68, 28, "SKY ATLAS", 3, ivory());
+    panel(24, 74, 448, 244, 14, rgb(43, 52, 65));
+    panel(25, 75, 446, 242, 13, rgb(17, 23, 34));
+    for i in range(8) { panel(plus(52, times(i, 56)), 76, 1, 240, 0, rgb(26, 34, 48)) };
+    for i in range(4) { panel(26, plus(115, times(i, 56)), 444, 1, 0, rgb(26, 34, 48)) };
+    for i in range(160) {
+        let x = plus(35, plus(times(i, 373), times(times(i, i), 43)) % 424);
+        let y = plus(82, plus(times(i, 61), times(times(i, i), 5)) % 225);
+        let size = if i % 7 == 0 { 2 } else { 1 };
+        panel(x, y, size, size, 0, if i % 4 == 0 { rgb(114, 147, 179) } else { rgb(64, 79, 105) })
+    };
+    let map = menu_atlas_map();
+    text(41, 91, if map == 6 { "01 /" } else { if map == 7 { "02 /" } else { "03 /" } }, 1, dim());
+    text(71, 91, menu_atlas_title(), 1, amber());
+    if map == 6 { menu_atlas_orion() } else {
+        if map == 7 { menu_atlas_cassiopeia() } else { menu_atlas_dipper() }
+    };
+    if menu_is_open(41000) {
+        text(27, 338, "UP/DOWN  MOVE", 1, dim());
+        text(155, 338, "PRESS  SELECT", 1, dim());
+        text(285, 338, "RIGHT  OPEN", 1, dim());
+        text(407, 338, "ESC  CLOSE", 1, dim())
+    } else {
+        text(27, 338, "PRESS  OPEN DISPLAY", 1, dim())
+    };
+    menu_paint(41000)
+}
+
+fn menu_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"SKY ATLAS\",\"children\":[{\"role\":\"image\",\"label\":\"");
+    write(menu_atlas_title());
+    write("\",\"bounds\":[24,74,448,244],\"guides\":");
+    write(if menu_checked(41000, 1) { "true" } else { "false" });
+    write(",\"names\":"); write(if menu_checked(41000, 2) { "true" } else { "false" });
+    write("},");
+    menu_dump(41000);
+    print("]}")
+}

@@ -1,0 +1,119 @@
+// A fictional field guide. The visible illustration belongs to the selected
+// panel even while the keyboard cursor explores other destinations.
+fn tabs_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    tabs_init(41000, 4, 24, 66, 448, 256, false, false, true);
+    tabs_add(41000, "HALO", "Ringed giant. Orbit 420 days. 12 moons.", false);
+    tabs_add(41000, "EMBER", "Basalt world. Orbit 86 days. 2 moons.", false);
+    tabs_add(41000, "TIDE", "Ocean world. Orbit 207 days. 1 moon.", false);
+    tabs_add(41000, "MIST", "Survey pending.", true)
+}
+
+fn tabs_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    tabs_key(41000, key, allowed)
+}
+
+fn tabs_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    tabs_tap(41000, x, y, allowed)
+}
+
+fn tabs_scene_tick(ms: u64) -> bool needs { native } {
+    false
+}
+
+fn tabs_star(x: u64, y: u64, size: u64, tone: u64) -> unit needs { native } {
+    let d = plus(times(size, 2), 1);
+    panel(minus(x, size), y, d, 1, 0, tone);
+    panel(x, minus(y, size), 1, d, 0, tone);
+    if size > 2 { panel(minus(x, 1), minus(y, 1), 3, 3, 0, tone) }
+}
+
+// Draw the far arc before the globe and the near arc over its face.
+fn tabs_ring(front: bool) -> unit needs { native } {
+    for j in range(45) {
+        if (j >= 22) == front {
+            for i in range(187) {
+                let dx = distance(93, i);
+                let dy = distance(22, j);
+                let r = plus(times(dx, dx), times(18, times(dy, dy)));
+                if (r >= 4200 && r <= 6750) || (r >= 7300 && r <= 8100) {
+                    let tone = if r < 5500 { rgb(185, 133, 82) } else { rgb(255, 222, 156) };
+                    pixel(52 + i, plus(minus(228, i / 3), j), if front { tone } else { rgb(141, 100, 70) })
+                }
+            }
+        }
+    }
+}
+
+fn tabs_globe(i: u64) -> unit needs { native } {
+    let r = if i == 0 { 54 } else { 61 };
+    let size = plus(times(2, r), 1);
+    if i == 0 { tabs_ring(false) };
+    for y in range(size) {
+        let dy = distance(y, r);
+        for x in range(size) {
+            let dx = distance(x, r);
+            let radius = plus(times(dx, dx), times(dy, dy));
+            if radius <= times(r, r) {
+                let band = plus(plus(y, x / 6), times(dx, dx) / 320) % 37;
+                let light = band < 5 || (band > 12 && band < 25);
+                let shadow = plus(times(x, x), times(y, y)) > times(3, times(r, r));
+                let rim = radius > times(minus(r, 2), minus(r, 2));
+                let high = if i == 0 { rgb(255, 212, 134) } else {
+                    if i == 1 { rgb(251, 134, 89) } else { rgb(133, 223, 224) }
+                };
+                let low = if i == 0 { rgb(227, 154, 75) } else {
+                    if i == 1 { rgb(203, 74, 56) } else { rgb(62, 153, 188) }
+                };
+                let dark = if i == 0 { rgb(139, 84, 55) } else {
+                    if i == 1 { rgb(117, 52, 56) } else { rgb(43, 84, 127) }
+                };
+                let tone = if shadow { if light { low } else { dark } } else { if light || rim { high } else { low } };
+                pixel(plus(minus(145, r), x), plus(minus(220, r), y), tone)
+            }
+        }
+    };
+    if i == 0 { tabs_ring(true) };
+    if i == 1 {
+        circle(124, 199, 14, rgb(178, 74, 49));
+        circle(122, 197, 13, rgb(223, 101, 71));
+        circle(158, 232, 7, rgb(175, 65, 49))
+    }
+}
+
+fn tabs_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(26, 26, "STAR ATLAS", 3, ivory());
+    text(404, 34, "SECTOR 04", 1, amber());
+    tabs_paint(41000);
+    let i = tabs_selected(41000);
+    for j in range(50) {
+        let x = plus(43, times(j, 73) % 195);
+        let y = plus(140, plus(times(j, j), times(j, 13)) % 161);
+        pixel(x, y, dim())
+    };
+    tabs_star(71, 173, 4, ivory());
+    tabs_star(210, 156, 2, amber());
+    tabs_star(218, 272, 5, ivory());
+    tabs_star(89, 277, 2, ivory());
+    tabs_globe(i);
+    text(265, 154, if i == 0 { "01 / 04" } else { if i == 1 { "02 / 04" } else { "03 / 04" } }, 1, dim());
+    text(264, 176, if i == 0 { "HALO" } else { if i == 1 { "EMBER" } else { "TIDE" } }, 4, ivory());
+    text(265, 217, if i == 0 { "RINGED GIANT" } else { if i == 1 { "BASALT WORLD" } else { "OCEAN WORLD" } }, 2, amber());
+    panel(265, 248, 178, 1, 0, rgb(58, 60, 68));
+    text(265, 264, "ORBIT", 1, dim());
+    text(265, 282, if i == 2 { "MOON" } else { "MOONS" }, 1, dim());
+    text(353, 264, if i == 0 { "420 DAYS" } else { if i == 1 { "86 DAYS" } else { "207 DAYS" } }, 1, ivory());
+    text(353, 282, if i == 0 { "12" } else { if i == 1 { "2" } else { "1" } }, 1, ivory());
+    if tabs_in_panel(41000) {
+        text(26, 342, "TAB   RETURN TO PLANETS", 1, dim())
+    } else {
+        text(26, 342, "LEFT / RIGHT   FOCUS", 1, dim());
+        text(208, 342, "ENTER   OPEN", 1, dim());
+        text(398, 342, "TAB   PANEL", 1, dim())
+    }
+}
+
+fn tabs_scene_tree() -> unit needs { native, stdout } {
+    tabs_tree(41000, "Star atlas / Sector 04")
+}
