@@ -70,7 +70,21 @@ fn main() -> unit needs { args, native, local, stdin, stdout } {
         paint()
     };
     x_connect(arg(0), true);
-    x_window("Crude test");
+    x_window("Crude test", 1, 1);
+    if equal(arg(1), "resize") {
+        test_key(65363);
+        test_key(65289);
+        test_event(4, 1, 407, 208);
+        // ConfigureWindow requests a real resize during pointer capture.
+        x_begin(12, 0, 20);
+        x_put32(4, cell(42));
+        x_put16(8, 12);
+        x_put32(12, 640);
+        x_put32(16, 480);
+        x_send();
+        test_event(5, 1, 407, 208);
+        test_tap(184, 350)
+    };
     if equal(arg(1), "keys") {
         for j in range(3) { test_key(65363) };
         test_key(65289);
@@ -97,7 +111,7 @@ fn main() -> unit needs { args, native, local, stdin, stdout } {
         test_event(10, 0, 0, 0)
     };
     if equal(arg(1), "keys") { test_key(113) } else { test_event(33, 32, 0, 0) };
-    x_run_controls();
+    playback_loop();
     if equal(arg(2), "tree") { dump_tree() } else { read_window() };
     x_close()
 }

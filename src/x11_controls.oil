@@ -40,14 +40,3 @@ fn x_controls(allowed: bool) -> bool needs { native, local } {
         }
     }
 }
-
-fn x_run_controls() -> unit needs { native, local } {
-    x_present();
-    while x_next() {
-        if x_controls(true) {
-            switches();
-            paint_sliders();
-            x_present()
-        }
-    }
-}

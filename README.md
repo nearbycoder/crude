@@ -93,7 +93,7 @@ position at 160 and the loop at 25–75 with its upper handle focused.
   `a11y` reports a key, name, states and a numeric range in the order
   `[value, min, max, keyboardStep]`. Mixed values are `null`. Each loop
   handle exposes the limit imposed by its partner. `png` and `rgb` use
-  the same geometry as pointer input. The example is 496 × 368.
+  the same geometry as pointer input. The default size is 496 × 368.
 
 In a column, call [`slider(label, min, max, step, value)`](src/slider.oil),
 `scrubber(label, min, max, value)` or
@@ -124,13 +124,16 @@ final frame and inspect the final accessibility ranges.
 ./slider --script examples/playback.json --at 0.2 --tree -
 ./slider --script examples/playback.json --snap final.png
 ./slider --script - --a11y - < examples/playback.json
+./slider --size 640x480 --script tests/resize.json --tree -
 ```
 
 Supply one output flag, `--tree`, `--a11y`, `--snap` or `--rgb`, with a
 new path or `-` for stdout. The input can be an array of events or an
 object containing an `events` array. Times are seconds from zero with up
 to three decimal places. Events run in order without sleeping. Omit
-`--at` to finish the replay.
+`--at` to finish the replay. Set `--size WIDTHxHEIGHT` to lay out the
+panel before processing events. Playback accepts 384 × 368 through
+2048 × 2016. Pixel coordinates are relative to the chosen size.
 
 - `{"t":0.1,"type":"key","name":"Right"}` uses the focused control.
 - `{"t":0.2,"type":"tap","key":"position"}` resolves a named control.
@@ -154,10 +157,13 @@ fields and malformed scripts fail before opening the destination.
 local X11 or XWayland server. It uses Oil's local stream API to speak
 the [X11 protocol](https://www.x.org/releases/X11R7.7/doc/xproto/x11protocol.html)
 directly. The server must have a little-endian 24-bit TrueColor root
-visual with 32-bit pixels. The window has a fixed size.
+visual with 32-bit pixels. The window uses the same size range as
+headless Playback. Resizing cancels any active drag and calls
+`reflow_column` to reposition the controls while retaining their keys,
+focus and committed values.
 
 ```sh
-./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil src/x11.oil src/x11_controls.oil examples/window.oil -o playback
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil src/x11.oil src/x11_controls.oil examples/window_loop.oil examples/window.oil -o playback
 # For a local DISPLAY such as :0 or :1.0 with cookie authentication
 number=${DISPLAY#:}
 socket="/tmp/.X11-unix/X${number%%.*}"

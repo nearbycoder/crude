@@ -16,7 +16,7 @@ They do not establish pixel equality with Rune.
 | Drag offsets, capture, cancellation, minimum gaps and live handle bounds | [Slider implementation](../src/slider.oil) and [accessibility fixture](../tests/slider-a11y.json) |
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
-| Local X11 input, exposure, focus loss, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server |
+| Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
 
 The integer API requires valid initial bounds and a positive aligned step.
 It rejects off-grid initial values. Rune also supports continuous and
@@ -35,7 +35,7 @@ observable check before it can be counted as working.
 
 | Area | Next checks |
 |---|---|
-| Hosts and input | Add resize and scaling to the fixed-size Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
+| Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Preserve keyed state across rebuilds. Test nested row, column, grid, flex, clipping, scrolling and overlays at multiple sizes. |
 | Headless tooling | Extend the Playback script subset to scene selection, overlapping gestures, text, traces, multi-frame capture and window selection. |
 | Motion, graphics and media | Compare time-based springs, transitions, compositing, gradients, paths, images, effects, video and GPU presentation. |

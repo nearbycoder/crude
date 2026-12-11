@@ -1,0 +1,22 @@
+// Share the same loop with the X11 readback test. ConfigureNotify can
+// report a move with unchanged dimensions, which needs no new pixmap.
+fn playback_loop() -> unit needs { native, local } {
+    x_present();
+    while x_next() {
+        if (x_byte(0) & 127) == 22 {
+            let w = minimum(2048, x_short(20));
+            let h = minimum(2016, x_short(22));
+            if w >= 384 && h >= 368 && (w != width() || h != height()) {
+                resize_playback(w, h);
+                paint();
+                x_replace_pixmap();
+                x_present()
+            }
+        } else {
+            if x_controls(true) {
+                paint_sliders();
+                x_present()
+            }
+        }
+    }
+}

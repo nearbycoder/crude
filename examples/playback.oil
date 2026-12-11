@@ -11,15 +11,27 @@ fn setup() -> unit needs { native } {
     control_key(3, "loop-high")
 }
 
+fn resize_playback(w: u64, h: u64) -> unit needs { native } {
+    ensure(w >= 384 && h >= 368, "Playback needs at least 384x368");
+    if cell(10) != 512 { let restored = slider_cancel(true); };
+    surface(w, h, rgb(12, 13, 15));
+    let span = minimum(minus(w, 48), 704);
+    reflow_column(minus(w, span) / 2, plus(78, minus(h, 368) / 2), span, 12)
+}
+
 fn paint() -> unit needs { native } {
+    let left = prop(0, 0);
+    let right = plus(left, prop(0, 2));
+    let top = minus(prop(0, 1), 78);
+    let footer = plus(top, 340);
     for i in range(5) {
         let h = if i == 1 || i == 3 { 14 } else { if i == 2 { 24 } else { 6 } };
-        panel(plus(26, times(i, 6)), minus(39, h / 2), 4, h, 2, amber())
+        panel(plus(plus(left, 2), times(i, 6)), minus(plus(top, 39), h / 2), 4, h, 2, amber())
     };
-    text(68, 29, "PLAYBACK", 3, ivory());
-    text(404, 35, "CRUDE / 01", 1, dim());
+    text(plus(left, 44), plus(top, 29), "PLAYBACK", 3, ivory());
+    text(minus(right, 68), plus(top, 35), "CRUDE / 01", 1, dim());
     paint_sliders();
-    text(26, 340, "TAB / FOCUS", 1, dim());
-    text(171, 340, "LEFT / RIGHT    ADJUST", 1, dim());
-    text(388, 340, "ESC / RESTORE", 1, amber())
+    text(plus(left, 2), footer, "TAB / FOCUS", 1, dim());
+    text(minus(width() / 2, 77), footer, "LEFT / RIGHT    ADJUST", 1, dim());
+    text(minus(right, 84), footer, "ESC / RESTORE", 1, amber())
 }

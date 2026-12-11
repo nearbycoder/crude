@@ -39,7 +39,7 @@ fn scrubber(label: bytes, lo: u64, hi: u64, value: u64) -> unit needs { native }
 fn range_slider(label: bytes, lo: u64, hi: u64, step: u64, low: u64, high: u64, gap: u64) -> unit needs { native } {
     ensure(valid_slider(lo, hi, step, low) && valid_slider(lo, hi, step, high), "invalid range slider");
     ensure(low <= high && gap <= minus(high, low), "invalid slider gap");
-    ensure(hi < 100000000 || plus(times(len(label), 12), 190) <= cell(8), "range values outside column");
+    ensure(hi < 10000000 || plus(times(len(label), 12), 190) <= cell(8), "range values outside column");
     if step > 0 { ensure(gap % step == 0, "off-grid slider gap") };
     let top = cell(7);
     slider_row(label, lo, hi, step, low, 2, gap);

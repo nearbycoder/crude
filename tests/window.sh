@@ -17,9 +17,11 @@ cleanup() {
 }
 trap cleanup EXIT
 lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil)
-window=("${lib[@]}" src/x11.oil src/x11_controls.oil)
+window=("${lib[@]}" src/x11.oil src/x11_controls.oil examples/window_loop.oil)
 "$oil" build "${lib[@]}" src/script.oil examples/slider.oil -o "$d/headless" --target "$host"
 "$d/headless" rgb >"$d/before"
+"$d/headless" --size 640x480 --script tests/resize.json --rgb - >"$d/resized"
+"$d/headless" --size 640x480 --script tests/resize.json --tree - >"$d/resized.tree"
 "$d/headless" rgb right right right tab pageup tab right tab left >"$d/after"
 # FamilyWild, empty address and display number, 18-byte name, 16-byte cookie.
 head -c 16 /dev/urandom >"$d/cookie"
@@ -49,6 +51,8 @@ check_window() {
     "${run[@]}" drag <"$d/hex" | cmp - "$d/after"
     "${run[@]}" keys <"$d/hex" | cmp - "$d/after"
     "${run[@]}" drag tree <"$d/hex" | cmp - tests/slider-tree.json
+    "${run[@]}" resize <"$d/hex" | cmp - "$d/resized"
+    "${run[@]}" resize tree <"$d/hex" | cmp - "$d/resized.tree"
     "${run[@]}" wide <"$d/hex" >"$d/tiles"
     local bytes=$((2048*5*3))
     test "$(wc -c <"$d/tiles")" = "$((bytes*2))"

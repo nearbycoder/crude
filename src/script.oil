@@ -238,23 +238,48 @@ fn replay_script(cutoff: u64) -> unit needs { native, stdin } {
     script_check(cell(60) == 256, "trailing script data at byte")
 }
 
-// Return a conventional Crude output mode. Open a new destination only
-// after the complete script and all arguments have been checked.
-fn script_options() -> bytes needs { args, native, stdin, fs } {
+// Parse dimensions before replay so coordinates resolve in the new view.
+fn size_component(size: bytes, horizontal: bool) -> u64 needs { native } {
+    let n = len(size);
+    ensure(n >= 3 && n <= 9, "expected WIDTHxHEIGHT");
+    let split = fold j in range(n) with found = n {
+        if byte_or(size, j, 0) == 120 { j } else { found }
+    };
+    ensure(split > 0 && plus(split, 1) < n, "expected WIDTHxHEIGHT");
+    let start = if horizontal { 0 } else { plus(split, 1) };
+    let length = if horizontal { split } else { minus(n, start) };
+    ensure(length <= 4, "invalid size");
+    fold i in range(length) with value = 0 {
+        let c = byte_or(size, plus(start, i), 0);
+        ensure(digit(c), "invalid dimension");
+        plus(times(value, 10), minus(c, 48))
+    }
+}
+
+fn script_flags() -> bytes needs { args, native } {
     ensure(argc() % 2 == 0, "expected flag and value pairs");
     set_cell(64, 0);
     set_cell(65, 0);
     set_cell(66, 0);
+    set_cell(67, 0);
     for i in range(argc() / 2) {
         let p = times(i, 2);
         let flag = arg(p);
         let output = equal(flag, "--snap") || equal(flag, "--tree") || equal(flag, "--a11y") || equal(flag, "--rgb");
-        ensure(output || equal(flag, "--script") || equal(flag, "--at"), "unknown headless flag");
-        let slot = if output { 64 } else { if equal(flag, "--script") { 65 } else { 66 } };
+        ensure(output || equal(flag, "--script") || equal(flag, "--at") || equal(flag, "--size"), "unknown headless flag");
+        let slot = if output { 64 } else {
+            if equal(flag, "--script") { 65 } else { if equal(flag, "--at") { 66 } else { 67 } }
+        };
         ensure(cell(slot) == 0 && len(arg(plus(p, 1))) > 0, "missing or repeated headless option");
         set_cell(slot, plus(p, 1))
     };
     ensure(cell(64) > 0, "expected one output mode");
+    if cell(67) != 0 { arg(cell(67)) } else { "" }
+}
+
+// Return a conventional Crude output mode. Open a new destination only
+// after the complete script and all arguments have been checked.
+fn script_options() -> bytes needs { args, native, stdin, fs } {
     let cutoff = if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) };
     if cell(65) != 0 {
         let input = arg(cell(65));

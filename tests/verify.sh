@@ -89,6 +89,15 @@ done
 reject "$d/slider" --tree
 reject "$d/slider" --snap - --tree -
 reject "$d/slider" --at -1 --tree -
+"$d/slider" --size 496x368 --snap - | cmp - examples/slider.png
+"$d/slider" --size 384x368 --rgb - >"$d/small"
+test "$(wc -c <"$d/small")" = "$((384*368*3))"
+"$d/slider" --size 640x480 --script tests/resize.json --tree - >"$d/resized"
+grep -Fq '"value":30,"bounds":[24,134,592,72]' "$d/resized"
+grep -Fq '"value":25,"bounds":[24,302,592,72]' "$d/resized"
+for bad in x480 640x 640x480x 640X480 383x368 384x367 2049x368 384x2017; do
+    reject "$d/slider" --size "$bad" --tree -
+done
 for action in "tap 0 0" "tap 10" "tap x 90" "tap 12345 90" "move 1 2" "grab 35 90 tab" "release 3 4" "set" "set -1" "bad"; do
     read -r -a args <<<"$action"
     reject "$d/slider" png right "${args[@]}"
@@ -100,6 +109,7 @@ if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --at 0.2 --rgb - | cmp - "$d/mid.rgb"
     "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --tree - | cmp - "$d/after.tree"
     "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --snap - | cmp - "$d/after.png"
+    "$QEMU_AARCH64" "$d/slider-arm" --size 640x480 --script tests/resize.json --tree - | cmp - "$d/resized"
     for mode in tree a11y png rgb; do
         "$QEMU_AARCH64" "$d/slider-arm" "$mode" | cmp - "$d/before.$mode"
         "$QEMU_AARCH64" "$d/slider-arm" "$mode" "${drag[@]}" | cmp - "$d/after.$mode"

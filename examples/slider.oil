@@ -33,7 +33,13 @@ fn arguments() -> bytes needs { args, native } {
 
 fn main() -> unit needs { args, native, stdin, stdout, fs } {
     setup();
-    let mode = if byte_or(arg(0), 0, 0) == 45 { script_options() } else { arguments() };
+    let mode = if byte_or(arg(0), 0, 0) == 45 {
+        let size = script_flags();
+        if len(size) > 0 {
+            resize_playback(size_component(size, true), size_component(size, false))
+        };
+        script_options()
+    } else { arguments() };
     if equal(mode, "tree") {
         dump_tree()
     } else {

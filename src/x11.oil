@@ -200,7 +200,25 @@ fn x_property(name: u64, kind: u64, format: u64, count: u64) -> unit needs { nat
     x_put32(20, count)
 }
 
-fn x_window(title: bytes) -> unit needs { native, local } {
+fn x_pixmap() -> unit needs { native, local } {
+    // Upload to a server pixmap, then copy a complete frame in one request.
+    x_begin(53, 24, 16);
+    x_put32(4, cell(44));
+    x_put32(8, cell(42));
+    x_put16(12, width());
+    x_put16(14, height());
+    x_send()
+}
+
+fn x_replace_pixmap() -> unit needs { native, local } {
+    x_begin(54, 0, 8);
+    x_put32(4, cell(44));
+    x_send();
+    x_pixmap()
+}
+
+fn x_window(title: bytes, min_width: u64, min_height: u64) -> unit needs { native, local } {
+    ensure(min_width <= width() && min_height <= height(), "window smaller than requested minimum");
     ensure(len(title) <= 220 && width() > 0 && height() > 0, "invalid window");
     x_keyboard();
     set_cell(48, x_atom("WM_PROTOCOLS"));
@@ -222,21 +240,15 @@ fn x_window(title: bytes) -> unit needs { native, local } {
     x_property(cell(48), 4, 32, 1);
     x_put32(24, cell(49));
     x_send();
-    // WM_NORMAL_HINTS fixes the client area to the surface dimensions.
+    // WM_NORMAL_HINTS carries app minima and the software surface limits.
     x_property(40, 41, 32, 18);
     x_put32(24, 48);
-    for i in range(2) {
-        x_put32(plus(44, times(i, 8)), width());
-        x_put32(plus(48, times(i, 8)), height())
-    };
+    x_put32(44, min_width);
+    x_put32(48, min_height);
+    x_put32(52, 2048);
+    x_put32(56, 2016);
     x_send();
-    // Upload to a server pixmap, then copy a complete frame in one request.
-    x_begin(53, 24, 16);
-    x_put32(4, cell(44));
-    x_put32(8, cell(42));
-    x_put16(12, width());
-    x_put16(14, height());
-    x_send();
+    x_pixmap();
     x_begin(55, 0, 20);
     x_put32(4, cell(43));
     x_put32(8, cell(42));
