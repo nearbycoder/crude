@@ -1,0 +1,376 @@
+// North Head. Two independent tracks at 41000 and 41010. A captured
+// pointer stores its starting x and the presentation value in 41020..21.
+// RGB layers start at 500000, 600000 and 700000, above both gallery frames.
+fn transition_sky(night: bool) -> unit needs { native } {
+    let high = if night { rgb(12, 25, 54) } else { rgb(155, 78, 105) };
+    let low = if night { rgb(73, 129, 157) } else { rgb(255, 192, 103) };
+    for y in range(128) {
+        panel(0, y, 448, 1, 0, transition_mix(high, low, times(y, 1000000) / 127))
+    };
+    if night {
+        for i in range(65) {
+            let x = plus(8, times(i, 197) % 430);
+            let y = plus(6, plus(times(i, i), times(i, 33)) % 83);
+            pixel(x, y, ivory());
+            if i % 11 == 0 {
+                panel(minus(x, 2), y, 5, 1, 0, ivory());
+                panel(x, minus(y, 2), 1, 5, 0, ivory())
+            }
+        };
+        circle(92, 46, 19, rgb(220, 240, 236));
+        // Restore the upper right arc to the sky gradient.
+        for j in range(39) {
+            for i in range(39) {
+                if plus(times(distance(i, 19), distance(i, 19)), times(distance(j, 19), distance(j, 19))) <= 361 {
+                    let y = plus(20, j);
+                    pixel(plus(81, i), y, transition_mix(high, low, times(y, 1000000) / 127))
+                }
+            }
+        };
+        for i in range(286) {
+            let half = plus(2, i / 11);
+            let x = minus(333, i);
+            for j in range(plus(1, times(2, half))) {
+                let y = plus(minus(51, half), j);
+                pixel(x, y, transition_mix(cell(pixel_index(x, y)), rgb(255, 247, 188), minus(574000, times(i, 2000))))
+            }
+        }
+    } else {
+        circle(132, 92, 31, rgb(255, 234, 158));
+        for j in range(9) {
+            let x = plus(8, times(j, 137) % 330);
+            let top = plus(24, times(j, 73) % 81);
+            panel(x, top, plus(32, times(j, 13) % 70), 2, 1, rgb(248, 162, 117));
+            panel(plus(x, 19), minus(top, 4), 32, 4, 2, rgb(248, 162, 117))
+        }
+    }
+}
+
+fn transition_coast(night: bool) -> unit needs { native } {
+    let shore = if night { rgb(33, 67, 95) } else { rgb(132, 80, 88) };
+    let sea = if night { rgb(29, 66, 91) } else { rgb(120, 109, 120) };
+    let deep = if night { rgb(8, 19, 39) } else { rgb(32, 42, 61) };
+    for x in range(448) {
+        let ridge = minimum(plus(91, distance(34, x) / 2), plus(102, distance(192, x) / 4));
+        let y = plus(ridge, times(x / 6, 31) % 5);
+        panel(x, y, 1, minus(128, y), 0, shore)
+    };
+    for j in range(84) {
+        let wave = transition_mix(sea, deep, minimum(1000000, times(j, 15500)));
+        panel(0, plus(128, j), 448, 1, 0, wave);
+        if j < 34 {
+            let cx = if night { 92 } else { 132 };
+            let span = plus(7, times(j, 13) % 39);
+            let glow = if night { rgb(161, 215, 221) } else { rgb(255, 192, 100) };
+            panel(minus(cx, span / 2), plus(128, j), span, 1, 0, transition_mix(glow, wave, times(j, 30000)))
+        }
+    };
+    for j in range(80) {
+        let x = times(j, 187) % 428;
+        let y = plus(129, times(j, j) % 38);
+        panel(x, y, plus(2, times(j, 23) % 19), 1, 0, if night { rgb(79, 122, 146) } else { rgb(184, 141, 126) })
+    };
+    for i in range(232) {
+        let x = plus(216, i);
+        let y = plus(plus(122, times(minus(120, i), minus(120, i)) / 160), times(i / 7, 5) % 7);
+        panel(x, y, 1, minus(212, y), 0, deep);
+        panel(x, y, 1, plus(2, times(i / 4, 7) % 5), 0, shore)
+    };
+    for i in range(13) {
+        let x = plus(366, times(i, 7));
+        let h = plus(10, times(i, 17) % 23);
+        for j in range(h) {
+            panel(minus(x, j / 4), plus(minus(126, h), j), plus(1, times(2, j / 4)), 1, 0, deep)
+        }
+    }
+}
+
+fn transition_beacon(night: bool) -> unit needs { native } {
+    let ink = rgb(15, 29, 47);
+    let light = if night { rgb(157, 186, 195) } else { ivory() };
+    let red = if night { rgb(125, 67, 78) } else { rgb(190, 60, 45) };
+    panel(348, 104, 28, 21, 0, light);
+    for i in range(11) { panel(minus(352, i), plus(94, i), plus(17, times(i, 2)), 1, 0, red) };
+    for i in range(3) { panel(plus(351, times(9, i)), 110, 4, 7, 0, ink) };
+    for j in range(66) {
+        let r = plus(9, j / 9);
+        let y = plus(60, j);
+        let tone = if j >= 18 && j < 34 { red } else { light };
+        panel(minus(340, r), y, times(2, r), 1, 0, tone);
+        panel(plus(343, j / 22), y, r / 2, 1, 0, transition_mix(tone, ink, 350000))
+    };
+    panel(335, 69, 4, 7, 1, ink);
+    panel(335, 100, 4, 7, 1, ink);
+    panel(335, 114, 7, 12, 2, ink);
+    panel(331, 43, 18, 16, 0, ink);
+    panel(333, 45, 14, 12, 0, if night { rgb(255, 242, 146) } else { rgb(202, 158, 115) });
+    panel(339, 45, 2, 12, 0, ink);
+    panel(324, 58, 32, 4, 0, ink);
+    panel(325, 54, 30, 1, 0, ink);
+    for j in range(6) { panel(plus(325, times(6, j)), 54, 1, 4, 0, ink) };
+    for j in range(10) { panel(minus(340, j), plus(33, j), plus(1, times(2, j)), 1, 0, red) };
+    panel(339, 25, 2, 10, 0, ink);
+    panel(327, 42, 26, 2, 0, ink);
+    panel(322, 125, 38, 4, 0, ink)
+}
+
+fn transition_view(night: bool) -> unit needs { native } {
+    surface(448, 212, 0);
+    transition_sky(night);
+    transition_coast(night);
+    transition_beacon(night);
+    transition_capture(if night { 600000 } else { 500000 }, 0, 0, 448, 212)
+}
+
+// Keep the readout sharp by sampling it separately from the two skies.
+fn transition_minute() -> u64 needs { native } {
+    plus(1182, plus(times(208, transition_value(41000)), 500000) / 1000000)
+}
+
+fn transition_clock(x: u64, y: u64, minute: u64, size: u64, ink: u64) -> unit needs { native } {
+    for part in range(2) {
+        let start = plus(x, times(times(part, 17), size));
+        let n = if part == 0 { minute / 60 } else { minute % 60 };
+        letter(start, y, plus(48, n / 10), size, ink);
+        letter(plus(start, times(6, size)), y, plus(48, n % 10), size, ink);
+        panel(plus(x, times(13, size)), plus(y, times(plus(1, times(3, part)), size)), size, size, 0, ink)
+    }
+}
+
+fn transition_log() -> unit needs { native } {
+    let ink = rgb(27, 39, 53);
+    let muted = rgb(84, 89, 93);
+    surface(232, 212, rgb(250, 240, 212));
+    panel(0, 0, 4, 212, 0, amber());
+    text(20, 20, "STATION LOG", 2, ink);
+    panel(190, 10, 32, 32, 8, ink);
+    text(201, 19, "X", 2, ivory());
+    panel(20, 51, 192, 1, 0, rgb(180, 172, 149));
+    transition_clock(20, 69, 1182, 2, ink);
+    text(20, 94, "LAMP ON", 1, muted);
+    text(120, 69, "1.8 M", 2, ink);
+    text(120, 94, "RISING TIDE", 1, muted);
+    transition_clock(20, 120, 1390, 2, ink);
+    text(20, 145, "ALL CLEAR", 1, muted);
+    text(120, 120, "2.6 M", 2, ink);
+    text(120, 145, "HIGH TIDE", 1, muted);
+    panel(20, 169, 192, 1, 0, rgb(180, 172, 149));
+    text(20, 187, "DRAG RIGHT TO CLOSE", 1, muted);
+    panel(172, 190, 36, 2, 0, ink);
+    for i in range(7) {
+        panel(plus(202, i), plus(184, i), 2, 2, 0, ink);
+        panel(plus(202, i), minus(196, i), 2, 2, 0, ink)
+    };
+    transition_capture(700000, 0, 0, 232, 212)
+}
+
+fn transition_scene_setup() -> unit needs { native } {
+    transition_init(41000, false, 600, 600);
+    transition_init(41010, false, 300, 240);
+    set_cell(41020, 0);
+    set_cell(41021, 0);
+    transition_view(false);
+    transition_view(true);
+    transition_log();
+    surface(496, 368, rgb(12, 13, 15))
+}
+
+fn transition_scene_tick(ms: u64) -> bool needs { native } {
+    let view = transition_tick(41000, ms);
+    let log = transition_tick(41010, ms);
+    view || log
+}
+
+fn transition_select(night: bool) -> result needs { native } {
+    transition_set(41000, night);
+    ok(0)
+}
+
+fn transition_show(open: bool) -> result needs { native } {
+    transition_set(41010, open);
+    ok(1)
+}
+
+fn transition_preference() -> result needs { native } {
+    let reduce = !transition_reduced(41000);
+    transition_reduce(41000, reduce);
+    transition_reduce(41010, reduce);
+    ok(2)
+}
+
+fn transition_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "left") || equal(key, "right") { transition_select(equal(key, "right")) } else {
+            if equal(key, "press") || equal(key, "enter") || equal(key, "space") {
+                transition_show(!transition_target(41010))
+            } else {
+                if equal(key, "escape") { transition_show(false) } else {
+                    if equal(key, "tab") { transition_preference() } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn transition_log_hit(x: u64, y: u64) -> result needs { native } {
+    transition_hit(41010, 0, 240, 68, 232, 212, 232, x, y)
+}
+
+fn transition_log_width() -> u64 needs { native } {
+    if transition_value(41010) == 0 { 0 } else { minus(232, transition_inset(41010, 232)) }
+}
+
+fn transition_close_hit(index: u64) -> bool {
+    let x = index % 232;
+    let y = index / 232;
+    x >= 190 && x < 222 && y >= 10 && y < 42
+}
+
+fn transition_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 326 && x < 472 && y >= 18 && y < 52 { transition_preference() } else {
+            if y >= 294 && y < 332 && x >= 24 && x < 472 {
+                if x >= 304 { transition_show(!transition_target(41010)) } else {
+                    let dx = minus(x, 24);
+                    if dx % 140 < 132 { transition_select(dx >= 140) } else { err(2) }
+                }
+            } else {
+                if x < 24 || x >= 472 || y < 68 || y >= 280 { err(2) } else {
+                    if transition_target(41010) {
+                        match transition_log_hit(x, y) {
+                            ok(index) { if transition_close_hit(index) { transition_show(false) } else { err(2) } }
+                            err(code) { transition_show(false) }
+                        }
+                    } else {
+                        match transition_hit(41000, 500000, 24, 68, 448, 212, 0, x, y) {
+                            ok(index) { transition_show(true) }
+                            err(code) { err(code) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Down on the body takes capture. A miss (including the close button)
+// leaves ordinary tap handling to the host. Cancel always returns
+// to the open target. Movement is relative to the captured presentation.
+fn transition_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(phase, "down") {
+            match transition_log_hit(x, y) {
+                ok(index) {
+                    if transition_held(41010) || transition_close_hit(index) { err(2) } else {
+                        let start = transition_value(41010);
+                        set_cell(41020, x);
+                        set_cell(41021, start);
+                        transition_hold(41010, start);
+                        ok(1)
+                    }
+                }
+                err(code) { err(code) }
+            }
+        } else {
+            let up = equal(phase, "up");
+            let cancel = equal(phase, "cancel");
+            if !up && !cancel && !equal(phase, "move") { err(3) } else {
+                if !transition_held(41010) { err(2) } else {
+                    if cancel { transition_show(true) } else {
+                        let dx = minimum(232, minus(x, cell(41020)));
+                        let delta = plus(times(dx, 1000000), 116) / 232;
+                        transition_hold(41010, minus(cell(41021), delta));
+                        if up { transition_show(dx < 58) } else { ok(1) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn transition_button(x: u64, w: u64, label: bytes, selected: bool) -> unit needs { native } {
+    let fill = if selected { amber() } else { rgb(39, 41, 46) };
+    let ink = if selected { rgb(26, 26, 30) } else { ivory() };
+    panel(x, 294, w, 38, 9, fill);
+    text(minus(plus(x, w / 2), times(len(label), 6)), 306, label, 2, ink)
+}
+
+fn transition_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let night = transition_target(41000);
+    let open = transition_target(41010);
+    let reduce = transition_reduced(41000);
+    for j in range(3) {
+        let x = plus(24, times(8, j));
+        panel(x, plus(28, times(j, 4)), 6, minus(20, times(j, 4)), 2, amber())
+    };
+    text(60, 26, "NORTH HEAD", 3, ivory());
+    text(338, 32, "REDUCE MOTION", 1, if reduce { amber() } else { dim() });
+    panel(428, 24, 44, 23, 11, if reduce { amber() } else { rgb(61, 63, 69) });
+    circle(if reduce { 460 } else { 439 }, 35, 7, if reduce { rgb(22, 23, 26) } else { ivory() });
+    transition_paint(41000, 500000, 600000, 24, 68, 448, 212, 0);
+    let minute = transition_minute();
+    transition_clock(42, 233, minute, 3, ivory());
+    let weather = if minute < 1220 { "SUNSET  /  SW 12 KN" } else {
+        if minute < 1300 { "DUSK  /  W 10 KN" } else { "NIGHT  /  NW 08 KN" }
+    };
+    text(43, 263, weather, 1, ivory());
+    if transition_mounted(41010) {
+        transition_paint(41010, 0, 700000, 240, 68, 232, 212, 232)
+    };
+    transition_button(24, 132, "SUNSET", !night);
+    transition_button(164, 132, "NIGHT", night);
+    transition_button(304, 168, if open { "CLOSE LOG" } else { "STATION LOG" }, open);
+    text(26, 347, "LEFT / RIGHT   VIEW", 1, dim());
+    text(188, 347, "TAB   MOTION", 1, dim());
+    text(340, 347, if open { "ESC   DISMISS LOG" } else { "ENTER   OPEN LOG" }, 1, amber())
+}
+
+fn transition_bool(value: bool) -> unit needs { stdout } {
+    write(if value { "true" } else { "false" })
+}
+
+fn transition_scene_tree() -> unit needs { native, stdout } {
+    let night = transition_target(41000);
+    let open = transition_target(41010);
+    let p = transition_value(41010);
+    let visible = transition_log_width();
+    let x = minus(472, visible);
+    write("{\"role\":\"group\",\"label\":\"North Head\",\"nightMillionths\":");
+    write(transition_value(41000));
+    write(",\"minuteOfDay\":");
+    write(transition_minute());
+    write(",\"crossfading\":");
+    transition_bool(transition_active(41000));
+    write(",\"children\":[{\"role\":\"switch\",\"label\":\"Reduce motion\",\"bounds\":[326,18,146,34],\"checked\":");
+    transition_bool(transition_reduced(41000));
+    write("},{\"role\":\"button\",\"label\":\"Sunset\",\"bounds\":[24,294,132,38],\"pressed\":");
+    transition_bool(!night);
+    write("},{\"role\":\"button\",\"label\":\"Night\",\"bounds\":[164,294,132,38],\"pressed\":");
+    transition_bool(night);
+    write("},{\"role\":\"button\",\"label\":\"Station log\",\"bounds\":[304,294,168,38],\"expanded\":");
+    transition_bool(open);
+    write("}],\"log\":{\"role\":\"region\",\"label\":\"Station log\",\"mounted\":");
+    transition_bool(transition_mounted(41010));
+    write(",\"moving\":");
+    transition_bool(transition_active(41010));
+    write(",\"dragging\":");
+    transition_bool(transition_held(41010));
+    write(",\"inert\":");
+    transition_bool(!open || visible == 0);
+    write(",\"presenceMillionths\":");
+    write(p);
+    write(",\"bounds\":[");
+    write(x);
+    write(",68,");
+    write(visible);
+    write(",212],\"children\":[");
+    if open && visible > 190 {
+        write("{\"role\":\"button\",\"label\":\"Close log\",\"bounds\":[");
+        write(plus(x, 190));
+        write(",78,");
+        write(minimum(32, minus(visible, 190)));
+        write(",32]}")
+    };
+    print("]}}")
+}

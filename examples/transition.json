@@ -1,0 +1,9 @@
+[
+  {"type":"key","name":"Right"},
+  {"type":"tap","x":390,"y":310,"t":0.3},
+  {"type":"key","name":"Escape","t":0.6},
+  {"type":"key","name":"Enter","t":0.72},
+  {"type":"tap","x":90,"y":180,"t":1.0},
+  {"type":"key","name":"Left","t":1.1},
+  {"type":"key","name":"Right","t":1.4}
+]

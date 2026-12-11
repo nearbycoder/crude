@@ -1,0 +1,222 @@
+// A reversible timed presence track, shared by the compositor and hit test.
+// Ten caller-owned cells: value, goal, clock, origin, epoch, leg length,
+// enter and leave durations, reduced policy (2 = finish this fade), held.
+fn transition_cells() -> u64 { 10 }
+
+fn transition_fits(b: u64) -> bool {
+    b >= 41000 && plus(b, transition_cells()) <= 49000
+}
+
+fn transition_value(b: u64) -> u64 needs { native } { cell(b) }
+fn transition_target(b: u64) -> bool needs { native } { cell(plus(b, 1)) != 0 }
+fn transition_active(b: u64) -> bool needs { native } { cell(plus(b, 5)) != 0 }
+fn transition_reduced(b: u64) -> bool needs { native } { cell(plus(b, 8)) == 1 }
+fn transition_held(b: u64) -> bool needs { native } { cell(plus(b, 9)) != 0 }
+
+fn transition_mounted(b: u64) -> bool needs { native } {
+    transition_target(b) || transition_value(b) != 0
+}
+
+fn transition_init(b: u64, shown: bool, enter: u64, leave: u64) -> unit needs { native } {
+    ensure(transition_fits(b) && enter <= 4294967295 && leave <= 4294967295, "invalid transition");
+    for i in range(transition_cells()) { set_cell(plus(b, i), 0) };
+    let value = if shown { 1000000 } else { 0 };
+    set_cell(b, value);
+    set_cell(plus(b, 1), value);
+    set_cell(plus(b, 6), enter);
+    set_cell(plus(b, 7), leave)
+}
+
+// CSS ease-in-out. With parameter t in millionths, y = 3t^2 - 2t^3
+// and x = 1.26t - 0.26y. Keep twelve decimal places through inversion.
+fn transition_y(t: u64) -> u64 {
+    plus(times(times(t, t), minus(3000000, times(2, t))), 500000) / 1000000
+}
+
+fn transition_x(t: u64) -> u64 {
+    minus(times(126000000, t), times(26, transition_y(t)))
+}
+
+fn transition_ease(progress: u64) -> u64 {
+    let x = times(minimum(progress, 1000000), 100000000);
+    let ends = fold i in range(20) with pair = 1000000 {
+        let l = pair / 1000001;
+        let h = pair % 1000001;
+        let m = plus(l, h) / 2;
+        if transition_x(m) < x { plus(times(m, 1000001), h) } else { plus(times(l, 1000001), m) }
+    };
+    let lo = ends / 1000001;
+    let hi = ends % 1000001;
+    let left = transition_x(lo);
+    let span = minus(transition_x(hi), left);
+    let dy = minus(transition_y(hi), transition_y(lo));
+    let step = if span > 0 { times(dy, minus(x, left)) / span } else { 0 };
+    plus(plus(transition_y(lo), step), 500000) / 1000000
+}
+
+fn transition_land(b: u64) -> unit needs { native } {
+    set_cell(b, cell(plus(b, 1)));
+    set_cell(plus(b, 5), 0);
+    if cell(plus(b, 8)) == 2 { set_cell(plus(b, 8), 0) }
+}
+
+// Start from the displayed value. Round the remaining duration up so a
+// nonzero move takes at least one millisecond. No start + duration overflow.
+fn transition_begin(b: u64, shown: bool) -> unit needs { native } {
+    let goal = if shown { 1000000 } else { 0 };
+    let full = cell(plus(b, if shown { 6 } else { 7 }));
+    let limit = if transition_reduced(b) { minimum(full, 180) } else { full };
+    let duration = plus(times(distance(goal, cell(b)), limit), 999999) / 1000000;
+    set_cell(plus(b, 1), goal);
+    set_cell(plus(b, 3), cell(b));
+    set_cell(plus(b, 4), cell(plus(b, 2)));
+    set_cell(plus(b, 5), duration);
+    set_cell(plus(b, 9), 0);
+    if duration == 0 { transition_land(b) }
+}
+
+fn transition_set(b: u64, shown: bool) -> unit needs { native } {
+    if transition_target(b) != shown || transition_held(b) { transition_begin(b, shown) }
+}
+
+// A finger owns the value until transition_set releases it. The clock
+// still advances and logical ownership stays with the current target.
+fn transition_hold(b: u64, value: u64) -> unit needs { native } {
+    set_cell(b, minimum(value, 1000000));
+    set_cell(plus(b, 5), 0);
+    set_cell(plus(b, 9), 1)
+}
+
+fn transition_reduce(b: u64, reduced: bool) -> unit needs { native } {
+    if reduced != transition_reduced(b) {
+        let moving = transition_active(b) || transition_held(b);
+        set_cell(plus(b, 8), if reduced { 1 } else { if moving { 2 } else { 0 } });
+        if reduced && transition_active(b) {
+            let elapsed = minus(cell(plus(b, 2)), cell(plus(b, 4)));
+            if minus(cell(plus(b, 5)), elapsed) > 180 {
+                transition_begin(b, transition_target(b))
+            }
+        }
+    }
+}
+
+fn transition_tick(b: u64, ms: u64) -> bool needs { native } {
+    if ms <= cell(plus(b, 2)) { false } else {
+        set_cell(plus(b, 2), ms);
+        let duration = cell(plus(b, 5));
+        if duration == 0 { false } else {
+            let t = minus(ms, cell(plus(b, 4)));
+            if t >= duration {
+                transition_land(b);
+                true
+            } else {
+                let from = cell(plus(b, 3));
+                let span = distance(from, cell(plus(b, 1)));
+                let p = transition_ease(plus(times(t, 1000000), duration / 2) / duration);
+                // Quantization must not unmount an exit before its deadline.
+                let offset = minimum(minus(span, 1), plus(times(span, p), 500000) / 1000000);
+                let next = if transition_target(b) { plus(from, offset) } else { minus(from, offset) };
+                let changed = next != cell(b);
+                set_cell(b, next);
+                changed
+            }
+        }
+    }
+}
+
+// A layer is a tightly packed RGB rectangle above the current framebuffer.
+// Callers can also populate it directly, e.g. from a decoded image.
+fn transition_layer(layer: u64, w: u64, h: u64) -> bool needs { native } {
+    w > 0 && w <= 2048 && h > 0 && h <= 2016 &&
+    layer >= pixel_index(0, height()) && plus(layer, times(w, h)) <= 4194304
+}
+
+fn transition_capture(layer: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    ensure(transition_layer(layer, w, h) && plus(x, w) <= width() && plus(y, h) <= height(),
+        "invalid transition capture");
+    for j in range(h) {
+        let dst = plus(layer, times(j, w));
+        let src = pixel_index(x, plus(y, j));
+        for i in range(w) { set_cell(plus(dst, i), cell(plus(src, i))) }
+    }
+}
+
+// Interrupt a pair with a third destination. Freeze the currently painted
+// composite as the new first layer before the caller replaces the second.
+fn transition_replace(b: u64, first: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    transition_capture(first, x, y, w, h);
+    transition_hold(b, 0);
+    transition_set(b, true)
+}
+
+fn transition_channel(a: u64, b: u64, p: u64) -> u64 {
+    plus(plus(times(a & 255, minus(1000000, p)), times(b & 255, p)), 500000) / 1000000
+}
+
+fn transition_mix(a: u64, b: u64, p: u64) -> u64 {
+    if p == 0 { a } else {
+        if p == 1000000 { b } else {
+            rgb(transition_channel(a / 65536, b / 65536, p),
+                transition_channel(a / 256, b / 256, p), transition_channel(a, b, p))
+        }
+    }
+}
+
+// First travels left as second enters from the right. Derive both offsets
+// from a single rounded edge, even on odd widths. Zero travel crossfades.
+fn transition_travel(b: u64, travel: u64) -> u64 needs { native } {
+    if cell(plus(b, 8)) == 0 { travel } else { 0 }
+}
+
+fn transition_shift(b: u64, travel: u64) -> u64 needs { native } {
+    plus(times(transition_travel(b, travel), cell(b)), 500000) / 1000000
+}
+
+fn transition_inset(b: u64, travel: u64) -> u64 needs { native } {
+    minus(transition_travel(b, travel), transition_shift(b, travel))
+}
+
+// First = 0 composites a single entering/leaving layer over live content.
+// Missing samples use the existing destination. Both layers are clipped to
+// the destination rectangle and the surface without changing source pitch.
+fn transition_paint(b: u64, first: u64, second: u64, x: u64, y: u64,
+                    w: u64, h: u64, travel: u64) -> unit needs { native } {
+    ensure(travel <= w && transition_layer(second, w, h) &&
+        (first == 0 || transition_layer(first, w, h)), "invalid transition layers");
+    let p = cell(b);
+    let shift = transition_shift(b, travel);
+    let inset = transition_inset(b, travel);
+    for j in range(minimum(h, minus(height(), y))) {
+        let row = pixel_index(x, plus(y, j));
+        let a = plus(first, times(w, j));
+        let z = plus(second, times(w, j));
+        for i in range(minimum(w, minus(width(), x))) {
+            let dst = plus(row, i);
+            let under = cell(dst);
+            let left = plus(i, shift);
+            let old = if first != 0 && left < w && p < 1000000 { cell(plus(a, left)) } else { under };
+            let next = if i >= inset && p > 0 { cell(plus(z, minus(i, inset))) } else { under };
+            set_cell(dst, transition_mix(old, next, p))
+        }
+    }
+}
+
+// Only the logical destination owns hits, never an exiting ghost. Return
+// its source index (local y * w + local x), or a miss on a clipped pixel.
+fn transition_hit(b: u64, first: u64, x: u64, y: u64, w: u64, h: u64,
+                  travel: u64, px: u64, py: u64) -> result needs { native } {
+    if w > 2048 || h > 2016 || px < x || py < y || px >= width() || py >= height() || minus(px, x) >= w ||
+       minus(py, y) >= h || travel > w {
+        err(2)
+    } else {
+        let dx = minus(px, x);
+        let row = times(w, minus(py, y));
+        if transition_target(b) {
+            let inset = transition_inset(b, travel);
+            if cell(b) == 0 || dx < inset { err(2) } else { ok(plus(row, minus(dx, inset)) & 4194303) }
+        } else {
+            let sx = plus(dx, transition_shift(b, travel));
+            if first == 0 || cell(b) == 1000000 || sx >= w { err(2) } else { ok(plus(row, sx) & 4194303) }
+        }
+    }
+}
