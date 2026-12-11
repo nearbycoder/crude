@@ -7,9 +7,19 @@ case "$(uname -m)" in
     *) exit 1 ;;
 esac
 oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
-lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/list.oil)
+lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/list.oil src/slider.oil)
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
+
+reject() {
+    local status=0
+    "$@" >"$d/partial" 2>"$d/error" || status=$?
+    if [[ $status != 2 || -s $d/partial ]]; then
+        echo "Expected rejection before output from $*" >&2
+        exit 1
+    fi
+}
+
 "$oil" build "${lib[@]}" tests/logic.oil -o "$d/test" --target "$host"
 "$d/test"
 "$oil" build "${lib[@]}" examples/console.oil -o "$d/crude" --target "$host"
@@ -23,9 +33,7 @@ if cmp -s "$d/toggled" tests/default.json; then exit 1; fi
 if cmp -s "$d/toggled.png" examples/console.png; then exit 1; fi
 for action in "tap 0 0" "tap x y" "tap 5" "unknown"; do
     read -r -a args <<<"$action"
-    rc=0
-    "$d/crude" png "${args[@]}" >"$d/partial" 2>"$d/error" || rc=$?
-    test "$rc" = 2 && test ! -s "$d/partial" || exit 1
+    reject "$d/crude" png "${args[@]}"
 done
 "$oil" build "${lib[@]}" examples/list.oil -o "$d/list" --target "$host"
 "$d/list" tree down enter up | cmp - tests/list.json
@@ -34,10 +42,41 @@ done
 test "$(wc -c <"$d/frame")" = "$((480*384*3))"
 "$d/list" rgb >"$d/default.rgb"
 if cmp -s "$d/frame" "$d/default.rgb"; then exit 1; fi
-rc=0
-"$d/list" rgb down bad >"$d/partial" 2>"$d/error" || rc=$?
-test "$rc" = 2 && test ! -s "$d/partial" || exit 1
+reject "$d/list" rgb down bad
+
+"$oil" build "${lib[@]}" tests/slider.oil -o "$d/slider-test" --target "$host"
+"$d/slider-test"
+for bad in zero gap grid; do reject "$d/slider-test" "$bad"; done
+"$oil" build "${lib[@]}" examples/slider.oil -o "$d/slider" --target "$host"
+keys=(right right right tab pageup tab right tab left)
+taps=(tap 208 126 tap 348 210 tap 148 294 tap 348 294)
+drag=(grab 155 126 move 185 600 release 215 600 tap 348 210 tap 148 294 tap 348 294)
+for mode in tree a11y png rgb; do
+    "$d/slider" "$mode" >"$d/before.$mode"
+    "$d/slider" "$mode" grab 300 126 move 9999 0 escape | cmp - "$d/before.$mode"
+    "$d/slider" "$mode" "${keys[@]}" >"$d/after.$mode"
+    "$d/slider" "$mode" "${taps[@]}" | cmp - "$d/after.$mode"
+    "$d/slider" "$mode" "${drag[@]}" | cmp - "$d/after.$mode"
+    if cmp -s "$d/before.$mode" "$d/after.$mode"; then exit 1; fi
+    reject "$d/slider" "$mode" right tap 30 150
+done
+cmp "$d/before.png" examples/slider.png
+cmp "$d/after.tree" tests/slider-tree.json
+cmp "$d/after.a11y" tests/slider-a11y.json
+test "$(wc -c <"$d/after.rgb")" = "$((496*368*3))"
+for action in "tap 0 0" "tap 10" "tap x 90" "tap 12345 90" "move 1 2" "grab 35 90 tab" "release 3 4" "set" "set -1" "bad"; do
+    read -r -a args <<<"$action"
+    reject "$d/slider" png right "${args[@]}"
+done
 if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
+    "$oil" build "${lib[@]}" tests/slider.oil -o "$d/slider-test-arm" --target linux-arm64
+    "$QEMU_AARCH64" "$d/slider-test-arm"
+    "$oil" build "${lib[@]}" examples/slider.oil -o "$d/slider-arm" --target linux-arm64
+    for mode in tree a11y png rgb; do
+        "$QEMU_AARCH64" "$d/slider-arm" "$mode" | cmp - "$d/before.$mode"
+        "$QEMU_AARCH64" "$d/slider-arm" "$mode" "${drag[@]}" | cmp - "$d/after.$mode"
+    done
+    echo "Identical x64 and ARM64 slider trees, accessibility ranges, RGB and PNG"
     "$oil" build "${lib[@]}" examples/list.oil -o "$d/list-arm" --target linux-arm64
     "$QEMU_AARCH64" "$d/list-arm" tree down enter up | cmp - tests/list.json
     "$QEMU_AARCH64" "$d/list-arm" rgb | cmp - "$d/default.rgb"

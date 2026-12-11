@@ -1,0 +1,324 @@
+// Integer sliders. Values fit 32 bits so even a full span times a pixel
+// coordinate or ten keyboard steps fits comfortably in a u64.
+fn valid_slider(lo: u64, hi: u64, step: u64, value: u64) -> bool {
+    if step > 0 {
+        lo < hi && hi <= 4294967295 && value >= lo && value <= hi &&
+        minus(hi, lo) % step == 0 && minus(value, lo) % step == 0
+    } else {
+        false
+    }
+}
+
+fn slider_row(label: bytes, lo: u64, hi: u64, step: u64, value: u64, kind: u64, gap: u64) -> unit needs { native } {
+    let i = cell(4);
+    control_row(label, false);
+    assign(i, 4, value);
+    assign(i, 86, kind);
+    assign(i, 87, lo);
+    assign(i, 88, hi);
+    assign(i, 89, step);
+    assign(i, 90, step);
+    assign(i, 95, gap)
+}
+
+fn slider(label: bytes, lo: u64, hi: u64, step: u64, value: u64) -> unit needs { native } {
+    ensure(valid_slider(lo, hi, step, value), "invalid slider");
+    slider_row(label, lo, hi, step, value, 1, 0)
+}
+
+// Use integer units for pointer input and a separate keyboard increment.
+fn scrubber(label: bytes, lo: u64, hi: u64, value: u64) -> unit needs { native } {
+    let i = cell(4);
+    slider(label, lo, hi, 1, value);
+    let increment = plus(minus(hi, lo), 10) / 20;
+    assign(i, 90, if increment > 0 { increment } else { 1 });
+    assign(i, 94, 1)
+}
+
+// Both handles occupy one layout row but get independent focus and actions.
+fn range_slider(label: bytes, lo: u64, hi: u64, step: u64, low: u64, high: u64, gap: u64) -> unit needs { native } {
+    ensure(valid_slider(lo, hi, step, low) && valid_slider(lo, hi, step, high), "invalid range slider");
+    ensure(low <= high && gap <= minus(high, low), "invalid slider gap");
+    ensure(hi < 100000000 || plus(times(len(label), 12), 190) <= cell(8), "range values outside column");
+    if step > 0 { ensure(gap % step == 0, "off-grid slider gap") };
+    let top = cell(7);
+    slider_row(label, lo, hi, step, low, 2, gap);
+    set_cell(7, top);
+    slider_row(label, lo, hi, step, high, 3, gap)
+}
+
+fn slider_keyboard_step(i: u64, step: u64) -> unit needs { native } {
+    ensure(i < cell(4) && prop(i, 86) == 1 && step > 0 && step <= 4294967295, "invalid keyboard step");
+    assign(i, 90, step)
+}
+
+fn slider_mixed(i: u64) -> unit needs { native } {
+    ensure(i < cell(4) && prop(i, 86) == 1, "expected a single slider");
+    assign(i, 93, 1)
+}
+
+fn slider_rtl(i: u64) -> unit needs { native } {
+    ensure(i < cell(4) && prop(i, 86) != 0, "expected a slider");
+    assign(i, 92, 1);
+    if prop(i, 86) == 2 { assign(plus(i, 1), 92, 1) };
+    if prop(i, 86) == 3 { assign(minus(i, 1), 92, 1) }
+}
+
+fn disable_slider(i: u64) -> unit needs { native } {
+    ensure(i < cell(4) && prop(i, 86) != 0 && cell(10) == 512, "expected an idle slider");
+    assign(i, 91, 1);
+    if prop(i, 86) == 2 { assign(plus(i, 1), 91, 1) };
+    if prop(i, 86) == 3 { assign(minus(i, 1), 91, 1) };
+    if cell(5) < cell(4) && prop(cell(5), 91) != 0 { set_cell(5, next_focus(false)) }
+}
+
+// Round exactly once, including at half-step ties. Numerators below are
+// bounded by 2048 * (2^32 - 1). All public constructors require a span.
+fn slider_round(n: u64, d: u64) -> u64 {
+    if d > 0 { plus(n, d / 2) / d } else { 0 }
+}
+
+fn slider_left(i: u64) -> u64 needs { native } {
+    plus(prop(i, 0), 24)
+}
+
+fn slider_width(i: u64) -> u64 needs { native } {
+    minus(prop(i, 2), 48)
+}
+
+fn slider_x(i: u64) -> u64 needs { native } {
+    let span = minus(prop(i, 88), prop(i, 87));
+    let offset = minus(prop(i, 4), prop(i, 87));
+    let position = if prop(i, 92) != 0 { minus(span, offset) } else { offset };
+    plus(slider_left(i), slider_round(times(position, slider_width(i)), span))
+}
+
+fn slider_clamp(i: u64, value: u64) -> u64 needs { native } {
+    let lo = slider_min(i);
+    if value < lo { lo } else { minimum(value, slider_max(i)) }
+}
+
+fn slider_snap(i: u64, value: u64) -> u64 needs { native } {
+    let lo = prop(i, 87);
+    let step = prop(i, 89);
+    let ticks = slider_round(minus(slider_clamp(i, value), lo), step);
+    plus(lo, times(ticks, step))
+}
+
+fn slider_at(i: u64, x: u64) -> u64 needs { native } {
+    let travel = slider_width(i);
+    let px = minimum(minus(x, slider_left(i)), travel);
+    let pos = if prop(i, 92) != 0 { minus(travel, px) } else { px };
+    let lo = prop(i, 87);
+    let step = prop(i, 89);
+    let ticks = slider_round(times(pos, minus(prop(i, 88), lo)), times(travel, step));
+    slider_clamp(i, plus(lo, times(ticks, step)))
+}
+
+fn slider_target(i: u64, allowed: bool) -> result needs { native } {
+    if !allowed || i >= cell(4) || prop(i, 86) == 0 { err(2) } else { ok(i & 511) }
+}
+
+fn slider_update(i: u64, value: u64) -> unit needs { native } {
+    assign(i, 4, value);
+    assign(i, 93, 0)
+}
+
+// Explicitly targeted assistive actions never steal focus. Arrow and page
+// keys flow through the same checked path as increment and decrement.
+fn slider_action(index: u64, action: bytes, value: u64, allowed: bool) -> result needs { native } {
+    let check = and_then(defer(target, index), slider_target);
+    match run(check, allowed) {
+        ok(i) {
+            let rtl = prop(i, 92) != 0;
+            let more = equal(action, "up") || equal(action, "increment") || equal(action, "pageup") ||
+                equal(action, if rtl { "left" } else { "right" });
+            let less = equal(action, "down") || equal(action, "decrement") || equal(action, "pagedown") ||
+                equal(action, if rtl { "right" } else { "left" });
+            let home = equal(action, "home");
+            let end = equal(action, "end");
+            let set = equal(action, "set");
+            if cell(10) != 512 || !(more || less || home || end || set) {
+                err(3)
+            } else {
+                let page = equal(action, "pageup") || equal(action, "pagedown");
+                let delta = times(prop(i, 90), if page { 10 } else { 1 });
+                let current = prop(i, 4);
+                let next = if set { slider_snap(i, value) } else {
+                    if home { slider_min(i) } else {
+                        if end { slider_max(i) } else {
+                            slider_clamp(i, if more { plus(current, delta) } else { minus(current, delta) })
+                        }
+                    }
+                };
+                slider_update(i, next);
+                ok(i)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn slider_cancel(allowed: bool) -> result needs { native } {
+    match run(defer(target, cell(10)), allowed) {
+        ok(i) {
+            assign(i, 4, cell(11));
+            assign(i, 93, cell(14));
+            set_cell(10, 512);
+            ok(i)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn slider_key(key: bytes, allowed: bool) -> result needs { native } {
+    if equal(key, "escape") { slider_cancel(allowed) } else {
+        if cell(10) != 512 { err(3) } else {
+            if equal(key, "tab") || equal(key, "back") {
+                handle(key, allowed)
+            } else {
+                if equal(key, "set") { err(3) } else { slider_action(cell(5), key, 0, allowed) }
+            }
+        }
+    }
+}
+
+fn slider_hit(x: u64, y: u64) -> u64 needs { native } {
+    let i = hit(x, y);
+    // Overlapping handles share a row. hit returns the upper handle last.
+    if i < cell(4) && prop(i, 86) == 3 {
+        let low = minus(i, 1);
+        let a = slider_x(low);
+        let b = slider_x(i);
+        if a == b {
+            if (x < a) != (prop(i, 92) != 0) { low } else { i }
+        } else {
+            if distance(x, a) <= distance(x, b) { low } else { i }
+        }
+    } else { i }
+}
+
+// Press captures the handle, its previous value and the grab offset. Move
+// and release remain on that handle even outside the original row.
+fn slider_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let tap = equal(phase, "tap");
+    let start = tap || equal(phase, "grab");
+    let release = equal(phase, "release");
+    if start != (cell(10) == 512) || !(start || release || equal(phase, "move")) {
+        err(3)
+    } else {
+        let index = if start { slider_hit(x, y) } else { cell(10) };
+        let check = and_then(defer(target, index), slider_target);
+        match run(check, allowed) {
+            ok(i) {
+                if start {
+                    let knob = slider_x(i);
+                    let grabbed = prop(i, 93) == 0 && prop(i, 94) == 0 && distance(x, knob) <= 11;
+                    set_cell(5, i);
+                    if !tap {
+                        set_cell(10, i);
+                        set_cell(11, prop(i, 4));
+                        set_cell(12, x);
+                        set_cell(13, if grabbed { knob } else { 0 });
+                        set_cell(14, prop(i, 93))
+                    };
+                    if !grabbed { slider_update(i, slider_at(i, x)) }
+                } else {
+                    let knob = cell(13);
+                    let adjusted = if knob == 0 { x } else { minus(plus(x, knob), cell(12)) };
+                    // A click on the thumb preserves even a keyboard value
+                    // between two pointer steps or two addressable pixels.
+                    let restore = knob != 0 && x == cell(12);
+                    slider_update(i, if restore { cell(11) } else { slider_at(i, adjusted) });
+                    if release { set_cell(10, 512) }
+                };
+                ok(i)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn slider_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    slider_pointer("tap", x, y, allowed)
+}
+
+// Right-align the decimal value with the same pixel font as the row label.
+fn number_right(right: u64, y: u64, value: u64, scale: u64, color: u64) -> u64 needs { native } {
+    let pitch = times(6, scale);
+    fold j in range(10) with left = right {
+        let power = fold k in range(j) with p = 1 { times(p, 10) };
+        if power > 0 {
+            let n = value / power;
+            if j == 0 || n > 0 {
+                letter(minus(left, pitch), y, plus(48, n % 10), scale, color);
+                minus(left, pitch)
+            } else { left }
+        } else { left }
+    }
+}
+
+fn paint_knob(i: u64, y: u64, tone: u64) -> unit needs { native } {
+    let x = slider_x(i);
+    if cell(5) == i {
+        circle(x, y, 12, tone);
+        circle(x, y, 10, rgb(42, 36, 27))
+    };
+    circle(x, y, 8, if cell(10) == i { tone } else {
+        if prop(i, 91) != 0 { dim() } else { ivory() }
+    })
+}
+
+fn paint_slider(i: u64) -> unit needs { native } {
+    let x = prop(i, 0);
+    let y = prop(i, 1);
+    let w = prop(i, 2);
+    let h = prop(i, 3);
+    let pair = prop(i, 86) == 2;
+    let last = if pair { plus(i, 1) } else { i };
+    let focused = cell(5) == i || cell(5) == last;
+    let disabled = prop(i, 91) != 0;
+    let tone = if disabled { rgb(112, 111, 107) } else { amber() };
+    let edge = if focused { tone } else { rgb(57, 58, 60) };
+    let body = if focused { rgb(42, 36, 27) } else { rgb(27, 28, 30) };
+    panel(x, y, w, h, 14, edge);
+    panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 12, body);
+    let left = slider_left(i);
+    let travel = slider_width(i);
+    let right = plus(left, travel);
+    let top = plus(y, 13);
+    for j in range(prop(i, 5)) {
+        letter(plus(left, times(12, j)), top, prop(i, plus(6, j)), 2, if disabled { dim() } else { ivory() })
+    };
+    let cy = plus(y, 48);
+    panel(minus(left, 2), minus(cy, 2), plus(travel, 5), 5, 2, rgb(74, 74, 75));
+    if prop(i, 93) != 0 {
+        text(minus(right, 60), top, "MIXED", 2, tone)
+    } else {
+        let compact = if pair { prop(i, 88) >= 1000 } else { prop(i, 88) >= 100000000 };
+        let scale = if compact { 1 } else { 2 };
+        let ty = if compact { plus(top, 4) } else { top };
+        let start = number_right(plus(right, scale), ty, prop(last, 4), scale, tone);
+        if pair {
+            let separator = minus(start, times(9, scale));
+            letter(separator, ty, 45, scale, dim());
+            let first = number_right(minus(separator, times(3, scale)), ty, prop(i, 4), scale, tone);
+        };
+        let a = slider_x(i);
+        let b = if pair { slider_x(last) } else { if prop(i, 92) != 0 { right } else { left } };
+        if a != b {
+            panel(minimum(a, b), minus(cy, 2), plus(distance(a, b), 1), 5, 0, tone)
+        };
+        if prop(i, 94) == 0 {
+            if pair { paint_knob(if cell(5) == i { last } else { i }, cy, tone) };
+            paint_knob(if cell(5) == i { i } else { last }, cy, tone)
+        }
+    }
+}
+
+fn paint_sliders() -> unit needs { native } {
+    for i in range(cell(4)) {
+        let kind = prop(i, 86);
+        if kind == 1 || kind == 2 { paint_slider(i) }
+    }
+}

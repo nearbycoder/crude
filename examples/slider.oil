@@ -1,0 +1,69 @@
+// A small audio panel. Both devices drive the same model in every view.
+fn setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    column(24, 78, 448, 12);
+    slider("VOLUME", 0, 100, 5, 25);
+    scrubber("POSITION", 10, 210, 60);
+    range_slider("LOOP", 0, 100, 5, 20, 80, 10)
+}
+
+fn paint() -> unit needs { native } {
+    for i in range(5) {
+        let h = if i == 1 || i == 3 { 14 } else { if i == 2 { 24 } else { 6 } };
+        panel(plus(26, times(i, 6)), minus(39, h / 2), 4, h, 2, amber())
+    };
+    text(68, 29, "PLAYBACK", 3, ivory());
+    text(404, 35, "CRUDE / 01", 1, dim());
+    paint_sliders();
+    text(26, 340, "TAB / FOCUS", 1, dim());
+    text(171, 340, "LEFT / RIGHT    ADJUST", 1, dim());
+    text(388, 340, "ESC / RESTORE", 1, amber())
+}
+
+fn pointer_event(key: bytes) -> bool {
+    equal(key, "tap") || equal(key, "grab") || equal(key, "move") || equal(key, "release")
+}
+
+fn input_event(i: u64) -> result needs { native, args } {
+    let key = arg(i);
+    if pointer_event(key) {
+        let x = coordinate(arg(plus(i, 1)));
+        let y = coordinate(arg(plus(i, 2)));
+        slider_pointer(key, x, y, true)
+    } else {
+        if equal(key, "set") {
+            slider_action(cell(5), key, coordinate(arg(plus(i, 1))), true)
+        } else {
+            slider_key(key, true)
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    setup();
+    let cursor = fold i in range(argc()) with next = 1 {
+        if i == next {
+            match input_event(i) {
+                ok(index) {
+                    plus(i, if pointer_event(arg(i)) { 3 } else { if equal(arg(i), "set") { 2 } else { 1 } })
+                }
+                err(code) { fault("event rejected at argument", i) }
+            }
+        } else { next }
+    };
+    let mode = arg(0);
+    if equal(mode, "tree") {
+        dump_tree()
+    } else {
+        if equal(mode, "a11y") {
+            dump_accessibility()
+        } else {
+            if equal(mode, "png") || equal(mode, "rgb") {
+                paint();
+                if equal(mode, "png") { png() } else { raw_rgb() }
+            } else {
+                print("slider tree|a11y|png|rgb [tab|back|left|right|up|down|pageup|pagedown|home|end|set N|tap X Y|grab X Y|move X Y|release X Y|escape] ...")
+            }
+        }
+    }
+}

@@ -1,0 +1,170 @@
+fn accepted(r: result, index: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == index, "wrong handle") }
+        err(code) { let ignored = fault("unexpected rejection", code); }
+    }
+}
+
+fn rejected(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let ignored = fault("unexpected success", i); }
+        err(code) { ensure(code == expected, "wrong rejection") }
+    }
+}
+
+fn keyboard() -> unit needs { native } {
+    column(0, 0, 448, 8);
+    rejected(slider_key("up", true), 2);
+    slider("VOLUME", 0, 100, 5, 25);
+    slider("GAIN", 10, 50, 10, 20);
+    rejected(slider_key("right", false), 1);
+    rejected(slider_key("tab", false), 1);
+    rejected(slider_tap(424, 90, false), 1);
+    rejected(slider_pointer("grab", 424, 90, false), 1);
+    rejected(slider_action(1, "set", 50, false), 1);
+    rejected(slider_tap(0, 72, true), 2);
+    rejected(slider_key("unknown", true), 3);
+    rejected(activate(1, true), 3);
+    ensure(cell(5) == 0 && cell(10) == 512 && prop(0, 4) == 25 && prop(1, 4) == 20, "denial changed state");
+    accepted(slider_key("right", true), 0);
+    accepted(slider_key("up", true), 0);
+    ensure(prop(0, 4) == 35, "arrows up");
+    accepted(slider_key("left", true), 0);
+    accepted(slider_key("down", true), 0);
+    accepted(slider_key("pageup", true), 0);
+    ensure(prop(0, 4) == 75, "page up");
+    accepted(slider_key("pagedown", true), 0);
+    ensure(prop(0, 4) == 25, "page down");
+    accepted(slider_action(0, "set", 42, true), 0);
+    ensure(prop(0, 4) == 40, "numeric snap");
+    accepted(slider_action(0, "increment", 0, true), 0);
+    ensure(prop(0, 4) == 45, "increment");
+    accepted(slider_action(0, "decrement", 0, true), 0);
+    ensure(prop(0, 4) == 40, "decrement");
+    accepted(slider_action(1, "set", 25, true), 1);
+    ensure(prop(1, 4) == 30 && cell(5) == 0, "tie or assistive focus");
+    accepted(slider_key("back", true), 1);
+    accepted(slider_key("home", true), 1);
+    accepted(slider_key("left", true), 1);
+    ensure(prop(1, 4) == 10, "minimum");
+    accepted(slider_key("end", true), 1);
+    accepted(slider_key("pageup", true), 1);
+    ensure(prop(1, 4) == 50, "maximum");
+    disable_slider(1);
+    accepted(slider_key("tab", true), 0);
+    rejected(slider_tap(24, 100, true), 1);
+    rejected(slider_action(1, "decrement", 0, true), 1);
+    ensure(cell(5) == 0 && prop(1, 4) == 50, "disabled row")
+}
+
+fn pointer() -> unit needs { native } {
+    column(0, 0, 448, 8);
+    slider("VOLUME", 0, 100, 5, 25);
+    scrubber("SEEK", 10, 210, 60);
+    ensure(slider_x(0) == 124 && slider_x(1) == 124, "shared thumb position");
+    paint_sliders();
+    ensure(cell(pixel_index(124, 48)) == ivory(), "thumb pixel");
+    ensure(cell(pixel_index(75, 48)) == amber(), "track fill pixel");
+    ensure(cell(pixel_index(224, 48)) != amber(), "empty track pixel");
+    accepted(slider_tap(33, 0, true), 0);
+    ensure(prop(0, 4) == 0, "round below midpoint");
+    accepted(slider_tap(34, 71, true), 0);
+    ensure(prop(0, 4) == 0, "thumb grab slop");
+    accepted(slider_tap(234, 30, true), 0);
+    ensure(prop(0, 4) == 55, "half-step rounds up");
+    accepted(slider_pointer("grab", 251, 48, true), 0);
+    accepted(slider_pointer("move", 171, 100, true), 0);
+    ensure(prop(0, 4) == 35 && prop(1, 4) == 60, "grab offset and capture");
+    rejected(slider_pointer("move", 0, 100, false), 1);
+    rejected(slider_pointer("release", 0, 100, false), 1);
+    rejected(slider_cancel(false), 1);
+    rejected(slider_key("tab", true), 3);
+    ensure(prop(0, 4) == 35 && cell(10) == 0, "denied drag mutation");
+    accepted(slider_key("escape", true), 0);
+    ensure(prop(0, 4) == 55 && cell(10) == 512, "restore");
+    rejected(slider_pointer("release", 0, 0, true), 3);
+    accepted(slider_pointer("grab", 0, 0, true), 0);
+    ensure(prop(0, 4) == 0, "left inset");
+    accepted(slider_pointer("release", 9999, 9999, true), 0);
+    ensure(prop(0, 4) == 100 && cell(10) == 512, "outside release");
+    slider_rtl(0);
+    accepted(slider_key("right", true), 0);
+    ensure(prop(0, 4) == 95 && slider_x(0) == 44, "RTL step");
+    accepted(slider_tap(447, 0, true), 0);
+    ensure(prop(0, 4) == 0, "RTL maximum x");
+    accepted(slider_key("left", true), 0);
+    ensure(prop(0, 4) == 5, "RTL left");
+    slider_mixed(0);
+    accepted(slider_pointer("grab", 24, 0, true), 0);
+    ensure(prop(0, 93) == 0 && prop(0, 4) == 100, "mixed jump");
+    accepted(slider_cancel(true), 0);
+    ensure(prop(0, 93) == 1 && prop(0, 4) == 5, "mixed restore");
+    accepted(slider_tap(126, 100, true), 1);
+    ensure(prop(1, 4) == 61, "scrubber has no grab slop");
+    accepted(slider_key("up", true), 1);
+    ensure(prop(1, 4) == 71, "scrubber keyboard step")
+}
+
+fn handles() -> unit needs { native } {
+    column(0, 0, 448, 8);
+    range_slider("CLIP", 0, 100, 5, 20, 80, 10);
+    ensure(slider_max(0) == 70 && slider_min(1) == 30, "live range bounds");
+    accepted(slider_key("end", true), 0);
+    accepted(slider_key("right", true), 0);
+    ensure(prop(0, 4) == 70 && slider_min(1) == 80, "gap from below");
+    accepted(slider_key("home", true), 0);
+    accepted(slider_pointer("grab", 344, 48, true), 1);
+    accepted(slider_pointer("release", 0, 0, true), 1);
+    ensure(prop(1, 4) == 10 && prop(0, 4) == 0, "gap from above");
+    slider_rtl(1);
+    ensure(slider_x(0) == 424 && slider_x(1) == 384, "mirror both handles");
+    disable_slider(0);
+    ensure(cell(5) == 512, "disabled group kept focus");
+    rejected(slider_tap(0, 0, true), 1);
+    toggle("RESET", true);
+    ensure(cell(5) == 2 && prop(2, 86) == 0, "new enabled row");
+    rejected(slider_tap(100, 90, true), 2);
+    column(0, 0, 448, 8);
+    toggle("REUSE", false);
+    accepted(handle("press", true), 0);
+    ensure(prop(0, 4) == 1 && prop(0, 86) == 0 && prop(0, 91) == 0, "stale slider state")
+}
+
+fn bounds() -> unit needs { native } {
+    ensure(!valid_slider(0, 10, 0, 5) && !valid_slider(0, 10, 3, 0), "invalid step");
+    ensure(!valid_slider(0, 10, 2, 1) && !valid_slider(2, 10, 2, 0), "invalid initial value");
+    ensure(!valid_slider(4, 4, 1, 4) && !valid_slider(5, 0, 1, 0), "invalid limits");
+    ensure(!valid_slider(0, 4294967296, 1, 0), "unchecked product");
+    column(0, 0, 448, 8);
+    slider("MAX", 0, 4294967295, 1, 0);
+    accepted(slider_tap(424, 48, true), 0);
+    ensure(prop(0, 4) == 4294967295 && slider_x(0) == 424, "large endpoint");
+    accepted(slider_tap(224, 48, true), 0);
+    ensure(prop(0, 4) == 2147483648 && slider_x(0) == 224, "large midpoint");
+    for x in range(401) {
+        let px = plus(x, 24);
+        let v = slider_at(0, px);
+        accepted(slider_action(0, "set", v, true), 0);
+        ensure(slider_x(0) == px, "pixel round trip")
+    };
+    slider("STEP", 10, 110, 10, 40);
+    slider_keyboard_step(1, 2);
+    accepted(slider_action(1, "increment", 0, true), 1);
+    let center = slider_x(1);
+    accepted(slider_pointer("grab", center, 100, true), 1);
+    accepted(slider_pointer("release", center, 100, true), 1);
+    ensure(prop(1, 4) == 42, "independent step jumped on release");
+    paint_sliders()
+}
+
+fn main() -> unit needs { native, args } {
+    surface(448, 160, 0);
+    column(0, 0, 448, 8);
+    if equal(arg(0), "zero") { slider("BAD", 0, 10, 0, 0) };
+    if equal(arg(0), "gap") { range_slider("BAD", 0, 100, 5, 20, 25, 10) };
+    if equal(arg(0), "grid") { range_slider("BAD", 0, 100, 5, 20, 80, 2) };
+    keyboard();
+    pointer();
+    handles();
+    bounds()
+}

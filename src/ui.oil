@@ -1,6 +1,7 @@
-// Slots 4..9 hold the element count, focused index and column cursor.
-// Nodes store immutable labels, geometry and toggle values. Services use
-// separate application slots below 128. Pixel data starts at 65536.
+// 4..9 hold the element count, focus and column cursor. 10..14 hold pointer
+// capture. Each node has bounds (0..3), value (4), label length and bytes
+// (5..85), kind (86), min/max/step/keyboard step (87..90), disabled, RTL,
+// mixed, knobless and minimum gap (91..95). Pixel data starts at 65536.
 fn node(index: u64) -> u64 {
     plus(128, times(96, index))
 }
@@ -20,7 +21,8 @@ fn column(x: u64, y: u64, w: u64, gap: u64) -> unit needs { native } {
     set_cell(6, x);
     set_cell(7, y);
     set_cell(8, w);
-    set_cell(9, gap)
+    set_cell(9, gap);
+    set_cell(10, 512)
 }
 
 fn control_row(label: bytes, enabled: bool) -> unit needs { native } {
@@ -31,17 +33,17 @@ fn control_row(label: bytes, enabled: bool) -> unit needs { native } {
     assign(index, 1, cell(7));
     assign(index, 2, cell(8));
     assign(index, 3, 72);
-    assign(index, 4, if enabled {
-        1
-    } else {
-        0
-    });
+    assign(index, 4, if enabled { 1 } else { 0 });
     assign(index, 5, len(label));
     for j in range(len(label)) {
         let b = byte_or(label, j, 0);
         ensure(b >= 32 && b < 127 && b != 34 && b != 92, "unsupported label");
         assign(index, plus(6, j), b)
     };
+    for k in range(10) {
+        assign(index, plus(86, k), 0)
+    };
+    if cell(5) == 512 { set_cell(5, index) };
     set_cell(4, plus(index, 1));
     set_cell(7, plus(cell(7), plus(72, cell(9))))
 }
@@ -62,52 +64,138 @@ fn hit(x: u64, y: u64) -> u64 needs { native } {
     }
 }
 
-fn dump_nodes(list: bool) -> unit needs { native, stdout } {
+// Kinds 1, 2 and 3 are single, lower and upper slider handles respectively.
+// Both views and actions use the live limits imposed by the other handle.
+fn slider_min(i: u64) -> u64 needs { native } {
+    if prop(i, 86) == 3 { plus(prop(minus(i, 1), 4), prop(i, 95)) } else { prop(i, 87) }
+}
+
+fn slider_max(i: u64) -> u64 needs { native } {
+    if prop(i, 86) == 2 { minus(prop(plus(i, 1), 4), prop(i, 95)) } else { prop(i, 88) }
+}
+
+fn dump_label(i: u64) -> unit needs { native, stdout } {
+    for j in range(prop(i, 5)) {
+        let sent = emit_byte(prop(i, plus(j, 6)));
+    }
+}
+
+fn dump_bounds(i: u64) -> unit needs { native, stdout } {
+    write(",\"bounds\":[");
+    for k in range(4) {
+        if k != 0 { write(",") };
+        write(prop(i, k))
+    };
+    write("]")
+}
+
+fn dump_value(i: u64) -> unit needs { native, stdout } {
+    if prop(i, 93) != 0 { write("null") } else { write(prop(i, 4)) }
+}
+
+fn dump_control(i: u64, list: bool, accessible: bool) -> unit needs { native, stdout } {
+    let kind = prop(i, 86);
+    let focused = cell(5) == i;
+    let disabled = prop(i, 91) != 0;
+    if accessible {
+        write("{\"key\":\"");
+        write(i);
+        write("\"")
+    } else {
+        write("{\"id\":");
+        write(i)
+    };
+    write(",\"role\":");
+    write(if kind != 0 { "\"slider\"" } else { if list { "\"option\"" } else { "\"switch\"" } });
+    write(if accessible { ",\"name\":\"" } else { ",\"label\":\"" });
+    dump_label(i);
+    if kind == 2 { write(" LOW") };
+    if kind == 3 { write(" HIGH") };
+    write("\"");
+    if accessible {
+        write(",\"states\":[");
+        if focused { write("\"focused\"") };
+        if disabled {
+            if focused { write(",") };
+            write("\"disabled\"")
+        };
+        if kind == 0 && prop(i, 4) != 0 {
+            if focused || disabled { write(",") };
+            write(if list { "\"selected\"" } else { "\"checked\"" })
+        };
+        write("]");
+        if kind != 0 {
+            write(",\"range\":[");
+            dump_value(i);
+            write(",");
+            write(slider_min(i));
+            write(",");
+            write(slider_max(i));
+            write(",");
+            write(prop(i, 90));
+            write("]");
+            if prop(i, 93) != 0 { write(",\"value\":\"Mixed\"") }
+        }
+    } else {
+        write(",\"focused\":");
+        write(if focused { "true" } else { "false" });
+        if disabled { write(",\"disabled\":true") };
+        if kind == 0 {
+            write(if list { ",\"selected\":" } else { ",\"checked\":" });
+            write(if prop(i, 4) != 0 { "true" } else { "false" })
+        } else {
+            write(",\"min\":");
+            write(slider_min(i));
+            write(",\"max\":");
+            write(slider_max(i));
+            write(",\"step\":");
+            write(prop(i, 89));
+            if prop(i, 90) != prop(i, 89) {
+                write(",\"keyboardStep\":");
+                write(prop(i, 90))
+            };
+            write(",\"value\":");
+            dump_value(i);
+            if prop(i, 92) != 0 { write(",\"rtl\":true") }
+        }
+    };
+    dump_bounds(i);
+    write("}")
+}
+
+fn dump_view(list: bool, accessible: bool) -> unit needs { native, stdout } {
     write(if list {
         "{\"role\":\"listbox\",\"children\":["
     } else {
         "{\"role\":\"column\",\"children\":["
     });
     for i in range(cell(4)) {
-        if i > 0 {
-            write(",")
+        if i > 0 { write(",") };
+        if prop(i, 86) == 2 {
+            write("{\"role\":\"group\",\"");
+            write(if accessible { "name" } else { "label" });
+            write("\":\"");
+            dump_label(i);
+            write("\"");
+            dump_bounds(i);
+            write(",\"children\":[")
         };
-        write("{\"id\":");
-        write(i);
-        write(if list {
-            ",\"role\":\"option\",\"label\":\""
-        } else {
-            ",\"role\":\"switch\",\"label\":\""
-        });
-        for j in range(prop(i, 5)) {
-            let sent = emit_byte(prop(i, plus(j, 6)));
-        };
-        write("\",\"focused\":");
-        write(if cell(5) == i {
-            "true"
-        } else {
-            "false"
-        });
-        write(if list { ",\"selected\":" } else { ",\"checked\":" });
-        write(if prop(i, 4) != 0 {
-            "true"
-        } else {
-            "false"
-        });
-        write(",\"bounds\":[");
-        for k in range(4) {
-            if k != 0 {
-                write(",")
-            };
-            write(prop(i, k))
-        };
-        write("]}")
+        dump_control(i, list, accessible);
+        if prop(i, 86) == 3 { write("]}") }
     };
     print("]}")
 }
 
+fn dump_nodes(list: bool) -> unit needs { native, stdout } {
+    dump_view(list, false)
+}
+
 fn dump_tree() -> unit needs { native, stdout } {
     dump_nodes(false)
+}
+
+fn dump_accessibility() -> unit needs { native, stdout } {
+    dump_view(false, true)
 }
 
 // Deferred input handlers share a typed enabled service. None execute
@@ -119,22 +207,23 @@ fn target(index: u64, allowed: bool) -> result needs { native } {
         if index >= cell(4) {
             err(2)
         } else {
-            ok(index & 511)
+            if prop(index, 91) != 0 { err(1) } else { ok(index & 511) }
         }
     }
 }
 
 fn focus(index: u64, allowed: bool) -> result needs { native } {
-    if !allowed || index >= cell(4) {
-        err(2)
-    } else {
-        set_cell(5, index);
-        ok(index & 511)
+    match target(index, allowed) {
+        ok(i) {
+            set_cell(5, i);
+            ok(i)
+        }
+        err(code) { err(code) }
     }
 }
 
 fn flip(index: u64, allowed: bool) -> result needs { native } {
-    if !allowed || index >= cell(4) {
+    if !allowed || index >= cell(4) || prop(index, 86) != 0 || prop(index, 91) != 0 {
         err(2)
     } else {
         assign(index, 4, prop(index, 4) ^ 1);
@@ -143,34 +232,39 @@ fn flip(index: u64, allowed: bool) -> result needs { native } {
 }
 
 fn activate(index: u64, allowed: bool) -> result needs { native } {
-    let selected = and_then(defer(target, index), focus);
-    let action = and_then(selected, flip);
-    run(action, allowed)
+    if index < cell(4) && prop(index, 86) != 0 {
+        err(3)
+    } else {
+        let selected = and_then(defer(target, index), focus);
+        run(and_then(selected, flip), allowed)
+    }
+}
+
+fn next_focus(back: bool) -> u64 needs { native } {
+    let count = cell(4);
+    let current = if cell(5) < count { cell(5) } else {
+        if back { 0 } else { minus(count, 1) }
+    };
+    fold n in range(count) with found = 512 {
+        let pos = if back { minus(plus(current, count), plus(n, 1)) } else { plus(current, plus(n, 1)) };
+        let i = if pos >= count { minus(pos, count) } else { pos };
+        if found == 512 && prop(i, 91) == 0 { i } else { found }
+    }
 }
 
 fn handle(event: bytes, allowed: bool) -> result needs { native } {
-    if equal(event, "tab") {
-        let next = plus(cell(5), 1);
-        let moved = defer(focus, if next < cell(4) {
-            next
-        } else {
-            0
-        });
-        run(moved, allowed)
+    if equal(event, "tab") || equal(event, "back") {
+        run(defer(focus, next_focus(equal(event, "back"))), allowed)
     } else {
-        if equal(event, "back") {
-            let prev = if cell(5) == 0 {
-                minus(cell(4), 1)
-            } else {
-                minus(cell(5), 1)
-            };
-            run(defer(focus, prev), allowed)
-        } else {
-            if equal(event, "press") {
-                activate(cell(5), allowed)
-            } else {
-                err(3)
-            }
-        }
+        if equal(event, "press") { activate(cell(5), allowed) } else { err(3) }
+    }
+}
+
+fn coordinate(s: bytes) -> u64 needs { native } {
+    ensure(len(s) > 0 && len(s) <= 4, "expected a coordinate");
+    fold j in range(len(s)) with n = 0 {
+        let c = byte_or(s, j, 0);
+        ensure(c >= 48 && c <= 57, "expected a coordinate");
+        plus(times(n, 10), minus(c, 48))
     }
 }

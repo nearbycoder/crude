@@ -30,15 +30,6 @@ fn paint() -> unit needs { native } {
     }
 }
 
-fn coordinate(s: bytes) -> u64 needs { native } {
-    ensure(len(s) > 0 && len(s) <= 4, "expected a coordinate");
-    fold j in range(len(s)) with n = 0 {
-        let c = byte_or(s, j, 0);
-        ensure(c >= 48 && c <= 57, "expected a coordinate");
-        plus(times(n, 10), minus(c, 48))
-    }
-}
-
 fn input_event(i: u64) -> result needs { args, native } {
     if equal(arg(i), "tap") {
         let x = coordinate(arg(plus(i, 1)));

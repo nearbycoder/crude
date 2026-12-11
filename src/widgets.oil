@@ -10,55 +10,59 @@ fn dim() -> u64 {
     rgb(163, 161, 152)
 }
 
+fn paint_switch(i: u64) -> unit needs { native } {
+    let x = prop(i, 0);
+    let y = prop(i, 1);
+    let w = prop(i, 2);
+    let h = prop(i, 3);
+    let cy = plus(y, h / 2);
+    let selected = cell(5) == i;
+    let active = prop(i, 4) == 1;
+    let tone = if active {
+        amber()
+    } else {
+        dim()
+    };
+    let body = if selected {
+        rgb(42, 36, 27)
+    } else {
+        rgb(27, 28, 30)
+    };
+    let edge = if selected {
+        amber()
+    } else {
+        rgb(57, 58, 60)
+    };
+    panel(x, y, w, h, 15, edge);
+    panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 13, body);
+    for j in range(prop(i, 5)) {
+        letter(plus(plus(x, 26), times(12, j)), minus(cy, 7), prop(i, plus(6, j)), 2, ivory())
+    };
+    let right = plus(x, w);
+    text(minus(right, 121), minus(cy, 3), if active {
+        "ON"
+    } else {
+        "OFF"
+    }, 1, tone);
+    let track = minus(right, 86);
+    panel(track, minus(cy, 16), 60, 32, 16, if active {
+        amber()
+    } else {
+        rgb(69, 70, 73)
+    });
+    circle(plus(track, if active {
+        44
+    } else {
+        16
+    }), cy, 11, if active {
+        rgb(28, 25, 21)
+    } else {
+        ivory()
+    })
+}
+
 fn switches() -> unit needs { native } {
     for i in range(cell(4)) {
-        let x = prop(i, 0);
-        let y = prop(i, 1);
-        let w = prop(i, 2);
-        let h = prop(i, 3);
-        let cy = plus(y, h / 2);
-        let selected = cell(5) == i;
-        let active = prop(i, 4) == 1;
-        let tone = if active {
-            amber()
-        } else {
-            dim()
-        };
-        let body = if selected {
-            rgb(42, 36, 27)
-        } else {
-            rgb(27, 28, 30)
-        };
-        let edge = if selected {
-            amber()
-        } else {
-            rgb(57, 58, 60)
-        };
-        panel(x, y, w, h, 15, edge);
-        panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 13, body);
-        for j in range(prop(i, 5)) {
-            letter(plus(plus(x, 26), times(12, j)), minus(cy, 7), prop(i, plus(6, j)), 2, ivory())
-        };
-        let right = plus(x, w);
-        text(minus(right, 121), minus(cy, 3), if active {
-            "ON"
-        } else {
-            "OFF"
-        }, 1, tone);
-        let track = minus(right, 86);
-        panel(track, minus(cy, 16), 60, 32, 16, if active {
-            amber()
-        } else {
-            rgb(69, 70, 73)
-        });
-        circle(plus(track, if active {
-            44
-        } else {
-            16
-        }), cy, 11, if active {
-            rgb(28, 25, 21)
-        } else {
-            ivory()
-        })
+        if prop(i, 86) == 0 { paint_switch(i) }
     }
 }
