@@ -1,0 +1,83 @@
+// A deterministic control panel driven by the same actions in every mode.
+fn setup() -> unit needs { native } {
+    surface(744, 480, rgb(12, 13, 15));
+    column(52, 142, 640, 12);
+    toggle("LIVE PREVIEW", true);
+    toggle("HIGH CONTRAST", false);
+    toggle("REDUCED MOTION", false)
+}
+
+fn paint() -> unit needs { native } {
+    panel(20, 20, 704, 440, 24, rgb(50, 50, 51));
+    panel(21, 21, 702, 438, 23, rgb(19, 20, 22));
+    for i in range(3) {
+        let h = plus(10, times(i, 9));
+        panel(plus(53, times(11, i)), minus(85, h), 7, h, 3, amber())
+    };
+    text(102, 61, "CRUDE", 4, ivory());
+    text(54, 106, "INTERFACE SETTINGS", 1, dim());
+    circle(590, 73, 4, amber());
+    text(607, 67, "ONLINE", 2, amber());
+    switches();
+    text(54, 415, "TAB / FOCUS", 1, dim());
+    text(184, 415, "ENTER / TOGGLE", 1, dim());
+    for i in range(cell(4)) {
+        panel(plus(621, times(25, i)), 415, 20, 5, 2, if cell(5) == i {
+            amber()
+        } else {
+            rgb(62, 61, 58)
+        })
+    }
+}
+
+fn coordinate(s: bytes) -> u64 needs { native } {
+    ensure(len(s) > 0 && len(s) <= 4, "expected a coordinate");
+    fold j in range(len(s)) with n = 0 {
+        let c = byte_or(s, j, 0);
+        ensure(c >= 48 && c <= 57, "expected a coordinate");
+        plus(times(n, 10), minus(c, 48))
+    }
+}
+
+fn input_event(i: u64) -> result needs { args, native } {
+    if equal(arg(i), "tap") {
+        let x = coordinate(arg(plus(i, 1)));
+        let y = coordinate(arg(plus(i, 2)));
+        activate(hit(x, y), true)
+    } else {
+        handle(arg(i), true)
+    }
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    setup();
+    let cursor = fold i in range(argc()) with next = 1 {
+        if i == next {
+            match input_event(i) {
+                ok(index) {
+                    plus(i, if equal(arg(i), "tap") {
+                        3
+                    } else {
+                        1
+                    })
+                }
+                err(code) {
+                    let ignored = fault("event rejected at argument", i);
+                    next
+                }
+            }
+        } else {
+            next
+        }
+    };
+    if equal(arg(0), "png") {
+        paint();
+        png()
+    } else {
+        if equal(arg(0), "tree") {
+            dump_tree()
+        } else {
+            print("crude tree|png [tab|back|press|tap X Y] ...")
+        }
+    }
+}

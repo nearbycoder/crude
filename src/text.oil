@@ -344,26 +344,29 @@ fn hex_value(c: u64) -> u64 {
     }
 }
 
-fn text(x: u64, y: u64, s: bytes, scale: u64, color: u64) -> unit needs { native } {
+fn letter(x: u64, y: u64, ch: u64, scale: u64, color: u64) -> unit needs { native } {
     ensure(scale > 0 && scale <= 16, "invalid text scale");
-    for i in range(len(s)) {
-        let ch = byte_or(s, i, 32);
-        let upper = if ch >= 97 && ch <= 122 {
-            minus(ch, 32)
-        } else {
-            ch
-        };
-        let data = glyph(upper);
-        for col in range(5) {
-            let k = times(col, 2);
-            let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
-            let rest = fold row in range(7) with bits = mask {
-                if (bits & 1) != 0 {
-                    let px = plus(x, times(scale, plus(times(6, i), col)));
-                    panel(px, plus(y, times(scale, row)), scale, scale, 0, color)
-                };
-                bits / 2
+    let upper = if ch >= 97 && ch <= 122 {
+        minus(ch, 32)
+    } else {
+        ch
+    };
+    let data = glyph(upper);
+    for col in range(5) {
+        let k = times(col, 2);
+        let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+        let rest = fold row in range(7) with bits = mask {
+            if (bits & 1) != 0 {
+                let px = plus(x, times(scale, col));
+                panel(px, plus(y, times(scale, row)), scale, scale, 0, color)
             };
-        }
+            bits / 2
+        };
+    }
+}
+
+fn text(x: u64, y: u64, s: bytes, scale: u64, color: u64) -> unit needs { native } {
+    for i in range(len(s)) {
+        letter(plus(x, times(i, times(scale, 6))), y, byte_or(s, i, 32), scale, color)
     }
 }
