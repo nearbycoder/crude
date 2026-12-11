@@ -1,0 +1,283 @@
+fn forms_ok(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected form failure", code) }
+    }
+}
+
+fn forms_expect(r: result, expected: u64) -> unit needs { native } {
+    ensure(forms_ok(r) == expected, "unexpected form result")
+}
+
+fn forms_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let stopped = fault("unexpected form success", n); }
+        err(code) { ensure(code == expected, "unexpected rejection") }
+    }
+}
+
+fn forms_test_types() -> unit needs { native } {
+    let b = 0;
+    forms_init(b, 3, 1);
+    forms_reject(forms_submit(b, true), 2);
+    forms_text(b, "name", "", 3, 5);
+    forms_integer(b, "Name", "2", 1, 10);
+    forms_checkbox(b, "agree", false, true);
+    ensure(forms_index(b, "NAME") == 0 && forms_index(b, "Name") == 2, "key identity");
+    ensure(!forms_dirty(b) && !forms_touched(b, "name") && forms_first_error(b) == 0, "initial state");
+    forms_expect(forms_focus(b, "name", true), 1);
+    forms_expect(forms_focus(b, "Name", true), 2);
+    ensure(forms_touched(b, "name") && forms_error(b, "name") == 1, "blur required");
+    forms_expect(forms_edit(b, "name", "   ", true), 1);
+    ensure(forms_error(b, "name") == 1, "blank");
+    ensure(forms_field_dirty(b, "name") && !forms_field_dirty(b, "Name"), "dirty field isolation");
+    forms_expect(forms_edit(b, "name", "AG", true), 1);
+    ensure(forms_error(b, "name") == 2, "short");
+    forms_expect(forms_replace(b, "name", 1, 1, "BCDEF", true), 1);
+    ensure(forms_error(b, "name") == 3 && equal(forms_value(b, "name", false), "ABCDEFG"), "grow");
+    forms_expect(forms_replace(b, "name", 2, 6, "C", true), 1);
+    ensure(equal(forms_value(b, "name", false), "ABCG") && forms_error(b, "name") == 0, "shrink");
+    forms_expect(forms_edit(b, "Name", "", true), 2);
+    forms_reject(forms_number(b, "Name", false), 1);
+    forms_expect(forms_edit(b, "Name", "1e3", true), 2);
+    forms_reject(forms_number(b, "Name", false), 4);
+    forms_expect(forms_edit(b, "Name", "99", true), 2);
+    forms_reject(forms_number(b, "Name", false), 5);
+    forms_expect(forms_number(b, "Name", true), 2);
+    forms_expect(forms_submit(b, true), 0);
+    ensure(forms_focused(b) == 2 && forms_error(b, "agree") == 6, "validate all fields");
+    ensure(equal(forms_key(b, forms_first_error(b)), "Name"), "first error key");
+    forms_expect(forms_edit(b, "Name", "0", true), 2);
+    ensure(forms_error(b, "Name") == 5, "minimum");
+    forms_expect(forms_edit(b, "Name", "0010", true), 2);
+    forms_expect(forms_number(b, "Name", false), 10);
+    forms_expect(forms_set_number(b, "Name", 10, true), 2);
+    ensure(equal(forms_value(b, "Name", false), "10"), "canonical digits");
+    forms_expect(forms_submit(b, true), 0);
+    ensure(forms_focused(b) == 3, "next error");
+    forms_expect(forms_check(b, "agree", true, true), 3);
+    let ticket = forms_ok(forms_submit(b, true));
+    ensure(ticket != 0 && forms_pending(b) == 0 && forms_dirty(b), "submit without async");
+    forms_expect(forms_set_number(b, "Name", 10, true), 2);
+    ensure(forms_generation(b) == ticket, "same numeric draft expired submission");
+    ensure(!forms_checked(b, "agree", true) && forms_checked(b, "agree", false), "premature commit");
+    forms_expect(forms_commit(b, ticket, true), 3);
+    forms_reject(forms_commit(b, ticket, true), 5);
+    ensure(!forms_dirty(b) && !forms_touched(b, "agree"), "commit settles state");
+    forms_expect(forms_reset(b, true), 3);
+    ensure(forms_dirty(b) && forms_focused(b) == 1 && !forms_checked(b, "agree", false), "reset defaults");
+    forms_expect(forms_number(b, "Name", false), 2);
+    forms_expect(forms_cancel(b, true), 3);
+    forms_expect(forms_number(b, "Name", false), 10);
+    ensure(equal(forms_value(b, "name", false), "ABCG") && forms_checked(b, "agree", false), "cancel reset");
+    ensure(forms_first_error(b) == 0 && !forms_dirty(b), "cancel clean")
+}
+
+fn forms_test_async() -> unit needs { native } {
+    let b = 3000;
+    forms_init(b, 3, 2);
+    forms_text(b, "team", "A", 1, 5);
+    forms_integer(b, "seats", "1", 1, 100);
+    forms_checkbox(b, "invite", true, false);
+    forms_async(b, "team");
+    forms_async(b, "seats");
+    let first = forms_ok(forms_submit(b, true));
+    ensure(forms_waiting(b, "team") && forms_waiting(b, "seats") && !forms_waiting(b, "invite"), "checks");
+    forms_reject(forms_commit(b, first, true), 3);
+    forms_expect(forms_resolve(b, first, "seats", 101, true), 2);
+    ensure(forms_focused(b) == 2 && forms_pending(b) == 1, "pending failure");
+    forms_reject(forms_resolve(b, first, "seats", 0, true), 5);
+    forms_expect(forms_resolve(b, first, "team", 100, true), 1);
+    ensure(forms_focused(b) == 1 && forms_error(b, "seats") == 101, "order over arrival");
+    forms_reject(forms_commit(b, first, true), 3);
+    forms_expect(forms_focus(b, "", true), 0);
+    ensure(forms_error(b, "team") == 100, "blur keeps remote error");
+    let second = forms_ok(forms_submit(b, true));
+    ensure(first != second && forms_first_error(b) == 0, "resubmit");
+    forms_expect(forms_edit(b, "team", "A", true), 1);
+    ensure(forms_generation(b) == second, "identical edit");
+    forms_expect(forms_edit(b, "team", "B", true), 1);
+    forms_expect(forms_edit(b, "team", "A", true), 1);
+    ensure(forms_generation(b) == 0 && forms_pending(b) == 0 && !forms_dirty(b), "edit then undo");
+    forms_reject(forms_resolve(b, second, "team", 100, true), 5);
+    let third = forms_ok(forms_submit(b, true));
+    let fourth = forms_ok(forms_submit(b, true));
+    forms_reject(forms_resolve(b, third, "team", 100, true), 5);
+    forms_reject(forms_commit(b, third, true), 5);
+    ensure(forms_pending(b) == 2 && forms_first_error(b) == 0, "stale result changed active submit");
+    forms_expect(forms_resolve(b, fourth, "team", 0, true), 1);
+    forms_expect(forms_check(b, "invite", false, true), 3);
+    forms_reject(forms_resolve(b, fourth, "seats", 0, true), 5);
+    let fifth = forms_ok(forms_submit(b, true));
+    forms_expect(forms_cancel(b, true), 3);
+    forms_reject(forms_resolve(b, fifth, "team", 0, true), 5);
+    let sixth = forms_ok(forms_submit(b, true));
+    forms_expect(forms_reset(b, true), 3);
+    forms_reject(forms_resolve(b, sixth, "team", 100, true), 5);
+    forms_expect(forms_edit(b, "seats", "17", true), 2);
+    let last = forms_ok(forms_submit(b, true));
+    forms_expect(forms_resolve(b, last, "team", 0, true), 1);
+    forms_reject(forms_commit(b, last, true), 3);
+    forms_expect(forms_number(b, "seats", true), 1);
+    forms_expect(forms_resolve(b, last, "seats", 0, true), 2);
+    forms_expect(forms_commit(b, last, true), 3);
+    forms_expect(forms_number(b, "seats", true), 17);
+    forms_reject(forms_resolve(b, last, "team", 100, true), 5);
+    forms_init(b, 1, 3);
+    forms_text(b, "team", "A", 1, 5);
+    forms_async(b, "team");
+    let fresh = forms_ok(forms_submit(b, true));
+    forms_reject(forms_resolve(b, first, "team", 100, true), 5);
+    ensure(forms_generation(b) == fresh && forms_pending(b) == 1, "rebuilt form")
+}
+
+fn forms_test_boundaries() -> unit needs { native } {
+    let a = 5000;
+    let b = minus(4194304, forms_cells(2));
+    set_cell(minus(b, 1), 77);
+    forms_init(a, 2, 7);
+    forms_init(b, 2, 2147483647);
+    forms_integer(a, "count", "0", 0, 4294967295);
+    forms_text(a, "note", "", 0, 63);
+    forms_text(b, "note", "", 0, 63);
+    forms_integer(b, "count", "0", 0, 4294967295);
+    forms_expect(forms_edit(b, "count", "4294967295", true), 2);
+    forms_expect(forms_number(b, "count", false), 4294967295);
+    forms_expect(forms_number(a, "count", false), 0);
+    let free = bytes_remaining();
+    forms_expect(forms_set_number(a, "count", 4294967295, true), 1);
+    forms_expect(forms_number(a, "count", false), 4294967295);
+    forms_expect(forms_set_number(a, "count", 0, true), 1);
+    forms_expect(forms_number(a, "count", false), 0);
+    ensure(!forms_dirty(a) && bytes_remaining() == free, "step memory or dirty state");
+    forms_reject(forms_set_number(a, "count", 4294967296, true), 4);
+    forms_reject(forms_set_number(a, "count", 9, false), 1);
+    forms_reject(forms_set_number(a, "note", 1, true), 3);
+    forms_reject(forms_set_number(a, "missing", 1, true), 2);
+    forms_expect(forms_edit(b, "count", "4294967296", true), 2);
+    forms_reject(forms_number(b, "count", false), 5);
+    let long = "999999999999999999999999999999999999999999999999999999999999999";
+    forms_expect(forms_edit(b, "count", long, true), 2);
+    forms_reject(forms_number(b, "count", false), 5);
+    forms_reject(forms_replace(b, "count", 0, 0, "1", true), 4);
+    ensure(equal(forms_value(b, "count", false), long), "overflow changed draft");
+    forms_expect(forms_cancel(b, true), 2);
+    forms_expect(forms_number(b, "count", false), 0);
+    // Exercise both ends of the final epoch without billions of submissions.
+    set_cell(plus(b, 3), 9223372036854775806);
+    let end = forms_ok(forms_submit(b, true));
+    ensure(end == 9223372036854775807 && cell(minus(b, 1)) == 77, "last ticket or workspace spill");
+    forms_reject(forms_submit(b, true), 6);
+    forms_expect(forms_commit(b, end, true), 2)
+}
+
+fn forms_test_rejections() -> unit needs { native } {
+    let b = 7000;
+    forms_init(b, 2, 1);
+    forms_text(b, "key", "abc", 1, 3);
+    forms_checkbox(b, "flag", true, false);
+    forms_async(b, "key");
+    let ticket = forms_ok(forms_submit(b, true));
+    for i in range(forms_cells(2)) { set_cell(plus(9000, i), cell(plus(b, i))) };
+    forms_reject(forms_focus(b, "key", false), 1);
+    forms_reject(forms_edit(b, "key", "z", false), 1);
+    forms_reject(forms_check(b, "flag", false, false), 1);
+    forms_reject(forms_submit(b, false), 1);
+    forms_reject(forms_resolve(b, ticket, "key", 0, false), 1);
+    forms_reject(forms_commit(b, ticket, false), 1);
+    forms_reject(forms_cancel(b, false), 1);
+    forms_reject(forms_reset(b, false), 1);
+    forms_reject(forms_focus(b, "missing", true), 2);
+    forms_reject(forms_edit(b, "", "abc", true), 2);
+    forms_reject(forms_check(b, "missing", true, true), 2);
+    forms_reject(forms_edit(b, "flag", "0", true), 3);
+    forms_reject(forms_check(b, "key", false, true), 3);
+    forms_reject(forms_edit(b, "key", "a\nb", true), 4);
+    forms_reject(forms_replace(b, "key", 2, 1, "", true), 4);
+    forms_reject(forms_replace(b, "key", 1, 4, "", true), 4);
+    forms_reject(forms_resolve(b, 0, "key", 0, true), 5);
+    forms_reject(forms_resolve(b, ticket, "absent", 0, true), 2);
+    forms_reject(forms_resolve(b, ticket, "flag", 0, true), 5);
+    forms_reject(forms_resolve(b, ticket, "key", 3, true), 4);
+    forms_reject(forms_resolve(b, ticket, "key", 4294967296, true), 4);
+    for i in range(forms_cells(2)) {
+        ensure(cell(plus(9000, i)) == cell(plus(b, i)), "rejected event mutated form")
+    }
+}
+
+fn forms_test_scene() -> unit needs { native } {
+    set_cell(40999, 92);
+    set_cell(41810, 93);
+    forms_scene_setup();
+    ensure(width() == 496 && height() == 368 && find_key("invite") == 2, "scene controls");
+    forms_reject(forms_scene_tap(292, 84, true), 2);
+    forms_reject(forms_scene_tap(471, 136, true), 2);
+    forms_reject(forms_scene_tap(472, 135, true), 2);
+    forms_reject(forms_scene_key("unknown", true), 3);
+    forms_expect(forms_scene_key("back", true), 5);
+    forms_expect(forms_scene_key("tab", true), 0);
+    forms_expect(forms_scene_key("ctrl+a", true), 0);
+    forms_expect(forms_scene_key("backspace", true), 0);
+    forms_expect(forms_scene_tap(390, 111, true), 1);
+    forms_expect(forms_scene_key("ctrl+a", true), 1);
+    forms_expect(forms_scene_key("X", true), 1);
+    forms_expect(forms_scene_tap(150, 300, true), 0);
+    ensure(cell(5) == 0 && forms_focused(41000) == 1 && forms_first_error(41000) == 1, "focus first");
+    ensure(forms_error(41000, "seats") == 4 && forms_pending(41000) == 0, "invalid submitted");
+    let free = bytes_remaining();
+    forms_scene_paint();
+    ensure(bytes_remaining() == free && cell(pixel_index(52, 84)) == forms_scene_danger(), "invalid paint");
+    forms_expect(forms_scene_key("escape", true), 0);
+    forms_expect(forms_scene_key("enter", true), 3);
+    let ticket = forms_generation(41000);
+    forms_reject(forms_scene_tap(410, 206, false), 1);
+    forms_reject(forms_scene_key("escape", false), 1);
+    ensure(forms_generation(41000) == ticket && cell(5) == 0, "denial retired submission");
+    ensure(!forms_scene_tick(399), "early answer");
+    forms_expect(forms_scene_key("s", true), 0);
+    forms_expect(forms_scene_key("press", true), 3);
+    ensure(!forms_scene_tick(400) && forms_pending(41000) == 1, "stale success");
+    ensure(forms_scene_tick(799) && !forms_scene_tick(799), "delivery at deadline");
+    ensure(cell(41803) == 1 && equal(forms_value(41000, "team", true), "Cedars"), "save once");
+    ensure(cell(40999) == 92 && cell(41810) == 93, "scene workspace spill")
+}
+
+// Invalid configuration is a construction fault. Run each in isolation.
+fn forms_invalid(which: bytes) -> unit needs { native } {
+    let b = 50;
+    if equal(which, "capacity") { forms_init(b, 0, 1) };
+    if equal(which, "overflow") { forms_init(b, 18446744073709551615, 1) };
+    if equal(which, "outside") { forms_init(minus(4194305, forms_cells(1)), 1, 1) };
+    if equal(which, "epoch") { forms_init(b, 1, 0) };
+    if equal(which, "big-epoch") { forms_init(b, 1, 2147483648) };
+    forms_init(b, 2, 1);
+    forms_text(b, "one", "", 0, 63);
+    if equal(which, "duplicate") { forms_integer(b, "one", "0", 0, 1) };
+    if equal(which, "empty") { forms_checkbox(b, "", true, false) };
+    if equal(which, "key") { forms_text(b, "bad\nkey", "", 0, 63) };
+    if equal(which, "index") { let wrong = forms_key(b, 0); };
+    if equal(which, "long") { forms_checkbox(b, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab", true, false) };
+    if equal(which, "default") { forms_text(b, "two", "bad\nvalue", 0, 63) };
+    if equal(which, "length") { forms_text(b, "two", "", 0, 64) };
+    if equal(which, "range") { forms_integer(b, "two", "", 10, 1) };
+    if equal(which, "maximum") { forms_integer(b, "two", "", 0, 4294967296) };
+    if equal(which, "unknown") { forms_async(b, "missing") };
+    if equal(which, "kind") { let wrong = forms_number(b, "one", false); };
+    if equal(which, "full") {
+        forms_checkbox(b, "two", true, false);
+        forms_checkbox(b, "three", false, false)
+    };
+    let ticket = forms_submit(b, true);
+    if equal(which, "late") { forms_text(b, "late", "", 0, 63) };
+    if equal(which, "late-async") { forms_async(b, "one") }
+}
+
+fn main() -> unit needs { native, args } {
+    if argc() > 0 { forms_invalid(arg(0)) } else {
+        forms_test_types();
+        forms_test_async();
+        forms_test_boundaries();
+        forms_test_rejections();
+        forms_test_scene()
+    }
+}
