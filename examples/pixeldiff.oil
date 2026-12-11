@@ -1,0 +1,56 @@
+fn pixeldiff_decimal(s: bytes, start: u64, end: u64, limit: u64, message: bytes) -> u64 needs { native } {
+    let digits = minus(end, start);
+    if digits == 0 { let ignored = fault(message, start); };
+    if digits > limit { let ignored = fault(message, plus(start, limit)); };
+    fold j in range(digits) with n = 0 {
+        let i = plus(start, j);
+        let c = byte_or(s, i, 0);
+        if c < 48 || c > 57 { let ignored = fault(message, i); };
+        plus(times(n, 10), minus(c, 48))
+    }
+}
+
+fn pixeldiff_path(index: u64) -> bytes needs { args, native } {
+    let path = arg(index);
+    if len(path) == 0 || (byte_or(path, 0, 0) == 45 && byte_or(path, 1, 0) == 45) {
+        let ignored = fault("expected a frame path at argument", plus(index, 1));
+    };
+    path
+}
+
+fn pixeldiff_cli() -> unit needs { args, native, fs, stdin, stdout } {
+    if argc() != 4 && argc() != 6 {
+        let ignored = fault("usage: pixeldiff --size WIDTHxHEIGHT [--tolerance N] EXPECTED.rgb ACTUAL.rgb, argument count", argc());
+    };
+    if !equal(arg(0), "--size") { let ignored = fault("expected --size at argument", 1); };
+    let size = arg(1);
+    let n = len(size);
+    if n < 3 || n > 9 { let ignored = fault("expected WIDTHxHEIGHT, got length", n); };
+    let split = fold i in range(n) with at = n {
+        if byte_or(size, i, 0) == 120 { i } else { at }
+    };
+    if split == n { let ignored = fault("expected WIDTHxHEIGHT, missing x before byte", n); };
+    let w = pixeldiff_decimal(size, 0, split, 4, "invalid width at size byte");
+    let h = pixeldiff_decimal(size, plus(split, 1), n, 4, "invalid height at size byte");
+    let tolerance = if argc() == 6 {
+        if !equal(arg(2), "--tolerance") { let ignored = fault("expected --tolerance at argument", 3); };
+        pixeldiff_decimal(arg(3), 0, len(arg(3)), 3, "invalid tolerance at byte")
+    } else { 0 };
+    let expected = pixeldiff_path(minus(argc(), 2));
+    let actual = pixeldiff_path(minus(argc(), 1));
+    // Standalone process. Place the packed reference at Crude's surface origin.
+    let base = 61440;
+    let outliers = pixeldiff(base, w, h, tolerance, expected, actual);
+    pixeldiff_json(base);
+    if outliers > 0 { process_exit(1) }
+}
+
+fn main() -> unit needs { args, native, fs, stdin, stdout } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        print("pixeldiff --size WIDTHxHEIGHT [--tolerance N] EXPECTED.rgb ACTUAL.rgb");
+        print("N is the allowed absolute difference per RGB channel (0..255, default 0).");
+        print("Exit 0 for a match, 1 for differences, 2 for invalid input.")
+    } else {
+        pixeldiff_cli()
+    }
+}
