@@ -1,0 +1,156 @@
+// Seven caller-owned cells: position, velocity, goal, two solver gains,
+// sample time and time of last change. Times are absolute milliseconds.
+// Signed position and velocity use biased integers in millionths.
+fn spring_origin() -> u64 { 1000000000000 }
+fn spring_still() -> u64 { 10000000000000 }
+
+fn spring_fits(base: u64) -> bool {
+    base >= 41000 && base <= 48993
+}
+
+fn spring_valid(duration: u64, damping: u64) -> bool {
+    duration >= 100 && duration <= 2000 && damping >= 20 && damping <= 200
+}
+
+fn spring_check(base: u64) -> unit needs { native } {
+    ensure(spring_fits(base), "spring outside workspace");
+    let goal = cell(plus(base, 2));
+    let gain = cell(plus(base, 3));
+    ensure(gain > 0 && gain < 4000000 && cell(plus(base, 4)) < 250000 &&
+        goal >= spring_origin() && goal <= 1065535000000 &&
+        cell(base) <= times(2, spring_origin()) && cell(plus(base, 1)) <= times(2, spring_still()),
+        "invalid spring state")
+}
+
+fn spring_encode(value: u64) -> u64 needs { native } {
+    ensure(value <= 65535, "invalid spring target");
+    plus(spring_origin(), times(value, 1000000))
+}
+
+// Implicit midpoint integration, dt = 1 ms. For q = pi / duration
+// and z = damping / 100 the denominator is 1 + 2*z*q + q*q.
+// Store gains scaled by 10^6. Both numerators stay below 5.1e16.
+fn spring_gains(base: u64, duration: u64, damping: u64) -> unit needs { native } {
+    ensure(spring_fits(base) && spring_valid(duration, damping), "invalid spring");
+    let adjustment = plus(times(times(duration, damping), 62832), 9869604);
+    let divisor = plus(times(times(duration, duration), 1000000), adjustment);
+    if divisor > 0 {
+        set_cell(plus(base, 3), plus(39478418000000000, divisor / 2) / divisor);
+        set_cell(plus(base, 4), plus(times(adjustment, 2000000), divisor / 2) / divisor)
+    }
+}
+
+fn spring_init(base: u64, value: u64, duration: u64, damping: u64) -> unit needs { native } {
+    let x = spring_encode(value);
+    spring_gains(base, duration, damping);
+    set_cell(base, x);
+    set_cell(plus(base, 1), spring_still());
+    set_cell(plus(base, 2), x);
+    set_cell(plus(base, 5), 0);
+    set_cell(plus(base, 6), 0)
+}
+
+fn spring_tune(base: u64, duration: u64, damping: u64) -> unit needs { native } {
+    spring_check(base);
+    spring_gains(base, duration, damping);
+    set_cell(plus(base, 6), cell(plus(base, 5)))
+}
+
+fn spring_active(base: u64) -> bool needs { native } {
+    spring_check(base);
+    cell(base) != cell(plus(base, 2)) || cell(plus(base, 1)) != spring_still()
+}
+
+fn spring_target(base: u64) -> u64 needs { native } {
+    spring_check(base);
+    minus(cell(plus(base, 2)), spring_origin()) / 1000000
+}
+
+// Whole pixels for unsigned UI coordinates. Overshoot below zero is
+// retained in the solver even though this view clips it.
+fn spring_value(base: u64) -> u64 needs { native } {
+    spring_check(base);
+    plus(minus(cell(base), spring_origin()), 500000) / 1000000
+}
+
+fn spring_negative(base: u64) -> bool needs { native } {
+    spring_check(base);
+    cell(base) < spring_origin()
+}
+
+fn spring_magnitude(base: u64) -> u64 needs { native } {
+    spring_check(base);
+    plus(distance(cell(base), spring_origin()), 500) / 1000
+}
+
+fn spring_backwards(base: u64) -> bool needs { native } {
+    spring_check(base);
+    cell(plus(base, 1)) < spring_still()
+}
+
+fn spring_speed(base: u64) -> u64 needs { native } {
+    spring_check(base);
+    plus(distance(cell(plus(base, 1)), spring_still()), 500) / 1000
+}
+
+// Retarget in place at the last sampled time, keeping all momentum.
+fn spring_to(base: u64, value: u64) -> unit needs { native } {
+    spring_check(base);
+    let goal = spring_encode(value);
+    if goal != cell(plus(base, 2)) {
+        set_cell(plus(base, 2), goal);
+        set_cell(plus(base, 6), cell(plus(base, 5)))
+    }
+}
+
+fn spring_snap(base: u64, value: u64) -> unit needs { native } {
+    spring_to(base, value);
+    set_cell(base, cell(plus(base, 2)));
+    set_cell(plus(base, 1), spring_still())
+}
+
+fn spring_shift(start: u64, delta: u64, positive: bool) -> u64 {
+    if positive { plus(start, delta) } else { minus(start, delta) }
+}
+
+// Solve dv = attraction * (goal - x) - drag * v, then integrate the
+// average velocity. Saturate only the final signed state, including
+// during repeated changes of target and damping at extreme velocities.
+fn spring_step(base: u64) -> unit needs { native } {
+    spring_check(base);
+    let x = cell(base);
+    let v = cell(plus(base, 1));
+    let goal = cell(plus(base, 2));
+    // |goal - x| <= 1.066e12 and attraction < 4e6. |v| <= 1e13
+    // relative to rest, drag < 250000. Both products fit in u64.
+    let kick = plus(times(distance(x, goal), cell(plus(base, 3))), 500000) / 1000000;
+    let drag = plus(times(distance(v, spring_still()), cell(plus(base, 4))), 500000) / 1000000;
+    let damped = spring_shift(v, drag, v < spring_still());
+    let next_v = minimum(spring_shift(damped, kick, x < goal), times(2, spring_still()));
+    let sum = plus(v, next_v);
+    let rest = times(2, spring_still());
+    let dx = plus(distance(sum, rest), 1000) / 2000;
+    let next_x = minimum(spring_shift(x, dx, sum > rest), times(2, spring_origin()));
+    let settled = distance(next_x, goal) <= 1000 && distance(next_v, spring_still()) <= 10000;
+    set_cell(base, if settled { goal } else { next_x });
+    set_cell(plus(base, 1), if settled { spring_still() } else { next_v });
+    set_cell(plus(base, 5), plus(cell(plus(base, 5)), 1))
+}
+
+// Ignore earlier samples. Advance idle clocks too, so new motion never
+// absorbs the idle interval. Cap the tail at 120 s since the last edit.
+fn spring_tick(base: u64, ms: u64) -> bool needs { native } {
+    spring_check(base);
+    let clock = plus(base, 5);
+    let before = spring_value(base);
+    let moving = spring_active(base);
+    if ms > cell(clock) {
+        if minus(ms, cell(plus(base, 6))) >= 120000 {
+            spring_snap(base, spring_target(base))
+        } else {
+            while cell(clock) < ms && spring_active(base) { spring_step(base) }
+        };
+        set_cell(clock, ms)
+    };
+    before != spring_value(base) || moving != spring_active(base)
+}

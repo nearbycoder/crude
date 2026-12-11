@@ -1,0 +1,109 @@
+fn bitmap_accept(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(index) { ensure(index == expected, "wrong bitmap index") }
+        err(code) { let ignored = fault("unexpected bitmap error", code); }
+    }
+}
+
+fn bitmap_reject(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(index) { let ignored = fault("unexpected bitmap success", index); }
+        err(code) { ensure(code == expected, "wrong bitmap error") }
+    }
+}
+
+fn bitmap_at(x: u64, y: u64) -> u64 needs { native } {
+    cell(pixel_index(x, y))
+}
+
+fn bitmap_placement_tests() -> unit needs { native } {
+    // Rune's centred Fit example rounds the 33-pixel strip to y = 34..66.
+    bitmap_reject(bitmap_source(50, 33, 300, 100, 100, 100, "fit"), 2);
+    bitmap_accept(bitmap_source(50, 34, 300, 100, 100, 100, "fit"), 451);
+    bitmap_accept(bitmap_source(50, 66, 300, 100, 100, 100, "fit"), 29551);
+    bitmap_reject(bitmap_source(50, 67, 300, 100, 100, 100, "fit"), 2);
+    bitmap_reject(bitmap_source(10, 1, 4, 3, 10, 10, "stretch"), 2);
+    bitmap_reject(bitmap_source(1, 10, 4, 3, 10, 10, "fill"), 2);
+    bitmap_reject(bitmap_source(1, 1, 0, 3, 10, 10, "fill"), 3);
+    bitmap_reject(bitmap_source(1, 1, 1, 3, 10, 10, "unknown"), 3);
+    bitmap_accept(bitmap_source(0, 0, 4, 2, 2, 2, "fill"), 1);
+    bitmap_accept(bitmap_source(1, 1, 2, 4, 2, 2, "fill"), 5);
+    bitmap_accept(bitmap_source(0, 0, 4, 2, 2, 1, "stretch"), 5);
+    bitmap_accept(bitmap_source(0, 0, 3, 2, 2, 1, "native"), 4);
+    bitmap_accept(bitmap_source(8191, 8191, 8192, 8192, 8192, 8192, "fit"), 67108863);
+    bitmap_accept(bitmap_source(0, 0, 8192, 1, 1, 1, "fit"), 4096)
+}
+
+fn bitmap_invalid_tests() -> unit needs { native } {
+    surface(8, 7, 19);
+    ensure(!bitmap_draw(41000, 9, 0, 0, 0, 5, 5, "fit"), "zero stride");
+    ensure(!bitmap_draw(41000, 9, 4, 0, 0, 5, 5, "fit"), "partial row");
+    ensure(!bitmap_draw(41000, 0, 4, 0, 0, 5, 5, "fit"), "empty source");
+    ensure(!bitmap_draw(41000, 8, 4, 0, 0, 0, 5, "fit"), "empty box");
+    ensure(!bitmap_draw(41000, 8, 4, 0, 0, 8193, 5, "fit"), "oversized box");
+    ensure(!bitmap_draw(41000, 8, 4, 0, 0, 5, 5, "bad"), "bad mode");
+    ensure(!bitmap_draw(4194301, 4, 2, 0, 0, 5, 5, "fill"), "outside workspace");
+    ensure(!bitmap_draw(65534, 4, 2, 0, 0, 5, 5, "fill"), "overlap framebuffer");
+    ensure(!bitmap_draw(65591, 4, 2, 0, 0, 5, 5, "fill"), "overlap final pixel");
+    ensure(!bitmap_blit(41000, 8, 4, 3, 0, 2, 1, 0, 0, 5, 5, "fit"), "crossed row");
+    ensure(!bitmap_blit(41000, 8, 4, 2, 1, 2, 2, 0, 0, 5, 5, "fit"), "past last row");
+    ensure(!bitmap_blit(41000, 8, 4, 0, 0, 0, 1, 0, 0, 5, 5, "fit"), "empty crop");
+    ensure(bitmap_draw(41000, 8, 4, 8, 0, 3, 3, "fit"), "outside no-op");
+    ensure(bitmap_clip(41000, 8, 4, 0, 0, 4, 2, 0, 0, 5, 5, "fit", 0, 0, 1, 0), "empty clip");
+    for i in range(56) { ensure(cell(plus(65536, i)) == 19, "invalid call wrote pixels") }
+}
+
+fn bitmap_pixels_tests() -> unit needs { native } {
+    surface(8, 7, 0);
+    for i in range(12) { set_cell(plus(41000, i), plus(16777217, i)) };
+    ensure(bitmap_clip(41000, 12, 4, 1, 1, 2, 2, 1, 1, 6, 6, "stretch", 3, 3, 2, 2), "clip");
+    for j in range(7) {
+        for i in range(8) {
+            let inside = i >= 3 && i <= 4 && j >= 3 && j <= 4;
+            let expected = plus(plus(6, minus(i, 3)), times(4, minus(j, 3)));
+            ensure(bitmap_at(i, j) == if inside { expected } else { 0 }, "offset crop and clip")
+        }
+    };
+    ensure(bitmap_draw(41000, 12, 4, 6, 5, 4, 3, "fill"), "surface clip");
+    ensure(bitmap_at(6, 5) == 1 && bitmap_at(7, 6) == 6 && bitmap_at(0, 6) == 0, "surface wrap");
+    ensure(bitmap_draw(41000, 8, 4, 0, 0, 6, 6, "fit"), "letterbox");
+    ensure(bitmap_at(0, 1) == 0 && bitmap_at(0, 2) == 1 && bitmap_at(5, 4) == 8 && bitmap_at(5, 5) == 0, "fit bars");
+    ensure(bitmap_draw(41000, 8, 4, 0, 0, 2, 2, "fill"), "cover");
+    ensure(bitmap_at(0, 0) == 2 && bitmap_at(1, 1) == 7, "centred cover");
+    ensure(bitmap_draw(41000, 8, 4, 0, 0, 8, 6, "native"), "one-to-one");
+    ensure(bitmap_at(2, 2) == 1 && bitmap_at(5, 3) == 8 && bitmap_at(0, 0) == 2, "native bars");
+    for i in range(12) { ensure(cell(plus(41000, i)) == plus(16777217, i), "modified source") }
+}
+
+fn bitmap_scene_tests() -> unit needs { native } {
+    bitmap_scene_setup();
+    bitmap_reject(bitmap_scene_key("left", false), 1);
+    bitmap_reject(bitmap_scene_key("unknown", false), 1);
+    bitmap_reject(bitmap_scene_key("unknown", true), 3);
+    bitmap_reject(bitmap_scene_tap(200, 100, false), 1);
+    bitmap_reject(bitmap_scene_tap(170, 300, true), 2);
+    bitmap_reject(bitmap_scene_tap(472, 55, true), 2);
+    ensure(cell(41000) == 1 && cell(41001) == 0, "rejection changed view");
+    bitmap_scene_paint();
+    ensure(bitmap_at(328, 132) == rgb(255, 240, 141), "sun centre");
+    bitmap_accept(bitmap_scene_key("left", true), 0);
+    bitmap_reject(bitmap_scene_tap(63, 80, true), 2);
+    bitmap_accept(bitmap_scene_tap(64, 56, true), 3);
+    ensure(cell(41002) == 0 && cell(41003) == 0, "clamp top-left");
+    bitmap_accept(bitmap_scene_key("press", true), 3);
+    bitmap_accept(bitmap_scene_tap(471, 333, true), 2);
+    bitmap_accept(bitmap_scene_tap(471, 279, true), 3);
+    ensure(cell(41002) == 56 && cell(41003) == 34, "clamp bottom-right");
+    bitmap_scene_paint();
+    ensure(bitmap_at(24, 56) == cell(44964) && !bitmap_scene_tick(100), "cropped source");
+    bitmap_accept(bitmap_scene_key("right", true), 0);
+    bitmap_scene_setup();
+    ensure(cell(41000) == 1 && cell(41001) == 0 && cell(41002) == 0 && cell(41003) == 0, "reset scene")
+}
+
+fn main() -> unit needs { native } {
+    bitmap_placement_tests();
+    bitmap_invalid_tests();
+    bitmap_pixels_tests();
+    bitmap_scene_tests()
+}

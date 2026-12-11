@@ -1,0 +1,119 @@
+fn chart_ok(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == expected, "wrong band") }
+        err(code) { let ignored = fault("chart rejected input", code); }
+    }
+}
+
+fn chart_rejected(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let ignored = fault("chart accepted input", i); }
+        err(code) { ensure(code == expected, "wrong chart error") }
+    }
+}
+
+fn chart_pixel(x: u64, y: u64) -> u64 needs { native } {
+    cell(pixel_index(x, y))
+}
+
+fn chart_test_scale() -> unit needs { native } {
+    surface(496, 368, 0);
+    let b = 42000;
+    ensure(!chart_init(b, 0, 70, 50, 200, 101, false), "zero capacity");
+    ensure(!chart_init(48973, 1, 70, 50, 200, 101, false), "workspace overflow");
+    ensure(!chart_init(b, 26, 70, 50, 200, 101, false), "bands too narrow");
+    ensure(!chart_init(b, 1, 70, 50, 427, 101, false), "plot outside surface");
+    ensure(chart_init(b, 4, 70, 50, 200, 101, false), "plot init");
+    chart_rejected(chart_key(b, "right", true), 2);
+    chart_rejected(chart_tap(b, 70, 50, true), 2);
+    chart_paint(b);
+    ensure(!chart_add(b, "BAD\"", 8) && !chart_add(b, "", 8), "invalid label");
+    ensure(!chart_add(b, "123456789012345", 8), "long label");
+    ensure(!chart_add(b, "BAD", 4294967297) && chart_count(b) == 0, "bad value");
+    ensure(chart_add(b, "A", 0) && chart_add(b, "B", 0), "flat data");
+    ensure(chart_max(b) == 1 && chart_step(b) == 1 && chart_y(b, 0) == 150, "zero scale");
+    chart_paint(b);
+    ensure(chart_pixel(170, 150) == amber(), "flat line");
+    ensure(chart_scale(b, 7, 3), "fixed scale");
+    ensure(!chart_add(b, "C", 22) && chart_count(b) == 2, "fixed scale overflow");
+    ensure(chart_add(b, "C", 21) && chart_y(b, 21) == 50 && chart_y(b, 10) == 102, "fixed coordinates");
+    ensure(!chart_scale(b, 0, 3) && !chart_scale(b, 1, 6) && !chart_scale(b, 4, 5), "bad scale");
+    ensure(chart_max(b) == 21 && chart_step(b) == 7, "scale changed");
+    chart_auto(b);
+    ensure(chart_step(b) == 5 && chart_max(b) == 25, "rounding");
+    ensure(chart_add(b, "D", 4294967295), "maximum");
+    ensure(!chart_add(b, "E", 0) && chart_count(b) == 4, "capacity");
+    ensure(chart_max(b) == 5000000000 && chart_y(b, 4294967295) == 64, "large scale");
+    chart_ok(chart_select(b, 3, true), 3);
+    chart_paint(b)
+}
+
+fn chart_test_bands() -> unit needs { native } {
+    surface(496, 368, 0);
+    let b = 43000;
+    ensure(chart_init(b, 3, 100, 70, 200, 101, false), "plot init");
+    ensure(chart_add(b, "FIRST", 42), "one point");
+    ensure(chart_x(b, 0) == 200, "singleton center");
+    ensure(chart_add(b, "MISSING", chart_gap()) && chart_add(b, "LAST", 42), "gap");
+    ensure(chart_max(b) == 50 && chart_y(b, 42) == 86, "constant scale");
+    chart_paint(b);
+    ensure(chart_pixel(133, 86) == amber() && chart_pixel(265, 86) == amber(), "isolated points");
+    ensure(chart_pixel(199, 86) == 0, "line spans missing point");
+    chart_ok(chart_tap(b, 100, 70, true), 0);
+    chart_ok(chart_tap(b, 165, 170, true), 0);
+    chart_ok(chart_tap(b, 166, 170, true), 1);
+    chart_paint(b);
+    ensure(chart_pixel(199, 86) != amber(), "gap selected as value");
+    chart_ok(chart_tap(b, 299, 70, true), 2);
+    chart_rejected(chart_select(b, 3, true), 2);
+    chart_rejected(chart_tap(b, 99, 70, true), 2);
+    chart_rejected(chart_tap(b, 300, 70, true), 2);
+    chart_rejected(chart_tap(b, 165, 69, true), 2);
+    chart_rejected(chart_tap(b, 165, 171, true), 2);
+    ensure(chart_selected(b) == 2, "miss changed band");
+    chart_ok(chart_key(b, "escape", true), chart_none());
+    chart_ok(chart_key(b, "left", true), 2);
+    chart_ok(chart_key(b, "right", true), 2);
+    chart_ok(chart_key(b, "home", true), 0);
+    chart_ok(chart_key(b, "left", true), 0);
+    chart_ok(chart_key(b, "end", true), 2);
+    chart_ok(chart_key(b, "escape", true), chart_none());
+    chart_ok(chart_key(b, "right", true), 0);
+    ensure(chart_selected(42000) == 3, "chart storage overlap")
+}
+
+fn chart_test_scene() -> unit needs { native } {
+    chart_scene_setup();
+    let b = chart_demo();
+    chart_rejected(chart_scene_key("left", false), 1);
+    chart_rejected(chart_scene_key("press", false), 1);
+    chart_rejected(chart_scene_key("invalid", false), 1);
+    chart_rejected(chart_scene_tap(143, 195, false), 1);
+    chart_rejected(chart_scene_tap(440, 28, false), 1);
+    chart_rejected(chart_scene_tap(476, 28, true), 2);
+    chart_rejected(chart_scene_key("invalid", true), 3);
+    ensure(!chart_bars(b) && chart_selected(b) == 7 && !chart_scene_tick(200), "denial changed state");
+    chart_scene_paint();
+    ensure(chart_pixel(293, 133) == ivory(), "peak marker");
+    ensure(chart_pixel(293, 81) == rgb(65, 50, 29), "tooltip");
+    ensure(chart_pixel(398, 212) == amber(), "steep segment");
+    chart_ok(chart_scene_tap(143, 195, true), 2);
+    chart_ok(chart_scene_key("right", true), 3);
+    chart_ok(chart_scene_key("press", true), 3);
+    chart_scene_paint();
+    ensure(chart_bars(b) && chart_selected(b) == 3, "mode switch lost band");
+    ensure(chart_pixel(173, 211) == amber() && chart_pixel(173, 279) == amber(), "selected bar");
+    ensure(chart_pixel(293, 200) == rgb(142, 108, 60), "dimmed bar");
+    chart_ok(chart_scene_tap(336, 18, true), 3);
+    chart_ok(chart_scene_key("escape", true), chart_none());
+    chart_scene_paint();
+    ensure(!chart_bars(b) && chart_pixel(173, 81) == rgb(25, 25, 27), "tooltip not cleared");
+    chart_ok(chart_scene_tap(475, 53, true), chart_none());
+    ensure(chart_bars(b), "mode tap")
+}
+
+fn main() -> unit needs { native } {
+    chart_test_scale();
+    chart_test_bands();
+    chart_test_scene()
+}

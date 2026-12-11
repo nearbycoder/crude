@@ -1,0 +1,99 @@
+// Map an absolute timestamp to a local clip time. Plays counts traversals,
+// including the first. Zero plays loops indefinitely. Divide elapsed time
+// by duration because the final boundary might be beyond u64.
+fn motion_pending(ms: u64, delay: u64, duration: u64, plays: u64, reduced: bool) -> bool {
+    if reduced { false } else {
+        if duration == 0 { false } else {
+            plays == 0 || minus(ms, delay) / duration < plays
+        }
+    }
+}
+
+fn motion_time(ms: u64, delay: u64, duration: u64, plays: u64, alternate: bool, reversed: bool, reduced: bool) -> u64 {
+    if duration == 0 { 0 } else {
+        let elapsed = if reduced { 0 } else { minus(ms, delay) };
+        let ended = plays > 0 && (reduced || elapsed / duration >= plays);
+        let leg = if ended { minus(plays, 1) } else { elapsed / duration };
+        let phase = if ended { duration } else { elapsed % duration };
+        let back = if alternate && leg % 2 == 1 { !reversed } else { reversed };
+        if back { minus(duration, phase) } else { phase }
+    }
+}
+
+// CSS cubic-bezier with endpoints 0,1. Control coordinates are hundredths,
+// parameter t is in 0..100000. The exact numerator is at most 10^17.
+fn motion_axis(t: u64, a: u64, b: u64) -> u64 {
+    let s = minus(100000, t);
+    let first = times(times(3, a), times(s, s));
+    let second = times(times(3, b), times(s, t));
+    times(t, plus(plus(first, second), times(100, times(t, t))))
+}
+
+// Invert x(t) by bisection, then read y(t). Pack both ends of the search
+// interval in the fold. Interpolate across the final subinterval, where
+// each axis spans at most 3 * 10^12 units of the full numerator.
+fn motion_cubic(progress: u64, x1: u64, y1: u64, x2: u64, y2: u64) -> u64 needs { native } {
+    ensure(x1 <= 100 && y1 <= 100 && x2 <= 100 && y2 <= 100, "invalid cubic control point");
+    let target = times(minimum(progress, 1000000), 100000000000);
+    let interval = fold i in range(17) with bounds = 100000 {
+        let lo = bounds / 100001;
+        let hi = bounds % 100001;
+        let mid = plus(lo, hi) / 2;
+        if motion_axis(mid, x1, x2) < target {
+            plus(times(mid, 100001), hi)
+        } else {
+            plus(times(lo, 100001), mid)
+        }
+    };
+    let lo = interval / 100001;
+    let hi = interval % 100001;
+    let left = motion_axis(lo, x1, x2);
+    let width_x = minus(motion_axis(hi, x1, x2), left);
+    let fraction = if width_x > 0 { times(minus(target, left), 1000000) / width_x } else { 0 };
+    let y = motion_axis(lo, y1, y2);
+    let height_y = minus(motion_axis(hi, y1, y2), y);
+    plus(plus(y, times(height_y, fraction) / 1000000), 50000000000) / 100000000000
+}
+
+fn motion_valid_curve(curve: bytes) -> bool {
+    equal(curve, "linear") || equal(curve, "ease") || equal(curve, "ease-in") ||
+    equal(curve, "ease-out") || equal(curve, "ease-in-out")
+}
+
+// Input and output are millionths. Clamp progress outside the clip.
+fn motion_ease(progress: u64, curve: bytes) -> u64 needs { native } {
+    ensure(motion_valid_curve(curve), "invalid easing");
+    let x = minimum(progress, 1000000);
+    if equal(curve, "linear") || x == 0 || x == 1000000 { x } else {
+        if equal(curve, "ease") { motion_cubic(x, 25, 10, 25, 100) } else {
+            if equal(curve, "ease-in") { motion_cubic(x, 42, 0, 100, 100) } else {
+                if equal(curve, "ease-out") { motion_cubic(x, 0, 0, 58, 100) } else {
+                    motion_cubic(x, 42, 0, 58, 100)
+                }
+            }
+        }
+    }
+}
+
+// Place a track inside a shared clip. Interpolate in either direction,
+// rounding half-unit offsets towards the destination. For linear tracks
+// use a single division even across the entire u32 value range.
+fn motion_tween(ms: u64, delay: u64, duration: u64, first: u64, last: u64, curve: bytes) -> u64 needs { native } {
+    ensure(duration <= 4294967295 && first <= 4294967295 && last <= 4294967295, "invalid tween range");
+    ensure(motion_valid_curve(curve), "invalid easing");
+    let t = minus(ms, delay);
+    if ms < delay { first } else {
+        if duration == 0 { last } else {
+            if t >= duration { last } else {
+                let span = distance(first, last);
+                let offset = if equal(curve, "linear") {
+                    plus(times(span, t), duration / 2) / duration
+                } else {
+                    let x = plus(times(t, 1000000), duration / 2) / duration;
+                    plus(times(span, motion_ease(x, curve)), 500000) / 1000000
+                };
+                if last < first { minus(first, offset) } else { plus(first, offset) }
+            }
+        }
+    }
+}

@@ -1,0 +1,272 @@
+// Fire lookout. The 112 x 68 source occupies 41100..48715. Construct it
+// once in caller-owned cells, then reuse it across all placements.
+fn lookout_span(x: u64, y: u64, n: u64, tone: u64) -> unit needs { native } {
+    if y < 68 {
+        let start = plus(41100, plus(times(112, y), x));
+        for i in range(minimum(n, minus(112, x))) { set_cell(plus(start, i), tone) }
+    }
+}
+
+fn lookout_pine(x: u64, y: u64, size: u64, tone: u64) -> unit needs { native } {
+    for j in range(size) {
+        let edge = minimum(j / 3, plus(j / 8, j % 4));
+        lookout_span(minus(x, edge), plus(y, j), plus(times(edge, 2), 1), tone)
+    }
+}
+
+fn lookout_tower() -> unit needs { native } {
+    let ink = rgb(28, 19, 44);
+    let wall = rgb(124, 51, 72);
+    let rim = rgb(247, 121, 74);
+    for i in range(20) {
+        // Braced stilts, ladder, and the radio mast.
+        let y = plus(33, i);
+        lookout_span(minus(25, i / 7), y, 2, ink);
+        lookout_span(plus(35, i / 7), y, 2, ink);
+        lookout_span(plus(25, i % 12), y, 1, ink);
+        lookout_span(minus(36, i % 12), y, 1, ink);
+        lookout_span(plus(37, i / 7), y, 1, wall);
+        lookout_span(plus(12, i), minus(51, i), 2, ink);
+        lookout_span(plus(12, i), minus(48, i), if i % 3 == 0 { 2 } else { 1 }, ink);
+        if i < 11 { lookout_span(27, plus(11, i), 1, ink) }
+    };
+    lookout_span(27, 11, 1, rgb(255, 222, 122));
+    lookout_span(25, 14, 5, ink);
+    lookout_span(26, 16, 3, ink);
+    for j in range(9) {
+        let y = plus(j, 24);
+        lookout_span(23, y, 16, ink);
+        if j > 0 && j < 5 {
+            for i in range(5) {
+                lookout_span(plus(24, times(3, i)), y, 2, if i < 3 {
+                    if i == 1 { wall } else { rim }
+                } else { rgb(255, 237, 144) })
+            }
+        };
+        if j >= 5 { lookout_span(33, y, 5, wall) };
+        if j >= 6 && j % 2 == 0 { lookout_span(20, y, 22, ink) };
+        if j == 7 { lookout_span(20, y, 1, ink); lookout_span(41, y, 1, ink) }
+    };
+    for j in range(4) {
+        let start = minus(27, times(j, 2));
+        lookout_span(start, plus(20, j), plus(8, times(j, 4)), ink);
+        lookout_span(plus(33, j), plus(20, j), plus(j, 2), if j == 0 { rim } else { wall })
+    };
+    lookout_span(20, 24, 22, ink);
+    lookout_span(35, 29, 4, rim);
+    lookout_span(20, 33, 22, ink)
+}
+
+fn lookout_sky(x: u64, y: u64) -> u64 {
+    let d = distance(76, x);
+    let v = distance(25, y);
+    let r = plus(times(d, d), times(v, v));
+    if r <= 120 { rgb(255, 240, minus(191, times(2, y))) } else {
+        let glow = minus(29, r / 16);
+        let band = minimum(32, plus(y, glow / 4));
+        if band < 18 {
+            rgb(plus(48, times(band, 10)), plus(38, times(band, 3)), plus(98, band))
+        } else {
+            rgb(minimum(255, plus(174, times(band, 3))), minus(times(band, 9), 74), minus(148, times(band, 2)))
+        }
+    }
+}
+
+fn lookout_landscape() -> unit needs { native } {
+    for y in range(42) {
+        for x in range(112) { lookout_span(x, y, 1, lookout_sky(x, y)) }
+    };
+    let cloud = rgb(254, 159, 121);
+    lookout_span(0, 17, 18, cloud);
+    lookout_span(5, 16, 9, cloud);
+    lookout_span(14, 18, 8, cloud);
+    lookout_span(36, 15, 16, cloud);
+    lookout_span(40, 14, 8, cloud);
+    lookout_span(49, 16, 7, cloud);
+    lookout_span(86, 20, 21, rgb(255, 185, 117));
+    lookout_span(93, 19, 9, cloud);
+    lookout_span(95, 13, 21, cloud);
+    lookout_span(60, 26, 13, rgb(255, 181, 106));
+    lookout_span(80, 29, 16, rgb(255, 190, 115));
+    for i in range(3) {
+        let bx = plus(47, times(i, 6));
+        let by = if i == 1 { 19 } else { plus(21, i) };
+        lookout_span(bx, by, 2, rgb(80, 39, 73));
+        lookout_span(plus(bx, 2), plus(by, 1), 1, rgb(80, 39, 73));
+        lookout_span(plus(bx, 3), by, 1, rgb(80, 39, 73))
+    };
+    // Stagger the broken reflections in the lake below the skyline.
+    for j in range(26) {
+        let y = plus(42, j);
+        lookout_span(0, y, 112, rgb(minus(230, times(j, 7)), minus(116, times(j, 3)), 113));
+        for k in range(8) {
+            let noise = plus(times(13, k), times(j, plus(3, k)));
+            let x = plus(33, noise % 76);
+            let glint = minimum(255, plus(plus(112, times(4, j)), times(9, k)));
+            lookout_span(x, y, plus(1, noise % 6), rgb(glint, 101, 120))
+        };
+        let shimmer = plus(2, times(j, 17) % 9);
+        lookout_span(minus(76, shimmer), y, plus(shimmer, times(j, 7) % 11), rgb(255, minus(215, times(j, 3)), 115));
+        if j % 3 == 0 { lookout_span(74, y, 7, rgb(255, 242, 175)) }
+    };
+    for x in range(112) {
+        let noise = plus(times(7, x), times(x, x) / 5);
+        let peak = minimum(minimum(distance(x, 56), plus(4, distance(x, 67))), distance(x, 99));
+        let ridge = plus(plus(27, minimum(13, times(peak, 4) / 5)), noise % 2);
+        for y in range(42) {
+            if y >= ridge {
+                let cut = minus(y, 27) / 3;
+                let sunny = (x >= minus(56, cut) && x < minus(64, cut)) ||
+                            (x >= minus(67, cut) && x < 82) || (x < plus(99, cut) && x >= 82);
+                let snow = y <= plus(ridge, noise % 4) && y <= plus(32, noise % 3);
+                lookout_span(x, y, 1, if sunny {
+                    if snow { rgb(255, 190, 136) } else { rgb(210, 98, 105) }
+                } else { if snow { rgb(187, 108, 133) } else { rgb(133, 74, 118) } })
+            }
+        };
+        let foothill = minimum(plus(25, x / 4), plus(28, minus(112, x) / 3));
+        let high = plus(foothill, noise % 2);
+        for k in range(minus(43, high)) {
+            lookout_span(x, plus(high, k), 1, rgb(96, 57, 99))
+        };
+        let hill = minimum(plus(29, x / 3), plus(34, minus(112, x) / 3));
+        for k in range(minus(47, hill)) {
+            lookout_span(x, plus(hill, k), 1, rgb(62, 40, 80))
+        };
+        if hill < 46 && x % 2 == 1 {
+            lookout_pine(x, minus(hill, noise % 6), 6, rgb(62, 40, 80))
+        }
+    };
+    lookout_tower();
+    let near = rgb(22, 19, 42);
+    for x in range(112) {
+        let floor = if x < 34 { plus(43, x / 6) } else {
+            minimum(plus(48, minus(x, 34) / 2), plus(49, minus(112, x) / 2))
+        };
+        let rough = minimum(64, plus(floor, times(x, 11) % 3));
+        for k in range(minus(68, rough)) { lookout_span(x, plus(rough, k), 1, near) };
+        if x % 4 == 0 && (x < 17 || (x > 38 && x < 69) || x > 86) {
+            lookout_pine(x, minus(rough, plus(4, times(x, 11) % 8)), 12, near)
+        }
+    };
+    lookout_pine(5, 16, 31, near);
+    lookout_pine(13, 28, 23, near);
+    lookout_pine(102, 34, 24, near);
+    lookout_pine(109, 23, 32, near)
+}
+
+// Cells 41000..41003 hold the placement and the current source crop.
+fn lookout_mode(index: u64) -> bytes {
+    if index == 0 { "fit" } else { if index == 1 { "fill" } else { "stretch" } }
+}
+
+fn lookout_width() -> u64 needs { native } {
+    if cell(41001) == 0 { 112 } else { 56 }
+}
+
+fn lookout_height() -> u64 needs { native } {
+    if cell(41001) == 0 { 68 } else { 34 }
+}
+
+fn bitmap_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    set_cell(41000, 1);
+    set_cell(41001, 0);
+    set_cell(41002, 0);
+    set_cell(41003, 0);
+    lookout_landscape()
+}
+
+fn lookout_select(index: u64) -> result needs { native } {
+    set_cell(41000, index);
+    ok(index & 3)
+}
+
+fn lookout_zoom(sx: u64, sy: u64) -> result needs { native } {
+    let zoom = cell(41001) == 0;
+    set_cell(41001, if zoom { 1 } else { 0 });
+    set_cell(41002, if zoom { minimum(56, minus(sx, 28)) } else { 0 });
+    set_cell(41003, if zoom { minimum(34, minus(sy, 17)) } else { 0 });
+    ok(3)
+}
+
+fn bitmap_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let index = cell(41000);
+        if equal(key, "press") { lookout_zoom(56, 34) } else {
+            if equal(key, "left") || equal(key, "back") { lookout_select(plus(index, 2) % 3) } else {
+                if equal(key, "right") || equal(key, "tab") { lookout_select(plus(index, 1) % 3) } else { err(3) }
+            }
+        }
+    }
+}
+
+fn bitmap_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x < 24 || x >= 472 { err(2) } else {
+            let local = minus(x, 24);
+            if y >= 56 && y < 280 {
+                match bitmap_source(local, minus(y, 56), lookout_width(), lookout_height(), 448, 224, lookout_mode(cell(41000))) {
+                    ok(i) { lookout_zoom(i % 112, i / 112) }
+                    err(code) { err(code) }
+                }
+            } else {
+                if y >= 296 && y < 334 && local % 152 < 144 { lookout_select(local / 152) } else { err(2) }
+            }
+        }
+    }
+}
+
+fn bitmap_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn bitmap_scene_paint() -> unit needs { native } {
+    let dark = rgb(12, 13, 15);
+    surface(496, 368, dark);
+    text(24, 23, "FIRE LOOKOUT", 2, ivory());
+    text(275, 27, if cell(41001) == 0 { "112 X 68  /  1X" } else { " 56 X 34  /  2X" }, 1, dim());
+    panel(386, 23, 14, 14, 2, rgb(62, 40, 80));
+    panel(404, 23, 14, 14, 2, rgb(133, 74, 118));
+    panel(422, 23, 14, 14, 2, rgb(210, 98, 105));
+    panel(440, 23, 14, 14, 2, rgb(255, 159, 105));
+    panel(458, 23, 14, 14, 2, rgb(255, 240, 140));
+    let index = cell(41000);
+    panel(24, 56, 448, 224, 0, rgb(27, 28, 30));
+    ensure(bitmap_blit(41100, 7616, 112, cell(41002), cell(41003), lookout_width(), lookout_height(),
+        24, 56, 448, 224, lookout_mode(index)), "bad image");
+    for i in range(3) {
+        let x = plus(24, times(i, 152));
+        let label = lookout_mode(i);
+        let tone = if index == i { dark } else { ivory() };
+        panel(x, 296, 144, 38, 8, if index == i { amber() } else { rgb(34, 34, 38) });
+        text(minus(plus(x, 73), times(6, len(label))), 308, label, 2, tone)
+    };
+    text(24, 347, "LEFT / RIGHT  CHANGE MODE", 1, dim());
+    text(328, 347, "PRESS OR TAP IMAGE  ZOOM", 1, dim())
+}
+
+fn bitmap_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Fire lookout\",\"children\":[{\"role\":\"image\",");
+    write("\"label\":\"Watchtower above a mountain lake at sunset\",\"bounds\":[24,56,448,224],\"mode\":\"");
+    write(lookout_mode(cell(41000)));
+    write("\",\"zoom\":");
+    write(plus(cell(41001), 1));
+    write(",\"source\":[");
+    write(cell(41002));
+    write(",");
+    write(cell(41003));
+    write(",");
+    write(lookout_width());
+    write(",");
+    write(lookout_height());
+    write("]}");
+    for i in range(3) {
+        write(",{\"role\":\"radio\",\"label\":\"");
+        write(lookout_mode(i));
+        write("\",\"checked\":");
+        write(if i == cell(41000) { "true" } else { "false" });
+        write(",\"bounds\":[");
+        write(plus(24, times(i, 152)));
+        write(",296,144,38]}")
+    };
+    print("]}")
+}

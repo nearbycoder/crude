@@ -1,0 +1,122 @@
+// One immutable palette value carries the mode, original RGB seed and
+// contrast-adjusted RGB accent. No ambient state, even while painting.
+fn theme_mode(kit: u64) -> u64 { kit / 281474976710656 }
+
+fn theme_seed(kit: u64) -> u64 { (kit / 16777216) & 16777215 }
+
+fn theme_accent(kit: u64) -> u64 { kit & 16777215 }
+
+fn theme_tone(kit: u64, dark: u64, light: u64, high: u64) -> u64 {
+    let mode = theme_mode(kit);
+    if mode == 0 { dark } else { if mode == 1 { light } else { high } }
+}
+
+fn theme_page(kit: u64) -> u64 {
+    theme_tone(kit, rgb(12, 13, 15), rgb(241, 240, 234), 0)
+}
+
+fn theme_layer(kit: u64) -> u64 {
+    theme_tone(kit, rgb(28, 29, 32), rgb(255, 255, 255), 0)
+}
+
+fn theme_border(kit: u64) -> u64 {
+    theme_tone(kit, rgb(75, 76, 81), rgb(176, 174, 168), rgb(255, 255, 255))
+}
+
+fn theme_text(kit: u64) -> u64 {
+    theme_tone(kit, rgb(248, 244, 228), rgb(31, 30, 34), rgb(255, 255, 255))
+}
+
+fn theme_muted(kit: u64) -> u64 {
+    theme_tone(kit, rgb(163, 161, 152), rgb(92, 90, 85), rgb(225, 225, 225))
+}
+
+fn theme_on_accent(kit: u64) -> u64 {
+    if theme_mode(kit) == 1 { rgb(255, 255, 255) } else { 0 }
+}
+
+fn theme_stroke(kit: u64) -> u64 {
+    if theme_mode(kit) == 2 { 2 } else { 1 }
+}
+
+// Fixed point at 10^8. For nonlinear sRGB, x^2.4 = x^2 * fifth_root(x^2).
+// Newton's method starts at 1 and stays in the positive range.
+fn theme_linear(channel: u64) -> u64 {
+    let c = channel & 255;
+    if c <= 10 { times(c, 10000000000) / 329460 } else {
+        let x = times(plus(times(c, 1000), 14025), 100000000) / 269025;
+        let square = times(x, x) / 100000000;
+        let root = fold i in range(10) with y = 100000000 {
+            let yy = times(y, y) / 100000000;
+            let fourth = times(yy, yy) / 100000000;
+            if fourth > 0 {
+                plus(times(y, 4), times(square, 100000000) / fourth) / 5
+            } else { y }
+        };
+        times(square, root) / 100000000
+    }
+}
+
+fn theme_luminance(color: u64) -> u64 {
+    let r = times(theme_linear(color / 65536), 2126);
+    let g = times(theme_linear(color / 256), 7152);
+    let b = times(theme_linear(color), 722);
+    plus(plus(r, g), b) / 10000
+}
+
+// Return the contrast ratio in hundredths, from 100 to 2100.
+fn theme_contrast(a: u64, b: u64) -> u64 {
+    let x = plus(theme_luminance(a), 5000000);
+    let y = plus(theme_luminance(b), 5000000);
+    let low = minimum(x, y);
+    if low > 0 { times(plus(low, distance(x, y)), 100) / low } else { 100 }
+}
+
+fn theme_channel(c: u64, target: u64, step: u64) -> u64 {
+    plus(times(c & 255, minus(32, step)), times(target, step)) / 32
+}
+
+// Resolve against the less favorable surface, leaving a little headroom
+// above 4.5:1 or 7:1. Moving toward the opposite pole always finds a fit.
+fn theme_palette(mode: u64, accent: u64) -> result {
+    if mode > 2 || accent > 16777215 { err(3) } else {
+        let base = plus(times(mode, 281474976710656), times(accent, 16777216));
+        let bg = if mode == 1 { theme_page(base) } else { theme_layer(base) };
+        let target = if mode == 1 { 0 } else { 255 };
+        let floor = if mode == 2 { 705 } else { 455 };
+        let resolved = fold step in range(33) with found = 16777216 {
+            if found != 16777216 { found } else {
+                let r = theme_channel(accent / 65536, target, step);
+                let g = theme_channel(accent / 256, target, step);
+                let b = theme_channel(accent, target, step);
+                let tone = rgb(r, g, b);
+                if theme_contrast(tone, bg) >= floor { tone } else { found }
+            }
+        };
+        ok(plus(base, resolved) & 1125899906842623)
+    }
+}
+
+// Keep the focus ring separate from the selected fill. The returned ink
+// can be used directly for labels and glyphs on the painted background.
+fn theme_frame(kit: u64, x: u64, y: u64, w: u64, h: u64, selected: bool, focused: bool) -> u64 needs { native } {
+    let stroke = theme_stroke(kit);
+    let fill = if selected { theme_accent(kit) } else { theme_layer(kit) };
+    let ring = plus(stroke, 1);
+    let pad = if focused { plus(ring, 2) } else { stroke };
+    if focused {
+        panel(x, y, w, h, 12, theme_accent(kit));
+        panel(plus(x, ring), plus(y, ring), minus(w, times(2, ring)), minus(h, times(2, ring)), minus(12, ring), theme_page(kit))
+    } else {
+        panel(x, y, w, h, 12, if selected { fill } else { theme_border(kit) })
+    };
+    let inset = times(2, pad);
+    panel(plus(x, pad), plus(y, pad), minus(w, inset), minus(h, inset), minus(12, pad), fill);
+    if selected { theme_on_accent(kit) } else { theme_text(kit) }
+}
+
+fn theme_switch(kit: u64, x: u64, y: u64, on: bool) -> unit needs { native } {
+    let track = if on { theme_accent(kit) } else { theme_muted(kit) };
+    panel(x, y, 56, 30, 15, track);
+    circle(plus(x, if on { 41 } else { 15 }), plus(y, 15), 10, theme_on_accent(kit))
+}

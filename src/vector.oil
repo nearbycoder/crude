@@ -1,0 +1,250 @@
+// Integer paths. A caller reserves 3074 cells: two header words, 512
+// packed XY pairs, 512 predecessor links, and 2048 scanline deltas.
+fn vector_space(p: u64) -> bool {
+    p >= 41000 && plus(p, 3074) <= 49000
+}
+
+fn vector_path(p: u64) -> bool needs { native } {
+    if vector_space(p) {
+        set_cell(p, 4096);
+        set_cell(plus(p, 1), 0);
+        true
+    } else { false }
+}
+
+// 513 marks an invalid handle. Validate the current contour index before
+// accessing its link, including when the caller has supplied stale data.
+fn vector_count(p: u64) -> u64 needs { native } {
+    if !vector_space(p) { 513 } else {
+        let size = cell(p);
+        let n = minus(size, 4096);
+        let first = cell(plus(p, 1));
+        if size < 4096 || n > 512 || first > minus(n, 1) { 513 } else { n }
+    }
+}
+
+fn vector_xy(x: u64, y: u64) -> u64 {
+    plus(x, times(y, 4096))
+}
+
+fn vector_point(p: u64, i: u64) -> u64 needs { native } {
+    cell(plus(plus(p, 2), i)) & 16777215
+}
+
+// Every vertex has an incoming edge, even the first in an open contour.
+// Only edges with bit 9 set participate in strokes.
+fn vector_link(p: u64, i: u64) -> u64 needs { native } {
+    cell(plus(plus(p, 514), i))
+}
+
+fn vector_move_to(p: u64, x: u64, y: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if n > 512 || x > 4095 || y > 4095 { false } else {
+        let last = minus(n, 1);
+        let i = if n > 0 && vector_link(p, last) == last { last } else { n };
+        if i == 512 { false } else {
+            set_cell(plus(plus(p, 2), i), vector_xy(x, y));
+            set_cell(plus(plus(p, 514), i), i);
+            set_cell(plus(p, 1), i);
+            set_cell(p, plus(4097, i));
+            true
+        }
+    }
+}
+
+fn vector_close(p: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if n == 0 || n > 512 { false } else {
+        let link = plus(plus(p, 514), cell(plus(p, 1)));
+        set_cell(link, minus(n, 1) | 512);
+        true
+    }
+}
+
+fn vector_room(p: u64, n: u64, added: u64) -> bool needs { native } {
+    if n == 0 || plus(n, added) > 512 { false } else {
+        vector_link(p, cell(plus(p, 1))) < 512
+    }
+}
+
+fn vector_append(p: u64, i: u64, x: u64, y: u64) -> unit needs { native } {
+    set_cell(plus(plus(p, 2), i), vector_xy(x, y));
+    set_cell(plus(plus(p, 514), i), minus(i, 1) | 512);
+    set_cell(plus(plus(p, 514), cell(plus(p, 1))), i);
+    set_cell(p, plus(4097, i))
+}
+
+fn vector_line_to(p: u64, x: u64, y: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if x > 4095 || y > 4095 || !vector_room(p, n, 1) { false } else {
+        vector_append(p, n, x, y);
+        true
+    }
+}
+
+// Evaluate both degrees with a common denominator of 32^3. The weights
+// sum to 32768, so the largest numerator fits in 27 bits before rounding.
+fn vector_axis(a: u64, b: u64, c: u64, d: u64, t: u64, cubic: bool) -> u64 {
+    let u = minus(32, t);
+    let left = times(times(u, u), if cubic { u } else { 32 });
+    let right = times(times(t, t), if cubic { t } else { 32 });
+    let middle = times(times(u, t), if cubic {
+        times(3, plus(times(b, u), times(c, t)))
+    } else { times(64, b) });
+    plus(plus(times(left, a), times(right, d)), plus(middle, 16384)) / 32768
+}
+
+fn vector_curve(p: u64, bx: u64, by: u64, cx: u64, cy: u64, x: u64, y: u64, cubic: bool) -> bool needs { native } {
+    let n = vector_count(p);
+    if bx > 4095 || by > 4095 || cx > 4095 || cy > 4095 ||
+        x > 4095 || y > 4095 || !vector_room(p, n, 32) { false } else {
+        let a = vector_point(p, minus(n, 1));
+        for i in range(32) {
+            let t = plus(i, 1);
+            vector_append(p, plus(n, i), vector_axis(a & 4095, bx, cx, x, t, cubic),
+                vector_axis(a / 4096, by, cy, y, t, cubic))
+        };
+        true
+    }
+}
+
+fn vector_quad_to(p: u64, cx: u64, cy: u64, x: u64, y: u64) -> bool needs { native } {
+    vector_curve(p, cx, cy, 0, 0, x, y, false)
+}
+
+fn vector_cubic_to(p: u64, bx: u64, by: u64, cx: u64, cy: u64, x: u64, y: u64) -> bool needs { native } {
+    vector_curve(p, bx, by, cx, cy, x, y, true)
+}
+
+fn vector_sample(a: u64, b: u64, step: u64, span: u64) -> u64 {
+    if span > 0 {
+        plus(plus(times(a, minus(span, step)), times(b, step)), span / 2) / span
+    } else { a }
+}
+
+// Round the minor coordinate to nearest, ties toward larger coordinates.
+// Reversing the segment therefore touches exactly the same pixels.
+fn vector_line(ax: u64, ay: u64, bx: u64, by: u64, radius: u64, color: u64) -> bool needs { native } {
+    if ax > 4095 || ay > 4095 || bx > 4095 || by > 4095 || radius > 8 || color > 16777215 {
+        false
+    } else {
+        let dx = distance(ax, bx);
+        let dy = distance(ay, by);
+        let span = if dx > dy { dx } else { dy };
+        for i in range(plus(span, 1)) {
+            let x = vector_sample(ax, bx, i, span);
+            let y = vector_sample(ay, by, i, span);
+            if radius == 0 { pixel(x, y, color) } else {
+                let left = minus(x, radius);
+                let top = minus(y, radius);
+                for j in range(plus(1, minus(plus(y, radius), top))) {
+                    let py = plus(top, j);
+                    let v = distance(y, py);
+                    for k in range(plus(1, minus(plus(x, radius), left))) {
+                        let px = plus(left, k);
+                        let u = distance(x, px);
+                        if plus(times(u, u), times(v, v)) <= times(radius, radius) { pixel(px, py, color) }
+                    }
+                }
+            }
+        };
+        true
+    }
+}
+
+fn vector_stroke(p: u64, radius: u64, color: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if n > 512 || radius > 8 || color > 16777215 { false } else {
+        for i in range(n) {
+            let link = vector_link(p, i);
+            if link >= 512 && (link & 511) != i {
+                let a = vector_point(p, link & 511);
+                let b = vector_point(p, i);
+                let drawn = vector_line(a & 4095, a / 4096, b & 4095, b / 4096, radius, color);
+            }
+        };
+        true
+    }
+}
+
+// For a crossing at x on row y + 1/2, return ceil(x - 1/2) with bit 12
+// carrying the edge direction. Horizontal edges never cross. 8192 = miss.
+fn vector_crossing(p: u64, i: u64, y: u64) -> u64 needs { native } {
+    let a = vector_point(p, vector_link(p, i) & 511);
+    let b = vector_point(p, i);
+    let low = minimum(a / 4096, b / 4096);
+    let h = distance(a / 4096, b / 4096);
+    if y < low || y >= plus(low, h) { 8192 } else {
+        let down = a / 4096 < b / 4096;
+        let t = plus(times(2, minus(y, low)), 1);
+        let span = times(h, 2);
+        let s = if down { t } else { minus(span, t) };
+        let numerator = plus(times(minus(span, s), a & 4095), times(s, b & 4095));
+        let x = if span > 0 { plus(numerator, minus(h, 1)) / span } else { 0 };
+        if down { x } else { x | 4096 }
+    }
+}
+
+fn vector_wind(value: u64, crossing: u64) -> u64 {
+    if crossing >= 4096 { wrap_sub(value, 1) } else { wrap_add(value, 1) }
+}
+
+fn vector_inside(value: u64, even_odd: bool) -> bool {
+    if even_odd { (value & 1) != 0 } else { value != 0 }
+}
+
+fn vector_contains(p: u64, x: u64, y: u64, even_odd: bool) -> bool needs { native } {
+    let n = vector_count(p);
+    if n > 512 || x >= width() || y >= height() { false } else {
+        let winding = fold i in range(n) with w = 0 {
+            let c = vector_crossing(p, i, y);
+            if c < 8192 && (c & 4095) <= x { vector_wind(w, c) } else { w }
+        };
+        vector_inside(winding, even_odd)
+    }
+}
+
+// Clip the scan to the integer bounds of the flattened path.
+fn vector_bound(p: u64, n: u64, vertical: bool, upper: bool) -> u64 needs { native } {
+    let limit = if vertical { height() } else { width() };
+    let initial = if upper { 0 } else { limit };
+    fold i in range(n) with edge = initial {
+        let point = vector_point(p, i);
+        let value = if vertical { point / 4096 } else { point & 4095 };
+        if upper {
+            if value > edge { minimum(limit, value) } else { edge }
+        } else { minimum(edge, value) }
+    }
+}
+
+// Combine deltas before testing coverage, so coincident intersections
+// cancel even for opposite winding, shared vertices and repeated edges.
+fn vector_fill(p: u64, even_odd: bool, color: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if n > 512 || color > 16777215 { false } else {
+        let row = plus(p, 1026);
+        let top = vector_bound(p, n, true, false);
+        let bottom = vector_bound(p, n, true, true);
+        let left = vector_bound(p, n, false, false);
+        let right = vector_bound(p, n, false, true);
+        for k in range(minus(right, left)) { set_cell(plus(row, plus(left, k)), 0) };
+        for j in range(minus(bottom, top)) {
+            let y = plus(top, j);
+            for i in range(n) {
+                let c = vector_crossing(p, i, y);
+                if c < 8192 && (c & 4095) < right {
+                    let k = plus(row, c & 4095);
+                    set_cell(k, vector_wind(cell(k), c))
+                }
+            };
+            let winding = fold k in range(minus(right, left)) with w = 0 {
+                let x = plus(left, k);
+                let next = wrap_add(w, cell(plus(row, x)));
+                set_cell(plus(row, x), 0);
+                if vector_inside(next, even_odd) { pixel(x, y, color) };
+                next
+            };
+        };
+        true
+    }
+}

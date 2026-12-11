@@ -1,0 +1,183 @@
+// 41000 holds a byte caret. The sample lives in 41001..41010.
+fn utf8_sample() -> bytes { "Aé雪🌒" }
+
+fn utf8_demo_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("invalid UTF-8 demo data", code) }
+    }
+}
+
+fn utf8_demo_name(index: u64) -> bytes {
+    if index == 0 { "A" } else {
+        if index == 1 { "E ACUTE" } else {
+            if index == 2 { "SNOW" } else { "CRESCENT MOON" }
+        }
+    }
+}
+
+fn utf8_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let sample = utf8_sample();
+    for i in range(len(sample)) { set_cell(plus(41001, i), byte_or(sample, i, 0)) };
+    ensure(utf8_demo_value(utf8_validate(41001, 10)) == 4, "expected four scalars");
+    set_cell(41000, utf8_demo_value(utf8_byte_offset(41001, 10, 2)))
+}
+
+fn utf8_demo_move(next: result) -> result needs { native } {
+    match next {
+        ok(offset) { set_cell(41000, offset); ok(offset) }
+        err(code) { err(code) }
+    }
+}
+
+fn utf8_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let pos = cell(41000);
+        if equal(key, "left") { utf8_demo_move(utf8_previous(41001, 10, pos)) } else {
+            if equal(key, "right") { utf8_demo_move(utf8_next(41001, 10, pos)) } else {
+                if equal(key, "home") { utf8_demo_move(ok(0)) } else {
+                    if equal(key, "end") { utf8_demo_move(ok(10)) } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn utf8_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x < 28 || x >= 468 || y < 78 || y >= 184 { err(2) } else {
+            utf8_demo_move(utf8_floor(41001, 10, minus(x, 28) / 44))
+        }
+    }
+}
+
+fn utf8_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn utf8_demo_x(offset: u64) -> u64 { plus(28, times(44, offset)) }
+
+fn utf8_demo_hex(x: u64, y: u64, value: u64, digits: u64, scale: u64, tone: u64) -> unit needs { native } {
+    let left = fold i in range(digits) with n = value {
+        let dx = times(minus(digits, plus(1, i)), times(scale, 6));
+        letter(plus(x, dx), y, byte_or("0123456789ABCDEF", n % 16, 48), scale, tone);
+        n / 16
+    };
+}
+
+// Show the actual high-order prefix and low-order payload of each byte.
+fn utf8_demo_bits(offset: u64, count: u64) -> unit needs { native } {
+    panel(260, 214, 7, 7, 2, amber());
+    text(274, 214, "PREFIX", 1, dim());
+    panel(357, 214, 7, 7, 2, ivory());
+    text(371, 214, "PAYLOAD", 1, dim());
+    for i in range(4) {
+        let y = plus(233, times(17, i));
+        let prefix = if i == 0 { if count == 1 { 1 } else { plus(count, 1) } } else { 2 };
+        let b = if i < count { cell(plus(41001, plus(offset, i))) } else { 0 };
+        let rest = fold j in range(8) with bits = b {
+            let column = minus(7, j);
+            let x = plus(260, times(column, 23));
+            let tone = if column < prefix { amber() } else { ivory() };
+            let on = bits % 2 != 0;
+            panel(x, y, 19, 14, 3, if on { tone } else { rgb(43, 44, 47) });
+            if i < count {
+                letter(plus(x, 7), plus(y, 3), if on { 49 } else { 48 }, 1,
+                    if on { rgb(24, 25, 28) } else { tone })
+            };
+            bits / 2
+        };
+    }
+}
+
+fn utf8_scene_paint() -> unit needs { native } {
+    let background = rgb(12, 13, 15);
+    surface(496, 368, background);
+    let offset = cell(41000);
+    let index = utf8_demo_value(utf8_scalar_index(41001, 10, offset));
+    let count = minus(utf8_demo_value(utf8_next(41001, 10, offset)), offset);
+    text(28, 26, "UTF-8", 3, amber());
+    text(136, 26, "BYTE MAP", 3, ivory());
+    circle(392, 36, 4, rgb(128, 211, 167));
+    text(410, 29, "VALID", 2, ivory());
+    panel(28, 64, 440, 1, 0, rgb(49, 50, 53));
+
+    for i in range(10) {
+        let x = utf8_demo_x(i);
+        let active = i >= offset && i < plus(offset, count);
+        utf8_demo_hex(plus(x, 16), 83, i, 2, 1, if active { amber() } else { dim() });
+        panel(plus(x, 3), 101, 38, 44, 7, if active { amber() } else { rgb(36, 37, 40) });
+        utf8_demo_hex(plus(x, 11), 116, cell(plus(41001, i)), 2, 2, if active { background } else { ivory() })
+    };
+    for i in range(4) {
+        let start = utf8_demo_value(utf8_byte_offset(41001, 10, i));
+        let end = utf8_demo_value(utf8_next(41001, 10, start));
+        let x = utf8_demo_x(start);
+        let span = times(44, minus(end, start));
+        let name = utf8_demo_name(i);
+        let active = start == offset;
+        panel(plus(x, 4), 155, minus(span, 8), 3, 1, if active { amber() } else { rgb(70, 71, 74) });
+        text(minus(plus(x, span / 2), times(len(name), 3)), 169, name, 1, if active { amber() } else { dim() })
+    };
+    let caret = utf8_demo_x(offset);
+    circle(caret, 94, 3, amber());
+    panel(minus(caret, 1), 94, 2, 56, 0, amber());
+
+    panel(28, 197, 440, 118, 13, rgb(25, 26, 29));
+    panel(235, 215, 1, 82, 0, rgb(54, 55, 58));
+    if offset == 10 {
+        text(48, 215, "4 SCALARS", 1, dim());
+        text(48, 240, "END", 3, ivory())
+    } else {
+        text(48, 215, "SCALAR", 1, dim());
+        letter(90, 215, plus(index, 49), 1, ivory());
+        text(102, 215, "/ 4", 1, dim());
+        let scalar = utf8_demo_value(utf8_decode(41001, 10, offset));
+        text(48, 240, "U+", 3, amber());
+        utf8_demo_hex(84, 240, scalar, if scalar < 65536 { 4 } else { 5 }, 3, ivory())
+    };
+    text(48, 285, "BYTE", 1, dim());
+    letter(78, 285, plus(48, offset / 10), 1, ivory());
+    letter(84, 285, plus(48, offset % 10), 1, ivory());
+    text(118, 285, "LENGTH", 1, dim());
+    letter(160, 285, plus(count, 48), 1, ivory());
+    utf8_demo_bits(offset, count);
+    text(28, 338, "LEFT / RIGHT", 1, ivory());
+    text(112, 338, "MOVE", 1, dim());
+    text(218, 338, "HOME / END", 1, ivory());
+    text(290, 338, "JUMP", 1, dim());
+    text(396, 338, "TAP", 1, ivory());
+    text(426, 338, "A BYTE", 1, dim())
+}
+
+fn utf8_scene_tree() -> unit needs { native, stdout } {
+    let offset = cell(41000);
+    write("{\"role\":\"textbox\",\"name\":\"UTF-8 byte map\",\"readOnly\":true,\"focused\":true,\"value\":\"");
+    // Fixed sample contains no JSON controls, quotes or backslashes.
+    write(utf8_sample());
+    write("\",\"bounds\":[28,78,440,106],\"caretByte\":");
+    write(offset);
+    write(",\"caretScalar\":");
+    write(utf8_demo_value(utf8_scalar_index(41001, 10, offset)));
+    write(",\"children\":[");
+    for i in range(4) {
+        if i != 0 { write(",") };
+        let start = utf8_demo_value(utf8_byte_offset(41001, 10, i));
+        let scalar = utf8_demo_value(utf8_decode(41001, 10, start));
+        write("{\"role\":\"text\",\"name\":\"");
+        write(utf8_demo_name(i));
+        write("\",\"scalar\":");
+        write(scalar);
+        write(",\"byteOffset\":");
+        write(start);
+        write(",\"byteLength\":");
+        write(utf8_width(scalar));
+        write(",\"active\":");
+        write(if start == offset { "true" } else { "false" });
+        write(",\"bounds\":[");
+        write(utf8_demo_x(start));
+        write(",78,");
+        write(times(44, utf8_width(scalar)));
+        write(",106]}")
+    };
+    print("]}")
+}

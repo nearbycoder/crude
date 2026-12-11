@@ -1,0 +1,134 @@
+fn colorpicker_accept(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(i == expected, "unexpected value") }
+        err(code) { let stopped = fault("unexpected rejection", code); }
+    }
+}
+
+fn colorpicker_reject(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { let stopped = fault("unexpected acceptance", i); }
+        err(code) { ensure(code == expected, "incorrect rejection") }
+    }
+}
+
+fn colorpicker_conversions() -> unit needs { native } {
+    ensure(colorpicker_rgb(0, 10000, 10000) == rgb(255, 0, 0), "red");
+    ensure(colorpicker_rgb(6000, 10000, 10000) == rgb(255, 255, 0), "yellow");
+    ensure(colorpicker_rgb(12000, 10000, 10000) == rgb(0, 255, 0), "green");
+    ensure(colorpicker_rgb(18000, 10000, 10000) == rgb(0, 255, 255), "cyan");
+    ensure(colorpicker_rgb(24000, 10000, 10000) == rgb(0, 0, 255), "blue");
+    ensure(colorpicker_rgb(30000, 10000, 10000) == rgb(255, 0, 255), "magenta");
+    ensure(colorpicker_rgb(36000, 10000, 10000) == rgb(255, 0, 0), "hue endpoint");
+    ensure(colorpicker_rgb(39000, 10001, 10001) == rgb(255, 128, 0), "wrap and clamp");
+    ensure(colorpicker_rgb(33000, 5000, 5000) == rgb(128, 64, 96), "single rounding");
+    ensure(colorpicker_rgb(18000, 0, 5000) == rgb(128, 128, 128), "gray");
+    colorpicker_accept(colorpicker_parse("#aBc"), rgb(170, 187, 204));
+    colorpicker_accept(colorpicker_parse("00Fd31"), rgb(0, 253, 49));
+    colorpicker_accept(colorpicker_parse("#ffffff"), 16777215);
+    colorpicker_reject(colorpicker_parse(""), 3);
+    colorpicker_reject(colorpicker_parse("#abcd"), 3);
+    colorpicker_reject(colorpicker_parse("g12345"), 3);
+    colorpicker_reject(colorpicker_parse("fffff:"), 3);
+    for i in range(6) { ensure(colorpicker_digit(rgb(0, 253, 49), i) == byte_or("00fd31", i, 0), "hex digit") };
+    let b = 48978;
+    colorpicker_init(b, 20, 20, 361, 101, rgb(51, 102, 255));
+    ensure(colorpicker_get(b, 4) == 22500 && colorpicker_get(b, 5) == 8000 && colorpicker_get(b, 6) == 10000, "reverse HSV");
+    colorpicker_set_rgb(b, 0);
+    ensure(colorpicker_get(b, 4) == 22500 && colorpicker_get(b, 5) == 8000, "black kept axes");
+    colorpicker_set_rgb(b, rgb(128, 128, 128));
+    ensure(colorpicker_get(b, 4) == 22500 && colorpicker_get(b, 5) == 0, "gray kept hue");
+    for i in range(4096) {
+        let c = rgb(times(i / 256, 17), times((i / 16) % 16, 17), times(i % 16, 17));
+        colorpicker_set_rgb(b, c);
+        ensure(colorpicker_color(b) == c, "RGB round trip")
+    };
+    ensure(colorpicker_color(41000) == rgb(65, 205, 178), "independent storage")
+}
+
+fn colorpicker_drags() -> unit needs { native } {
+    let b = 48978;
+    colorpicker_set_hsv(b, 36001, 10001, 10001);
+    ensure(colorpicker_get(b, 4) == 36000 && colorpicker_color(b) == rgb(255, 0, 0), "HSV bounds");
+    colorpicker_set_hsv(b, 13333, 6543, 3210);
+    colorpicker_accept(colorpicker_pointer(b, "grab", 200, 70, true), 0);
+    ensure(colorpicker_get(b, 5) == 5000 && colorpicker_get(b, 6) == 5000, "plane midpoint");
+    colorpicker_reject(colorpicker_pointer(b, "move", 0, 0, false), 1);
+    colorpicker_reject(colorpicker_pointer(b, "release", 0, 0, false), 1);
+    colorpicker_reject(colorpicker_key(b, "escape", false), 1);
+    colorpicker_reject(colorpicker_key(b, "tab", true), 3);
+    colorpicker_reject(colorpicker_pointer(b, "tap", 20, 145, true), 3);
+    ensure(colorpicker_get(b, 5) == 5000 && colorpicker_get(b, 6) == 5000, "denied drag changed state");
+    colorpicker_accept(colorpicker_pointer(b, "move", 9999, 9999, true), 0);
+    ensure(colorpicker_get(b, 5) == 10000 && colorpicker_get(b, 6) == 0, "outside plane");
+    colorpicker_accept(colorpicker_key(b, "escape", true), 0);
+    ensure(colorpicker_get(b, 5) == 6543 && colorpicker_get(b, 6) == 3210, "precise cancel");
+    colorpicker_accept(colorpicker_pointer(b, "grab", 380, 160, true), 1);
+    ensure(colorpicker_get(b, 4) == 36000, "strip endpoint");
+    colorpicker_accept(colorpicker_pointer(b, "move", 0, 20, true), 1);
+    ensure(colorpicker_get(b, 4) == 0, "strip captured");
+    colorpicker_accept(colorpicker_key(b, "escape", true), 1);
+    ensure(colorpicker_get(b, 4) == 13333, "hue restored");
+    colorpicker_accept(colorpicker_pointer(b, "grab", 20, 141, true), 1);
+    colorpicker_accept(colorpicker_pointer(b, "release", 140, 20, true), 1);
+    ensure(colorpicker_get(b, 4) == 12000, "strip commit");
+    colorpicker_reject(colorpicker_pointer(b, "release", 100, 20, true), 3);
+    colorpicker_accept(colorpicker_pointer(b, "tap", 380, 20, true), 0);
+    ensure(colorpicker_color(b) == rgb(0, 255, 0), "plane corner");
+    colorpicker_accept(colorpicker_key(b, "back", true), 1);
+    colorpicker_accept(colorpicker_key(b, "tab", true), 0)
+}
+
+fn colorpicker_scene_checks() -> unit needs { native } {
+    let b = 41000;
+    for i in range(22) { set_cell(plus(41100, i), colorpicker_get(b, i)) };
+    colorpicker_reject(colorpicker_scene_key("tab", false), 1);
+    colorpicker_reject(colorpicker_scene_key("unknown", false), 1);
+    colorpicker_reject(colorpicker_scene_key("unknown", true), 3);
+    colorpicker_reject(colorpicker_scene_tap(50, 314, false), 1);
+    colorpicker_reject(colorpicker_scene_tap(0, 0, false), 1);
+    colorpicker_reject(colorpicker_scene_tap(472, 104, true), 2);
+    colorpicker_reject(colorpicker_scene_tap(24, 234, true), 2);
+    colorpicker_reject(colorpicker_scene_tap(130, 296, true), 2);
+    colorpicker_reject(colorpicker_pointer(b, "grab", 81, 298, true), 3);
+    ensure(!colorpicker_scene_tick(5000), "static picker tick");
+    colorpicker_scene_paint();
+    for i in range(22) { ensure(colorpicker_get(b, i) == cell(plus(41100, i)), "unexpected mutation") };
+    ensure(cell(pixel_index(24, 104)) == 16777215 && cell(pixel_index(471, 233)) == 0, "white and black");
+    ensure(cell(pixel_index(471, 254)) == rgb(255, 0, 0), "strip red");
+    ensure(cell(pixel_index(21, 120)) == amber(), "focus frame");
+    ensure(cell(pixel_index(356, 45)) == colorpicker_color(b), "preview");
+    ensure(cell(pixel_index(371, 44)) == 0, "dark preview ink");
+    ensure(colorpicker_preview_ink(0, 0, 255) == 16777215 && colorpicker_preview_ink(255, 0, 0) == 0, "contrast");
+    colorpicker_accept(colorpicker_scene_key("back", true), 5);
+    colorpicker_accept(colorpicker_scene_key("right", true), 6);
+    ensure(colorpicker_color(b) == rgb(83, 188, 246), "swatch key");
+    colorpicker_accept(colorpicker_scene_key("end", true), 9);
+    colorpicker_accept(colorpicker_scene_key("right", true), 2);
+    colorpicker_accept(colorpicker_scene_key("press", true), 2);
+    colorpicker_accept(colorpicker_scene_tap(81, 312, true), 3);
+    ensure(colorpicker_color(b) == amber(), "swatch pointer");
+    colorpicker_accept(colorpicker_scene_key("back", true), 1);
+    colorpicker_accept(colorpicker_scene_key("end", true), 1);
+    colorpicker_accept(colorpicker_scene_key("right", true), 1);
+    ensure(colorpicker_get(b, 4) == 36000, "hue clamp");
+    colorpicker_accept(colorpicker_scene_key("pagedown", true), 1);
+    ensure(colorpicker_get(b, 4) == 35000, "hue step");
+    colorpicker_accept(colorpicker_scene_tap(24, 254, true), 1);
+    colorpicker_accept(colorpicker_scene_tap(471, 104, true), 0);
+    colorpicker_accept(colorpicker_scene_key("pagedown", true), 0);
+    colorpicker_accept(colorpicker_scene_key("left", true), 0);
+    ensure(colorpicker_get(b, 5) == 9900 && colorpicker_get(b, 6) == 9000, "plane axes");
+    colorpicker_accept(colorpicker_scene_key("home", true), 0);
+    ensure(colorpicker_color(b) == rgb(230, 230, 230), "plane home");
+    colorpicker_scene_paint();
+    ensure(cell(pixel_index(471, 104)) == rgb(255, 0, 0), "red plane");
+    ensure(cell(pixel_index(356, 45)) == rgb(230, 230, 230), "updated preview")
+}
+
+fn main() -> unit needs { native } {
+    colorpicker_scene_setup();
+    colorpicker_conversions();
+    colorpicker_drags();
+    colorpicker_scene_checks()
+}

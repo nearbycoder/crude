@@ -1,0 +1,131 @@
+fn theme_test_rejected(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let failed = fault("unexpected success", i); }
+        err(code) { ensure(code == expected, "wrong rejection") }
+    }
+}
+
+fn theme_test_accepted(r: result, group: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == group && cell(41001) == i, "wrong group") }
+        err(code) { let failed = fault("unexpected rejection", code); }
+    }
+}
+
+fn theme_test_palette(mode: u64, seed: u64) -> unit needs { native } {
+    match theme_palette(mode, seed) {
+        ok(kit) {
+            ensure(theme_mode(kit) == mode && theme_seed(kit) == seed, "palette lost its inputs");
+            let floor = if mode == 2 { 700 } else { 450 };
+            let accent = theme_accent(kit);
+            for i in range(2) {
+                let surface_color = if i == 0 { theme_page(kit) } else { theme_layer(kit) };
+                ensure(theme_contrast(accent, surface_color) >= floor, "accent unreadable");
+                ensure(theme_contrast(theme_text(kit), surface_color) >= floor, "label unreadable");
+                ensure(theme_contrast(theme_muted(kit), surface_color) >= floor, "muted label unreadable")
+            };
+            ensure(theme_contrast(theme_on_accent(kit), accent) >= floor, "selected label unreadable");
+            ensure(theme_contrast(theme_on_accent(kit), theme_muted(kit)) >= floor, "off switch unreadable")
+        }
+        err(code) { let failed = fault("invalid palette", code); }
+    }
+}
+
+fn theme_test_colors() -> unit needs { native } {
+    theme_test_rejected(theme_palette(3, 0), 3);
+    theme_test_rejected(theme_palette(0, 16777216), 3);
+    ensure(theme_contrast(0, 16777215) == 2100, "black and white");
+    ensure(theme_contrast(amber(), amber()) == 100, "equal colors");
+    ensure(theme_contrast(rgb(128,128,128), 0) == 531, "nonlinear gray");
+    ensure(theme_contrast(0, rgb(255,0,0)) == 525, "red luminance");
+    ensure(theme_contrast(0, rgb(0,255,0)) == 1530, "green luminance");
+    ensure(theme_contrast(rgb(0,0,255), 0) == 244, "blue luminance");
+    let high = fold i in range(256) with last = 0 {
+        let level = theme_linear(i);
+        ensure(i == 0 || level > last, "non-monotonic sRGB");
+        level
+    };
+    ensure(high == 100000000 && theme_linear(10) == 303526, "sRGB scale");
+    for mode in range(3) {
+        for i in range(4) { theme_test_palette(mode, theme_demo_seed(i)) };
+        for i in range(125) {
+            theme_test_palette(mode, rgb(times(i / 25, 255) / 4, times((i / 5) % 5, 255) / 4, times(i % 5, 255) / 4))
+        }
+    }
+}
+
+fn theme_test_pixel(x: u64, y: u64, expected: u64) -> unit needs { native } {
+    ensure(cell(pixel_index(x, y)) == expected, "unexpected theme pixel")
+}
+
+fn theme_test_scene() -> unit needs { native } {
+    theme_scene_setup();
+    let dark = cell(41000);
+    ensure(theme_accent(dark) == amber() && theme_mode(dark) == 0, "initial dark palette");
+    ensure(!theme_scene_tick(12345), "static scene");
+    theme_scene_paint();
+    theme_test_pixel(495, 367, rgb(12,13,15));
+    theme_test_pixel(24, 110, amber());
+    theme_test_pixel(26, 110, theme_page(dark));
+    theme_test_pixel(176, 110, theme_border(dark));
+    theme_test_pixel(177, 110, theme_layer(dark));
+    theme_test_pixel(410, 284, amber());
+    theme_test_pixel(436, 284, 0);
+    theme_test_rejected(theme_scene_key("right", false), 1);
+    theme_test_rejected(theme_scene_key("back", false), 1);
+    theme_test_rejected(theme_scene_tap(153, 195, false), 1);
+    theme_test_rejected(theme_scene_tap(24, 248, false), 1);
+    theme_test_rejected(theme_scene_tap(0, 0, false), 1);
+    theme_test_rejected(theme_scene_key("unknown", true), 3);
+    theme_test_rejected(theme_scene_tap(168, 110, true), 2);
+    theme_test_rejected(theme_scene_tap(366, 218, true), 2);
+    theme_test_rejected(theme_scene_tap(472, 284, true), 2);
+    theme_test_rejected(theme_scene_tap(471, 320, true), 2);
+    ensure(cell(41000) == dark && cell(41001) == 0 && cell(41002) == 0 && cell(41003) == 1, "failure mutated scene");
+
+    theme_test_accepted(theme_scene_key("right", true), 0);
+    let light = cell(41000);
+    ensure(theme_mode(light) == 1 && theme_accent(light) != amber(), "light accent adaptation");
+    ensure(theme_seed(light) == amber(), "lost source accent");
+    theme_scene_paint();
+    theme_test_pixel(0, 0, rgb(241,240,234));
+    theme_test_pixel(40, 260, rgb(255,255,255));
+    theme_test_pixel(410, 284, theme_accent(light));
+    theme_test_pixel(436, 284, rgb(255,255,255));
+    theme_test_accepted(theme_scene_tap(24, 85, true), 0);
+    ensure(cell(41000) == dark, "round trip drift");
+    theme_test_accepted(theme_scene_key("left", true), 0);
+    theme_test_accepted(theme_scene_tap(471, 217, true), 1);
+    let high = cell(41000);
+    ensure(theme_mode(high) == 2 && theme_seed(high) == theme_demo_seed(3), "contrast or swatch");
+    theme_scene_paint();
+    theme_test_pixel(0, 0, 0);
+    theme_test_pixel(25, 110, rgb(255,255,255));
+    theme_test_pixel(26, 110, 0);
+    theme_test_pixel(185, 274, theme_accent(high));
+    theme_test_pixel(410, 284, theme_accent(high));
+
+    theme_test_accepted(theme_scene_key("tab", true), 2);
+    theme_test_accepted(theme_scene_key("press", true), 2);
+    theme_scene_paint();
+    theme_test_pixel(185, 274, theme_layer(high));
+    theme_test_pixel(410, 284, 0);
+    theme_test_pixel(436, 284, theme_muted(high));
+    theme_test_accepted(theme_scene_tap(24, 248, true), 2);
+    theme_test_accepted(theme_scene_key("down", true), 0);
+    theme_test_accepted(theme_scene_key("home", true), 0);
+    theme_test_accepted(theme_scene_key("tab", true), 1);
+    theme_test_accepted(theme_scene_key("right", true), 1);
+    ensure(cell(41000) == dark && cell(41003) == 1, "focus or selection wrap");
+    theme_test_accepted(theme_scene_key("end", true), 1);
+    theme_test_accepted(theme_scene_key("back", true), 0);
+    theme_test_accepted(theme_scene_key("up", true), 2);
+    theme_test_accepted(theme_scene_key("enter", true), 2);
+    theme_scene_setup();
+    ensure(cell(41000) == dark && cell(41001) == 0 && cell(41002) == 0 && cell(41003) == 1, "setup retained state")
+}
+
+fn main() -> unit needs { native } {
+    theme_test_colors();
+    theme_test_scene()
+}

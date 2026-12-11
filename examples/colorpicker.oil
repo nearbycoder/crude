@@ -1,0 +1,112 @@
+fn colorpicker_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    colorpicker_init(41000, 24, 104, 448, 130, rgb(65, 205, 178));
+    colorpicker_swatch(41000, rgb(255, 108, 92));
+    colorpicker_swatch(41000, amber());
+    colorpicker_swatch(41000, rgb(194, 221, 89));
+    colorpicker_swatch(41000, rgb(65, 205, 178));
+    colorpicker_swatch(41000, rgb(83, 188, 246));
+    colorpicker_swatch(41000, rgb(100, 123, 248));
+    colorpicker_swatch(41000, rgb(177, 126, 247));
+    colorpicker_swatch(41000, rgb(252, 118, 180))
+}
+
+fn colorpicker_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    colorpicker_key(41000, key, allowed)
+}
+
+fn colorpicker_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    colorpicker_pointer(41000, "tap", x, y, allowed)
+}
+
+fn colorpicker_scene_tick(ms: u64) -> bool needs { native } { false }
+
+// Approximate linear light by squaring each channel before weighting.
+fn colorpicker_preview_ink(r: u64, g: u64, blue: u64) -> u64 {
+    let light = plus(plus(times(times(r, r), 213), times(times(g, g), 715)), times(times(blue, blue), 72));
+    if light >= times(205, 65025) { 0 } else { rgb(255, 255, 255) }
+}
+
+fn colorpicker_preview(color: u64) -> unit needs { native } {
+    let r = color / 65536;
+    let g = (color / 256) % 256;
+    let blue = color % 256;
+    let ink = colorpicker_preview_ink(r, g, blue);
+    panel(348, 22, 124, 57, 12, rgb(66, 66, 69));
+    panel(349, 23, 122, 55, 11, color);
+    for i in range(2) {
+        panel(plus(371, times(5, i)), 44, 2, 14, 0, ink);
+        panel(368, plus(47, times(6, i)), 12, 2, 0, ink)
+    };
+    for i in range(6) {
+        letter(plus(383, times(12, i)), 44, colorpicker_digit(color, i), 2, ink)
+    };
+    for i in range(6) {
+        let x = plus(plus(24, times(i, 50)), if i >= 3 { 10 } else { 0 });
+        let n = if i < 3 { slider_round(colorpicker_get(41000, plus(4, i)), 100) } else {
+            if i == 3 { r } else { if i == 4 { g } else { blue } }
+        };
+        letter(x, 65, byte_or("HSVRGB", i, 0), 1, if i < 3 { amber() } else { dim() });
+        let left = number_right(plus(x, 30), 65, n, 1, ivory());
+    }
+}
+
+fn colorpicker_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(24, 24, "COLOR PICKER", 3, ivory());
+    colorpicker_preview(colorpicker_color(41000));
+    colorpicker_paint(41000);
+    text(24, 342, "TAB / FOCUS", 1, dim());
+    text(183, 342, "ARROWS / ADJUST", 1, dim());
+    text(388, 342, "PRESS / SWATCH", 1, amber())
+}
+
+fn colorpicker_print_hex(color: u64) -> unit needs { native, stdout } {
+    write("\"");
+    colorpicker_write_hex(color);
+    write("\"")
+}
+
+fn colorpicker_describe(area: u64) -> unit needs { native, stdout } {
+    write(",\"focused\":");
+    write(if colorpicker_get(41000, 7) == area { "true" } else { "false" });
+    write(",\"bounds\":[");
+    write(colorpicker_left(41000, area));
+    write(",");
+    write(colorpicker_top(41000, area));
+    write(",");
+    write(colorpicker_width(41000, area));
+    write(",");
+    write(colorpicker_height(41000, area));
+    write("]}")
+}
+
+fn colorpicker_scene_tree() -> unit needs { native, stdout } {
+    let color = colorpicker_color(41000);
+    let sat = slider_round(colorpicker_get(41000, 5), 100);
+    let bright = slider_round(colorpicker_get(41000, 6), 100);
+    write("{\"role\":\"group\",\"label\":\"Color picker\",\"value\":");
+    colorpicker_print_hex(color);
+    write(",\"children\":[{\"role\":\"slider\",\"label\":\"Saturation and brightness\",\"min\":0,\"max\":100,\"value\":");
+    write(sat);
+    write(",\"valueText\":\"Saturation ");
+    write(sat);
+    write("%, brightness ");
+    write(bright);
+    write("%\"");
+    colorpicker_describe(0);
+    write(",{\"role\":\"slider\",\"label\":\"Hue\",\"min\":0,\"max\":360,\"value\":");
+    write(slider_round(colorpicker_get(41000, 4), 100));
+    colorpicker_describe(1);
+    write(",{\"role\":\"radiogroup\",\"label\":\"Suggested colors\",\"children\":[");
+    for i in range(colorpicker_get(41000, 12)) {
+        if i > 0 { write(",") };
+        let swatch = colorpicker_get(41000, plus(13, i));
+        write("{\"role\":\"radio\",\"label\":");
+        colorpicker_print_hex(swatch);
+        write(",\"checked\":");
+        write(if color == swatch { "true" } else { "false" });
+        colorpicker_describe(plus(2, i))
+    };
+    print("]}]}")
+}

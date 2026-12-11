@@ -1,0 +1,145 @@
+// Byte spans use one cell per byte, including zero. Offsets are relative to
+// base. All span checks precede reads and writes, including on empty input.
+fn utf8_span(base: u64, size: u64) -> bool {
+    base <= 4194304 && size <= minus(4194304, base)
+}
+
+fn utf8_width(scalar: u64) -> u64 {
+    if scalar > 1114111 || (scalar >= 55296 && scalar <= 57343) { 0 } else {
+        if scalar < 128 { 1 } else {
+            if scalar < 2048 { 2 } else {
+                if scalar < 65536 { 3 } else { 4 }
+            }
+        }
+    }
+}
+
+fn utf8_continuation(b: u64) -> bool {
+    b >= 128 && b <= 191
+}
+
+// Decode exactly one scalar. The width check rejects overlong forms,
+// surrogate code points and values above U+10FFFF.
+fn utf8_decode(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset >= size { err(1) } else {
+        let start = plus(base, offset);
+        let lead = cell(start);
+        if lead < 128 { ok(lead & 127) } else {
+            let width = if lead < 224 { 2 } else { if lead < 240 { 3 } else { 4 } };
+            if lead < 194 || lead > 244 || width > minus(size, offset) { err(2) } else {
+                let mask = if width == 2 { 31 } else { if width == 3 { 15 } else { 7 } };
+                let scalar = fold i in range(minus(width, 1)) with value = lead & mask {
+                    let b = cell(plus(start, plus(i, 1)));
+                    if utf8_continuation(b) { plus(times(value, 64), b & 63) } else { 1114112 }
+                };
+                if utf8_width(scalar) == width { ok(scalar & 2097151) } else { err(2) }
+            }
+        }
+    }
+}
+
+// Write just the encoded bytes. A failed encoding leaves the span untouched.
+fn utf8_encode(base: u64, capacity: u64, scalar: u64) -> result needs { native } {
+    let width = utf8_width(scalar);
+    if !utf8_span(base, capacity) || capacity < width { err(1) } else {
+        if width == 0 { err(2) } else {
+            let head = fold i in range(minus(width, 1)) with rest = scalar {
+                set_cell(plus(base, minus(width, plus(i, 1))), 128 | (rest & 63));
+                rest / 64
+            };
+            let prefix = if width == 1 { 0 } else {
+                if width == 2 { 192 } else { if width == 3 { 224 } else { 240 } }
+            };
+            set_cell(base, prefix | head);
+            ok(width & 7)
+        }
+    }
+}
+
+// Oil's numeric fold carries two counters. The low 23 bits hold the next
+// byte offset (at most 4194304). The rest count complete scalars. On a
+// decode failure the offset stays at that first malformed sequence.
+fn utf8_validate(base: u64, size: u64) -> result needs { native } {
+    if !utf8_span(base, size) { err(4194305) } else {
+        let scan = fold i in range(size) with state = 0 {
+            if i != (state & 8388607) { state } else {
+                match utf8_decode(base, size, i) {
+                    ok(scalar) { plus(state, plus(8388608, utf8_width(scalar))) }
+                    err(code) { state }
+                }
+            }
+        };
+        let end = scan & 8388607;
+        if end == size { ok((scan / 8388608) & 8388607) } else { err(end) }
+    }
+}
+
+// Random access conversions validate the whole span, including any suffix.
+fn utf8_byte_offset(base: u64, size: u64, index: u64) -> result needs { native } {
+    if !utf8_span(base, size) || index > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                if index > count { err(1) } else {
+                    let offset = fold i in range(index) with pos = 0 {
+                        match utf8_decode(base, size, pos) {
+                            ok(scalar) { plus(pos, utf8_width(scalar)) }
+                            err(code) { pos }
+                        }
+                    };
+                    ok(offset & 8388607)
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+// Constant-time caret operations assume a previously validated span. The
+// start and end are both valid positions. Combining marks count separately.
+fn utf8_is_boundary(base: u64, size: u64, offset: u64) -> bool needs { native } {
+    if !utf8_span(base, size) || offset > size { false } else {
+        if offset == size { true } else { !utf8_continuation(cell(plus(base, offset))) }
+    }
+}
+
+fn utf8_scalar_index(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                if !utf8_is_boundary(base, size, offset) { err(2) } else {
+                    let index = fold i in range(offset) with n = 0 {
+                        if utf8_continuation(cell(plus(base, i))) { n } else { plus(n, 1) }
+                    };
+                    ok(index & 8388607)
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_floor(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        let start = fold i in range(3) with pos = offset {
+            if utf8_is_boundary(base, size, pos) { pos } else { minus(pos, 1) }
+        };
+        if utf8_is_boundary(base, size, start) { ok(start & 8388607) } else { err(2) }
+    }
+}
+
+fn utf8_next(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if utf8_span(base, size) && offset == size { ok(size & 8388607) } else {
+        match utf8_decode(base, size, offset) {
+            ok(scalar) { ok(plus(offset, utf8_width(scalar)) & 8388607) }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn utf8_previous(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        if !utf8_is_boundary(base, size, offset) { err(2) } else {
+            utf8_floor(base, size, minus(offset, 1))
+        }
+    }
+}

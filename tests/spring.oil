@@ -1,0 +1,106 @@
+// Compare against the closed-form step response at 100 ms, allowing
+// 0.005 units of position error and 0.025 units/s of velocity error.
+fn spring_sample_test(damping: u64, position: u64, speed: u64) -> unit needs { native } {
+    spring_init(42000, 148, 500, damping);
+    spring_to(42000, 348);
+    ensure(spring_tick(42000, 100), "motion has no visible effect");
+    ensure(distance(spring_magnitude(42000), position) <= 5, "step position");
+    ensure(distance(spring_speed(42000), speed) <= 25 && !spring_backwards(42000), "step velocity")
+}
+
+fn spring_timing_test() -> unit needs { native } {
+    for i in range(2) {
+        let base = plus(42000, times(i, 7));
+        spring_init(base, 0, 500, 30);
+        ensure(!spring_active(base) && !spring_tick(base, 200000), "idle spring changed");
+        spring_to(base, 200);
+        if i == 0 {
+            let redraw = spring_tick(base, 200100);
+        } else {
+            for j in range(10) { let redraw = spring_tick(base, plus(200010, times(j, 10))); }
+        };
+        let x = spring_magnitude(base);
+        let v = spring_speed(base);
+        ensure(x > 109000 && x < 111000 && v > 0, "idle time advanced new target");
+        ensure(!spring_tick(base, 0) && !spring_tick(base, 200100), "repeated tick moved");
+        spring_to(base, 0);
+        spring_tune(base, 500, 70);
+        ensure(x == spring_magnitude(base) && v == spring_speed(base), "retarget jumped");
+        let first = spring_tick(base, 200101);
+        ensure(spring_magnitude(base) > x, "momentum lost");
+        let reverse = spring_tick(base, 200210);
+        ensure(spring_backwards(base), "spring failed to reverse")
+    };
+    for i in range(7) {
+        ensure(cell(plus(42000, i)) == cell(plus(42007, i)), "frame rate changed simulation")
+    };
+    spring_snap(42000, 22);
+    ensure(!spring_active(42000) && spring_value(42000) == 22 && spring_speed(42000) == 0, "snap");
+    ensure(spring_active(42007), "springs overlap")
+}
+
+fn spring_edges_test() -> unit needs { native } {
+    ensure(spring_fits(41000) && spring_fits(48993) && !spring_fits(40999) && !spring_fits(48994), "capacity");
+    ensure(!spring_valid(99, 30) && !spring_valid(2001, 30), "duration range");
+    ensure(!spring_valid(500, 19) && !spring_valid(500, 201), "damping range");
+    spring_init(48993, 65535, 100, 20);
+    spring_to(48993, 0);
+    let overshoot = spring_tick(48993, 50);
+    ensure(spring_negative(48993) && spring_magnitude(48993) > 34000000, "negative overshoot lost");
+    ensure(spring_value(48993) == 0 && spring_active(48993), "zero crossing stopped");
+    let done = spring_tick(48993, 3000);
+    ensure(!spring_active(48993) && spring_magnitude(48993) == 0, "damped convergence");
+    spring_tune(48993, 2000, 200);
+    spring_to(48993, 65535);
+    let last = fold i in range(25) with prior = 0 {
+        let change = spring_tick(48993, plus(4000, times(i, 1000)));
+        let now = spring_magnitude(48993);
+        ensure(now >= prior && now <= 65535000, "overdamped reversal");
+        now
+    };
+    ensure(!spring_active(48993) && last == 65535000, "overdamped convergence");
+    spring_to(48993, 101);
+    ensure(spring_tick(48993, 99999999) && spring_value(48993) == 101 && !spring_active(48993), "long pause")
+}
+
+fn spring_scene_test() -> unit needs { native } {
+    spring_scene_setup();
+    spring_scene_paint();
+    ensure(cell(pixel_index(148, 157)) == ivory() && cell(pixel_index(348, 115)) == amber(), "start geometry");
+    match spring_scene_key("up", false) {
+        ok(i) { ensure(false, "denied key") }
+        err(code) { ensure(code == 1, "key denial precedence") }
+    };
+    match spring_scene_tap(159, 150, false) {
+        ok(i) { ensure(false, "denied tap") }
+        err(code) { ensure(code == 1, "tap denial") }
+    };
+    match spring_scene_tap(168, 280, true) {
+        ok(i) { ensure(false, "gap accepted") }
+        err(code) { ensure(code == 2, "gap miss") }
+    };
+    match spring_scene_key("unknown", true) {
+        ok(i) { ensure(false, "unknown key accepted") }
+        err(code) { ensure(code == 3, "invalid key") }
+    };
+    ensure(cell(41010) == 2 && spring_target(41000) == 348 && spring_speed(41000) == 0, "rejection mutated scene");
+    ensure(spring_scene_tick(130), "animation stalled");
+    let tap = spring_scene_tap(160, 150, true);
+    let up = spring_scene_key("up", true);
+    ensure(spring_target(41000) == 160 && cell(41010) == 1 && spring_scene_tick(275), "replay actions");
+    spring_scene_paint();
+    ensure(cell(pixel_index(258, 157)) == ivory() && cell(pixel_index(148, 157)) != ivory(), "mass did not move");
+    ensure(cell(pixel_index(160, 115)) == amber() && cell(pixel_index(248, 252)) == amber(), "target or preset");
+    ensure(spring_scene_tick(5000) && !spring_scene_tick(6000) && !spring_active(41000), "replay convergence");
+    let activate = spring_scene_tap(24, 252, true);
+    ensure(cell(41010) == 0 && spring_target(41000) == 348 && spring_active(41000), "restart at rest")
+}
+
+fn main() -> unit needs { native } {
+    spring_sample_test(30, 257940, 1683517);
+    spring_sample_test(100, 219548, 898875);
+    spring_sample_test(150, 204375, 653624);
+    spring_timing_test();
+    spring_edges_test();
+    spring_scene_test()
+}

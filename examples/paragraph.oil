@@ -1,0 +1,233 @@
+// 41000..41003: columns, line limit, alignment, ellipsis. Layout at 41004.
+fn paragraph_note() -> bytes {
+    "THE SUN SETS BEYOND THE RIDGE.\nTHE FIRST STARS APPEAR ABOVE A RIVER OF LIGHTS. A THIN CRESCENT HANGS LOW OVER THE PINES.\nAN OWL CALLS TWICE."
+}
+
+fn paragraph_reflow() -> unit needs { native } {
+    paragraph_layout(41004, paragraph_note(), paragraph_span(cell(41000), 2),
+        2, 8, cell(41001), cell(41002), cell(41003) == 1)
+}
+
+fn paragraph_origin() -> u64 needs { native } {
+    minus(248, paragraph_span(cell(41000), 2) / 2)
+}
+
+fn paragraph_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    set_cell(41000, 33);
+    set_cell(41001, 5);
+    set_cell(41002, 0);
+    set_cell(41003, 1);
+    paragraph_reflow()
+}
+
+// Controls 0..2 set alignment, 3..4 adjust width, 5..6 adjust the
+// line limit, and 7 toggles the ellipsis.
+fn paragraph_edit(id: u64) -> result needs { native } {
+    if id <= 2 {
+        set_cell(41002, id);
+        paragraph_align(41004, id)
+    } else {
+        if id == 7 { set_cell(41003, cell(41003) ^ 1) } else {
+            let columns = id <= 4;
+            let slot = if columns { 41000 } else { 41001 };
+            let step = if columns { 3 } else { 1 };
+            let low = if columns { 15 } else { 1 };
+            let high = if columns { 33 } else { 5 };
+            let value = cell(slot);
+            if id == 3 || id == 5 {
+                if value > low { set_cell(slot, minus(value, step)) }
+            } else {
+                if value < high { set_cell(slot, plus(value, step)) }
+            }
+        };
+        paragraph_reflow()
+    };
+    ok(id & 7)
+}
+
+fn paragraph_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let id = if equal(key, "tab") { plus(cell(41002), 1) % 3 } else {
+            if equal(key, "back") { plus(cell(41002), 2) % 3 } else {
+                if equal(key, "left") { 3 } else {
+                    if equal(key, "right") { 4 } else {
+                        if equal(key, "down") { 5 } else {
+                            if equal(key, "up") { 6 } else {
+                                if equal(key, "press") || equal(key, "enter") { 7 } else { 8 }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        if id == 8 { err(3) } else { paragraph_edit(id) }
+    }
+}
+
+fn paragraph_button_x(id: u64) -> u64 {
+    if id < 3 { plus(336, times(id, 48)) } else {
+        if id == 7 { 352 } else {
+            plus(if id <= 4 { 24 } else { 188 }, if id == 4 || id == 6 { 100 } else { 0 })
+        }
+    }
+}
+
+fn paragraph_button_y(id: u64) -> u64 { if id < 3 { 16 } else { 285 } }
+fn paragraph_button_w(id: u64) -> u64 { if id == 7 { 120 } else { 40 } }
+
+fn paragraph_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let id = fold i in range(8) with found = 8 {
+            let left = paragraph_button_x(i);
+            let top = paragraph_button_y(i);
+            if x >= left && x < plus(left, paragraph_button_w(i)) && y >= top && y < plus(top, 40) { i } else { found }
+        };
+        if id == 8 { err(2) } else { paragraph_edit(id) }
+    }
+}
+
+fn paragraph_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn paragraph_landscape() -> unit needs { native } {
+    let sky = rgb(26, 29, 36);
+    let ridge = rgb(56, 64, 76);
+    panel(24, 68, 448, 180, 14, rgb(32, 35, 41));
+    panel(25, 69, 446, 178, 13, sky);
+    circle(396, 89, 12, amber());
+    circle(401, 85, 11, sky);
+    for i in range(23) {
+        let x = plus(203, times(i, 11));
+        let y = plus(76, times(i, 17) % 25);
+        if distance(x, 396) > 14 {
+            let size = if i % 4 == 0 { 2 } else { 1 };
+            panel(x, y, size, size, 0, if size == 2 { dim() } else { rgb(112, 125, 147) })
+        }
+    };
+    for i in range(112) {
+        let x = plus(248, times(i, 2));
+        let peak = plus(84, distance(x, 344) / 2);
+        let hill = minimum(plus(97, distance(x, 282) / 3), plus(92, distance(x, 438) / 2));
+        let y = minimum(peak, hill);
+        if y < 110 { panel(x, y, 2, minus(110, y), 0, ridge) };
+        let slope = minimum(plus(96, distance(x, 320) / 3), plus(100, distance(x, 378) / 4));
+        if slope < 110 { panel(x, slope, 2, minus(110, slope), 0, rgb(39, 46, 56)) }
+    };
+    text(44, 87, "NIGHT LOG  /  03", 1, amber());
+    panel(24, 110, 448, 1, 0, ridge);
+    let left = minus(paragraph_origin(), 10);
+    let right = minus(495, left);
+    for j in range(13) {
+        let y = plus(121, times(j, 9));
+        panel(left, y, 1, 5, 0, ridge);
+        panel(right, y, 1, 5, 0, ridge)
+    }
+}
+
+fn paragraph_controls() -> unit needs { native } {
+    let surface_color = rgb(35, 36, 40);
+    text(24, 25, "TEXT LAYOUT", 3, ivory());
+    text(304, 32, "TAB", 1, dim());
+    for i in range(3) {
+        let x = paragraph_button_x(i);
+        let selected = cell(41002) == i;
+        panel(x, 16, 40, 40, 10, if selected { amber() } else { surface_color });
+        for j in range(4) {
+            let inset = if j % 2 == 0 { 0 } else { times(i, 4) };
+            let w = if j % 2 == 0 { 20 } else { 12 };
+            panel(plus(plus(x, 10), inset), plus(27, times(j, 5)), w, 2, 0,
+                if selected { rgb(33, 27, 20) } else { dim() })
+        }
+    };
+    for i in range(2) {
+        let x = plus(24, times(164, i));
+        let n = cell(plus(41000, i));
+        text(x, 267, if i == 0 { "COLUMN WIDTH" } else { "LINE LIMIT" }, 1, dim());
+        panel(x, 285, 140, 40, 10, rgb(24, 25, 28));
+        letter(plus(x, 59), 298, plus(48, n / 10), 2, ivory());
+        letter(plus(x, 71), 298, plus(48, n % 10), 2, ivory())
+    };
+    for j in range(4) {
+        let x = paragraph_button_x(plus(j, 3));
+        panel(x, 285, 40, 40, 10, surface_color);
+        text(plus(x, 15), 298, if j % 2 == 0 { "-" } else { "+" }, 2, amber())
+    };
+    let on = cell(41003) == 1;
+    text(352, 267, "ELLIPSIS", 1, dim());
+    panel(352, 285, 120, 40, 10, surface_color);
+    text(368, 298, if on { "ON" } else { "OFF" }, 2, ivory());
+    panel(417, 295, 40, 20, 10, if on { amber() } else { rgb(74, 75, 79) });
+    circle(if on { 446 } else { 427 }, 305, 7, if on { rgb(27, 25, 20) } else { ivory() });
+    text(24, 341, "LEFT / RIGHT", 1, dim());
+    text(188, 341, "DOWN / UP", 1, dim());
+    text(352, 341, "PRESS", 1, dim())
+}
+
+fn paragraph_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    paragraph_landscape();
+    paragraph_paint(41004, paragraph_origin(), 126, ivory());
+    paragraph_controls()
+}
+
+fn paragraph_label(id: u64) -> bytes {
+    if id == 0 { "Align left" } else { if id == 1 { "Center" } else {
+        if id == 2 { "Align right" } else { if id == 3 { "Narrower" } else {
+            if id == 4 { "Wider" } else { if id == 5 { "Fewer lines" } else {
+                if id == 6 { "More lines" } else { "Ellipsis" }
+            } }
+        } }
+    } }
+}
+
+fn paragraph_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Text layout\",\"columns\":");
+    write(cell(41000));
+    write(",\"lineLimit\":");
+    write(cell(41001));
+    write(",\"children\":[{\"role\":\"paragraph\",\"label\":\"Night log / 03\",\"text\":\"");
+    // The fixed note contains only letters, spaces, periods and newlines.
+    for i in range(len(paragraph_note())) {
+        let c = paragraph_byte(41004, i);
+        if c == 10 { write("\\n") } else { let sent = emit_byte(c); }
+    };
+    write("\",\"truncated\":");
+    write(if paragraph_truncated(41004) { "true" } else { "false" });
+    write(",\"lines\":[");
+    for i in range(paragraph_lines(41004)) {
+        if i != 0 { write(",") };
+        write("{\"start\":");
+        write(paragraph_start(41004, i));
+        write(",\"length\":");
+        write(paragraph_length(41004, i));
+        write(",\"dots\":");
+        write(paragraph_dots(41004, i));
+        write(",\"bounds\":[");
+        write(plus(paragraph_origin(), paragraph_left(41004, i)));
+        write(",");
+        write(plus(126, paragraph_top(41004, i)));
+        write(",");
+        write(paragraph_line_width(41004, i));
+        write(",14]}")
+    };
+    write("]}");
+    for i in range(8) {
+        write(",{\"role\":");
+        write(if i < 3 { "\"radio\"" } else { if i == 7 { "\"switch\"" } else { "\"button\"" } });
+        write(",\"label\":\"");
+        write(paragraph_label(i));
+        write("\"");
+        if i < 3 || i == 7 {
+            write(",\"checked\":");
+            write(if cell(41002) == i || (i == 7 && cell(41003) == 1) { "true" } else { "false" })
+        };
+        write(",\"bounds\":[");
+        write(paragraph_button_x(i));
+        write(",");
+        write(paragraph_button_y(i));
+        write(",");
+        write(paragraph_button_w(i));
+        write(",40]}")
+    };
+    print("]}")
+}

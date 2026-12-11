@@ -1,0 +1,120 @@
+fn motion_check(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == expected, "wrong motion target") }
+        err(code) { let ignored = fault("unexpected motion rejection", code); }
+    }
+}
+
+fn motion_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let ignored = fault("unexpected motion success", i); }
+        err(code) { ensure(code == expected, "wrong motion error") }
+    }
+}
+
+fn motion_timeline_tests() -> unit needs { native } {
+    ensure(motion_time(99, 100, 400, 1, false, false, false) == 0, "initial delay");
+    ensure(motion_time(100, 100, 400, 1, false, true, false) == 400, "reverse start");
+    ensure(motion_time(101, 100, 400, 1, false, true, false) == 399, "reverse step");
+    ensure(motion_time(499, 100, 400, 2, false, false, false) == 399, "before wrap");
+    ensure(motion_time(500, 100, 400, 2, false, false, false) == 0, "wrap");
+    ensure(motion_time(501, 100, 400, 2, false, false, false) == 1, "single delay");
+    ensure(motion_time(900, 100, 400, 2, false, false, false) == 400, "final hold");
+    ensure(motion_time(500, 100, 400, 2, true, false, false) == 400, "turnaround");
+    ensure(motion_time(501, 100, 400, 2, true, false, false) == 399, "return");
+    ensure(motion_time(900, 100, 400, 2, true, false, false) == 0, "even finish");
+    ensure(motion_time(5000, 100, 400, 3, true, false, false) == 400, "odd finish");
+    ensure(motion_time(5000, 100, 400, 3, true, true, false) == 0, "reverse finish");
+    ensure(motion_pending(0, 100, 400, 2, false) && motion_pending(899, 100, 400, 2, false), "early stop");
+    ensure(!motion_pending(900, 100, 400, 2, false) && !motion_pending(0, 0, 0, 0, false), "late stop");
+    ensure(motion_time(10, 0, 0, 0, true, true, false) == 0, "zero clip");
+    ensure(motion_time(0, 100, 400, 1, false, false, true) == 400, "reduce finite");
+    ensure(motion_time(161, 100, 400, 2, true, true, true) == 400, "reduce reversed");
+    ensure(motion_time(161, 100, 400, 0, true, false, true) == 0, "reduce infinite");
+    ensure(!motion_pending(161, 100, 400, 0, true), "reduced wake");
+    let max = 18446744073709551615;
+    ensure(motion_pending(max, 0, max, 2, false), "duration times plays overflow");
+    ensure(motion_time(max, 0, max, 2, true, false, false) == max, "maximum turn");
+    ensure(motion_time(max, 0, 1000, 0, true, false, false) == 385, "long-running loop")
+}
+
+fn motion_curve_tests() -> unit needs { native } {
+    ensure(!motion_valid_curve("unknown"), "accepted typo");
+    ensure(motion_cubic(250000, 25, 25, 75, 75) == 250000, "diagonal cubic");
+    ensure(motion_cubic(1000001, 0, 0, 100, 100) == 1000000, "custom clamp");
+    ensure(motion_ease(0, "ease") == 0 && motion_ease(1000001, "ease") == 1000000, "clamp");
+    ensure(motion_ease(500000, "ease") == 802403, "CSS ease midpoint");
+    ensure(motion_ease(500000, "ease-in") == 315357 && motion_ease(500000, "ease-out") == 684643, "CSS in/out");
+    ensure(motion_ease(250000, "ease-in-out") == 129162, "CSS quarter");
+    ensure(motion_ease(500000, "ease-in-out") == 500000, "CSS midpoint");
+    let last = fold t in range(1001) with previous = 0 {
+        let pos = motion_tween(t, 0, 1000, 0, 1000000, "ease-in-out");
+        let back = motion_tween(minus(1000, t), 0, 1000, 0, 1000000, "ease-in-out");
+        ensure(previous <= pos && distance(plus(pos, back), 1000000) <= 1, "monotone and symmetric");
+        pos
+    };
+    ensure(last == 1000000, "last eased value");
+    ensure(motion_tween(19, 20, 0, 100, 50, "ease") == 100, "delayed instant start");
+    ensure(motion_tween(20, 20, 0, 100, 50, "ease") == 50, "delayed instant end");
+    ensure(motion_tween(20, 20, 10, 100, 50, "linear") == 100, "first value");
+    ensure(motion_tween(30, 20, 10, 100, 50, "linear") == 50, "last value");
+    ensure(motion_tween(35, 20, 10, 100, 50, "ease-in") == 50, "hold after end");
+    ensure(motion_tween(21, 20, 10, 100, 95, "linear") == 99, "descending tie");
+    ensure(motion_tween(1, 0, 2, 0, 4294967295, "linear") == 2147483648, "ascending tie");
+    ensure(motion_tween(4294967294, 0, 4294967295, 0, 4294967295, "linear") == 4294967294, "full span")
+}
+
+fn motion_scene_tests() -> unit needs { native } {
+    motion_scene_setup();
+    motion_reject(motion_scene_key("press", false), 1);
+    motion_reject(motion_scene_key("bad", false), 1);
+    motion_reject(motion_scene_key("bad", true), 3);
+    motion_reject(motion_scene_tap(224, 300, false), 1);
+    motion_reject(motion_scene_tap(450, 255, false), 1);
+    motion_reject(motion_scene_tap(458, 300, false), 1);
+    motion_reject(motion_scene_tap(136, 300, true), 2);
+    motion_reject(motion_scene_tap(472, 245, true), 2);
+    motion_reject(motion_scene_tap(452, 324, true), 2);
+    ensure(motion_cursor() == 0 && equal(motion_curve_name(), "ease-in-out") && cell(41005) == 0, "denial mutation");
+    motion_scene_paint();
+    ensure(cell(pixel_index(92, 114)) == amber(), "left cabin");
+    for i in range(176) {
+        let y = plus(60, i);
+        ensure(cell(pixel_index(23, y)) == rgb(12, 13, 15) && cell(pixel_index(472, y)) == rgb(12, 13, 15), "landscape outside frame")
+    };
+    ensure(!motion_scene_tick(0) && motion_scene_tick(400) && motion_car_x() == 92, "initial station");
+    ensure(motion_scene_tick(2000) && motion_car_x() == 248, "mid ride");
+    motion_scene_paint();
+    ensure(cell(pixel_index(92, 114)) != amber(), "old cabin retained");
+    ensure(cell(pixel_index(248, 137)) == amber() && cell(pixel_index(248, 250)) == amber(), "car and cursor pixels");
+    ensure(!motion_scene_tick(2000) && motion_scene_tick(4000) && motion_car_x() == 404, "right station");
+    ensure(motion_scene_tick(6000) && motion_car_x() == 248 && motion_cursor() == 2000, "return leg");
+    motion_check(motion_scene_key("press", true), 1);
+    ensure(!motion_scene_tick(9000) && motion_cursor() == 2000, "pause");
+    motion_check(motion_scene_tap(24, 282, true), 1);
+    ensure(motion_scene_tick(9500) && motion_cursor() == 1500, "preserve direction");
+    motion_check(motion_scene_tap(248, 258, true), 0);
+    ensure(!motion_scene_tick(9800) && motion_cursor() == 2000, "seek pauses");
+    motion_check(motion_scene_key("left", true), 0);
+    ensure(motion_cursor() == 1750, "step left");
+    motion_check(motion_scene_key("end", true), 0);
+    motion_check(motion_scene_key("right", true), 0);
+    ensure(motion_cursor() == 4000, "seek clamp");
+    motion_check(motion_scene_key("tab", true), 3);
+    ensure(motion_cursor() == 0 && !motion_scene_tick(10000), "reduce playback");
+    motion_check(motion_scene_key("press", true), 1);
+    ensure(motion_cursor() == 4000 && !motion_scene_tick(11000), "reduced jump");
+    motion_check(motion_scene_tap(471, 323, true), 3);
+    ensure(cell(41005) == 0 && !motion_scene_tick(11200), "turning off reduction stays paused");
+    motion_scene_setup();
+    motion_check(motion_scene_tap(224, 300, true), 2);
+    ensure(motion_scene_tick(1675) && motion_car_x() == 216, "linear replay");
+    motion_check(motion_scene_key("press", true), 1);
+    ensure(!motion_scene_tick(13000) && motion_cursor() == 1675, "replay pose")
+}
+
+fn main() -> unit needs { native } {
+    motion_timeline_tests();
+    motion_curve_tests();
+    motion_scene_tests()
+}

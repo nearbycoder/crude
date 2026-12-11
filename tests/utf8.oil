@@ -1,0 +1,169 @@
+fn utf8_expect(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(value) { ensure(value == expected, "wrong UTF-8 result") }
+        err(code) { let ignored = fault("unexpected UTF-8 error", code); }
+    }
+}
+
+fn utf8_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(value) { let ignored = fault("unexpected UTF-8 success", value); }
+        err(code) { ensure(code == expected, "wrong UTF-8 error") }
+    }
+}
+
+// Exercise the encode/decode inverse across all scalar values.
+fn utf8_round_trip() -> unit needs { native } {
+    for scalar in range(1114112) {
+        let encoded = utf8_encode(41020, 4, scalar);
+        if scalar >= 55296 && scalar <= 57343 {
+            utf8_reject(encoded, 2)
+        } else {
+            let width = if scalar < 128 { 1 } else {
+                if scalar < 2048 { 2 } else { if scalar < 65536 { 3 } else { 4 } }
+            };
+            utf8_expect(encoded, width);
+            utf8_expect(utf8_decode(41020, width, 0), scalar)
+        }
+    }
+}
+
+fn utf8_invalid(n: u64, a: u64, b: u64, c: u64, d: u64) -> unit needs { native } {
+    // A valid multi-byte prefix followed by the bad sequence.
+    set_cell(41020, 195);
+    set_cell(41021, 169);
+    set_cell(41022, a);
+    set_cell(41023, b);
+    set_cell(41024, c);
+    set_cell(41025, d);
+    let size = plus(n, 2);
+    utf8_expect(utf8_decode(41020, size, 0), 233);
+    utf8_reject(utf8_decode(41020, size, 2), 2);
+    utf8_reject(utf8_validate(41020, size), 2);
+    utf8_reject(utf8_validate(41022, n), 0);
+    utf8_reject(utf8_byte_offset(41020, size, 0), 2);
+    utf8_reject(utf8_scalar_index(41020, size, 0), 2)
+}
+
+fn utf8_bad_sequences() -> unit needs { native } {
+    // Lone continuations, forbidden leaders and non-byte cells.
+    utf8_invalid(1, 128, 0, 0, 0);
+    utf8_invalid(1, 191, 0, 0, 0);
+    utf8_invalid(4, 245, 128, 128, 128);
+    utf8_invalid(1, 255, 0, 0, 0);
+    utf8_invalid(1, 256, 0, 0, 0);
+    utf8_invalid(2, 194, 384, 0, 0);
+    // Overlong encodings, both ends of the surrogate range and U+110000.
+    utf8_invalid(2, 192, 128, 0, 0);
+    utf8_invalid(2, 193, 191, 0, 0);
+    utf8_invalid(3, 224, 159, 191, 0);
+    utf8_invalid(4, 240, 143, 191, 191);
+    utf8_invalid(3, 237, 160, 128, 0);
+    utf8_invalid(3, 237, 191, 191, 0);
+    utf8_invalid(4, 244, 144, 128, 128);
+    // Truncation must fail even when more continuation cells follow.
+    utf8_invalid(1, 194, 128, 0, 0);
+    utf8_invalid(2, 224, 160, 128, 0);
+    utf8_invalid(3, 240, 144, 128, 128);
+    utf8_invalid(4, 240, 0, 128, 128);
+    utf8_invalid(4, 240, 144, 195, 128);
+    utf8_invalid(4, 240, 144, 128, 127)
+}
+
+fn utf8_span_tests() -> unit needs { native } {
+    utf8_expect(utf8_validate(4194304, 0), 0);
+    utf8_expect(utf8_byte_offset(4194304, 0, 0), 0);
+    utf8_expect(utf8_scalar_index(4194304, 0, 0), 0);
+    utf8_expect(utf8_previous(4194304, 0, 0), 0);
+    utf8_expect(utf8_next(4194304, 0, 0), 0);
+    utf8_reject(utf8_decode(4194304, 0, 0), 1);
+    utf8_reject(utf8_validate(4194304, 1), 4194305);
+    utf8_reject(utf8_validate(4194305, 0), 4194305);
+    utf8_reject(utf8_validate(0, 18446744073709551615), 4194305);
+    utf8_reject(utf8_encode(4194303, 2, 65), 1);
+    utf8_reject(utf8_decode(4194303, 2, 0), 1);
+    utf8_reject(utf8_floor(18446744073709551615, 1, 0), 1);
+    ensure(!utf8_is_boundary(4194304, 1, 0), "span outside workspace");
+    set_cell(41019, 42);
+    set_cell(41020, 42);
+    set_cell(41021, 42);
+    utf8_reject(utf8_encode(41020, 1, 233), 1);
+    utf8_reject(utf8_encode(41020, 4, 1114112), 2);
+    ensure(cell(41020) == 42 && cell(41021) == 42, "failed write mutated cells");
+    utf8_expect(utf8_encode(41020, 4, 0), 1);
+    ensure(cell(41019) == 42 && cell(41020) == 0 && cell(41021) == 42, "NUL encoding");
+    utf8_expect(utf8_encode(41021, 3, 65), 1);
+    utf8_expect(utf8_encode(41022, 2, 769), 2);
+    ensure(cell(41022) == 204 && cell(41023) == 129, "combining acute bytes");
+    utf8_expect(utf8_validate(41020, 4), 3);
+    utf8_expect(utf8_previous(41020, 4, 4), 2);
+    utf8_expect(utf8_previous(41020, 4, 2), 1)
+}
+
+fn utf8_caret_tests() -> unit needs { native } {
+    for i in range(5) {
+        let byte = times(i, plus(i, 1)) / 2;
+        utf8_expect(utf8_byte_offset(41001, 10, i), byte);
+        utf8_expect(utf8_scalar_index(41001, 10, byte), i);
+        ensure(utf8_is_boundary(41001, 10, byte), "lost a boundary");
+        utf8_expect(utf8_previous(41001, 10, byte), minus(byte, i));
+        utf8_expect(utf8_next(41001, 10, byte), minimum(10, plus(byte, plus(i, 1))));
+        utf8_expect(utf8_floor(41001, 10, byte), byte);
+        if i < 4 {
+            for j in range(i) {
+                let inside = plus(byte, plus(j, 1));
+                ensure(!utf8_is_boundary(41001, 10, inside), "continuation boundary");
+                utf8_expect(utf8_floor(41001, 10, inside), byte);
+                utf8_reject(utf8_scalar_index(41001, 10, inside), 2);
+                utf8_reject(utf8_next(41001, 10, inside), 2);
+                utf8_reject(utf8_previous(41001, 10, inside), 2)
+            }
+        }
+    };
+    utf8_reject(utf8_byte_offset(41001, 10, 5), 1);
+    utf8_reject(utf8_scalar_index(41001, 10, 11), 1);
+    utf8_reject(utf8_floor(41001, 10, 11), 1);
+    utf8_reject(utf8_next(41001, 10, 11), 1);
+    utf8_reject(utf8_previous(41001, 10, 11), 1)
+}
+
+fn main() -> unit needs { native } {
+    utf8_round_trip();
+    utf8_bad_sequences();
+    utf8_span_tests();
+    utf8_scene_setup();
+    utf8_caret_tests();
+    utf8_scene_paint();
+    ensure(width() == 496 && height() == 368 && cell(41000) == 3, "initial state");
+    ensure(cell(pixel_index(160, 94)) == amber(), "initial caret");
+    ensure(cell(pixel_index(170, 110)) == amber(), "active lead");
+    ensure(cell(pixel_index(260, 110)) == amber(), "active continuation");
+    utf8_reject(utf8_scene_key("left", false), 1);
+    utf8_reject(utf8_scene_key("invalid", false), 1);
+    utf8_reject(utf8_scene_key("invalid", true), 3);
+    utf8_reject(utf8_scene_tap(28, 78, false), 1);
+    utf8_reject(utf8_scene_tap(0, 0, false), 1);
+    utf8_reject(utf8_scene_tap(27, 78, true), 2);
+    utf8_reject(utf8_scene_tap(28, 77, true), 2);
+    utf8_reject(utf8_scene_tap(468, 78, true), 2);
+    utf8_reject(utf8_scene_tap(28, 184, true), 2);
+    ensure(cell(41000) == 3 && !utf8_scene_tick(1000), "denied action changed caret");
+    utf8_expect(utf8_scene_tap(28, 78, true), 0);
+    utf8_expect(utf8_scene_key("left", true), 0);
+    utf8_expect(utf8_scene_tap(467, 183, true), 6);
+    utf8_expect(utf8_scene_key("right", true), 10);
+    utf8_expect(utf8_scene_key("right", true), 10);
+    utf8_scene_paint();
+    ensure(cell(pixel_index(468, 94)) == amber(), "end caret");
+    utf8_expect(utf8_scene_key("home", true), 0);
+    utf8_expect(utf8_scene_key("end", true), 10);
+    utf8_expect(utf8_scene_key("left", true), 6);
+    utf8_expect(utf8_scene_tap(134, 122, true), 1);
+    utf8_expect(utf8_scene_key("right", true), 3);
+    utf8_expect(utf8_scene_key("right", true), 6);
+    utf8_scene_paint();
+    ensure(cell(pixel_index(160, 94)) == rgb(12, 13, 15), "old caret survived repaint");
+    ensure(cell(pixel_index(292, 94)) == amber() && cell(41000) == 6, "replay caret");
+    utf8_scene_setup();
+    ensure(cell(41000) == 3, "setup reset")
+}

@@ -1,0 +1,164 @@
+// Caller-owned layout. Eight header cells, three per possible line
+// (start, length, trailing dots), then one cell per source byte.
+// Header: lines, width constraint, scale, gap, alignment, cursor, length,
+// source address. A cursor one past length means we emitted the final row.
+fn paragraph_cells(size: u64, limit: u64) -> u64 {
+    plus(plus(8, size), plus(limit, plus(limit, limit)))
+}
+
+fn paragraph_fits(base: u64, size: u64, limit: u64) -> bool {
+    base >= 41000 && plus(base, paragraph_cells(size, limit)) <= 49000
+}
+
+// A row has a one-unit gap between glyphs, none after the last glyph.
+fn paragraph_span(slots: u64, scale: u64) -> u64 {
+    times(minus(times(slots, 6), 1), scale)
+}
+
+fn paragraph_columns(w: u64, scale: u64) -> u64 {
+    let advance = times(scale, 6);
+    if advance > 0 { plus(w, scale) / advance } else { 0 }
+}
+
+fn paragraph_lines(base: u64) -> u64 needs { native } { cell(base) }
+
+fn paragraph_truncated(base: u64) -> bool needs { native } {
+    cell(plus(base, 5)) <= cell(plus(base, 6))
+}
+
+fn paragraph_row(base: u64, line: u64) -> u64 needs { native } {
+    ensure(line < paragraph_lines(base), "invalid paragraph line");
+    plus(plus(base, 8), times(line, 3))
+}
+
+fn paragraph_start(base: u64, line: u64) -> u64 needs { native } {
+    cell(paragraph_row(base, line))
+}
+
+fn paragraph_length(base: u64, line: u64) -> u64 needs { native } {
+    cell(plus(paragraph_row(base, line), 1))
+}
+
+fn paragraph_dots(base: u64, line: u64) -> u64 needs { native } {
+    cell(plus(paragraph_row(base, line), 2))
+}
+
+fn paragraph_line_width(base: u64, line: u64) -> u64 needs { native } {
+    let slots = plus(paragraph_length(base, line), paragraph_dots(base, line));
+    paragraph_span(slots, cell(plus(base, 2)))
+}
+
+fn paragraph_width(base: u64) -> u64 needs { native } {
+    fold i in range(paragraph_lines(base)) with widest = 0 {
+        let w = paragraph_line_width(base, i);
+        if w > widest { w } else { widest }
+    }
+}
+
+fn paragraph_top(base: u64, line: u64) -> u64 needs { native } {
+    times(line, plus(times(cell(plus(base, 2)), 7), cell(plus(base, 3))))
+}
+
+fn paragraph_height(base: u64) -> u64 needs { native } {
+    minus(paragraph_top(base, paragraph_lines(base)), cell(plus(base, 3)))
+}
+
+fn paragraph_align(base: u64, align: u64) -> unit needs { native } {
+    ensure(align <= 2, "invalid paragraph alignment");
+    set_cell(plus(base, 4), align)
+}
+
+fn paragraph_left(base: u64, line: u64) -> u64 needs { native } {
+    let free = minus(cell(plus(base, 1)), paragraph_line_width(base, line));
+    let align = cell(plus(base, 4));
+    if align == 0 { 0 } else { if align == 1 { free / 2 } else { free } }
+}
+
+fn paragraph_byte(base: u64, i: u64) -> u64 needs { native } {
+    if i < cell(plus(base, 6)) { cell(plus(cell(plus(base, 7)), i)) } else { 0 }
+}
+
+fn paragraph_break(c: u64) -> bool { c == 10 || c == 13 }
+
+fn paragraph_skip(base: u64, pos: u64) -> u64 needs { native } {
+    let cursor = plus(base, 5);
+    set_cell(cursor, pos);
+    while paragraph_byte(base, cell(cursor)) == 32 {
+        set_cell(cursor, plus(cell(cursor), 1))
+    };
+    cell(cursor)
+}
+
+// Stop on a line break or the width constraint. If that cuts a word,
+// retreat to the previous gap. A single oversized word uses all columns.
+fn paragraph_end(base: u64, start: u64, cols: u64) -> u64 needs { native } {
+    let available = minimum(cols, minus(cell(plus(base, 6)), start));
+    let end = fold i in range(available) with stop = plus(start, available) {
+        let pos = plus(start, i);
+        if pos < stop && paragraph_break(paragraph_byte(base, pos)) { pos } else { stop }
+    };
+    let next = paragraph_byte(base, end);
+    let edge = if next == 0 || next == 32 || paragraph_break(next) { end } else {
+        fold i in range(minus(end, start)) with cut = end {
+            let pos = plus(start, i);
+            if paragraph_byte(base, pos) == 32 { pos } else { cut }
+        }
+    };
+    fold i in range(minus(edge, start)) with last = start {
+        let pos = plus(start, i);
+        if paragraph_byte(base, pos) == 32 { last } else { plus(pos, 1) }
+    }
+}
+
+fn paragraph_layout(base: u64, content: bytes, w: u64, scale: u64, gap: u64, limit: u64, align: u64, ellipsis: bool) -> unit needs { native } {
+    let size = len(content);
+    ensure(paragraph_fits(base, size, limit), "paragraph capacity");
+    ensure(scale > 0 && scale <= 16 && w <= 2048 && gap <= 2016 && align <= 2, "invalid paragraph geometry");
+    let source = plus(base, paragraph_cells(0, limit));
+    let cursor = plus(base, 5);
+    set_cell(base, 0);
+    set_cell(plus(base, 1), w);
+    set_cell(plus(base, 2), scale);
+    set_cell(plus(base, 3), gap);
+    paragraph_align(base, align);
+    set_cell(cursor, 0);
+    set_cell(plus(base, 6), size);
+    set_cell(plus(base, 7), source);
+    for i in range(size) {
+        let c = byte_or(content, i, 0);
+        set_cell(plus(source, i), if c == 9 { 32 } else { c })
+    };
+    let cols = paragraph_columns(w, scale);
+    while cols > 0 && cell(base) < limit && cell(cursor) <= size {
+        let line = cell(base);
+        let start = paragraph_skip(base, cell(cursor));
+        let end = paragraph_end(base, start, cols);
+        let pos = paragraph_skip(base, end);
+        let c = paragraph_byte(base, pos);
+        let advance = if c == 13 && paragraph_byte(base, plus(pos, 1)) == 10 { 2 } else {
+            if c == 0 || paragraph_break(c) { 1 } else { 0 }
+        };
+        set_cell(cursor, plus(pos, advance));
+        set_cell(base, plus(line, 1));
+        let dots = if ellipsis && cell(base) == limit && paragraph_truncated(base) { minimum(cols, 3) } else { 0 };
+        let visible = if dots > 0 { paragraph_end(base, start, minus(cols, dots)) } else { end };
+        let row = paragraph_row(base, line);
+        set_cell(row, start);
+        set_cell(plus(row, 1), minus(visible, start));
+        set_cell(plus(row, 2), dots)
+    }
+}
+
+fn paragraph_paint(base: u64, x: u64, y: u64, color: u64) -> unit needs { native } {
+    let scale = cell(plus(base, 2));
+    for line in range(paragraph_lines(base)) {
+        let left = plus(x, paragraph_left(base, line));
+        let top = plus(y, paragraph_top(base, line));
+        let start = paragraph_start(base, line);
+        let size = paragraph_length(base, line);
+        for j in range(plus(size, paragraph_dots(base, line))) {
+            let c = if j < size { paragraph_byte(base, plus(start, j)) } else { 46 };
+            letter(plus(left, times(j, times(scale, 6))), top, c, scale, color)
+        }
+    }
+}

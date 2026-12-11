@@ -1,0 +1,210 @@
+// The silhouette at 41000 doubles as a hit region. Small facets reuse 44500.
+fn vector_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    set_cell(48000, 0);
+    set_cell(48001, 0);
+    let p = 41000;
+    ensure(vector_path(p) && vector_move_to(p, 137, 81) &&
+        vector_line_to(p, 207, 126) && vector_line_to(p, 248, 116) &&
+        vector_line_to(p, 289, 126) && vector_line_to(p, 359, 81) &&
+        vector_line_to(p, 342, 165) && vector_line_to(p, 374, 213) &&
+        vector_cubic_to(p, 318, 216, 302, 266, 248, 271) &&
+        vector_cubic_to(p, 194, 266, 178, 216, 122, 213) &&
+        vector_line_to(p, 154, 165) && vector_close(p), "invalid silhouette")
+}
+
+fn vector_name(i: u64) -> bytes {
+    if i == 0 { "AMBER" } else { if i == 1 { "JADE" } else { "CORAL" } }
+}
+
+fn vector_tone(i: u64, level: u64) -> u64 {
+    if i == 0 {
+        if level == 0 { rgb(164, 64, 32) } else {
+            if level == 1 { rgb(218, 95, 30) } else {
+                if level == 2 { rgb(248, 142, 39) } else { amber() }
+            }
+        }
+    } else {
+        if i == 1 {
+            if level == 0 { rgb(21, 94, 90) } else {
+                if level == 1 { rgb(26, 137, 121) } else {
+                    if level == 2 { rgb(50, 189, 156) } else { rgb(118, 236, 188) }
+                }
+            }
+        } else {
+            if level == 0 { rgb(157, 43, 67) } else {
+                if level == 1 { rgb(207, 64, 80) } else {
+                    if level == 2 { rgb(248, 97, 98) } else { rgb(255, 152, 135) }
+                }
+            }
+        }
+    }
+}
+
+fn vector_select(i: u64) -> result needs { native } {
+    if i == 3 { set_cell(48001, cell(48001) ^ 1) } else { set_cell(48000, i) };
+    ok(i & 3)
+}
+
+fn vector_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let choice = cell(48000);
+        let i = if equal(key, "left") || equal(key, "back") { plus(choice, 2) % 3 } else {
+            if equal(key, "right") || equal(key, "tab") { plus(choice, 1) % 3 } else {
+                if equal(key, "press") { 3 } else { 4 }
+            }
+        };
+        if i == 4 { err(3) } else { vector_select(i) }
+    }
+}
+
+fn vector_button(i: u64) -> u64 {
+    plus(24, times(152, i))
+}
+
+fn vector_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if (x >= 370 && x < 472 && y >= 14 && y < 46) || vector_contains(41000, x, y, false) {
+            vector_select(3)
+        } else {
+            let choice = fold i in range(3) with found = 3 {
+                let left = vector_button(i);
+                if x >= left && x < plus(left, 144) && y >= 304 && y < 340 { i } else { found }
+            };
+            if choice == 3 { err(2) } else { vector_select(choice) }
+        }
+    }
+}
+
+fn vector_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn vector_facet(p: u64, color: u64) -> unit needs { native } {
+    ensure(vector_close(p) && vector_fill(p, false, color), "facet fill");
+    if cell(48001) == 1 { ensure(vector_stroke(p, 0, rgb(48, 45, 50)), "facet edge") }
+}
+
+fn vector_triangle(ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, color: u64) -> unit needs { native } {
+    let p = 44500;
+    ensure(vector_path(p) && vector_move_to(p, ax, ay) && vector_line_to(p, bx, by) &&
+        vector_line_to(p, cx, cy), "triangle");
+    vector_facet(p, color)
+}
+
+fn vector_anchor(x: u64, y: u64) -> unit needs { native } {
+    panel(minus(x, 3), minus(y, 3), 7, 7, 0, rgb(23, 26, 32));
+    panel(minus(x, 2), minus(y, 2), 5, 5, 0, ivory())
+}
+
+fn vector_half(right: bool) -> unit needs { native } {
+    let i = cell(48000);
+    let tip = if right { 359 } else { 137 };
+    let ear = if right { 342 } else { 154 };
+    let brow = if right { 289 } else { 207 };
+    let side = if right { 374 } else { 122 };
+    let eye = if right { 293 } else { 203 };
+    let ink = rgb(31, 25, 31);
+    vector_triangle(tip, 81, ear, 165, brow, 126, vector_tone(i, 2));
+    vector_triangle(if right { 346 } else { 150 }, 104, ear, 165, brow, 126, vector_tone(i, 0));
+    vector_triangle(brow, 126, ear, 165, eye, 202, vector_tone(i, 1));
+    vector_triangle(ear, 165, side, 213, eye, 202, vector_tone(i, 0));
+    vector_triangle(248, 116, brow, 126, eye, 202, vector_tone(i, 2));
+    vector_triangle(248, 116, eye, 202, 248, 246, vector_tone(i, 3));
+
+    // A pale curved mask sweeps from cheek to nose.
+    let p = 44500;
+    ensure(vector_path(p) && vector_move_to(p, side, 213) &&
+        vector_quad_to(p, if right { 336 } else { 160 }, 183, eye, 202) &&
+        vector_line_to(p, 248, 246) && vector_line_to(p, 248, 271) &&
+        vector_cubic_to(p, if right { 302 } else { 194 }, 266,
+            if right { 318 } else { 178 }, 216, side, 213), "mask");
+    vector_facet(p, if right { rgb(232, 221, 202) } else { ivory() });
+
+    ensure(vector_path(p) && vector_move_to(p, if right { 314 } else { 182 }, 181) &&
+        vector_quad_to(p, if right { 288 } else { 208 }, 186,
+            if right { 282 } else { 214 }, 205) &&
+        vector_quad_to(p, if right { 306 } else { 190 }, 205,
+            if right { 314 } else { 182 }, 181) && vector_fill(p, false, ink), "eye");
+    circle(eye, 195, 2, ivory());
+    if cell(48001) == 1 {
+        vector_anchor(tip, 81);
+        vector_anchor(ear, 165);
+        vector_anchor(brow, 126);
+        vector_anchor(eye, 202);
+        vector_anchor(side, 213)
+    }
+}
+
+fn vector_glint(x: u64, y: u64, r: u64, tone: u64) -> unit needs { native } {
+    let p = 44500;
+    ensure(vector_path(p) && vector_move_to(p, x, minus(y, r)) &&
+        vector_quad_to(p, x, y, plus(x, r), y) &&
+        vector_quad_to(p, x, y, x, plus(y, r)) &&
+        vector_quad_to(p, x, y, minus(x, r), y) &&
+        vector_quad_to(p, x, y, x, minus(y, r)) &&
+        vector_fill(p, false, tone), "glint")
+}
+
+fn vector_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    let selected = cell(48000);
+    let nodes = cell(48001) == 1;
+    let light = vector_tone(selected, 3);
+    text(24, 23, "PAPER FOX", 2, ivory());
+    panel(370, 14, 102, 32, 10, if nodes { light } else { rgb(40, 42, 46) });
+    let label = if nodes { rgb(22, 20, 18) } else { ivory() };
+    text(388, 26, "NODES", 1, label);
+    panel(429, 24, 25, 12, 6, if nodes { rgb(49, 44, 40) } else { rgb(86, 88, 92) });
+    circle(if nodes { 447 } else { 435 }, 30, 4, ivory());
+
+    panel(24, 58, 448, 232, 15, rgb(25, 27, 32));
+    for j in range(13) {
+        for i in range(27) {
+            pixel(plus(40, times(i, 16)), plus(78, times(j, 16)), rgb(66, 69, 79))
+        }
+    };
+    vector_glint(83, 171, 18, light);
+    vector_glint(105, 146, 8, ivory());
+    vector_glint(400, 127, 15, light);
+    vector_glint(419, 150, 7, ivory());
+    vector_glint(354, 247, 9, light);
+    ensure(vector_fill(41000, false, vector_tone(selected, 2)), "silhouette");
+    vector_half(false);
+    vector_half(true);
+    vector_triangle(231, 238, 265, 238, 248, 254, rgb(31, 25, 31));
+    if nodes {
+        vector_anchor(248, 116);
+        vector_anchor(248, 246);
+        vector_anchor(248, 271)
+    };
+
+    for i in range(3) {
+        let x = vector_button(i);
+        let ink = vector_tone(i, 3);
+        panel(x, 304, 144, 36, 10, if i == selected { ink } else { rgb(57, 59, 64) });
+        panel(plus(x, 2), 306, 140, 32, 8, rgb(27, 28, 32));
+        circle(plus(x, 35), 322, 6, ink);
+        text(plus(x, 53), 315, vector_name(i), 2, if i == selected { ink } else { ivory() })
+    };
+    text(24, 351, "LEFT / RIGHT   COLOR", 1, dim());
+    text(328, 351, "PRESS OR TAP FOX   NODES", 1, dim())
+}
+
+fn vector_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Paper fox\",\"children\":[");
+    write("{\"role\":\"button\",\"label\":\"Fox illustration\",\"bounds\":[122,81,253,191],\"pressed\":");
+    write(if cell(48001) == 1 { "true" } else { "false" });
+    write("},{\"role\":\"switch\",\"label\":\"Nodes\",\"bounds\":[370,14,102,32],\"checked\":");
+    write(if cell(48001) == 1 { "true" } else { "false" });
+    write("},{\"role\":\"radiogroup\",\"label\":\"Color\",\"children\":[");
+    for i in range(3) {
+        if i != 0 { write(",") };
+        write("{\"role\":\"radio\",\"label\":\"");
+        write(vector_name(i));
+        write("\",\"checked\":");
+        write(if i == cell(48000) { "true" } else { "false" });
+        write(",\"bounds\":[");
+        write(vector_button(i));
+        write(",304,144,36]}")
+    };
+    print("]}]}")
+}

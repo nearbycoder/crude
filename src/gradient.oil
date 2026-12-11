@@ -1,0 +1,155 @@
+// A ramp occupies 17 caller-owned cells. Each stop stores its position
+// (0..10000) above the four ARGB bytes. Keep the earliest 16 sorted stops.
+fn gradient_reset(base: u64) -> unit needs { native } {
+    ensure(base >= 41000 && base <= 48983, "gradient storage outside workspace");
+    set_cell(base, 0)
+}
+
+fn gradient_count(base: u64) -> u64 needs { native } {
+    ensure(base >= 41000 && base <= 48983, "gradient storage outside workspace");
+    let n = cell(base);
+    ensure(n <= 16, "invalid gradient count");
+    n
+}
+
+fn gradient_stop(base: u64, position: u64, color: u64, alpha: u64) -> unit needs { native } {
+    let n = gradient_count(base);
+    let at = minimum(position, 10000);
+    let stop = times(at, 4294967296) | times(minimum(alpha, 255), 16777216) | (color & 16777215);
+    let pending = fold i in range(n) with carry = stop {
+        let index = plus(base, plus(i, 1));
+        let old = cell(index);
+        if old / 4294967296 > at {
+            set_cell(index, carry);
+            old
+        } else { carry }
+    };
+    if n < 16 {
+        set_cell(plus(base, plus(n, 1)), pending);
+        set_cell(base, plus(n, 1))
+    }
+}
+
+fn gradient_round(n: u64, d: u64) -> u64 {
+    if d > 0 { plus(n, d / 2) / d } else { 0 }
+}
+
+// Premultiply, interpolate and blend in one operation. The weight left
+// over after the two source contributions belongs to the opaque backdrop.
+fn gradient_channel(dst: u64, a: u64, b: u64, wa: u64, wb: u64, total: u64) -> u64 {
+    let src = plus(times(a & 255, wa), times(b & 255, wb));
+    let back = times(dst & 255, minus(total, plus(wa, wb)));
+    gradient_round(plus(src, back), total)
+}
+
+fn gradient_mix(dst: u64, a: u64, b: u64, wa: u64, wb: u64, total: u64) -> u64 {
+    rgb(gradient_channel(dst / 65536, a / 65536, b / 65536, wa, wb, total),
+        gradient_channel(dst / 256, a / 256, b / 256, wa, wb, total),
+        gradient_channel(dst, a, b, wa, wb, total))
+}
+
+fn gradient_over(dst: u64, color: u64, alpha: u64) -> u64 {
+    gradient_mix(dst, color, 0, minimum(alpha, 255), 0, 255)
+}
+
+// Position is in stop units divided by scale. Keeping it as a fraction
+// avoids rounding to a nearby hard stop or losing precision in narrow spans.
+fn gradient_lookup(base: u64, n: u64, position: u64, scale: u64, dst: u64) -> u64 needs { native } {
+    let first = plus(base, 1);
+    let index = fold i in range(n) with left = 0 {
+        if times(cell(plus(first, i)) / 4294967296, scale) < position { plus(i, 1) } else { left }
+    };
+    if n == 0 { dst } else {
+        if index == 0 || index == n {
+            let edge = cell(plus(first, minus(index, 1)));
+            gradient_over(dst, edge, (edge / 16777216) & 255)
+        } else {
+            let a = cell(plus(base, index));
+            let b = cell(plus(first, index));
+            let lo = times(a / 4294967296, scale);
+            let hi = times(b / 4294967296, scale);
+            let wa = times(minus(hi, position), (a / 16777216) & 255);
+            let wb = times(minus(position, lo), (b / 16777216) & 255);
+            gradient_mix(dst, a, b, wa, wb, times(minus(hi, lo), 255))
+        }
+    }
+}
+
+fn gradient_sample(base: u64, position: u64, dst: u64) -> u64 needs { native } {
+    gradient_lookup(base, gradient_count(base), minimum(position, 10000), 1, dst)
+}
+
+// Absolute sine of a whole degree angle in millionths. Fold into the first
+// quadrant and evaluate the sine series through x^11 at 10^-8 precision.
+fn gradient_sine(degrees: u64) -> u64 {
+    let a = degrees % 180;
+    let x = gradient_round(times(minimum(a, minus(180, a)), 314159265), 180);
+    let square = gradient_round(times(x, x), 100000000);
+    let polynomial = fold i in range(5) with v = 100000000 {
+        let k = minus(10, times(i, 2));
+        minus(100000000, gradient_round(times(square, v), times(100000000, times(k, plus(k, 1)))))
+    };
+    gradient_round(times(x, polynomial), 10000000000)
+}
+
+// Euclidean distance in 1/10000 pixels. Newton iteration starts at the
+// larger component, within a factor of sqrt(2) of the answer.
+fn gradient_distance(dx: u64, dy: u64) -> u64 {
+    let square = times(plus(times(dx, dx), times(dy, dy)), 100000000);
+    let start = times(if dx > dy { dx } else { dy }, 10000);
+    let root = fold i in range(5) with r = start {
+        if r > 0 { plus(r, square / r) / 2 } else { 0 }
+    };
+    if times(root, root) > square { minus(root, 1) } else { root }
+}
+
+fn gradient_axis(i: u64, length: u64, reverse: bool) -> u64 {
+    let offset = if reverse { minus(minus(length, 1), i) } else { i };
+    plus(times(2, offset), 1)
+}
+
+// Clip after computing the gradient span. The 4096 limit bounds the largest
+// weighted color product by 2 * 8192 * 10^6 * 10000 * 255^2 < 2^64.
+fn gradient_fill(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64,
+                 degrees: u64, cx: u64, cy: u64, radius: u64) -> unit needs { native } {
+    let n = gradient_count(base);
+    ensure(w <= 4096 && h <= 4096, "oversized gradient");
+    let round = minimum(corner, minimum(w, h) / 2);
+    let angle = degrees % 360;
+    let sx = gradient_sine(angle);
+    let sy = gradient_sine(plus(angle, 90));
+    let span = times(2, plus(times(w, sx), times(h, sy)));
+    let scale = if radius == 0 { span } else { radius };
+    let cols = minimum(w, minus(width(), x));
+    let rows = minimum(h, minus(height(), y));
+    if n > 0 {
+        for j in range(rows) {
+            let row = pixel_index(x, plus(y, j));
+            let dy = outside(j, h, round);
+            let vertical = times(sy, gradient_axis(j, h, angle < 90 || angle >= 270));
+            for i in range(cols) {
+                let dx = outside(i, w, round);
+                if plus(times(dx, dx), times(dy, dy)) <= times(round, round) {
+                    let p = if radius == 0 {
+                        let horizontal = times(sx, gradient_axis(i, w, angle >= 180));
+                        times(10000, plus(horizontal, vertical))
+                    } else {
+                        minimum(times(radius, 10000), gradient_distance(distance(cx, i), distance(cy, j)))
+                    };
+                    let address = plus(row, i);
+                    set_cell(address, gradient_lookup(base, n, p, scale, cell(address)))
+                }
+            }
+        }
+    }
+}
+
+fn gradient_linear(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64, degrees: u64) -> unit needs { native } {
+    gradient_fill(base, x, y, w, h, corner, degrees, 0, 0, 0)
+}
+
+fn gradient_radial(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64,
+                   cx: u64, cy: u64, radius: u64) -> unit needs { native } {
+    ensure(cx <= 4096 && cy <= 4096 && radius > 0 && radius <= 4096, "invalid radial gradient");
+    gradient_fill(base, x, y, w, h, corner, 0, cx, cy, radius)
+}

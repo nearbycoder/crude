@@ -1,0 +1,198 @@
+// Palette and light level live independently of the temporary paint ramp.
+fn gradient_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    set_cell(41000, 0);
+    set_cell(41001, 80)
+}
+
+fn gradient_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "left") || equal(key, "right") {
+            let step = if equal(key, "right") { 1 } else { 2 };
+            set_cell(41000, plus(cell(41000), step) % 3);
+            ok(0)
+        } else {
+            let light = cell(41001);
+            let next = if equal(key, "up") { minimum(100, plus(light, 10)) } else {
+                if equal(key, "down") { minus(light, 10) } else {
+                    if equal(key, "home") { 0 } else { if equal(key, "end") { 100 } else { 101 } }
+                }
+            };
+            if next > 100 { err(3) } else {
+                set_cell(41001, next);
+                ok(1)
+            }
+        }
+    }
+}
+
+fn gradient_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let offset = minus(x, 24);
+    if !allowed { err(1) } else {
+        if x >= 24 && x < 472 && y >= 241 && y < 279 && offset % 152 < 144 {
+            set_cell(41000, offset / 152);
+            ok(0)
+        } else {
+            if x >= 138 && x < 419 && y >= 290 && y < 322 {
+                let step = gradient_round(minimum(260, minus(x, 148)), 26);
+                set_cell(41001, times(step, 10));
+                ok(1)
+            } else { err(2) }
+        }
+    }
+}
+
+fn gradient_scene_tick(ms: u64) -> bool needs { native } {
+    false
+}
+
+fn sunset_name(i: u64) -> bytes {
+    if i == 0 { "DUSK" } else { if i == 1 { "TIDE" } else { "EMBER" } }
+}
+
+fn sunset_mid(i: u64) -> u64 {
+    if i == 0 { rgb(135, 80, 174) } else {
+        if i == 1 { rgb(21, 130, 153) } else { rgb(168, 53, 65) }
+    }
+}
+
+fn sunset_glow(i: u64) -> u64 {
+    if i == 0 { rgb(255, 117, 94) } else {
+        if i == 1 { rgb(70, 247, 199) } else { rgb(255, 141, 34) }
+    }
+}
+
+fn sunset_ripple(x: u64, y: u64, w: u64, color: u64, alpha: u64) -> unit needs { native } {
+    for i in range(w) {
+        let index = pixel_index(plus(x, i), y);
+        set_cell(index, gradient_over(cell(index), color, alpha))
+    }
+}
+
+// Two broken ridgelines emerge from the left and right banks of the inlet.
+fn sunset_peak(x: u64, center: u64, h: u64, slope: u64) -> u64 {
+    minus(h, times(distance(x, center), slope) / 10)
+}
+
+fn sunset_banks(mid: u64) -> unit needs { native } {
+    let ink = rgb(17, 16, 38);
+    for x in range(448) {
+        let left = plus(sunset_peak(x, 22, 37, 2), sunset_peak(x, 113, 21, 3));
+        let right = plus(sunset_peak(x, 442, 46, 3), sunset_peak(x, 353, 26, 6));
+        let ridge = plus(left, right);
+        let h = if ridge == 0 { 0 } else { plus(ridge, distance(9, plus(5, x) % 18) / 4) };
+        let cliff = plus(sunset_peak(x, 3, 27, 2), sunset_peak(x, 431, 31, 3));
+        let col = plus(x, 24);
+        if h > 0 {
+            panel(col, minus(163, h), 1, h, 0, gradient_over(ink, mid, 80))
+        };
+        if cliff > 0 {
+            let edge = plus(cliff, distance(13, x % 26) / 3);
+            panel(col, minus(167, edge), 1, edge, 0, ink)
+        }
+    }
+}
+
+fn sunset_view() -> unit needs { native } {
+    let palette = cell(41000);
+    let light = cell(41001);
+    let mid = sunset_mid(palette);
+    let glow = sunset_glow(palette);
+    let deep = rgb(18, 16, 45);
+    let pale = rgb(255, 247, 198);
+    let ramp = 41010;
+    gradient_reset(ramp);
+    gradient_stop(ramp, 0, gradient_over(deep, mid, 52), 255);
+    gradient_stop(ramp, 2800, mid, 255);
+    gradient_stop(ramp, 5600, glow, 255);
+    gradient_stop(ramp, 6200, gradient_over(glow, pale, 94), 255);
+    gradient_stop(ramp, 6200, gradient_over(mid, glow, 68), 255);
+    gradient_stop(ramp, 10000, deep, 255);
+    gradient_linear(ramp, 24, 59, 448, 168, 13, 180);
+
+    for k in range(44) {
+        let x = plus(41, times(k, 137) % 417);
+        let y = plus(67, times(plus(23, k), times(71, plus(k, 5))) % 47);
+        sunset_ripple(x, y, 1, pale, minus(200, times(minus(y, 67), 3)));
+        if k % 11 == 0 {
+            sunset_ripple(minus(x, 1), y, 3, pale, 136);
+            sunset_ripple(x, minus(y, 1), 1, pale, 136);
+            sunset_ripple(x, plus(y, 1), 1, pale, 136)
+        }
+    };
+
+    gradient_reset(ramp);
+    gradient_stop(ramp, 0, pale, times(light, 2));
+    gradient_stop(ramp, 3800, glow, times(light, 2));
+    gradient_stop(ramp, 10000, glow, 0);
+    gradient_radial(ramp, 24, 59, 448, 168, 13, 282, 72, 133);
+
+    let opacity = gradient_round(times(light, 255), 100);
+    gradient_reset(ramp);
+    gradient_stop(ramp, 0, ivory(), opacity);
+    gradient_stop(ramp, 4200, pale, opacity);
+    gradient_stop(ramp, 10000, gradient_over(glow, pale, 74), opacity);
+    gradient_linear(ramp, 275, 100, 63, 63, 31, 173);
+    sunset_banks(mid);
+
+    for k in range(110) {
+        let sx = plus(44, times(k, 67) % 366);
+        let sy = plus(169, times(times(k, 23), plus(3, k)) % 53);
+        sunset_ripple(sx, sy, plus(4, times(k, 31) % 26), deep, 75)
+    };
+    for i in range(23) {
+        let x = plus(262, times(i, 17) % 35);
+        let y = plus(164, plus(times(i, 2), i / 2));
+        let w = minus(74, times(i, 3));
+        sunset_ripple(plus(x, i), y, w, pale, gradient_round(times(opacity, minus(24, i)), 32))
+    }
+}
+
+fn sunset_button(i: u64) -> unit needs { native } {
+    let x = plus(24, times(i, 152));
+    let active = cell(41000) == i;
+    panel(x, 241, 144, 38, 9, if active { amber() } else { rgb(54, 55, 56) });
+    panel(plus(x, 2), 243, 140, 34, 7, if active { rgb(42, 34, 23) } else { rgb(24, 25, 28) });
+    gradient_reset(41010);
+    gradient_stop(41010, 0, sunset_mid(i), 255);
+    gradient_stop(41010, 10000, sunset_glow(i), 255);
+    let left = plus(x, if i == 2 { 26 } else { 32 });
+    gradient_linear(41010, left, 250, 19, 19, 9, 158);
+    text(plus(left, 30), 253, sunset_name(i), 2, if active { amber() } else { ivory() })
+}
+
+fn gradient_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(24, 22, "AFTERGLOW", 3, ivory());
+    text(389, 30, "GRADIENT MIXER", 1, dim());
+    sunset_view();
+    for i in range(3) { sunset_button(i) };
+    text(24, 299, "SUNLIGHT", 2, ivory());
+    let x = plus(148, times(cell(41001), 26) / 10);
+    panel(146, 304, 265, 5, 2, rgb(63, 63, 68));
+    panel(146, 304, plus(3, minus(x, 148)), 5, 2, amber());
+    circle(x, 306, 9, amber());
+    circle(x, 306, 5, rgb(42, 34, 23));
+    let left = number_right(474, 299, cell(41001), 2, amber());
+    panel(24, 329, 448, 1, 0, rgb(45, 46, 48));
+    text(24, 344, "LEFT / RIGHT  PALETTE", 1, dim());
+    text(359, 344, "UP / DOWN  SUNLIGHT", 1, dim())
+}
+
+fn gradient_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"AFTERGLOW\",\"bounds\":[0,0,496,368],\"children\":[");
+    write("{\"role\":\"radiogroup\",\"label\":\"PALETTE\",\"children\":[");
+    for i in range(3) {
+        if i > 0 { write(",") };
+        write("{\"role\":\"radio\",\"label\":\"");
+        write(sunset_name(i));
+        write("\",\"checked\":");
+        write(if cell(41000) == i { "true" } else { "false" });
+        write(",\"bounds\":[");
+        write(plus(24, times(i, 152)));
+        write(",241,144,38]}")
+    };
+    write("]},{\"role\":\"slider\",\"label\":\"SUNLIGHT\",\"min\":0,\"max\":100,\"step\":10,\"value\":");
+    write(cell(41001));
+    print(",\"bounds\":[138,290,281,32]}]}")
+}

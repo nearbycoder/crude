@@ -1,0 +1,270 @@
+// A four second cable car ride with a 400 ms stop at each station.
+// Cells hold host time, anchor time, phase at anchor, playing, curve, reduce.
+fn motion_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    for i in range(6) { set_cell(plus(41000, i), 0) };
+    set_cell(41003, 1)
+}
+
+fn motion_phase() -> u64 needs { native } {
+    let elapsed = if cell(41003) == 1 { minus(cell(41000), cell(41001)) } else { 0 };
+    plus(cell(41002), elapsed % 8000) % 8000
+}
+
+fn motion_cursor() -> u64 needs { native } {
+    motion_time(motion_phase(), 0, 4000, 0, true, false, false)
+}
+
+fn motion_curve_name() -> bytes needs { native } {
+    let i = cell(41004);
+    if i == 0 { "ease-in-out" } else {
+        if i == 1 { "linear" } else {
+            if i == 2 { "ease-in" } else { "ease-out" }
+        }
+    }
+}
+
+fn motion_car_x() -> u64 needs { native } {
+    motion_tween(motion_cursor(), 400, 3200, 92, 404, motion_curve_name())
+}
+
+fn motion_rebase(phase: u64) -> unit needs { native } {
+    set_cell(41001, cell(41000));
+    set_cell(41002, phase % 8000)
+}
+
+fn motion_seek(pos: u64) -> result needs { native } {
+    motion_rebase(minimum(4000, pos));
+    set_cell(41003, 0);
+    ok(0)
+}
+
+fn motion_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "press") {
+            if cell(41005) != 0 {
+                let jump = motion_time(0, 0, 4000, 1, false, motion_cursor() >= 2000, true);
+                motion_rebase(jump)
+            } else {
+                motion_rebase(motion_phase());
+                set_cell(41003, cell(41003) ^ 1)
+            };
+            ok(1)
+        } else {
+            if equal(key, "up") || equal(key, "down") {
+                let step = if equal(key, "up") { 1 } else { 3 };
+                set_cell(41004, plus(cell(41004), step) % 4);
+                ok(2)
+            } else {
+                if equal(key, "tab") {
+                    let reduced = cell(41005) == 0;
+                    if reduced {
+                        motion_rebase(motion_time(0, 0, 4000, 0, true, false, true));
+                        set_cell(41003, 0)
+                    };
+                    set_cell(41005, if reduced { 1 } else { 0 });
+                    ok(3)
+                } else {
+                    if equal(key, "left") { motion_seek(minus(motion_cursor(), 250)) } else {
+                        if equal(key, "right") { motion_seek(plus(motion_cursor(), 250)) } else {
+                            if equal(key, "home") { motion_seek(0) } else {
+                                if equal(key, "end") { motion_seek(4000) } else { err(3) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn motion_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 24 && x < 472 && y >= 244 && y < 272 {
+            motion_seek(motion_tween(x, 36, 424, 0, 4000, "linear"))
+        } else {
+            if y < 282 || y >= 324 { err(2) } else {
+                if x >= 24 && x < 136 { motion_scene_key("press", true) } else {
+                    if x >= 146 && x < 322 { motion_scene_key("up", true) } else {
+                        if x >= 332 && x < 472 { motion_scene_key("tab", true) } else { err(2) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn motion_scene_tick(ms: u64) -> bool needs { native } {
+    let before = motion_cursor();
+    set_cell(41000, ms);
+    before != motion_cursor()
+}
+
+// Peaks overlap from back to front. A serrated snow line and darker
+// east-facing slope keep the silhouettes visible behind the car.
+fn motion_peak(cx: u64, top: u64, slope: u64, shade: u64, light: u64) -> unit needs { native } {
+    for i in range(448) {
+        let x = plus(24, i);
+        let h = times(distance(x, cx), slope) / 10;
+        let y = plus(top, h);
+        if y < 232 {
+            panel(x, y, 1, minus(232, y), 0, if x > cx { shade } else { light });
+            let snow = plus(16, distance(x % 16, 8));
+            if h < snow {
+                panel(x, y, 1, minus(snow, h), 0, if x > cx { rgb(149, 158, 171) } else { rgb(239, 221, 198) })
+            }
+        }
+    }
+}
+
+fn motion_pine(x: u64, h: u64, tone: u64) -> unit needs { native } {
+    let edge = minimum(minus(x, 24), minus(471, x));
+    for i in range(h) {
+        let w = minimum(edge, plus(i / 7, i % 10 / 3));
+        panel(minus(x, w), plus(minus(234, h), i), plus(1, times(w, 2)), 1, 0, tone)
+    }
+}
+
+fn motion_landscape() -> unit needs { native } {
+    let sky = rgb(33, 39, 61);
+    panel(24, 60, 448, 176, 12, sky);
+    for j in range(128) {
+        let c = rgb(plus(33, times(3, j) / 2), plus(39, j), plus(61, times(j, 3) / 5));
+        panel(24, plus(72, j), 448, 1, 0, c)
+    };
+    for i in range(24) {
+        pixel(plus(34, times(i, 137) % 426), plus(67, times(i, 31) % 45), rgb(210, 190, 167))
+    };
+    circle(349, 106, 23, rgb(248, 160, 94));
+    circle(349, 106, 19, rgb(255, 221, 151));
+    panel(310, 109, 46, 2, 1, rgb(185, 123, 117));
+    panel(358, 114, 36, 2, 1, rgb(191, 132, 120));
+    let shade = rgb(57, 69, 92);
+    let light = rgb(96, 106, 132);
+    motion_peak(101, 137, 6, shade, light);
+    motion_peak(181, 107, 8, shade, light);
+    motion_peak(256, 132, 7, shade, light);
+    motion_peak(420, 128, 6, shade, light);
+    motion_peak(298, 157, 5, rgb(40, 54, 75), rgb(60, 74, 95));
+    panel(24, 212, 448, 24, 12, rgb(19, 31, 42));
+    for i in range(55) {
+        let x = plus(32, times(i, 8));
+        let h = plus(plus(24, distance(27, i) / 2), times(i, 17) % 23);
+        motion_pine(x, h, rgb(33, 51, 64))
+    };
+    for i in range(39) {
+        motion_pine(plus(39, times(i, 11)), plus(14, times(i, 7) % 24), rgb(19, 31, 42))
+    };
+    panel(24, 229, 448, 7, 0, rgb(19, 31, 42));
+    // Trim the trees and ground to the same rounded corners as the sky.
+    for i in range(12) {
+        for j in range(12) {
+            let x = minus(12, i);
+            let y = minus(12, j);
+            if plus(times(x, x), times(y, y)) > 144 {
+                pixel(plus(24, i), minus(235, j), rgb(12, 13, 15));
+                pixel(minus(471, i), minus(235, j), rgb(12, 13, 15))
+            }
+        }
+    }
+}
+
+// The roof hanger follows the sagging cable even while easing or seeking.
+fn motion_cable_y(x: u64) -> u64 {
+    let sag = times(minus(x, 52), minus(444, x)) / 2100;
+    plus(plus(87, minus(x, 52) / 14), sag)
+}
+
+fn motion_ride() -> unit needs { native } {
+    let iron = rgb(22, 24, 33);
+    for i in range(2) {
+        let x = plus(52, times(i, 392));
+        let y = motion_cable_y(x);
+        panel(minus(x, 4), y, 8, minus(226, y), 2, iron);
+        panel(minus(x, 13), minus(y, 3), 26, 7, 2, iron);
+        panel(minus(x, 11), 212, 22, 18, 3, iron);
+        circle(x, minus(y, 6), 3, amber())
+    };
+    for i in range(393) {
+        let x = plus(52, i);
+        panel(x, motion_cable_y(x), 1, 2, 0, iron)
+    };
+    let x = motion_car_x();
+    let y = motion_cable_y(x);
+    panel(minus(x, 9), minus(y, 3), 18, 7, 3, iron);
+    panel(minus(x, 2), y, 5, 19, 0, iron);
+    panel(minus(x, 26), plus(y, 14), 53, 41, 9, iron);
+    panel(minus(x, 23), plus(y, 17), 47, 35, 7, amber());
+    panel(minus(x, 21), plus(y, 43), 43, 6, 2, rgb(227, 127, 48));
+    for i in range(3) {
+        let left = plus(minus(x, 19), times(i, 14));
+        panel(left, plus(y, 21), 11, 15, 2, iron);
+        panel(plus(left, 2), plus(y, 23), 7, 8, 1, rgb(75, 98, 116));
+        panel(plus(left, 2), plus(y, 23), 7, 2, 1, rgb(170, 188, 191))
+    };
+    panel(minus(x, 6), plus(y, 45), 13, 2, 1, ivory())
+}
+
+fn motion_transport() -> bytes needs { native } {
+    if cell(41005) != 0 { "JUMP" } else {
+        if cell(41003) == 1 { "PAUSE" } else { "PLAY" }
+    }
+}
+
+fn motion_scene_paint() -> unit needs { native } {
+    let bg = rgb(12, 13, 15);
+    surface(496, 368, bg);
+    text(24, 20, "ALPINE LINE", 3, ivory());
+    let pos = motion_cursor();
+    let start = number_right(354, 25, pos, 2, amber());
+    text(366, 25, "/ 4000 MS", 2, dim());
+    motion_landscape();
+    motion_ride();
+    let x = motion_tween(pos, 0, 4000, 36, 460, "linear");
+    let rail = rgb(70, 72, 79);
+    panel(36, 256, 425, 4, 2, rail);
+    panel(36, 256, minus(x, 36), 4, 2, amber());
+    for i in range(5) {
+        let mark = plus(36, times(106, i));
+        circle(mark, 258, 4, if mark <= x { amber() } else { rail })
+    };
+    circle(x, 258, 9, amber());
+    circle(x, 258, 4, bg);
+    let plate = rgb(34, 36, 40);
+    panel(24, 282, 112, 42, 10, amber());
+    let action = motion_transport();
+    text(minus(81, times(6, len(action))), 296, action, 2, bg);
+    panel(146, 282, 176, 42, 10, plate);
+    let curve = motion_curve_name();
+    text(minus(235, times(6, len(curve))), 296, curve, 2, ivory());
+    panel(332, 282, 140, 42, 10, plate);
+    text(346, 296, "REDUCE", 2, ivory());
+    let reduced = cell(41005) != 0;
+    panel(427, 294, 32, 18, 9, if reduced { amber() } else { rail });
+    circle(if reduced { 450 } else { 436 }, 303, 6, if reduced { bg } else { ivory() });
+    text(24, 342, "PRESS  PLAY/JUMP", 1, dim());
+    text(146, 342, "UP  CURVE", 1, dim());
+    text(235, 342, "LEFT/RIGHT  SEEK", 1, dim());
+    text(384, 342, "TAB  REDUCE", 1, dim())
+}
+
+fn motion_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Alpine Line\",\"bounds\":[0,0,496,368],\"playing\":");
+    write(if cell(41003) == 1 { "true" } else { "false" });
+    write(",\"direction\":");
+    write(if motion_phase() < 4000 { "\"forward\"" } else { "\"reverse\"" });
+    write(",\"children\":[{\"role\":\"img\",\"label\":\"Cable car\",\"bounds\":[");
+    let x = motion_car_x();
+    write(minus(x, 26));
+    write(",");
+    write(minus(motion_cable_y(x), 3));
+    write(",53,58]},{\"role\":\"slider\",\"label\":\"Clip time in ms\",\"bounds\":[24,244,448,28],\"min\":0,\"max\":4000,\"step\":1,\"keyboardStep\":250,\"value\":");
+    write(motion_cursor());
+    write("},{\"role\":\"button\",\"bounds\":[24,282,112,42],\"label\":\"");
+    write(motion_transport());
+    write("\"},{\"role\":\"button\",\"bounds\":[146,282,176,42],\"label\":\"Easing\",\"value\":\"");
+    write(motion_curve_name());
+    write("\"},{\"role\":\"switch\",\"bounds\":[332,282,140,42],\"label\":\"Reduce motion\",\"checked\":");
+    write(if cell(41005) == 1 { "true" } else { "false" });
+    print("}]}")
+}
