@@ -51,7 +51,9 @@ and [constant-stack loops](https://github.com/nearbycoder/oil/commit/4bd8dcf)
 to transfer binary frames and service events until close. Its fixed
 workspace currently accepts server setup and key map replies up to 13,000
 bytes each. The script parser uses [checked immutable byte snapshots](https://github.com/nearbycoder/oil/commit/93a4ca5)
-to pass input names to existing control handlers.
+to pass input names to existing control handlers. Snapshots use
+[data output mode](https://github.com/nearbycoder/oil/commit/9289356)
+to create new files without execute permission.
 Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
 include signed and fractional arithmetic, typed
 records and callback values, multiple independent buffers and executable

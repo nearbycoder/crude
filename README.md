@@ -25,7 +25,7 @@ cd crude
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil 93a4ca5](https://github.com/nearbycoder/oil/tree/93a4ca5/bootstrap)
+Use [Oil 9289356](https://github.com/nearbycoder/oil/tree/9289356/bootstrap)
 or a compatible newer seed. See its verification and provenance notes before
 running a prebuilt compiler. Output binary paths must be new.
 
@@ -128,8 +128,10 @@ final frame and inspect the final accessibility ranges.
 ```
 
 Supply one output flag, `--tree`, `--a11y`, `--snap` or `--rgb`, with a
-new path or `-` for stdout. The input can be an array of events or an
-object containing an `events` array. Times are seconds from zero with up
+new path or `-` for stdout. Files are created without execute permission
+and respect your umask. Existing files are never replaced. The input can
+be an array of events or an object containing an `events` array.
+Times are seconds from zero with up
 to three decimal places. Events run in order without sleeping. Omit
 `--at` to finish the replay. Set `--size WIDTHxHEIGHT` to lay out the
 panel before processing events. Playback accepts 384 × 368 through

@@ -287,7 +287,7 @@ fn script_options() -> bytes needs { args, native, stdin, fs } {
         replay_script(cutoff)
     };
     let path = arg(cell(64));
-    if !equal(path, "-") { let opened = redirect(path, 1); };
+    if !equal(path, "-") { let opened = redirect(path, 2); };
     let mode = arg(minus(cell(64), 1));
     if equal(mode, "--snap") { "png" } else {
         if equal(mode, "--tree") { "tree" } else { if equal(mode, "--rgb") { "rgb" } else { "a11y" } }

@@ -66,7 +66,11 @@ cmp "$d/after.a11y" tests/slider-a11y.json
 test "$(wc -c <"$d/after.rgb")" = "$((496*368*3))"
 "$d/slider" --script examples/playback.json --tree - | cmp - "$d/after.tree"
 "$d/slider" --a11y - --script - <examples/playback.json | cmp - "$d/after.a11y"
-"$d/slider" --script examples/playback.json --snap "$d/shot.png"
+(umask 022; "$d/slider" --script examples/playback.json --snap "$d/shot.png")
+test "$(stat -c %a "$d/shot.png")" = 644
+(umask 077; "$d/slider" --script examples/playback.json --tree "$d/saved.json")
+test "$(stat -c %a "$d/saved.json")" = 600
+cmp "$d/saved.json" "$d/after.tree"
 cmp "$d/shot.png" "$d/after.png"
 reject "$d/slider" --snap "$d/shot.png"
 cmp "$d/shot.png" "$d/after.png"
@@ -109,6 +113,9 @@ if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --at 0.2 --rgb - | cmp - "$d/mid.rgb"
     "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --tree - | cmp - "$d/after.tree"
     "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --snap - | cmp - "$d/after.png"
+    (umask 022; "$QEMU_AARCH64" "$d/slider-arm" --script examples/playback.json --snap "$d/shot-arm.png")
+    test "$(stat -c %a "$d/shot-arm.png")" = 644
+    cmp "$d/shot-arm.png" "$d/after.png"
     "$QEMU_AARCH64" "$d/slider-arm" --size 640x480 --script tests/resize.json --tree - | cmp - "$d/resized"
     for mode in tree a11y png rgb; do
         "$QEMU_AARCH64" "$d/slider-arm" "$mode" | cmp - "$d/before.$mode"
