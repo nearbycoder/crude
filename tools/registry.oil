@@ -1,0 +1,59 @@
+// Emit static calls for a selected set of scenes. The freestanding compiler
+// resolves functions at build time and has no function pointers.
+fn registry_name(index: u64) -> unit needs { args, stdout } {
+    write(arg(index));
+    write("_scene_")
+}
+
+fn registry_cases(name: bytes, arguments: bytes, fallback: bytes) -> unit needs { args, stdout } {
+    for i in range(argc()) {
+        write("if id == ");
+        write(i);
+        write(" { ");
+        registry_name(i);
+        write(name);
+        write(arguments);
+        print(" } else {")
+    };
+    write(fallback);
+    for j in range(argc()) { write(" }") };
+    print(" }")
+}
+
+fn main() -> unit needs { args, stdout, native } {
+    if argc() == 0 || argc() > 64 { let stopped = fault("invalid scene count", argc()); };
+    write("fn gallery_count() -> u64 { ");
+    write(argc());
+    print(" }");
+    print("fn gallery_name(id: u64) -> bytes {");
+    for i in range(argc()) {
+        let slug = arg(i);
+        if len(slug) == 0 || len(slug) > 16 { let stopped = fault("invalid scene name", i); };
+        for j in range(len(slug)) {
+            let c = byte_or(slug, j, 0);
+            if !(c >= 97 && c <= 122) && !(j > 0 && c >= 48 && c <= 57) {
+                let stopped = fault("invalid scene name", i);
+            }
+        };
+        write("if id == ");
+        write(i);
+        write(" { \"");
+        write(slug);
+        print("\" } else {")
+    };
+    write("\"\"");
+    for j in range(argc()) { write(" }") };
+    print(" }");
+    print("fn gallery_setup(id: u64) -> unit needs { native } {");
+    registry_cases("setup", "()", "ensure(false, \"unknown scene\")");
+    print("fn gallery_paint(id: u64) -> unit needs { native } {");
+    registry_cases("paint", "()", "ensure(false, \"unknown scene\")");
+    print("fn gallery_tree(id: u64) -> unit needs { native, stdout } {");
+    registry_cases("tree", "()", "ensure(false, \"unknown scene\")");
+    print("fn gallery_key(id: u64, key: bytes, allowed: bool) -> result needs { native } {");
+    registry_cases("key", "(key, allowed)", "err(2)");
+    print("fn gallery_tap(id: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {");
+    registry_cases("tap", "(x, y, allowed)", "err(2)");
+    print("fn gallery_tick(id: u64, ms: u64) -> bool needs { native } {");
+    registry_cases("tick", "(ms)", "false")
+}

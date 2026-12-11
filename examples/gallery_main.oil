@@ -1,0 +1,23 @@
+fn main() -> unit needs { args, native, stdout, stdin, fs, local, clock } {
+    let mode = arg(0);
+    if equal(mode, "--list-scenes") {
+        ensure(argc() == 1 || (argc() == 2 && equal(arg(1), "--json")), "expected --list-scenes [--json]");
+        gallery_list(argc() == 2)
+    } else {
+        if equal(mode, "window") {
+            ensure(argc() == 2 || (argc() == 3 && equal(arg(2), "--cookie")), "expected window SOCKET [--cookie]");
+            gallery_open(arg(1), argc() == 3);
+            gallery_loop();
+            x_close();
+            gallery_dump()
+        } else {
+            if byte_or(mode, 0, 0) == 45 {
+                gallery_output(gallery_flags())
+            } else {
+                gallery_begin(arg(1));
+                gallery_args(equal(mode, "denied"));
+                gallery_output(mode)
+            }
+        }
+    }
+}

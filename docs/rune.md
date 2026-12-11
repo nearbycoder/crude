@@ -6,6 +6,10 @@ not silently change the target. Crude uses freestanding Oil throughout.
 The checks below compare Crude runs across inputs and CPU architectures.
 They do not establish pixel equality with Rune.
 
+[The interactive gallery](gallery.md) packages 30 independently testable
+examples. Each module documents what it implements and where it differs
+from the reference. The gallery is also available as a fixed-size X11 window.
+
 ## What the tests exercise
 
 | Behavior | Evidence in Crude |
@@ -17,8 +21,11 @@ They do not establish pixel equality with Rune.
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
+| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 30 replays and inspect composed scenes |
+| Control states, layout, lists, motion and drawing primitives | [Module index](gallery.md#scene-index) links each implementation to its example, tests and limits |
+| Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
 
-The integer API requires valid initial bounds and a positive aligned step.
+The slider API requires valid initial bounds and a positive aligned step.
 It rejects off-grid initial values. Rune also supports continuous and
 fractional numbers, normalization of invalid ranges and custom callbacks.
 Crude's accessibility JSON is a headless inspection format. It uses
@@ -36,11 +43,11 @@ observable check before it can be counted as working.
 | Area | Next checks |
 |---|---|
 | Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
-| App model and layout | Preserve keyed state across rebuilds. Test nested row, column, grid, flex, clipping, scrolling and overlays at multiple sizes. |
-| Headless tooling | Extend the Playback script subset to scene selection, overlapping gestures, text, traces, multi-frame capture and window selection. |
-| Motion, graphics and media | Compare time-based springs, transitions, compositing, gradients, paths, images, effects, video and GPU presentation. |
-| Text and accessibility | Shape Unicode, wrap lines, edit and select text, test IME and clipboard input, and inspect native accessibility actions. |
-| Components and tooling | Exercise the remaining controls, forms, menus, dialogs, shell, virtualized data views, editors, themes, project scaffolding and live reload. |
+| App model and layout | Extend keyed state to nested views. Compose intrinsic sizing, wrapping, clipping, scrolling and overlays in one adaptive hierarchy. |
+| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, traces, multi-frame capture and window selection. |
+| Motion, graphics and media | Compare sampled curves and raster output directly against Rune. Add transitions, effects, video and GPU presentation. |
+| Text and accessibility | Extend scalar navigation and ASCII editing to graphemes, shaped text, IME and clipboard input. Inspect native accessibility actions. |
+| Components and tooling | Complete the remaining controls, arbitrary content slots, forms, shell, rich editors, project scaffolding and live reload. |
 
 ## Freestanding Oil dependencies
 
@@ -54,6 +61,8 @@ bytes each. The script parser uses [checked immutable byte snapshots](https://gi
 to pass input names to existing control handlers. Snapshots use
 [data output mode](https://github.com/nearbycoder/oil/commit/9289356)
 to create new files without execute permission.
+The gallery uses [larger bundles and result folds](https://github.com/nearbycoder/oil/commit/0a98478091296be046f735636c05e8ce297cbc53)
+to compile the whole catalog and propagate the first rejected typed character.
 Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
 include signed and fractional arithmetic, typed
 records and callback values, multiple independent buffers and executable

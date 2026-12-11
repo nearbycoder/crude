@@ -1,0 +1,105 @@
+// Use the server's first two keyboard levels. Unbound modifiers must not
+// accidentally insert a letter in the editor or a filter.
+fn gallery_key_name() -> bytes needs { native } {
+    let code = x_byte(1);
+    let symbol = cell(plus(63000, code));
+    let shift = (x_short(28) & 1) != 0;
+    let ctrl = (x_short(28) & 4) != 0;
+    let alt = (x_short(28) & 8) != 0;
+    if ctrl || alt {
+        let prefix = if ctrl {
+            if alt { "ctrl+alt+" } else { "ctrl+" }
+        } else { "alt+" };
+        let extra = if shift { "shift+" } else { "" };
+        let length = plus(len(prefix), len(extra));
+        if symbol == 65289 && ctrl && !alt && !shift { "ctrl+tab" } else {
+            if symbol < 33 || symbol > 126 || bytes_remaining() <= plus(length, 1) { "" } else {
+                for j in range(len(prefix)) { set_cell(plus(63600, j), byte_or(prefix, j, 0)) };
+                for k in range(len(extra)) { set_cell(plus(plus(63600, len(prefix)), k), byte_or(extra, k, 0)) };
+                set_cell(plus(63600, length), symbol);
+                bytes_from_cells(63600, plus(length, 1))
+            }
+        }
+    } else {
+        if symbol >= 33 && symbol <= 126 {
+            let upper = cell(plus(63256, code));
+            let pos = if shift && upper >= 33 && upper <= 126 { 63256 } else { 63000 };
+            if bytes_remaining() > 1 { bytes_from_cells(plus(pos, code), 1) } else { "" }
+        } else {
+            let scene = gallery_name(cell(80));
+            if symbol == 32 && (equal(scene, "editor") || equal(scene, "combo")) { "space" } else {
+                if symbol == 65470 { "f1" } else {
+                    if symbol == 65288 { "backspace" } else {
+                        if symbol == 65535 { "delete" } else {
+                            if shift && equal(scene, "editor") && cell(84) == 0 {
+                                if symbol == 65361 { "shift+left" } else {
+                                    if symbol == 65363 { "shift+right" } else {
+                                        if symbol == 65360 { "shift+home" } else {
+                                            if symbol == 65367 { "shift+end" } else { x_key() }
+                                        }
+                                    }
+                                }
+                            } else { x_key() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn gallery_open(path: bytes, cookie: bool) -> unit needs { native, stdin, local } {
+    gallery_begin("gallery");
+    gallery_render();
+    x_connect(path, cookie);
+    x_window_limits("Crude / Gallery", width(), height(), width(), height());
+    x_present();
+    gallery_local()
+}
+
+fn gallery_input(event: u64) -> bool needs { native, local } {
+    if event == 12 && x_short(16) == 0 {
+        set_cell(0, 800);
+        set_cell(1, 512);
+        x_expose();
+        gallery_local()
+    };
+    if event == 2 {
+        let key = gallery_key_name();
+        if equal(key, "ctrl+q") {
+            set_cell(85, 1);
+            false
+        } else { len(key) != 0 && x_applied(gallery_press(key, true)) }
+    } else {
+        let button = x_byte(1);
+        if event == 4 && button == 1 {
+            x_applied(gallery_point(x_coordinate(24), x_coordinate(26), true))
+        } else {
+            if event == 4 && (button == 4 || button == 5) {
+                x_applied(gallery_press(if button == 4 { "up" } else { "down" }, true))
+            } else { false }
+        }
+    }
+}
+
+fn gallery_loop() -> unit needs { native, local, clock } {
+    let start = x_result(monotonic_ms());
+    set_cell(85, 0);
+    while cell(85) == 0 {
+        let ready = x_result(local_wait(cell(40), 16));
+        let elapsed = minus(x_result(monotonic_ms()), start);
+        let changed = gallery_time(elapsed);
+        let input = if ready == 1 {
+            let event = x_packet();
+            if x_closed(event) {
+                set_cell(85, 1);
+                false
+            } else { gallery_input(event) }
+        } else { false };
+        if (changed || input) && cell(85) == 0 {
+            gallery_render();
+            x_present();
+            gallery_local()
+        }
+    }
+}

@@ -1,6 +1,6 @@
 // A bounded reader for the key and pointer subset of Rune's JSON scripts.
 // The lookahead byte and offset live in 60..61. Strings use scratch cells
-// 40000..40499, then become immutable Oil bytes. Time is integer ms.
+// 40000..40699, then become immutable Oil bytes. Time is integer ms.
 fn script_check(condition: bool, message: bytes) -> unit needs { native } {
     if !condition { let ignored = fault(message, cell(61)); }
 }
@@ -102,10 +102,11 @@ fn script_field(name: bytes) -> u64 {
     field_bit(name, "type", 1) | field_bit(name, "name", 2) |
     field_bit(name, "key", 4) | field_bit(name, "x", 8) | field_bit(name, "y", 16) |
     field_bit(name, "t", 32) | field_bit(name, "hold", 64) | field_bit(name, "dur", 128) |
-    field_bit(name, "dx", 256) | field_bit(name, "dy", 512)
+    field_bit(name, "dx", 256) | field_bit(name, "dy", 512) | field_bit(name, "text", 1024) |
+    field_bit(name, "every", 2048) | field_bit(name, "chord", 4096)
 }
 
-fn read_fields() -> u64 needs { native, stdin } {
+fn read_fields(allow_text: bool) -> u64 needs { native, stdin } {
     script_consume(123);
     set_cell(40100, 0);
     set_cell(40200, 0);
@@ -114,6 +115,7 @@ fn read_fields() -> u64 needs { native, stdin } {
     for i in range(10) { set_cell(plus(70, i), 0) };
     set_cell(74, 80);
     set_cell(75, 300);
+    set_cell(69, 35);
     while cell(60) != 125 {
         if cell(70) != 0 { script_consume(44) };
         read_name(40000, false);
@@ -121,6 +123,10 @@ fn read_fields() -> u64 needs { native, stdin } {
         script_check(field != 0 && (cell(70) & field) == 0, "unknown or repeated event field at byte");
         set_cell(70, cell(70) | field);
         script_consume(58);
+        if field >= 1024 { script_check(allow_text, "unexpected scene field at byte") };
+        if field == 1024 { read_name(40500, false) };
+        if field == 2048 { set_cell(69, read_decimal(true)) };
+        if field == 4096 { read_name(40600, true) };
         if field == 1 { read_name(40100, false) };
         if field == 2 { read_name(40200, true) };
         if field == 4 { read_name(40300, false) };
@@ -213,7 +219,7 @@ fn script_event(mask: u64, cutoff: u64) -> unit needs { native } {
     }
 }
 
-fn replay_script(cutoff: u64) -> unit needs { native, stdin } {
+fn script_start() -> bool needs { native, stdin } {
     set_cell(61, 0);
     set_cell(62, 0);
     set_cell(63, 0);
@@ -227,15 +233,26 @@ fn replay_script(cutoff: u64) -> unit needs { native, stdin } {
         script_consume(58)
     };
     script_consume(91);
-    while cell(60) != 93 {
-        if cell(63) > 0 { script_consume(44) };
-        script_check(cell(63) < 4096, "too many events at byte");
-        script_event(read_fields(), cutoff);
-        set_cell(63, plus(cell(63), 1))
-    };
+    wrapped
+}
+
+fn script_next(allow_text: bool) -> u64 needs { native, stdin } {
+    if cell(63) > 0 { script_consume(44) };
+    script_check(cell(63) < 4096, "too many events at byte");
+    set_cell(63, plus(cell(63), 1));
+    read_fields(allow_text)
+}
+
+fn script_end(wrapped: bool) -> unit needs { native, stdin } {
     script_consume(93);
     if wrapped { script_consume(125) };
     script_check(cell(60) == 256, "trailing script data at byte")
+}
+
+fn replay_script(cutoff: u64) -> unit needs { native, stdin } {
+    let wrapped = script_start();
+    while cell(60) != 93 { script_event(script_next(false), cutoff) };
+    script_end(wrapped)
 }
 
 // Parse dimensions before replay so coordinates resolve in the new view.
@@ -256,19 +273,22 @@ fn size_component(size: bytes, horizontal: bool) -> u64 needs { native } {
     }
 }
 
-fn script_flags() -> bytes needs { args, native } {
-    ensure(argc() % 2 == 0, "expected flag and value pairs");
+fn script_parse_flags(scenes: bool) -> bytes needs { args, native } {
+    let count = argc();
+    ensure(count % 2 == 0, "expected flag and value pairs");
     set_cell(64, 0);
     set_cell(65, 0);
     set_cell(66, 0);
     set_cell(67, 0);
-    for i in range(argc() / 2) {
+    set_cell(68, 0);
+    for i in range(count / 2) {
         let p = times(i, 2);
         let flag = arg(p);
         let output = equal(flag, "--snap") || equal(flag, "--tree") || equal(flag, "--a11y") || equal(flag, "--rgb");
-        ensure(output || equal(flag, "--script") || equal(flag, "--at") || equal(flag, "--size"), "unknown headless flag");
+        let scene = scenes && equal(flag, "--scene");
+        ensure(output || scene || equal(flag, "--script") || equal(flag, "--at") || equal(flag, "--size"), "unknown headless flag");
         let slot = if output { 64 } else {
-            if equal(flag, "--script") { 65 } else { if equal(flag, "--at") { 66 } else { 67 } }
+            if equal(flag, "--script") { 65 } else { if equal(flag, "--at") { 66 } else { if scene { 68 } else { 67 } } }
         };
         ensure(cell(slot) == 0 && len(arg(plus(p, 1))) > 0, "missing or repeated headless option");
         set_cell(slot, plus(p, 1))
@@ -277,19 +297,31 @@ fn script_flags() -> bytes needs { args, native } {
     if cell(67) != 0 { arg(cell(67)) } else { "" }
 }
 
+fn script_flags() -> bytes needs { args, native } {
+    script_parse_flags(false)
+}
+
+fn script_input() -> unit needs { args, native, fs } {
+    let input = arg(cell(65));
+    if !equal(input, "-") { let opened = redirect(input, 0); }
+}
+
 // Return a conventional Crude output mode. Open a new destination only
 // after the complete script and all arguments have been checked.
-fn script_options() -> bytes needs { args, native, stdin, fs } {
-    let cutoff = if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) };
-    if cell(65) != 0 {
-        let input = arg(cell(65));
-        if !equal(input, "-") { let opened = redirect(input, 0); };
-        replay_script(cutoff)
-    };
+fn script_destination() -> bytes needs { args, native, fs } {
     let path = arg(cell(64));
     if !equal(path, "-") { let opened = redirect(path, 2); };
     let mode = arg(minus(cell(64), 1));
     if equal(mode, "--snap") { "png" } else {
         if equal(mode, "--tree") { "tree" } else { if equal(mode, "--rgb") { "rgb" } else { "a11y" } }
     }
+}
+
+fn script_options() -> bytes needs { args, native, stdin, fs } {
+    let cutoff = if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) };
+    if cell(65) != 0 {
+        script_input();
+        replay_script(cutoff)
+    };
+    script_destination()
 }

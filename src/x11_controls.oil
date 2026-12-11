@@ -1,12 +1,5 @@
 // Translate an X11 event into the same actions used in a headless column.
 // Repaint only accepted changes. A server-side pixmap handles exposure.
-fn x_applied(action: result) -> bool {
-    match action {
-        ok(i) { true }
-        err(code) { false }
-    }
-}
-
 fn x_controls(allowed: bool) -> bool needs { native, local } {
     let event = x_byte(0) & 127;
     let button = x_byte(1);

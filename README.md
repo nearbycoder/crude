@@ -5,7 +5,7 @@ Inspect a control tree, replay input and render pixels without a display,
 graphics library, system fonts or PNG library. The same controls also
 run in a [native Linux window](#linux-window).
 
-![A rendered Crude panel with three settings](examples/console.png)
+![Crude Gallery displaying a pixel landscape and its placement controls](examples/gallery.png)
 
 ## Build
 
@@ -25,11 +25,32 @@ cd crude
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil 9289356](https://github.com/nearbycoder/oil/tree/9289356/bootstrap)
+Use [Oil 2c1d73d](https://github.com/nearbycoder/oil/tree/2c1d73d/bootstrap)
 or a compatible newer seed. See its verification and provenance notes before
 running a prebuilt compiler. Output binary paths must be new.
 
+## Component gallery
+
+[Explore 30 examples](docs/gallery.md) covering controls, layout, data views,
+editing, motion and graphics. Use the arrows and Enter to explore the desktop
+gallery, then F1 to return to the list. Headless commands run the same scenes.
+
+```sh
+mkdir -p out
+tools/build-gallery.sh out/gallery
+out/gallery --list-scenes --json
+out/gallery tree calendar right
+out/gallery png vector right > out/fox.png
+out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/car.png
+```
+
+The [gallery guide](docs/gallery.md) includes all controls, script syntax,
+[window instructions](docs/gallery.md#desktop) and example-specific limits.
+
 ## Input, services and views
+
+![A rendered Crude panel with three settings](examples/console.png)
+
 
 `tab` and `back` move focus, `press` toggles the focused control,
 and `tap X Y` activates the control containing a pixel. Each invocation starts
@@ -198,11 +219,9 @@ not a display frame rate.
 
 [Rune](https://github.com/anomalyco/rune) inspired the headless workflow.
 See [compatibility and Oil dependencies](docs/rune.md) for the reference
-revision, verified behaviors and remaining work. Crude has a pixel font
-for a limited ASCII alphabet, vertical layout, switches, a single-selection
-list, sliders and a synchronous software renderer. It stores one RGB
-surface at a time, at most 2048 by 2016 pixels. Its PNG encoder uses
-uncompressed DEFLATE blocks. Other native hosts, OS accessibility bridges,
-Unicode shaping, animation and GPU backends remain future work.
+revision, verified behaviors and remaining work. The software renderer uses
+an RGB surface up to 2048 × 2016 pixels and a limited ASCII pixel font.
+Its PNG encoder uses uncompressed DEFLATE blocks. Other native hosts,
+OS accessibility bridges, Unicode shaping and GPU rendering remain open.
 
 MIT licensed.

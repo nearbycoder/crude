@@ -1,0 +1,65 @@
+// Send events only to this client's own test window on a private display.
+// SendEvent targets the creating connection when its event mask is zero.
+fn test_modified_event(kind: u64, detail: u64, x: u64, y: u64, modifiers: u64) -> unit needs { native, local } {
+    x_begin(25, 0, 44);
+    x_put32(4, cell(42));
+    x_put(12, kind);
+    x_put(13, detail);
+    if kind == 33 {
+        x_put32(16, cell(42));
+        x_put32(20, cell(48));
+        x_put32(24, cell(49))
+    } else {
+        x_put32(20, cell(45));
+        x_put32(24, cell(42));
+        x_put16(36, x);
+        x_put16(38, y);
+        x_put16(40, modifiers);
+        x_put(42, 1)
+    };
+    x_send()
+}
+
+fn test_event(kind: u64, detail: u64, x: u64, y: u64) -> unit needs { native, local } {
+    test_modified_event(kind, detail, x, y, 0)
+}
+
+fn test_modified_key(symbol: u64, modifiers: u64) -> unit needs { native, local } {
+    let code = fold i in range(256) with found = 0 {
+        if cell(plus(63000, i)) == symbol { i } else { found }
+    };
+    ensure(code != 0, "missing test key");
+    test_modified_event(2, code, 0, 0, modifiers)
+}
+
+fn test_key(symbol: u64) -> unit needs { native, local } {
+    test_modified_key(symbol, 0)
+}
+
+fn test_tap(x: u64, y: u64) -> unit needs { native, local } {
+    test_event(4, 1, x, y);
+    test_event(5, 1, x, y)
+}
+
+// Read the actual window, independent of the client's surface and pixmap.
+fn read_window() -> unit needs { native, local, stdout } {
+    for y in range(height()) {
+        x_begin(73, 2, 20);
+        x_put32(4, cell(42));
+        x_put16(10, y);
+        x_put16(12, width());
+        x_put16(14, 1);
+        x_put32(16, 4294967295);
+        x_send();
+        let bytes = x_reply();
+        ensure(bytes == times(width(), 4) && x_byte(1) == 24, "unexpected window image");
+        x_transfer(bytes, false);
+        for x in range(width()) {
+            let color = x_word(times(x, 4));
+            send(color / 65536);
+            send(color / 256);
+            send(color)
+        }
+    };
+    flush()
+}

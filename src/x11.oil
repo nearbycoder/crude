@@ -1,5 +1,5 @@
 // Local X11 wire protocol, little endian. The host owns cells 40..49,
-// a packet buffer at 50000..62999 and a key map at 63000..63255.
+// a packet buffer at 50000..62999 and a key map at 63000..63511.
 // No display connection is needed to compile or run the headless views.
 fn x_result(r: result) -> u64 needs { native } {
     match r {
@@ -187,7 +187,10 @@ fn x_keyboard() -> unit needs { native, local } {
     ensure(stride > 0 && size == times(stride, count), "invalid X11 key map");
     x_transfer(size, false);
     for i in range(count) {
-        set_cell(plus(63000, plus(first, i)), x_word(times(i, stride)))
+        let key = plus(first, i);
+        set_cell(plus(63000, key), x_word(times(i, stride)));
+        let shifted = if stride > 4 { x_word(plus(times(i, stride), 4)) } else { 0 };
+        set_cell(plus(63256, key), shifted)
     }
 }
 
@@ -217,7 +220,8 @@ fn x_replace_pixmap() -> unit needs { native, local } {
     x_pixmap()
 }
 
-fn x_window(title: bytes, min_width: u64, min_height: u64) -> unit needs { native, local } {
+fn x_window_limits(title: bytes, min_width: u64, min_height: u64, max_width: u64, max_height: u64) -> unit needs { native, local } {
+    ensure(width() <= max_width && height() <= max_height, "window larger than requested maximum");
     ensure(min_width <= width() && min_height <= height(), "window smaller than requested minimum");
     ensure(len(title) <= 220 && width() > 0 && height() > 0, "invalid window");
     x_keyboard();
@@ -245,8 +249,8 @@ fn x_window(title: bytes, min_width: u64, min_height: u64) -> unit needs { nativ
     x_put32(24, 48);
     x_put32(44, min_width);
     x_put32(48, min_height);
-    x_put32(52, 2048);
-    x_put32(56, 2016);
+    x_put32(52, max_width);
+    x_put32(56, max_height);
     x_send();
     x_pixmap();
     x_begin(55, 0, 20);
@@ -257,6 +261,10 @@ fn x_window(title: bytes, min_width: u64, min_height: u64) -> unit needs { nativ
     x_begin(8, 0, 8);
     x_put32(4, cell(42));
     x_send()
+}
+
+fn x_window(title: bytes, min_width: u64, min_height: u64) -> unit needs { native, local } {
+    x_window_limits(title, min_width, min_height, 2048, 2016)
 }
 
 fn x_expose() -> unit needs { native, local } {
@@ -298,14 +306,18 @@ fn x_present() -> unit needs { native, local } {
     x_expose()
 }
 
+fn x_closed(event: u64) -> bool needs { native } {
+    let close = event == 33 && x_byte(1) == 32 && x_word(4) == cell(42) &&
+        x_word(8) == cell(48) && x_word(12) == cell(49);
+    close || event == 17
+}
+
 // Read one event. Closing the connection after a DestroyNotify, the window
 // manager's close action or Q releases all server resources for this client.
 fn x_next() -> bool needs { native, local } {
     let event = x_packet();
-    let close = event == 33 && x_byte(1) == 32 && x_word(4) == cell(42) &&
-        x_word(8) == cell(48) && x_word(12) == cell(49);
     let quit = event == 2 && cell(plus(63000, x_byte(1))) == 113;
-    !(close || quit || event == 17)
+    !quit && !x_closed(event)
 }
 
 fn x_key() -> bytes needs { native } {
@@ -338,4 +350,11 @@ fn x_key() -> bytes needs { native } {
 fn x_coordinate(offset: u64) -> u64 needs { native } {
     let raw = x_short(offset);
     if raw >= 32768 { 0 } else { raw }
+}
+
+fn x_applied(action: result) -> bool {
+    match action {
+        ok(i) { true }
+        err(code) { false }
+    }
 }

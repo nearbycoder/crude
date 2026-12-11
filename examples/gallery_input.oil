@@ -1,0 +1,112 @@
+fn gallery_ms(s: bytes) -> u64 needs { native } {
+    ensure(len(s) > 0 && len(s) <= 8, "expected milliseconds");
+    fold p in range(len(s)) with n = 0 {
+        let c = byte_or(s, p, 0);
+        ensure(c >= 48 && c <= 57, "invalid milliseconds");
+        plus(times(n, 10), minus(c, 48))
+    }
+}
+
+fn gallery_args(denied: bool) -> unit needs { args, native } {
+    let cursor = fold i in range(argc()) with next = 2 {
+        if i != next { next } else {
+            let key = arg(i);
+            if equal(key, "at") {
+                let changed = gallery_time(gallery_ms(arg(plus(i, 1))));
+                plus(i, 2)
+            } else {
+                let tap = equal(key, "tap");
+                let status = if tap {
+                    let x = coordinate(arg(plus(i, 1)));
+                    let y = coordinate(arg(plus(i, 2)));
+                    gallery_point(x, y, !denied)
+                } else { gallery_press(key, !denied) };
+                match status {
+                    ok(index) { ensure(!denied, "permission bypass") }
+                    err(code) {
+                        if !denied || code != 1 { let stopped = fault("scene action rejected at argument", i); }
+                    }
+                };
+                plus(i, if tap { 3 } else { 1 })
+            }
+        }
+    };
+}
+
+// Stop dispatching at the first rejected character. Each byte is a single
+// printable key, so a token such as "end" inserts three characters.
+fn gallery_type(cutoff: u64) -> result needs { native } {
+    fold i in range(cell(40500)) with state = ok(0) {
+        match state {
+            ok(previous) {
+                let ms = plus(cell(71), times(i, cell(69)));
+                if ms > cutoff { state } else {
+                    if ms != cell(82) { let changed = gallery_time(ms); };
+                    let at = plus(40501, i);
+                    gallery_press(if cell(at) == 32 { "space" } else { bytes_from_cells(at, 1) }, true)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
+    let kind = script_token(40100);
+    let at = cell(71);
+    script_check(at >= cell(62), "out-of-order event at byte");
+    set_cell(62, at);
+    let fields = minus(mask, mask & 32);
+    let key = equal(kind, "key");
+    let shortcut = equal(kind, "shortcut");
+    let typing = equal(kind, "type");
+    let tap = equal(kind, "tap") || equal(kind, "click") || (mask & 1) == 0;
+    script_check(key || typing || tap || shortcut, "unsupported scene event at byte");
+    if key { script_check(fields == 3 && cell(40200) > 0, "expected key name at byte") };
+    if shortcut { script_check(fields == 4097 && cell(40600) > 0, "expected chord at byte") };
+    if typing {
+        script_check(fields == 1025 || fields == 3073, "expected text at byte");
+        let end = plus(at, times(minus(cell(40500), 1), cell(69)));
+        script_check(end <= 86400000, "typing exceeds one day at byte");
+        set_cell(62, end)
+    };
+    if tap { script_check(fields == 25 || fields == 24, "expected x and y at byte") };
+    if at <= cutoff {
+        if at != cell(82) { let changed = gallery_time(at); };
+        if key { script_ok(gallery_press(script_token(40200), true)) };
+        if shortcut { script_ok(gallery_press(script_token(40600), true)) };
+        if typing { script_ok(gallery_type(cutoff)) };
+        if tap { script_ok(gallery_point(cell(72), cell(73), true)) }
+    }
+}
+
+fn gallery_flags() -> bytes needs { args, native, stdin, fs } {
+    let size = script_parse_flags(true);
+    gallery_begin(if cell(68) == 0 { "gallery" } else { arg(cell(68)) });
+    ensure(len(size) == 0, "gallery size is fixed");
+    let cutoff = if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) };
+    if cell(65) != 0 {
+        script_input();
+        let wrapped = script_start();
+        while cell(60) != 93 { gallery_event(script_next(true), cutoff) };
+        script_end(wrapped)
+    };
+    if cell(66) != 0 && cell(82) != cutoff { let changed = gallery_time(cutoff); };
+    script_destination()
+}
+
+fn gallery_output(mode: bytes) -> unit needs { native, stdout } {
+    if equal(mode, "tree") || equal(mode, "denied") || equal(mode, "a11y") {
+        gallery_dump()
+    } else {
+        let check = equal(mode, "paint-tree");
+        ensure(equal(mode, "png") || equal(mode, "rgb") || check, "expected tree, png or rgb");
+        gallery_render();
+        if check {
+            gallery_local();
+            gallery_dump()
+        } else {
+            if equal(mode, "png") { png() } else { raw_rgb() }
+        }
+    }
+}

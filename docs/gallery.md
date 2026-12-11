@@ -1,0 +1,115 @@
+# Gallery
+
+Use the same scene, input handlers and painter from a script, the command
+line or a Linux window. Each example is an independent Oil program fragment.
+The [scene manifest](../examples/scenes.txt) sets their order.
+
+```sh
+mkdir -p out
+tools/build-gallery.sh out/gallery
+out/gallery --list-scenes --json
+out/gallery tree combo s f tap 88 130
+out/gallery png gallery pagedown pagedown down down down down > out/lookout.png
+out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/car.png
+out/gallery --scene editor --script - --tree - <<'JSON'
+[{"type":"type","text":"South"},{"t":0.4,"type":"key","name":"End"}]
+JSON
+```
+
+The build script resolves paths from the repository root. Its first argument
+is a new executable path. Its optional second argument is `linux-arm64` or
+`linux-x64`. The default is the host. Set `OIL` to override the host compiler.
+[The registry generator](../tools/registry.oil) emits static dispatch in Oil
+so every call is checked for its argument types and effects. The resulting
+executable needs no scripts, dynamic libraries, fonts or assets to run.
+
+## Scene index
+
+Each link describes the module API, controls and limits. The matching files
+in `src/`, `examples/` and `tests/` use the scene name.
+
+| What to try | Scenes |
+|---|---|
+| Activate a button, select layers, choose a waveform or inspect a planet | [button](button.md), [checkbox](checkbox.md), [radio](radio.md), [tabs](tabs.md) |
+| Search airports, open a submenu, confirm an archive or position a map callout | [combo](combo.md), [menu](menu.md), [dialog](dialog.md), [overlay](overlay.md) |
+| Pause expiring notifications and change transfer progress | [toast](toast.md), [progress](progress.md) |
+| Change weights, span tracks, scroll a million rows or resize two panes | [flex](flex.md), [grid](grid.md), [scroll](scroll.md), [split](split.md) |
+| Reorder a mixer, expand a directory, sort departures or select a leap day | [state](state.md), [tree](tree.md), [table](table.md), [calendar](calendar.md) |
+| Replace selected text and try context-specific commands | [editor](editor.md), [shortcuts](shortcuts.md) |
+| Scrub a cable car ride or retarget a moving spring | [motion](motion.md), [spring](spring.md) |
+| Move a sunset, inspect a vector path, zoom a landscape or switch plot types | [gradient](gradient.md), [vector](vector.md), [bitmap](bitmap.md), [chart](chart.md) |
+| Pick a color, compare palettes, wrap text or inspect Unicode scalars | [colorpicker](colorpicker.md), [theme](theme.md), [paragraph](paragraph.md), [utf8](utf8.md) |
+
+## Input and output
+
+Use `out/gallery MODE NAME [ACTIONS...]`. A named scene is 496 × 368.
+The special name `gallery` opens the 800 × 512 browser. Coordinates within
+the embedded scene are local to its group at (272, 88). The scene tree is
+the last group's child. Selecting a different scene resets the example's
+workspace and relative clock. Returning focus with F1 preserves the scene.
+
+- `tree` and `a11y` print the same accessible JSON. Fields after the role
+  depend on the scene. `rgb` emits RGB24, row by row. `png` emits a PNG.
+- Use named keys such as `right`, `press`, `tab` and `back`, a single
+  printable character, `tap X Y` or `at MS`. Times are absolute integer
+  milliseconds and must never decrease. See [the editor replay](../tests/editor.replay).
+- `denied` submits the same input without permission. Ticks still run.
+  `paint-tree` checks the semantic state after painting.
+
+The flag form takes `--scene NAME` and one of `--tree`, `--a11y`, `--rgb` or
+`--snap` with a new pathname or `-` for stdout. Omitting the scene selects
+the browser. `--script FILE` reads an array or an object containing `events`.
+Use `-` for stdin. `--at SECONDS` samples state at a specified time,
+including events at that instant. Omit it to run through the final event.
+
+| Event | Meaning |
+|---|---|
+| `{"type":"key","name":"Right","t":0.1}` | Named key, normalized to lower case |
+| `{"type":"tap","x":224,"y":300}` | Immediate primary tap, also accepts `click` or an omitted type |
+| `{"type":"type","text":"Mt Hood","every":0.05}` | Printable characters, case preserved, first at `t`, default spacing 0.035 seconds |
+| `{"type":"shortcut","chord":"Ctrl+Shift+B"}` | Named chord in the shortcuts scene |
+
+An omitted `t` means zero. Use ordered, non-overlapping events. The parser
+checks all event shapes, including events after a cutoff. Only dispatched
+events undergo scene-specific checks. The limits are 4,096 objects, 1 MiB
+of input, one day, millisecond precision and 63 plain ASCII bytes per
+string without JSON escapes. Bad input fails before opening the output.
+The gallery accepts taps and key presses. For pointer capture, drag and
+resizing in a window see [Playback](../README.md#sliders).
+
+## Desktop
+
+For local X11 and XWayland with the same requirements as
+[Playback](../README.md#linux-window), pass the socket and optional cookie.
+
+```sh
+number=${DISPLAY#:}
+socket="/tmp/.X11-unix/X${number%%.*}"
+xauth list "$DISPLAY" | awk '$2 == "MIT-MAGIC-COOKIE-1" {print $3; exit}' | out/gallery window "$socket" --cookie
+```
+
+Only send credentials to your own trusted display. The window uses a fixed
+size. Click a scene or browse with arrows, Page Up, Page Down, Home and End.
+Enter activates the preview. F1 switches between preview and list.
+Use Ctrl+Q or the window close button to exit and print the final tree.
+The mouse wheel sends Up or Down to the current focus. The host uses the
+first two X11 keyboard levels for basic ASCII and supports Shift selection
+in the editor. It has no IME or desktop shortcut registration.
+
+## Adding and checking a scene
+
+For a scene called `name`, define `name_scene_setup()`, `name_scene_key(key,
+allowed)`, `name_scene_tap(x,y,allowed)`, `name_scene_tick(ms)`,
+`name_scene_paint()` and `name_scene_tree()`. See [button](../examples/button.oil).
+The module and example share 8,000 cells starting at 41000. Repaint the
+whole viewport and keep model state intact. Input returns an Oil result.
+A tick reports whether the frame needs repainting. The tree writes one
+JSON object followed by a newline.
+
+Add the name to the manifest and supply independent logic tests and a
+one-line `.replay` with a key and a tap. [The suite](../tests/gallery.sh)
+checks output before and after replay, denied actions and painting. With
+`jq` available it also parses every tree and checks the composed view
+against the standalone example after navigation. Set `QEMU_AARCH64` on
+x64 for cross-target tests. [The private X11 tests](../tests/window.sh)
+compare the desktop output with headless reference runs.

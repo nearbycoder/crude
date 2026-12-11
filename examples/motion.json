@@ -1,0 +1,6 @@
+{
+  "events": [
+    {"type": "tap", "x": 224, "y": 300},
+    {"type": "key", "name": "press", "t": 1.675}
+  ]
+}

@@ -23,6 +23,10 @@ window=("${lib[@]}" src/x11.oil src/x11_controls.oil examples/window_loop.oil)
 "$d/headless" --size 640x480 --script tests/resize.json --rgb - >"$d/resized"
 "$d/headless" --size 640x480 --script tests/resize.json --tree - >"$d/resized.tree"
 "$d/headless" rgb right right right tab pageup tab right tab left >"$d/after"
+tools/build-gallery.sh "$d/gallery"
+"$d/gallery" rgb gallery down press press tap 374 334 >"$d/layers"
+"$d/gallery" rgb gallery pagedown down down down down down down down down down press ctrl+shift+b >"$d/mixer"
+"$d/gallery" tree gallery pagedown down down down down down down down down press ctrl+a Q space q >"$d/notes"
 # FamilyWild, empty address and display number, 18-byte name, 16-byte cookie.
 head -c 16 /dev/urandom >"$d/cookie"
 printf '\377\377\0\0\0\0\0\022MIT-MAGIC-COOKIE-1\0\020' >"$d/auth"
@@ -40,7 +44,7 @@ check_window() {
     local target=$1
     shift
     "$oil" build "${window[@]}" examples/window.oil -o "$d/app-$target" --target "$target"
-    "$oil" build "${window[@]}" tests/x11.oil -o "$d/check-$target" --target "$target"
+    "$oil" build "${window[@]}" tests/display.oil tests/x11.oil -o "$d/check-$target" --target "$target"
     local status=0
     timeout 5 "$@" "$d/app-$target" "$socket" --cookie < /dev/null >"$d/empty" 2>"$d/error" || status=$?
     [[ $status == 2 && ! -s $d/empty ]]
@@ -57,6 +61,12 @@ check_window() {
     local bytes=$((2048*5*3))
     test "$(wc -c <"$d/tiles")" = "$((bytes*2))"
     head -c "$bytes" "$d/tiles" | cmp - <(tail -c "$bytes" "$d/tiles")
+    tools/build-gallery.sh "$d/gallery-$target" "$target" window-test
+    local gallery=(timeout 30 "$@" "$d/gallery-$target" "$socket")
+    for scene in layers mixer notes; do
+        "${gallery[@]}" "$scene" <"$d/hex" | cmp - "$d/$scene"
+    done
+    echo "Verified $target gallery keyboard, pointer, shortcuts and text input"
     echo "Verified $target X11 window readback, input, cancellation and close"
 }
 check_window "$host"
