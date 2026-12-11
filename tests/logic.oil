@@ -24,5 +24,21 @@ fn main() -> unit needs { native } {
         err(code) { ensure(false, "press failed") }
     };
     let step = handle("tab", true);
-    ensure(cell(5) == 0, "tab wraps")
+    ensure(cell(5) == 0, "tab wraps");
+    column(10, 10, 480, 4);
+    match list_key("down", true) {
+        ok(n) { ensure(false, "empty list allowed movement") }
+        err(code) { ensure(code == 2, "expected empty list") }
+    };
+    list_option("A");
+    list_option("B");
+    let move = list_key("down", true);
+    ensure(cell(5) == 1 && prop(0, 4) == 1 && prop(1, 4) == 0, "focus changed selection");
+    match list_key("enter", false) {
+        ok(n) { ensure(false, "denied selection") }
+        err(code) { ensure(code == 1, "permission") }
+    };
+    ensure(cell(5) == 1 && prop(0, 4) == 1 && prop(1, 4) == 0, "denied action mutated state");
+    let choose = list_key("enter", true);
+    ensure(prop(0, 4) == 0 && prop(1, 4) == 1, "single selection")
 }

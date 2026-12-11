@@ -16,16 +16,17 @@ fn assign(index: u64, k: u64, v: u64) -> unit needs { native } {
 fn column(x: u64, y: u64, w: u64, gap: u64) -> unit needs { native } {
     ensure(w >= 170 && plus(x, w) <= width(), "invalid column");
     set_cell(4, 0);
+    set_cell(5, 0);
     set_cell(6, x);
     set_cell(7, y);
     set_cell(8, w);
     set_cell(9, gap)
 }
 
-fn toggle(label: bytes, enabled: bool) -> unit needs { native } {
+fn control_row(label: bytes, enabled: bool) -> unit needs { native } {
     let index = cell(4);
     ensure(index < 512 && len(label) > 0 && len(label) <= 80, "node capacity");
-    ensure(plus(cell(7), 72) <= height() && plus(times(len(label), 12), 154) <= cell(8), "toggle outside column");
+    ensure(plus(cell(7), 72) <= height() && plus(times(len(label), 12), 154) <= cell(8), "control outside column");
     assign(index, 0, cell(6));
     assign(index, 1, cell(7));
     assign(index, 2, cell(8));
@@ -45,6 +46,10 @@ fn toggle(label: bytes, enabled: bool) -> unit needs { native } {
     set_cell(7, plus(cell(7), plus(72, cell(9))))
 }
 
+fn toggle(label: bytes, enabled: bool) -> unit needs { native } {
+    control_row(label, enabled)
+}
+
 fn hit(x: u64, y: u64) -> u64 needs { native } {
     fold i in range(cell(4)) with found = 512 {
         let left = prop(i, 0);
@@ -57,15 +62,23 @@ fn hit(x: u64, y: u64) -> u64 needs { native } {
     }
 }
 
-fn dump_tree() -> unit needs { native, stdout } {
-    write("{\"role\":\"column\",\"children\":[");
+fn dump_nodes(list: bool) -> unit needs { native, stdout } {
+    write(if list {
+        "{\"role\":\"listbox\",\"children\":["
+    } else {
+        "{\"role\":\"column\",\"children\":["
+    });
     for i in range(cell(4)) {
         if i > 0 {
             write(",")
         };
         write("{\"id\":");
         write(i);
-        write(",\"role\":\"switch\",\"label\":\"");
+        write(if list {
+            ",\"role\":\"option\",\"label\":\""
+        } else {
+            ",\"role\":\"switch\",\"label\":\""
+        });
         for j in range(prop(i, 5)) {
             let sent = emit_byte(prop(i, plus(j, 6)));
         };
@@ -75,7 +88,7 @@ fn dump_tree() -> unit needs { native, stdout } {
         } else {
             "false"
         });
-        write(",\"checked\":");
+        write(if list { ",\"selected\":" } else { ",\"checked\":" });
         write(if prop(i, 4) != 0 {
             "true"
         } else {
@@ -91,6 +104,10 @@ fn dump_tree() -> unit needs { native, stdout } {
         write("]}")
     };
     print("]}")
+}
+
+fn dump_tree() -> unit needs { native, stdout } {
+    dump_nodes(false)
 }
 
 // Deferred input handlers share a typed enabled service. None execute

@@ -113,3 +113,15 @@ fn png() -> unit needs { native, stdout } {
     checksum();
     flush()
 }
+
+// Headerless top-to-bottom RGB24 for native surface comparisons.
+fn raw_rgb() -> unit needs { native, stdout } {
+    ensure(width() != 0 && height() != 0, "missing surface");
+    for i in range(times(width(), height())) {
+        let color = cell(plus(65536, i));
+        send(color / 65536);
+        send(color / 256);
+        send(color)
+    };
+    flush()
+}

@@ -1,0 +1,29 @@
+fn main() -> unit needs { native, args, stdout } {
+    surface(480, 384, rgb(12, 13, 15));
+    column(24, 78, 432, 12);
+    list_option("WALL TIME");
+    list_option("CPU TIME");
+    list_option("PEAK MEMORY");
+    for i in range(minus(argc(), 1)) {
+        let position = plus(i, 1);
+        match list_key(arg(position), true) {
+            ok(index) {}
+            err(code) {
+                let ignored = fault("invalid list key at argument", position);
+            }
+        }
+    };
+    if equal(arg(0), "tree") {
+        dump_nodes(true)
+    } else {
+        if equal(arg(0), "png") || equal(arg(0), "rgb") {
+            text(26, 30, "BENCHMARK METRIC", 3, ivory());
+            paint_list();
+            text(26, 346, "UP / DOWN    MOVE", 1, dim());
+            text(350, 346, "ENTER / PICK", 1, amber());
+            if equal(arg(0), "png") { png() } else { raw_rgb() }
+        } else {
+            print("list tree|png|rgb [up|down|home|end|enter] ...")
+        }
+    }
+}

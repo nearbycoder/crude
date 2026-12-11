@@ -11,7 +11,8 @@ system fonts or PNG library.
 
 Clone the repositories side by side. The compiler and example run on Linux
 x64 or ARM64. The commands below use the x64 compiler. For ARM64, use
-`oil-linux-arm64` and add `--target linux-arm64` to each build.
+`oil-linux-arm64`. Seeds before [430ec69](https://github.com/nearbycoder/oil/commit/430ec69)
+also require `--target linux-arm64` on each ARM64 build.
 
 ```sh
 git clone https://github.com/nearbycoder/oil
@@ -47,6 +48,24 @@ It checks the tree and PNG against checked-in outputs and compares equivalent
 keyboard and pointer actions. Set `OIL` to override the compiler path.
 An optional `QEMU_AARCH64` executable enables ARM64 comparisons on x64.
 
+## Keyboard list
+
+[The list example](examples/list.oil) separates focus from selection. Use
+`up` and `down` to move without wrapping, `home` and `end` to jump, and
+`enter` to select. Repeating `enter` preserves the selection. Replay these
+keys to pick CPU time and return focus to wall time.
+
+```sh
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/list.oil examples/list.oil -o metric-list
+./metric-list tree down enter up
+./metric-list png down enter up > metrics.png
+```
+
+The `rgb` mode writes 480 × 384 RGB24 pixels, top row first, without
+a header. On Linux x64, set `QEMU_AARCH64` when running `tests/verify.sh`
+to compare the raw frames across both targets before and after the replay.
+The example accepts scripted key names. It does not need a window server.
+
 ## Performance notes
 
 The original renderer issued one syscall per byte. Packing writes in
@@ -60,7 +79,7 @@ not a display frame rate.
 
 [Rune](https://github.com/anomalyco/rune) inspired the headless workflow.
 Crude currently has a pixel font for a limited ASCII alphabet, vertical
-layout, switches and a synchronous software renderer. It stores one RGB
+layout, switches a single-selection list and a synchronous software renderer. It stores one RGB
 surface at a time, at most 2048 by 2016 pixels. Its PNG encoder uses
 uncompressed DEFLATE blocks. Native windows, OS accessibility bridges,
 Unicode shaping, animation and GPU backends remain future work.

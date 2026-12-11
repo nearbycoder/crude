@@ -1,0 +1,64 @@
+// A single-selection list. Arrow keys move focus, Enter commits selection.
+fn list_option(label: bytes) -> unit needs { native } {
+    control_row(label, cell(4) == 0)
+}
+
+fn choose_option(index: u64, allowed: bool) -> result needs { native } {
+    if !allowed || index >= cell(4) {
+        err(2)
+    } else {
+        for i in range(cell(4)) {
+            assign(i, 4, if i == index { 1 } else { 0 })
+        };
+        ok(index & 511)
+    }
+}
+
+fn list_key(key: bytes, allowed: bool) -> result needs { native } {
+    let current = cell(5);
+    let last = minus(cell(4), 1);
+    if equal(key, "enter") {
+        run(and_then(defer(target, current), choose_option), allowed)
+    } else {
+        let next = if equal(key, "home") { 0 } else {
+            if equal(key, "end") { last } else {
+                if equal(key, "up") { minus(current, 1) } else {
+                    if equal(key, "down") { minimum(plus(current, 1), last) } else { 512 }
+                }
+            }
+        };
+        if next == 512 {
+            err(3)
+        } else {
+            run(and_then(defer(target, next), focus), allowed)
+        }
+    }
+}
+
+fn paint_list() -> unit needs { native } {
+    for i in range(cell(4)) {
+        let x = prop(i, 0);
+        let y = prop(i, 1);
+        let w = prop(i, 2);
+        let h = prop(i, 3);
+        let cy = plus(y, h / 2);
+        let focused = cell(5) == i;
+        let chosen = prop(i, 4) == 1;
+        let tone = if focused { amber() } else { rgb(54, 55, 57) };
+        panel(x, y, w, h, 14, tone);
+        panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 12, if focused {
+            rgb(42, 36, 27)
+        } else {
+            rgb(24, 25, 28)
+        });
+        for j in range(prop(i, 5)) {
+            letter(plus(plus(x, 24), times(12, j)), minus(cy, 7), prop(i, plus(6, j)), 2, ivory())
+        };
+        let cx = minus(plus(x, w), 34);
+        circle(cx, cy, 10, if chosen { amber() } else { dim() });
+        circle(cx, cy, 8, rgb(24, 25, 28));
+        if chosen {
+            circle(cx, cy, 5, amber())
+        }
+    }
+}

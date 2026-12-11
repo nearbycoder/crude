@@ -1,0 +1,1 @@
+{"role":"listbox","children":[{"id":0,"role":"option","label":"WALL TIME","focused":true,"selected":false,"bounds":[24,78,432,72]},{"id":1,"role":"option","label":"CPU TIME","focused":false,"selected":true,"bounds":[24,162,432,72]},{"id":2,"role":"option","label":"PEAK MEMORY","focused":false,"selected":false,"bounds":[24,246,432,72]}]}
