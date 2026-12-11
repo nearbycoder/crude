@@ -57,6 +57,7 @@ workspace and relative clock. Returning focus with F1 preserves the scene.
 - `denied` submits the same input without permission. Ticks still run.
   `paint-tree` checks the semantic state after painting.
 
+See [frame strips](strip.md) to capture multiple frames in one image.
 Use [`--image FILE`](image.md) to import a PNG in the bitmap scene.
 [Pixeldiff](pixeldiff.md) compares saved RGB frames with a per-channel
 tolerance and reports changed pixel bounds.

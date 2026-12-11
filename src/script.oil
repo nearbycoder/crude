@@ -273,25 +273,31 @@ fn size_component(size: bytes, horizontal: bool) -> u64 needs { native } {
     }
 }
 
+// Index of the value argument for each option. A zero slot is absent.
+// Extra gallery flags share the same duplicate and output checks.
+fn script_option(flag: bytes, scenes: bool) -> u64 {
+    let output = equal(flag, "--snap") || equal(flag, "--tree") || equal(flag, "--a11y") ||
+        equal(flag, "--rgb") || (scenes && equal(flag, "--strip"));
+    let common = if output { 64 } else {
+        field_bit(flag, "--script", 65) | field_bit(flag, "--at", 66) | field_bit(flag, "--size", 67)
+    };
+    if common != 0 || !scenes { common } else {
+        field_bit(flag, "--scene", 68) | field_bit(flag, "--image", 87) |
+        field_bit(flag, "--frames", 88) | field_bit(flag, "--fps", 89) |
+        field_bit(flag, "--every", 90) | field_bit(flag, "--cols", 91) |
+        field_bit(flag, "--start", 92) | field_bit(flag, "--crop", 93)
+    }
+}
+
 fn script_parse_flags(scenes: bool) -> bytes needs { args, native } {
     let count = argc();
     ensure(count % 2 == 0, "expected flag and value pairs");
-    set_cell(64, 0);
-    set_cell(65, 0);
-    set_cell(66, 0);
-    set_cell(67, 0);
-    set_cell(68, 0);
-    set_cell(87, 0);
+    for slot in range(5) { set_cell(plus(64, slot), 0) };
+    if scenes { for j in range(7) { set_cell(plus(87, j), 0) } };
     for i in range(count / 2) {
         let p = times(i, 2);
-        let flag = arg(p);
-        let output = equal(flag, "--snap") || equal(flag, "--tree") || equal(flag, "--a11y") || equal(flag, "--rgb");
-        let scene = scenes && equal(flag, "--scene");
-        let image = scenes && equal(flag, "--image");
-        ensure(output || scene || image || equal(flag, "--script") || equal(flag, "--at") || equal(flag, "--size"), "unknown headless flag");
-        let slot = if output { 64 } else {
-            if equal(flag, "--script") { 65 } else { if equal(flag, "--at") { 66 } else { if scene { 68 } else { if image { 87 } else { 67 } } } }
-        };
+        let slot = script_option(arg(p), scenes);
+        ensure(slot != 0, "unknown headless flag");
         ensure(cell(slot) == 0 && len(arg(plus(p, 1))) > 0, "missing or repeated headless option");
         set_cell(slot, plus(p, 1))
     };
@@ -320,7 +326,7 @@ fn script_destination() -> bytes needs { args, native, fs } {
     if !equal(path, "-") { let opened = redirect(path, 2); };
     let mode = arg(minus(cell(64), 1));
     if equal(mode, "--snap") { "png" } else {
-        if equal(mode, "--tree") { "tree" } else { if equal(mode, "--rgb") { "rgb" } else { "a11y" } }
+        if equal(mode, "--tree") { "tree" } else { if equal(mode, "--rgb") { "rgb" } else { if equal(mode, "--strip") { "strip" } else { "a11y" } } }
     }
 }
 

@@ -24,6 +24,7 @@ from the reference. The gallery is also available as a fixed-size X11 window.
 | Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 32 replays and inspect composed scenes |
 | Control states, layout, lists, motion and drawing primitives | [Module index](gallery.md#scene-index) links each implementation to its example, tests and limits |
 | Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
+| Timed frame strips and pixel crops | [Strip tests](../tests/strip.py) check sampled motion, text, scene changes, padding and cross-target PNGs |
 | PNG assets and RGB regression checks | [Decode tests](../tests/image.py) and [pixel comparisons](../tests/pixeldiff.py) check formats, tolerance and outlier bounds |
 | Generation-checked accessibility actions and variable-height lists | [Studio](semantics.md) and [Build History](virtuallist.md) use shared state for inspection and painting |
 
@@ -46,7 +47,7 @@ observable check before it can be counted as working.
 |---|---|
 | Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Extend keyed state to nested views. Compose intrinsic sizing, wrapping, clipping, scrolling and overlays in one adaptive hierarchy. |
-| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, traces, multi-frame capture and window selection. |
+| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, traces, video and window selection. |
 | Motion, graphics and media | Compare sampled curves and raster output directly against Rune. Add transitions, effects, video and GPU presentation. |
 | Text and accessibility | Extend scalar navigation and ASCII editing to graphemes, shaped text, IME and clipboard input. Inspect native accessibility actions. |
 | Components and tooling | Complete the remaining controls, arbitrary content slots, forms, shell, rich editors, project scaffolding and live reload. |
@@ -68,6 +69,8 @@ to compile the whole catalog and propagate the first rejected typed character.
 [File and stream input](https://github.com/nearbycoder/oil/commit/2c1d73d4d8e08190734cdee8c941f2c8c1c35a35)
 lets image imports preserve stdin and lets the regression tool report
 open errors, truncated frames and distinct exit codes.
+[Independent pixel storage](https://github.com/nearbycoder/oil/commit/ef2a8d13b3d0ce660f3c18aaaade7c7d78a43c14)
+lets the gallery capture a strip without overwriting the working surface or model.
 Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
 include signed and fractional arithmetic, typed
 records and callback values, multiple independent buffers and executable

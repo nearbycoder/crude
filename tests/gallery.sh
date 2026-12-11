@@ -149,3 +149,4 @@ grep -Fq '"range":[45,0,100,5]' "$d/control"
 "$app" tree semantics press tab right right right right | cmp - "$d/control"
 reject tree semantics tap 180 241
 echo "Verified gallery PNG import, scripted zoom, RGB comparisons and accessibility actions"
+python3 tests/strip.py "$app" "${arm[@]}"

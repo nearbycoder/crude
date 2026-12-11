@@ -41,7 +41,7 @@ fn gallery_type(cutoff: u64) -> result needs { native } {
             ok(previous) {
                 let ms = plus(cell(71), times(i, cell(69)));
                 if ms > cutoff { state } else {
-                    if ms != cell(82) { let changed = gallery_time(ms); };
+                    gallery_advance(ms);
                     let at = plus(40501, i);
                     gallery_press(if cell(at) == 32 { "space" } else { bytes_from_cells(at, 1) }, true)
                 }
@@ -72,7 +72,7 @@ fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
     };
     if tap { script_check(fields == 25 || fields == 24, "expected x and y at byte") };
     if at <= cutoff {
-        if at != cell(82) { let changed = gallery_time(at); };
+        gallery_advance(at);
         if key { script_ok(gallery_press(script_token(40200), true)) };
         if shortcut { script_ok(gallery_press(script_token(40600), true)) };
         if typing { script_ok(gallery_type(cutoff)) };
@@ -89,18 +89,19 @@ fn gallery_flags() -> bytes needs { args, native, stdin, fs } {
         gallery_image(arg(cell(87)))
     };
     gallery_begin(name);
-    let cutoff = if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) };
+    let cutoff = gallery_capture_options();
     if cell(65) != 0 {
         script_input();
         let wrapped = script_start();
         while cell(60) != 93 { gallery_event(script_next(true), cutoff) };
         script_end(wrapped)
     };
-    if cell(66) != 0 && cell(82) != cutoff { let changed = gallery_time(cutoff); };
+    if cell(94) != 0 { gallery_capture_before(plus(cutoff, 1)) };
+    if cell(66) != 0 { gallery_advance(cutoff) };
     script_destination()
 }
 
-fn gallery_output(mode: bytes) -> unit needs { native, stdout } {
+fn gallery_snapshot(mode: bytes) -> unit needs { native, stdout } {
     if equal(mode, "tree") || equal(mode, "denied") || equal(mode, "a11y") {
         gallery_dump()
     } else {
@@ -114,4 +115,8 @@ fn gallery_output(mode: bytes) -> unit needs { native, stdout } {
             if equal(mode, "png") { png() } else { raw_rgb() }
         }
     }
+}
+
+fn gallery_output(mode: bytes) -> unit needs { native, stdout } {
+    if equal(mode, "strip") && cell(94) == 1 { strip_png(100) } else { gallery_snapshot(mode) }
 }

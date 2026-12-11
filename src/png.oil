@@ -68,50 +68,63 @@ fn sample(x: u64) -> unit needs { native, stdout } {
     chunk_byte(value)
 }
 
-fn png() -> unit needs { native, stdout } {
-    ensure(width() != 0 && height() != 0, "missing surface");
+fn png_header(w: u64, h: u64) -> unit needs { native, stdout } {
+    // One stored DEFLATE block per scanline, including the filter byte.
+    ensure(w > 0 && w <= 21844 && h > 0 && h <= 16777216 && times(w, h) <= 16777216, "invalid PNG extent");
     crc_table();
     big(2303741511);
     big(218765834);
     chunk(13, "IHDR");
-    field32(width());
-    field32(height());
+    field32(w);
+    field32(h);
     chunk_byte(8);
     chunk_byte(2);
     chunk_byte(0);
     chunk_byte(0);
     chunk_byte(0);
     checksum();
-    let row = plus(1, times(width(), 3));
-    chunk(plus(6, times(plus(row, 5), height())), "IDAT");
+    let row = plus(1, times(w, 3));
+    chunk(plus(6, times(plus(row, 5), h)), "IDAT");
     chunk_byte(120);
     chunk_byte(1);
     set_cell(21, 1);
-    set_cell(22, 0);
-    for y in range(height()) {
-        chunk_byte(if plus(y, 1) == height() {
-            1
-        } else {
-            0
-        });
-        chunk_byte(row);
-        chunk_byte(row / 256);
-        let inverse = row ^ 65535;
-        chunk_byte(inverse);
-        chunk_byte(inverse / 256);
-        sample(0);
-        for x in range(width()) {
-            let value = cell(pixel_index(x, y));
-            sample(value / 65536);
-            sample(value / 256);
-            sample(value)
-        }
-    };
+    set_cell(22, 0)
+}
+
+fn png_row(w: u64, last: bool) -> unit needs { native, stdout } {
+    let row = plus(1, times(w, 3));
+    chunk_byte(if last { 1 } else { 0 });
+    chunk_byte(row);
+    chunk_byte(row / 256);
+    let inverse = row ^ 65535;
+    chunk_byte(inverse);
+    chunk_byte(inverse / 256);
+    sample(0)
+}
+
+fn png_pixel(value: u64) -> unit needs { native, stdout } {
+    sample(value / 65536);
+    sample(value / 256);
+    sample(value)
+}
+
+fn png_end() -> unit needs { native, stdout } {
     field32(plus(times(cell(22), 65536), cell(21)));
     checksum();
     chunk(0, "IEND");
     checksum();
     flush()
+}
+
+fn png() -> unit needs { native, stdout } {
+    png_header(width(), height());
+    for y in range(height()) {
+        png_row(width(), plus(y, 1) == height());
+        for x in range(width()) {
+            png_pixel(cell(pixel_index(x, y)))
+        }
+    };
+    png_end()
 }
 
 // Headerless top-to-bottom RGB24 for native surface comparisons.

@@ -1,0 +1,59 @@
+// A row-major contact sheet with four-pixel gutters. The caller reserves
+// nine consecutive metadata cells and the independent packed pixel arena.
+// Offsets: source crop, columns, raster dimensions, tile count, next tile.
+fn strip_init(b: u64, x: u64, y: u64, w: u64, h: u64, count: u64, columns: u64) -> unit needs { native } {
+    ensure(plus(b, 9) <= 4194304, "invalid strip metadata");
+    ensure(plus(x, w) <= 2048 && plus(y, h) <= 2016 && w > 0 && h > 0, "invalid crop");
+    ensure(count > 0 && count <= 9999 && columns > 0, "invalid strip dimensions");
+    let cols = minimum(columns, count);
+    let rows = if cols > 0 { plus(count, minus(cols, 1)) / cols } else { 0 };
+    let sw = minus(times(cols, plus(w, 4)), 4);
+    let sh = minus(times(rows, plus(h, 4)), 4);
+    let size = times(sw, sh);
+    ensure(sw <= 21844 && size <= pixel_capacity(), "strip exceeds PNG row or pixel capacity");
+    set_cell(b, x);
+    set_cell(plus(b, 1), y);
+    set_cell(plus(b, 2), w);
+    set_cell(plus(b, 3), h);
+    set_cell(plus(b, 4), cols);
+    set_cell(plus(b, 5), sw);
+    set_cell(plus(b, 6), sh);
+    set_cell(plus(b, 7), count);
+    set_cell(plus(b, 8), 0);
+    for i in range(size) { let stored = pixel_store(i, 8421504); }
+}
+
+fn strip_capture(b: u64) -> unit needs { native } {
+    let x = cell(b);
+    let y = cell(plus(b, 1));
+    let w = cell(plus(b, 2));
+    let h = cell(plus(b, 3));
+    let cols = cell(plus(b, 4));
+    let sw = cell(plus(b, 5));
+    let index = cell(plus(b, 8));
+    ensure(plus(x, w) <= width() && plus(y, h) <= height(), "crop outside surface");
+    ensure(index < cell(plus(b, 7)), "strip full");
+    if cols > 0 {
+        let dx = times(index % cols, plus(w, 4));
+        let dy = times(index / cols, plus(h, 4));
+        for j in range(h) {
+            let src = pixel_index(x, plus(y, j));
+            let dest = plus(dx, times(plus(dy, j), sw));
+            for i in range(w) { let stored = pixel_store(plus(dest, i), cell(plus(src, i))); }
+        };
+        set_cell(plus(b, 8), plus(index, 1))
+    } else { ensure(false, "strip not initialized") }
+}
+
+fn strip_png(b: u64) -> unit needs { native, stdout } {
+    ensure(cell(plus(b, 8)) == cell(plus(b, 7)), "incomplete strip");
+    let w = cell(plus(b, 5));
+    let h = cell(plus(b, 6));
+    png_header(w, h);
+    for y in range(h) {
+        png_row(w, plus(y, 1) == h);
+        let row = times(y, w);
+        for x in range(w) { png_pixel(pixel_load(plus(row, x))) }
+    };
+    png_end()
+}

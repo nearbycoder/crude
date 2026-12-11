@@ -1,0 +1,79 @@
+// Capture options use 88..93. Slots 94..97 hold the active flag, rounded
+// starting frame, sample interval in frames and frames per second.
+// The strip metadata starts at 100. Cropping uses 110..113.
+fn gallery_crop(s: bytes) -> unit needs { native } {
+    ensure(len(s) >= 7 && len(s) <= 19, "expected crop X,Y,W,H");
+    let end = fold i in range(plus(len(s), 1)) with slot = 110 {
+        let c = byte_or(s, i, 44);
+        ensure(slot <= 113, "too many crop coordinates");
+        if c == 44 {
+            ensure(i > 0 && byte_or(s, minus(i, 1), 44) != 44, "empty crop coordinate");
+            plus(slot, 1)
+        } else {
+            ensure(digit(c), "expected crop coordinate");
+            let value = plus(times(cell(slot), 10), minus(c, 48));
+            ensure(value <= 9999, "crop coordinate too large");
+            set_cell(slot, value);
+            slot
+        }
+    };
+    ensure(end == 114, "expected crop X,Y,W,H")
+}
+
+fn gallery_frame_ms(offset: u64) -> u64 needs { native } {
+    let fps = cell(97);
+    let frame = plus(cell(95), offset);
+    if fps > 0 { plus(times(frame, 1000), fps / 2) / fps } else { 0 }
+}
+
+fn gallery_strip_options() -> u64 needs { native, args } {
+    ensure(cell(66) == 0 && cell(88) != 0, "strip needs --frames and excludes --at");
+    let frames = decimal(arg(cell(88)), false);
+    let fps = if cell(89) == 0 { 60 } else { decimal(arg(cell(89)), false) };
+    let every = if cell(90) == 0 { 1 } else { decimal(arg(cell(90)), false) };
+    let cols = if cell(91) == 0 { 10 } else { decimal(arg(cell(91)), false) };
+    let start = if cell(92) == 0 { 0 } else { decimal(arg(cell(92)), true) };
+    ensure(frames > 0 && every > 0 && fps > 0 && fps <= 1000, "invalid strip timing");
+    set_cell(95, plus(times(start, fps), 500) / 1000);
+    set_cell(96, every);
+    set_cell(97, fps);
+    let cutoff = gallery_frame_ms(minus(frames, 1));
+    ensure(cutoff <= 86400000, "strip exceeds one day");
+    let w = if cell(83) == 0 { 496 } else { 800 };
+    let h = if cell(83) == 0 { 368 } else { 512 };
+    for i in range(4) { set_cell(plus(110, i), 0) };
+    if cell(93) == 0 {
+        set_cell(112, w);
+        set_cell(113, h)
+    } else { gallery_crop(arg(cell(93))) };
+    ensure(plus(cell(110), cell(112)) <= w && plus(cell(111), cell(113)) <= h, "crop outside scene");
+    let count = if every > 0 { plus(1, minus(frames, 1) / every) } else { 0 };
+    strip_init(100, cell(110), cell(111), cell(112), cell(113), count, cols);
+    cutoff
+}
+
+fn gallery_capture_options() -> u64 needs { native, args } {
+    let strip = equal(arg(minus(cell(64), 1)), "--strip");
+    set_cell(94, if strip { 1 } else { 0 });
+    if strip { gallery_strip_options() } else {
+        for i in range(6) { ensure(cell(plus(88, i)) == 0, "capture option needs --strip") };
+        if cell(66) == 0 { 86400000 } else { decimal(arg(cell(66)), true) }
+    }
+}
+
+// Take only earlier samples before dispatch. All input sharing a timestamp
+// must affect the frame at that timestamp, including a typed character.
+fn gallery_capture_before(ms: u64) -> unit needs { native } {
+    while cell(108) < cell(107) && gallery_frame_ms(times(cell(108), cell(96))) < ms {
+        let at = gallery_frame_ms(times(cell(108), cell(96)));
+        if at != cell(82) { let changed = gallery_time(at); };
+        gallery_render();
+        strip_capture(100);
+        gallery_local()
+    }
+}
+
+fn gallery_advance(ms: u64) -> unit needs { native } {
+    if cell(94) != 0 { gallery_capture_before(ms) };
+    if ms != cell(82) { let changed = gallery_time(ms); }
+}
