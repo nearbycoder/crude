@@ -1,0 +1,202 @@
+fn transition_accept(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { ensure(value == expected, "wrong transition result") }
+        err(code) { let stop = fault("transition rejected", code); }
+    }
+}
+
+fn transition_reject(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { let stop = fault("unexpected transition success", value); }
+        err(code) { ensure(code == expected, "wrong transition error") }
+    }
+}
+
+fn transition_time_test() -> unit needs { native } {
+    let b = 48990;
+    ensure(transition_fits(b) && transition_fits(41000) &&
+        !transition_fits(40999) && !transition_fits(48991), "track bounds");
+    ensure(transition_ease(0) == 0 && transition_ease(250000) == 129162 &&
+        transition_ease(500000) == 500000 && transition_ease(1000000) == 1000000, "CSS ease-in-out");
+    transition_init(b, false, 300, 240);
+    ensure(!transition_tick(b, 5000) && !transition_mounted(b), "idle time");
+    transition_set(b, true);
+    ensure(transition_mounted(b) && transition_active(b) && transition_value(b) == 0, "initial pose");
+    ensure(!transition_tick(b, 5000) && !transition_tick(b, 0), "repeated time");
+    ensure(transition_tick(b, 5150) && transition_value(b) == 500000, "entry midpoint");
+    transition_set(b, true);
+    ensure(transition_tick(b, 5299) && transition_active(b) && transition_value(b) < 1000000, "early entry");
+    ensure(transition_tick(b, 5300) && !transition_active(b) && transition_value(b) == 1000000, "entry deadline");
+    transition_set(b, false);
+    ensure(!transition_target(b) && transition_mounted(b), "retained exit");
+    ensure(transition_tick(b, 5420) && transition_value(b) == 500000, "exit midpoint");
+    transition_set(b, false);
+    ensure(transition_tick(b, 5539) && transition_mounted(b), "early exit");
+    ensure(transition_tick(b, 5540) && !transition_mounted(b) && !transition_active(b), "exit deadline");
+    transition_set(b, true);
+    transition_set(b, false);
+    ensure(!transition_active(b) && !transition_mounted(b), "same-time reversal");
+    transition_init(b, false, 0, 0);
+    transition_reduce(b, true);
+    transition_set(b, true);
+    ensure(transition_value(b) == 1000000 && !transition_active(b), "instant enter");
+    transition_set(b, false);
+    ensure(!transition_mounted(b) && !transition_active(b), "instant exit");
+    let max = 18446744073709551615;
+    transition_init(b, true, 300, 4294967295);
+    let idle = transition_tick(b, minus(max, 4294967295));
+    transition_set(b, false);
+    let almost = transition_tick(b, minus(max, 1));
+    ensure(transition_mounted(b) && transition_value(b) == 1, "rounded exit retired early");
+    ensure(transition_tick(b, max) && !transition_mounted(b), "large duration")
+}
+
+fn transition_reverse_test() -> unit needs { native } {
+    for i in range(2) {
+        let b = plus(42000, times(i, transition_cells()));
+        transition_init(b, false, 300, 240);
+        transition_set(b, true);
+        if i == 1 { for ms in range(150) { let step = transition_tick(b, ms); } };
+        let start = transition_tick(b, 150);
+        transition_set(b, false);
+        ensure(transition_value(b) == 500000 && !transition_target(b), "interrupted entrance jumped");
+        if i == 1 { for ms in range(60) { let step = transition_tick(b, plus(ms, 150)); } };
+        ensure(transition_tick(b, 210) && transition_value(b) == 250000, "proportional reversal");
+        transition_set(b, true);
+        ensure(transition_value(b) == 250000 && transition_target(b), "revive jumped");
+        if i == 1 { for ms in range(224) { let step = transition_tick(b, plus(ms, 210)); } };
+        ensure(transition_tick(b, 434) && transition_active(b), "early revival");
+        ensure(transition_tick(b, 435) && !transition_active(b) && transition_value(b) == 1000000, "revival deadline")
+    };
+    for i in range(transition_cells()) {
+        ensure(cell(plus(42000, i)) == cell(plus(42010, i)), "frame rate changed track")
+    };
+    let b = 42000;
+    transition_init(b, false, 600, 40);
+    transition_set(b, true);
+    let mid = transition_tick(b, 300);
+    transition_reduce(b, true);
+    ensure(transition_value(b) == 500000 && transition_inset(b, 91) == 0, "reduced travel");
+    transition_reduce(b, false);
+    ensure(!transition_reduced(b) && transition_inset(b, 91) == 0, "jump on re-enable");
+    ensure(transition_tick(b, 389) && transition_active(b), "reduced fade stopped early");
+    ensure(transition_tick(b, 390) && !transition_active(b), "reduced fade deadline");
+    transition_reduce(b, true);
+    transition_set(b, false);
+    ensure(transition_tick(b, 430) && !transition_mounted(b), "short fade was lengthened")
+}
+
+fn transition_pixels_test() -> unit needs { native } {
+    let b = 42000;
+    let a = 500000;
+    let z = 4194294;
+    let bg = rgb(6, 10, 14);
+    surface(7, 4, bg);
+    ensure(!transition_layer(65563, 5, 2) && !transition_layer(plus(z, 1), 5, 2) &&
+        transition_layer(z, 5, 2), "layer bounds");
+    for i in range(10) {
+        set_cell(plus(a, i), rgb(plus(20, i), 30, 40));
+        set_cell(plus(z, i), rgb(80, 91, plus(100, i)))
+    };
+    transition_init(b, false, 100, 100);
+    transition_set(b, true);
+    transition_reject(transition_hit(b, a, 1, 1, 5, 2, 0, 1, 1), 2);
+    let start = transition_tick(b, 50);
+    transition_paint(b, a, z, 1, 1, 5, 2, 0);
+    ensure(cell(pixel_index(1, 1)) == rgb(50, 61, 70) && cell(pixel_index(5, 2)) == rgb(55, 61, 75),
+        "straight RGB midpoint or rounding");
+    transition_accept(transition_hit(b, a, 1, 1, 5, 2, 0, 5, 2), 9);
+    // A full-width push has a single seam even when w is odd. At half
+    // progress x=1,2 sample the old tail and x=3,4,5 the new head.
+    surface(7, 4, bg);
+    transition_paint(b, a, z, 1, 1, 5, 2, 5);
+    ensure(cell(pixel_index(2, 1)) == rgb(15, 20, 27) && cell(pixel_index(3, 1)) == rgb(43, 51, 57), "slide seam");
+    for y in range(4) {
+        for x in range(7) {
+            if x == 0 || x == 6 || y == 0 || y == 3 { ensure(cell(pixel_index(x, y)) == bg, "clip leak") }
+        }
+    };
+    transition_reject(transition_hit(b, a, 1, 1, 5, 2, 5, 2, 1), 2);
+    transition_accept(transition_hit(b, a, 1, 1, 5, 2, 5, 3, 1), 0);
+    transition_accept(transition_hit(b, a, 1, 1, 5, 2, 5, 5, 2), 7);
+    transition_reject(transition_hit(b, a, 1, 1, 5, 2, 5, 6, 2), 2);
+    transition_set(b, false);
+    transition_reject(transition_hit(b, a, 1, 1, 5, 2, 5, 3, 1), 2);
+    transition_accept(transition_hit(b, a, 1, 1, 5, 2, 5, 2, 2), 9);
+    transition_reject(transition_hit(b, 0, 1, 1, 5, 2, 5, 2, 2), 2);
+    // Interrupt with a third image. The initial composite must be identical
+    // to the presented one, including the background in its faded regions.
+    transition_replace(b, a, 1, 1, 5, 2);
+    for i in range(10) { set_cell(plus(z, i), rgb(253, 196, 54)) };
+    surface(7, 4, bg);
+    transition_paint(b, a, z, 1, 1, 5, 2, 5);
+    ensure(cell(pixel_index(2, 1)) == rgb(15, 20, 27) && cell(pixel_index(3, 1)) == rgb(43, 51, 57), "third view jump");
+    let end = transition_tick(b, 150);
+    set_cell(65564, 456);
+    transition_paint(b, a, z, 5, 3, 5, 2, 5);
+    ensure(cell(pixel_index(6, 3)) == rgb(253, 196, 54) && cell(65564) == 456, "surface clip");
+    transition_reject(transition_hit(b, a, 5, 3, 5, 2, 5, 7, 3), 2);
+    transition_reject(transition_hit(b, a, 5, 3, 5, 2, 5, 5, 4), 2);
+    transition_accept(transition_hit(b, a, 5, 3, 5, 2, 5, 6, 3), 1)
+}
+
+fn transition_scene_test() -> unit needs { native } {
+    transition_scene_setup();
+    transition_reject(transition_scene_key("right", false), 1);
+    transition_reject(transition_scene_tap(400, 310, false), 1);
+    transition_reject(transition_scene_pointer("down", 300, 180, false), 1);
+    transition_reject(transition_scene_key("bad", true), 3);
+    transition_reject(transition_scene_tap(156, 310, true), 2);
+    transition_reject(transition_scene_pointer("down", 300, 180, true), 2);
+    ensure(!transition_target(41000) && !transition_mounted(41010), "denied changes");
+    transition_accept(transition_scene_key("right", true), 0);
+    transition_accept(transition_scene_tap(400, 310, true), 1);
+    ensure(transition_scene_tick(150) && transition_value(41010) == 500000 &&
+        transition_value(41000) == 129162, "concurrent clocks");
+    transition_scene_paint();
+    transition_reject(transition_scene_pointer("down", 355, 180, true), 2);
+    transition_accept(transition_scene_pointer("down", 356, 180, true), 1);
+    transition_reject(transition_scene_pointer("move", 414, 100, false), 1);
+    ensure(transition_value(41010) == 500000, "denied drag");
+    transition_accept(transition_scene_pointer("move", 414, 400, true), 1);
+    ensure(transition_scene_tick(300) && transition_value(41010) == 250000, "drag did not freeze log");
+    transition_accept(transition_scene_pointer("cancel", 0, 0, true), 1);
+    transition_reject(transition_scene_pointer("up", 300, 200, true), 2);
+    ensure(transition_scene_tick(525) && transition_value(41010) == 1000000, "cancel did not restore");
+    transition_reject(transition_scene_pointer("down", 431, 82, true), 2);
+    transition_accept(transition_scene_tap(431, 82, true), 1);
+    transition_reject(transition_scene_pointer("down", 300, 180, true), 2);
+    ensure(transition_scene_tick(645) && transition_value(41010) == 500000, "tap close");
+    transition_accept(transition_scene_key("enter", true), 1);
+    ensure(transition_scene_tick(795) && transition_value(41010) == 1000000, "key revive");
+    transition_accept(transition_scene_pointer("down", 300, 180, true), 1);
+    transition_accept(transition_scene_pointer("up", 357, 180, true), 1);
+    ensure(transition_target(41010) && transition_scene_tick(900), "short pull dismissed");
+    transition_accept(transition_scene_pointer("down", 300, 180, true), 1);
+    transition_accept(transition_scene_pointer("up", 358, 180, true), 1);
+    ensure(!transition_target(41010) && transition_value(41010) == 750000, "threshold release");
+    ensure(transition_scene_tick(1080) && !transition_mounted(41010), "swipe exit");
+    transition_accept(transition_scene_tap(450, 35, true), 2);
+    transition_accept(transition_scene_tap(90, 180, true), 1);
+    ensure(transition_scene_tick(1170) && transition_value(41010) == 500000, "reduced midpoint");
+    transition_accept(transition_log_hit(240, 68), 0);
+    transition_accept(transition_scene_key("escape", true), 1);
+    transition_reject(transition_log_hit(240, 68), 2);
+    ensure(transition_scene_tick(1260) && !transition_mounted(41010), "escape during entry");
+    transition_accept(transition_scene_key("press", true), 1);
+    ensure(transition_scene_tick(1440) && !transition_active(41010), "reduced finish");
+    transition_accept(transition_scene_tap(80, 180, true), 1);
+    ensure(!transition_target(41010) && transition_scene_tick(1620) && !transition_mounted(41010), "outside tap")
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    if argc() == 0 {
+        transition_time_test();
+        transition_reverse_test();
+        transition_pixels_test();
+        transition_scene_test()
+    } else {
+        ensure(equal(arg(0), "curve"), "expected curve");
+        for i in range(10001) { print(transition_ease(times(i, 100))) }
+    }
+}
