@@ -276,7 +276,7 @@ fn paint_knob(i: u64, y: u64, tone: u64) -> unit needs { native } {
     })
 }
 
-fn paint_slider(i: u64) -> unit needs { native } {
+fn paint_slider_body(i: u64, integer_label: bool) -> unit needs { native } {
     let x = prop(i, 0);
     let y = prop(i, 1);
     let w = prop(i, 2);
@@ -302,14 +302,16 @@ fn paint_slider(i: u64) -> unit needs { native } {
     if prop(i, 93) != 0 {
         text(minus(right, 60), top, "MIXED", 2, tone)
     } else {
-        let compact = if pair { prop(i, 88) >= 1000 } else { prop(i, 88) >= 100000000 };
-        let scale = if compact { 1 } else { 2 };
-        let ty = if compact { plus(top, 4) } else { top };
-        let start = number_right(plus(right, scale), ty, prop(last, 4), scale, tone);
-        if pair {
-            let separator = minus(start, times(9, scale));
-            letter(separator, ty, 45, scale, dim());
-            let first = number_right(minus(separator, times(3, scale)), ty, prop(i, 4), scale, tone);
+        if integer_label {
+            let compact = if pair { prop(i, 88) >= 1000 } else { prop(i, 88) >= 100000000 };
+            let scale = if compact { 1 } else { 2 };
+            let ty = if compact { plus(top, 4) } else { top };
+            let start = number_right(plus(right, scale), ty, prop(last, 4), scale, tone);
+            if pair {
+                let separator = minus(start, times(9, scale));
+                letter(separator, ty, 45, scale, dim());
+                let first = number_right(minus(separator, times(3, scale)), ty, prop(i, 4), scale, tone);
+            };
         };
         let a = slider_x(i);
         let b = if pair { slider_x(last) } else { if prop(i, 92) != 0 { right } else { left } };
@@ -321,6 +323,10 @@ fn paint_slider(i: u64) -> unit needs { native } {
             paint_knob(if cell(5) == i { i } else { last }, cy, tone)
         }
     }
+}
+
+fn paint_slider(i: u64) -> unit needs { native } {
+    paint_slider_body(i, true)
 }
 
 fn paint_sliders() -> unit needs { native } {

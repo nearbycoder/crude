@@ -160,14 +160,18 @@ fn drag_position(start: u64, slot: u64, fraction: u64) -> u64 needs { native } {
     if cell(plus(slot, 2)) == 1 { minus(start, distance_px) } else { plus(start, distance_px) }
 }
 
+fn drag_fraction(elapsed: u64, duration: u64) -> u64 {
+    let f = if duration > 0 { times(minimum(elapsed, duration), 1000) / duration } else { 1000 };
+    times(times(f, f), minus(3000, times(2, f)))
+}
+
 // Each gesture occupies an interval. Sample the smoothstep curve directly
 // at the requested virtual time without sleeping or accumulating drift.
 fn gesture(drag: bool, x: u64, y: u64, elapsed: u64) -> unit needs { native } {
     script_ok(slider_pointer("grab", x, y, true));
     if drag {
         let duration = cell(75);
-        let f = if duration > 0 { times(minimum(elapsed, duration), 1000) / duration } else { 1000 };
-        let curve = times(times(f, f), minus(3000, times(2, f)));
+        let curve = drag_fraction(elapsed, duration);
         let nx = drag_position(x, 76, curve);
         let ny = drag_position(y, 77, curve);
         let phase = if elapsed >= plus(duration, 20) { "release" } else { "move" };

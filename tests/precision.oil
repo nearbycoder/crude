@@ -1,0 +1,53 @@
+fn precision_ok(event: result) -> unit needs { native } {
+    match event {
+        ok(i) {}
+        err(code) { let stopped = fault("unexpected decimal action failure", code); }
+    }
+}
+
+fn precision_reject(event: result) -> unit needs { native } {
+    match event {
+        ok(i) { ensure(false, "rejected input succeeded") }
+        err(code) {}
+    }
+}
+
+fn main() -> unit needs { native } {
+    precision_scene_setup();
+    ensure(precision_row(0) && precision_row(1) && precision_row(2) && !precision_row(3), "row marker");
+    ensure(prop(0, 4) == precision_parse("-6.5"), "initial gain");
+    precision_reject(precision_scene_key("right", false));
+    precision_reject(precision_scene_tap(48, 144, false));
+    precision_reject(precision_set(0, "1.25", false));
+    precision_reject(precision_set(0, "1.1234567", true));
+    precision_reject(precision_set(5, "0", true));
+    ensure(prop(0, 4) == precision_parse("-6.5") && cell(5) == 0, "rejected input changed state");
+    precision_ok(precision_set(0, "-0.0625", true));
+    ensure(prop(0, 4) == fixed_zero(), "negative half-step rounds higher");
+    precision_ok(precision_scene_key("left", true));
+    ensure(prop(0, 4) == precision_parse("-0.125"), "below zero");
+    precision_ok(precision_set(0, "-999.9", true));
+    ensure(prop(0, 4) == precision_parse("-24"), "clamp minimum");
+    precision_ok(precision_scene_tap(248, 144, true));
+    ensure(prop(0, 4) == precision_parse("-6"), "track center");
+    precision_ok(slider_pointer("grab", 250, 144, true));
+    precision_ok(slider_pointer("move", 500, 500, true));
+    ensure(prop(0, 4) == precision_parse("12"), "capture across rows");
+    precision_ok(slider_cancel(true));
+    ensure(prop(0, 4) == precision_parse("-6"), "cancel restores");
+    precision_ok(precision_set(2, "-0.000001", true));
+    precision_ok(slider_action(2, "increment", 0, true));
+    ensure(prop(2, 4) == precision_parse("0.019999") && cell(5) == 0, "fine step and stable focus");
+    precision_scene_paint();
+    ensure(cell(pixel_index(248, 144)) == ivory(), "current knob");
+    column(24, 12, 448, 4);
+    precision_slider("BIG", "-1000000", "1000000", "0.000001", "0");
+    for j in range(401) {
+        let expected = precision_checked(fixed_lerp_ratio(0, 2000000000000, j, 400));
+        ensure(slider_at(0, plus(48, j)) == expected, "full span pointer range")
+    };
+    slider_rtl(0);
+    ensure(slider_at(0, 48) == 2000000000000, "RTL maximum");
+    disable_slider(0);
+    precision_reject(precision_set(0, "1", true))
+}

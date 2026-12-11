@@ -6,7 +6,7 @@ not silently change the target. Crude uses freestanding Oil throughout.
 The checks below compare Crude runs across inputs and CPU architectures.
 They do not establish pixel equality with Rune.
 
-[The interactive gallery](gallery.md) packages 32 independently testable
+[The interactive gallery](gallery.md) packages 33 independently testable
 examples. Each module documents what it implements and where it differs
 from the reference. The gallery is also available as a fixed-size X11 window.
 
@@ -21,16 +21,17 @@ from the reference. The gallery is also available as a fixed-size X11 window.
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
-| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 32 replays and inspect composed scenes |
+| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 33 replays and inspect composed scenes |
 | Control states, layout, lists, motion and drawing primitives | [Module index](gallery.md#scene-index) links each implementation to its example, tests and limits |
 | Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
 | Timed frame strips and pixel crops | [Strip tests](../tests/strip.py) check sampled motion, text, scene changes, padding and cross-target PNGs |
 | PNG assets and RGB regression checks | [Decode tests](../tests/image.py) and [pixel comparisons](../tests/pixeldiff.py) check formats, tolerance and outlier bounds |
 | Generation-checked accessibility actions and variable-height lists | [Studio](semantics.md) and [Build History](virtuallist.md) use shared state for inspection and painting |
 
-The slider API requires valid initial bounds and a positive aligned step.
-It rejects off-grid initial values. Rune also supports continuous and
-fractional numbers, normalization of invalid ranges and custom callbacks.
+Playback's integer slider API requires valid initial bounds and a positive
+aligned step. It rejects off-grid initial values. [Pitch Lab](precision.md)
+supports signed millionths and clamps and snaps initial values. Fractional
+range sliders, normalization of invalid ranges and custom callbacks remain open.
 Crude's accessibility JSON is a headless inspection format. It uses
 explicit control keys or falls back to column indices. Bounds describe
 a row. The standalone semantics group supports custom value text. Native accessibility adapters remain open.
@@ -71,8 +72,10 @@ lets image imports preserve stdin and lets the regression tool report
 open errors, truncated frames and distinct exit codes.
 [Independent pixel storage](https://github.com/nearbycoder/oil/commit/ef2a8d13b3d0ce660f3c18aaaade7c7d78a43c14)
 lets the gallery capture a strip without overwriting the working surface or model.
+Oil's [fixed-point arithmetic](https://github.com/nearbycoder/oil/tree/c9153316ec34998f0dcc152eedad261ecce1122e/bootstrap/lib/fixed)
+supports signed slider positions and exact decimal formatting.
 Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
-include signed and fractional arithmetic, typed
+include fractional layout beyond the slider model, typed
 records and callback values, multiple independent buffers and executable
 targets beyond Linux. Integer coordinates, numbered cells, synchronous
-effects and a single surface remain the current implementation limits.
+effects and a single active viewport remain the current implementation limits.

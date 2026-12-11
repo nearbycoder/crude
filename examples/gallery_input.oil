@@ -16,18 +16,29 @@ fn gallery_args(denied: bool) -> unit needs { args, native } {
                 plus(i, 2)
             } else {
                 let tap = equal(key, "tap");
-                let status = if tap {
+                let pointer = equal(key, "grab") || equal(key, "move") || equal(key, "release");
+                let set = equal(key, "set");
+                let status = if tap || pointer {
                     let x = coordinate(arg(plus(i, 1)));
                     let y = coordinate(arg(plus(i, 2)));
-                    gallery_point(x, y, !denied)
-                } else { gallery_press(key, !denied) };
+                    if tap { gallery_point(x, y, !denied) } else {
+                        let phase = if equal(key, "grab") { "down" } else {
+                            if equal(key, "release") { "up" } else { "move" }
+                        };
+                        gallery_pointer(phase, x, y, !denied)
+                    }
+                } else {
+                    if set && equal(gallery_name(cell(80)), "precision") && cell(84) == 0 {
+                        precision_set(cell(5), arg(plus(i, 1)), !denied)
+                    } else { gallery_press(key, !denied) }
+                };
                 match status {
                     ok(index) { ensure(!denied, "permission bypass") }
                     err(code) {
                         if !denied || code != 1 { let stopped = fault("scene action rejected at argument", i); }
                     }
                 };
-                plus(i, if tap { 3 } else { 1 })
+                plus(i, if tap || pointer { 3 } else { if set { 2 } else { 1 } })
             }
         }
     };
@@ -61,7 +72,10 @@ fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
     let shortcut = equal(kind, "shortcut");
     let typing = equal(kind, "type");
     let tap = equal(kind, "tap") || equal(kind, "click") || (mask & 1) == 0;
-    script_check(key || typing || tap || shortcut, "unsupported scene event at byte");
+    let drag = equal(kind, "drag");
+    let pointer = equal(kind, "down") || equal(kind, "move") || equal(kind, "up");
+    let cancel = equal(kind, "cancel");
+    script_check(key || typing || tap || shortcut || drag || pointer || cancel, "unsupported scene event at byte");
     if key { script_check(fields == 3 && cell(40200) > 0, "expected key name at byte") };
     if shortcut { script_check(fields == 4097 && cell(40600) > 0, "expected chord at byte") };
     if typing {
@@ -71,12 +85,28 @@ fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
         set_cell(62, end)
     };
     if tap { script_check(fields == 25 || fields == 24, "expected x and y at byte") };
+    if pointer { script_check(fields == 25, "expected pointer coordinates at byte") };
+    if cancel { script_check(fields == 1, "unexpected cancel fields at byte") };
+    if drag {
+        script_check(minus(fields, fields & 896) == 25, "expected drag and offsets at byte");
+        set_cell(62, plus(at, plus(cell(75), 20)));
+        script_check(cell(62) <= 86400000, "drag exceeds one day at byte")
+    };
     if at <= cutoff {
         gallery_advance(at);
         if key { script_ok(gallery_press(script_token(40200), true)) };
         if shortcut { script_ok(gallery_press(script_token(40600), true)) };
         if typing { script_ok(gallery_type(cutoff)) };
-        if tap { script_ok(gallery_point(cell(72), cell(73), true)) }
+        if tap { script_ok(gallery_point(cell(72), cell(73), true)) };
+        if pointer || cancel { script_ok(gallery_pointer(kind, cell(72), cell(73), true)) };
+        if drag {
+            script_ok(gallery_pointer("down", cell(72), cell(73), true));
+            set_cell(117, 1);
+            let end = minimum(cutoff, cell(62));
+            gallery_advance(end);
+            gallery_drag_sample(end);
+            set_cell(117, 0)
+        }
     }
 }
 

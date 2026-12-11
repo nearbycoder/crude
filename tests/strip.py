@@ -82,6 +82,8 @@ compare("motion", 24, every=3, columns=3, start=23, crop=(24, 70, 448, 168),
 compare("editor", 7, fps=20, crop=(24, 114, 448, 64),
         script=b'[{"type":"type","text":"River","every":0.05},'
                b'{"t":0.2,"type":"key","name":"Home"},{"t":0.2,"type":"type","text":"H"}]')
+compare("precision", 6, fps=10, crop=(24, 96, 448, 72),
+        script=b'[{"type":"drag","x":248,"y":144,"dx":100,"dur":0.4}]')
 compare("gallery", 3, fps=2, columns=1, crop=(272, 88, 496, 368),
         script=b'[{"type":"key","name":"Down","t":0.5},{"x":374,"y":334,"t":1}]')
 # This single image occupies more pixels than the original Oil cell space.

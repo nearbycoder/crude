@@ -1,0 +1,97 @@
+// Signed single-value sliders use Oil fixed coordinates for the current
+// value and end points. The input engine uses differences in millionths
+// for steps, so pointer ratios and keyboard increments stay exact. A
+// span of 2e12 times the largest track (2048 px) fits in u64.
+fn precision_checked(value: result) -> u64 needs { native } {
+    match value {
+        ok(encoded) { encoded }
+        err(code) { fault("invalid fixed-point slider argument", code) }
+    }
+}
+
+fn precision_parse(value: bytes) -> u64 needs { native } {
+    precision_checked(fixed_parse(value))
+}
+
+fn precision_slider(label: bytes, minimum_text: bytes, maximum_text: bytes,
+                    step_text: bytes, initial: bytes) -> unit needs { native } {
+    let lo = precision_parse(minimum_text);
+    let hi = precision_parse(maximum_text);
+    let step = precision_parse(step_text);
+    let value = precision_parse(initial);
+    ensure(lo < hi && step >= fixed_zero(), "invalid precision range");
+    let continuous = step == fixed_zero();
+    let ticks = if continuous { 1 } else { minus(step, fixed_zero()) };
+    let bounded = if continuous { fixed_clamp(value, lo, hi) } else { fixed_snap(value, lo, hi, step) };
+    let i = cell(4);
+    // Single handles have no gap. Mark decimal rows in this field.
+    slider_row(label, lo, hi, ticks, precision_checked(bounded), 1, fixed_scale());
+    if continuous {
+        let delta = slider_round(minus(hi, lo), 100);
+        assign(i, 90, if delta == 0 { 1 } else { delta })
+    }
+}
+
+fn precision_row(i: u64) -> bool needs { native } {
+    i < cell(4) && prop(i, 86) == 1 && prop(i, 95) == fixed_scale()
+}
+
+fn precision_set(i: u64, text_value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !precision_row(i) { err(2) } else {
+            match fixed_parse(text_value) {
+                ok(value) { slider_action(i, "set", value, true) }
+                err(code) { err(3) }
+            }
+        }
+    }
+}
+
+// The formatter overwrites only the supplied 14 scratch cells. Callers
+// may share them between controls, including between paints and dumps.
+fn precision_write(value: u64, scratch: u64) -> unit needs { native, stdout } {
+    let n = precision_checked(fixed_format(value, scratch, 14));
+    let sent = write_cells(scratch, n);
+}
+
+fn precision_paint(i: u64, scratch: u64) -> unit needs { native } {
+    ensure(precision_row(i), "expected a decimal slider");
+    paint_slider_body(i, false);
+    if prop(i, 93) == 0 {
+        let size = precision_checked(fixed_format(prop(i, 4), scratch, 14));
+        let scale = if size <= 7 { 2 } else { 1 };
+        let top = plus(prop(i, 1), if scale == 2 { 13 } else { 17 });
+        let right = plus(plus(slider_left(i), slider_width(i)), scale);
+        let x = minus(right, times(times(size, 6), scale));
+        let ink = if prop(i, 91) == 0 { amber() } else { rgb(112, 111, 107) };
+        for j in range(size) {
+            letter(plus(x, times(times(j, 6), scale)), top, cell(plus(scratch, j)), scale, ink)
+        }
+    }
+}
+
+fn precision_node(i: u64, scratch: u64) -> unit needs { native, stdout } {
+    ensure(precision_row(i), "expected a decimal slider");
+    write("{\"role\":\"slider\",\"key\":\"");
+    if prop(i, 96) == 0 { write(i) } else {
+        for j in range(prop(i, 96)) { let sent = emit_byte(prop(i, plus(97, j))); }
+    };
+    write("\",\"label\":\"");
+    dump_label(i);
+    write("\",\"focused\":");
+    write(if cell(5) == i { "true" } else { "false" });
+    write(",\"disabled\":");
+    write(if prop(i, 91) != 0 { "true" } else { "false" });
+    write(",\"range\":[");
+    if prop(i, 93) == 0 { precision_write(prop(i, 4), scratch) } else { write("null") };
+    write(",");
+    precision_write(prop(i, 87), scratch);
+    write(",");
+    precision_write(prop(i, 88), scratch);
+    write(",");
+    precision_write(plus(fixed_zero(), prop(i, 90)), scratch);
+    write("],\"step\":");
+    precision_write(plus(fixed_zero(), prop(i, 89)), scratch);
+    dump_bounds(i);
+    write("}")
+}

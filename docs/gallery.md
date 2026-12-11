@@ -40,6 +40,7 @@ in `src/`, `examples/` and `tests/` use the scene name.
 | Move a sunset, inspect a vector path, zoom a landscape or switch plot types | [gradient](gradient.md), [vector](vector.md), [bitmap](bitmap.md), [chart](chart.md) |
 | Pick a color, compare palettes, wrap text or inspect Unicode scalars | [colorpicker](colorpicker.md), [theme](theme.md), [paragraph](paragraph.md), [utf8](utf8.md) |
 | Inspect Studio actions and navigate a variable-height build log | [semantics](semantics.md), [virtuallist](virtuallist.md) |
+| Tune signed gain, pitch and pan | [precision](precision.md) |
 
 ## Input and output
 
@@ -52,7 +53,8 @@ workspace and relative clock. Returning focus with F1 preserves the scene.
 - `tree` and `a11y` print the same accessible JSON. Fields after the role
   depend on the scene. `rgb` emits RGB24, row by row. `png` emits a PNG.
 - Use named keys such as `right`, `press`, `tab` and `back`, a single
-  printable character, `tap X Y` or `at MS`. Times are absolute integer
+  printable character, `tap X Y` or `at MS`. The [decimal sliders](precision.md)
+  also accept `set N`. Times are absolute integer
   milliseconds and must never decrease. See [the editor replay](../tests/editor.replay).
 - `denied` submits the same input without permission. Ticks still run.
   `paint-tree` checks the semantic state after painting.
@@ -74,14 +76,20 @@ including events at that instant. Omit it to run through the final event.
 | `{"type":"tap","x":224,"y":300}` | Immediate primary tap, also accepts `click` or an omitted type |
 | `{"type":"type","text":"Mt Hood","every":0.05}` | Printable characters, case preserved, first at `t`, default spacing 0.035 seconds |
 | `{"type":"shortcut","chord":"Ctrl+Shift+B"}` | Named chord in the shortcuts scene |
+| `{"type":"down","x":248,"y":144}` | Capture a control, follow with `move` and `up` at integer coordinates |
+| `{"type":"cancel"}` | Cancel the active capture |
+| `{"type":"drag","x":248,"y":144,"dx":100,"dur":0.4}` | Eased drag with signed `dx` and `dy`, default 0.3 seconds plus a 0.02 second release delay |
 
 An omitted `t` means zero. Use ordered, non-overlapping events. The parser
 checks all event shapes, including events after a cutoff. Only dispatched
 events undergo scene-specific checks. The limits are 4,096 objects, 1 MiB
 of input, one day, millisecond precision and 63 plain ASCII bytes per
 string without JSON escapes. Bad input fails before opening the output.
-The gallery accepts taps and key presses. For pointer capture, drag and
-resizing in a window see [Playback](../README.md#sliders).
+Buttons, split dividers, scroll thumbs, color controls and decimal sliders
+accept pointer capture. Use `grab X Y`, `move X Y`, `release X Y` or
+`escape` on the command line. The browser routes captured input outside
+the preview until release, Escape or loss of focus. Dragging uses the same
+curve in [frame strips](strip.md) and single snapshots.
 
 ## Desktop
 

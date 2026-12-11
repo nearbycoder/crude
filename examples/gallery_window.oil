@@ -72,12 +72,25 @@ fn gallery_input(event: u64) -> bool needs { native, local } {
         } else { len(key) != 0 && x_applied(gallery_press(key, true)) }
     } else {
         let button = x_byte(1);
-        if event == 4 && button == 1 {
-            x_applied(gallery_point(x_coordinate(24), x_coordinate(26), true))
+        let x = x_coordinate(24);
+        let y = x_coordinate(26);
+        if cell(114) != 0 {
+            if event == 10 { x_applied(gallery_pointer("cancel", 0, 0, true)) } else {
+                if event == 6 || (event == 5 && button == 1) {
+                    x_applied(gallery_pointer(if event == 6 { "move" } else { "up" }, x, y, true))
+                } else { false }
+            }
         } else {
-            if event == 4 && (button == 4 || button == 5) {
-                x_applied(gallery_press(if button == 4 { "up" } else { "down" }, true))
-            } else { false }
+            if event == 4 && button == 1 {
+                match gallery_pointer("down", x, y, true) {
+                    ok(index) { true }
+                    err(code) { x_applied(gallery_point(x, y, true)) }
+                }
+            } else {
+                if event == 4 && (button == 4 || button == 5) {
+                    x_applied(gallery_press(if button == 4 { "up" } else { "down" }, true))
+                } else { false }
+            }
         }
     }
 }
@@ -101,5 +114,6 @@ fn gallery_loop() -> unit needs { native, local, clock } {
             x_present();
             gallery_local()
         }
-    }
+    };
+    if cell(114) != 0 { let cancelled = gallery_pointer("cancel", 0, 0, true); }
 }

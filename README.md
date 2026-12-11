@@ -31,7 +31,7 @@ running a prebuilt compiler. Output binary paths must be new.
 
 ## Component gallery
 
-[Explore 32 examples](docs/gallery.md) covering controls, layout, data views,
+[Explore 33 examples](docs/gallery.md) covering controls, layout, data views,
 editing, motion and graphics. Use the arrows and Enter to explore the desktop
 gallery, then F1 to return to the list. Headless commands run the same scenes.
 
@@ -45,6 +45,8 @@ out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/ca
 out/gallery --scene motion --fps 2 --frames 8 --cols 2 --strip out/ride.png
 ```
 
+The gallery compiles Oil's fixed and decimal source files from the same
+checkout. Set `OIL_HOME` if that checkout is outside `../oil`.
 The [gallery guide](docs/gallery.md) includes all controls, script syntax,
 [window instructions](docs/gallery.md#desktop) and example-specific limits.
 
@@ -97,6 +99,9 @@ to compare the raw frames across both targets before and after the replay.
 The example accepts scripted key names. It does not need a window server.
 
 ## Sliders
+
+See [Pitch Lab](docs/precision.md) for signed values, fractional steps
+and fine pointer control in the gallery.
 
 [Playback](examples/playback.oil) has a stepped volume control, a scrubber
 and a loop range with two independently focusable handles. Run the same

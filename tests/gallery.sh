@@ -33,7 +33,12 @@ if command -v jq >/dev/null; then
 fi
 steps=()
 for scene in "${scenes[@]}"; do
-    files=("${lib[@]}" "src/$scene.oil" "examples/$scene.oil" "tests/$scene.oil")
+    extra=()
+    if [[ $scene == precision ]]; then
+        fixed=${OIL_HOME:-../oil}/bootstrap/lib/fixed
+        extra=("$fixed/fixed.oil" "$fixed/decimal.oil")
+    fi
+    files=("${lib[@]}" "${extra[@]}" "src/$scene.oil" "examples/$scene.oil" "tests/$scene.oil")
     "$oil" build "${files[@]}" -o "$d/$scene.test" --target "$host"
     "$d/$scene.test" >/dev/null
     if (( ${#arm[@]} )); then
@@ -150,3 +155,26 @@ grep -Fq '"range":[45,0,100,5]' "$d/control"
 reject tree semantics tap 180 241
 echo "Verified gallery PNG import, scripted zoom, RGB comparisons and accessibility actions"
 python3 tests/strip.py "$app" "${arm[@]}"
+
+# Keep one captured pointer from press through release, crossing row and
+# preview boundaries. An Escape or a cancellation must restore the value.
+"$app" tree precision set -4.4 >"$d/decimal"
+grep -Fq '"range":[-4.375,-24,12,0.125]' "$d/decimal"
+"$app" tree precision grab 242 144 move 480 500 escape | cmp - <("$app" tree precision)
+"$app" denied precision grab 242 144 move 480 500 release 250 85 set 7 | cmp - <("$app" tree precision)
+"$app" tree button grab 72 290 move 4 6 release 4 6 | cmp - <("$app" tree button)
+"$app" tree button grab 72 290 release 72 290 | cmp - <("$app" tree button press)
+"$app" tree split grab 174 166 move 245 300 escape | cmp - <("$app" tree split)
+"$app" tree scroll grab 464 73 move 464 265 escape | cmp - <("$app" tree scroll)
+"$app" tree colorpicker grab 310 185 move 290 164 escape | cmp - <("$app" tree colorpicker)
+pointer='[{"type":"down","x":242,"y":144},{"type":"move","x":498,"y":512},{"type":"cancel"}]'
+"$app" --scene precision --script - --tree - <<<"$pointer" | cmp - <("$app" tree precision)
+path='[{"type":"drag","x":248,"y":144,"dx":100,"dur":0.4}]'
+"$app" --scene precision --script - --at 0.2 --tree - <<<"$path" | cmp - <("$app" tree precision grab 248 144 move 298 144)
+"$app" --scene precision --script - --tree - <<<"$path" | cmp - <("$app" tree precision grab 248 144 release 348 144)
+reject tree precision move 1 2
+reject tree precision release 1 2
+reject tree precision set -1.1234567
+reject tree precision grab 242 144 tab
+reject --scene precision --script - --snap "$d/invalid.png" <<<'[{"type":"drag","x":248,"y":144},{"t":0.1,"type":"key","name":"left"}]'
+echo "Verified signed decimals, live pointer routing, timed drags and cancellation"

@@ -9,15 +9,28 @@ fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
         test_tap(374, 334);
         test_event(33, 32, 0, 0)
     } else {
-        test_key(65366);
-        test_tap(92, if notes { 390 } else { 422 });
-        test_key(65293);
-        if notes {
-            test_modified_key(97, 4);
-            test_modified_key(113, 1);
-            test_key(32);
-            test_key(113)
-        } else { test_modified_key(98, 5) };
+        if equal(arg(1), "drag") {
+            for i in range(3) { test_key(65366) };
+            test_tap(85, 178);
+            test_event(4, 1, 520, 232);
+            test_event(6, 0, 605, 402);
+            test_event(5, 1, 648, 481);
+            // Losing focus restores the value before the second grab.
+            test_event(4, 1, 350, 232);
+            test_event(6, 0, 597, 232);
+            test_event(10, 0, 0, 0);
+            test_event(5, 1, 597, 232)
+        } else {
+            test_key(65366);
+            test_tap(92, if notes { 390 } else { 422 });
+            test_key(65293);
+            if notes {
+                test_modified_key(97, 4);
+                test_modified_key(113, 1);
+                test_key(32);
+                test_key(113)
+            } else { test_modified_key(98, 5) };
+        };
         test_modified_key(113, 4)
     };
     gallery_loop();

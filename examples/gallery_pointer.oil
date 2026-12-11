@@ -1,0 +1,86 @@
+// Translate host pointer phases to the reusable controls' input methods.
+// The captured scene owns all motion and releases, even outside its bounds.
+// 114 tracks the capture and 115..116 hold the original press coordinates.
+fn gallery_control_pointer(scene: bytes, phase: bytes, x: u64, y: u64) -> result needs { native } {
+    let cancel = equal(phase, "cancel");
+    let local = if equal(phase, "down") { "grab" } else {
+        if equal(phase, "up") { "release" } else { phase }
+    };
+    if equal(scene, "button") {
+        button_dispatch(button_pointer(41000, local, x, y, true), true)
+    } else {
+        if equal(scene, "split") {
+            if cancel { split_key(split_demo(), "escape", true) } else {
+                split_pointer(split_demo(), local, x, y, true)
+            }
+        } else {
+            if equal(scene, "scroll") {
+                if cancel { scroll_key(41000, "escape", true) } else {
+                    scroll_pointer(41000, local, x, y, true)
+                }
+            } else {
+                if equal(scene, "colorpicker") {
+                    if cancel { colorpicker_key(41000, "escape", true) } else {
+                        colorpicker_pointer(41000, local, x, y, true)
+                    }
+                } else {
+                    if equal(scene, "precision") {
+                        if cancel { slider_cancel(true) } else { slider_pointer(local, x, y, true) }
+                    } else { err(2) }
+                }
+            }
+        }
+    }
+}
+
+fn gallery_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let start = equal(phase, "down");
+    let end = equal(phase, "up") || equal(phase, "cancel");
+    if !allowed { err(1) } else {
+        if start != (cell(114) == 0) || !(start || end || equal(phase, "move")) { err(3) } else {
+            let embedded = cell(83) == 1;
+            if start && embedded && (x < 272 || y < 88 || x >= 768 || y >= 456) { err(2) } else {
+                let sx = if embedded { minus(x, 272) } else { x };
+                let sy = if embedded { minus(y, 88) } else { y };
+                let scene = gallery_name(cell(80));
+                match gallery_control_pointer(scene, phase, sx, sy) {
+                    ok(index) {
+                        if start {
+                            set_cell(84, 0);
+                            set_cell(114, 1);
+                            set_cell(115, x);
+                            set_cell(116, y)
+                        };
+                        if end { set_cell(114, 0) };
+                        if equal(scene, "split") && equal(phase, "up") && x == cell(115) && y == cell(116) {
+                            split_scene_tap(sx, sy, true)
+                        } else { ok(index) }
+                    }
+                    err(code) { err(code) }
+                }
+            }
+        }
+    }
+}
+
+fn gallery_press(key: bytes, allowed: bool) -> result needs { native } {
+    if cell(114) == 0 { gallery_key_press(key, allowed) } else {
+        if equal(key, "escape") { gallery_pointer("cancel", 0, 0, allowed) } else { err(3) }
+    }
+}
+
+fn gallery_point(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if cell(114) != 0 { err(3) } else { gallery_click(x, y, allowed) }
+}
+
+// A scripted drag is sampled at each requested frame and at its endpoint.
+// The drag fields stay valid until the next script object is parsed.
+fn gallery_drag_sample(ms: u64) -> unit needs { native } {
+    let elapsed = minus(ms, cell(71));
+    let duration = cell(75);
+    let curve = drag_fraction(elapsed, duration);
+    let x = drag_position(cell(72), 76, curve);
+    let y = drag_position(cell(73), 77, curve);
+    let phase = if elapsed >= plus(duration, 20) { "up" } else { "move" };
+    script_ok(gallery_pointer(phase, x, y, true))
+}
