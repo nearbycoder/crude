@@ -1,6 +1,6 @@
 // Newline-delimited JSON-RPC on stdin or a single private Unix stream.
 // Cells 1000000..2048575 are one request, 2050000..3557334 hold the parse,
-// 3600000..3862143 hold one complete response. 3900000..3900014 hold
+// 3600000..3862143 hold one complete response. 3900000..3900015 hold
 // session and framing state, 3900100..3904195 hold unread stream bytes.
 // The optional output path uses 3910000..3914095. The host reserves
 // 4000000..4065535 for a model transaction or a captured tree.

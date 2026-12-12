@@ -44,7 +44,7 @@ files+=(src/json.oil "$d/dispatch.oil" examples/gallery.oil examples/gallery_poi
         examples/gallery_trace.oil examples/gallery_strip.oil examples/gallery_text.oil
         examples/gallery_input.oil examples/gallery_window.oil)
 case ${3:-} in
-    '') files+=(src/inspect.oil src/inspect_find.oil examples/gallery_snap.oil
+    '') files+=(src/inspect.oil src/inspect_find.oil src/inspect_diff.oil examples/gallery_snap.oil
                examples/gallery_inspect.oil examples/gallery_main.oil) ;;
     window-test) files+=(tests/display.oil tests/gallery_x11.oil) ;;
     *) exit 1 ;;

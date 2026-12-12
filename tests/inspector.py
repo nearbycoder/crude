@@ -126,6 +126,74 @@ def inspection():
     assert locked[5]["result"]["tree"] == tree("semantics")
 
 
+def semantic_diffs():
+    def diff(**params):
+        return request("tree.diff", params)
+
+    # Rune v2 returns a full first response, then field-specific updates.
+    policy = {"allowKeys": ["volume"]}
+    rows = replay("semantics", HELLO, diff(**policy), input_events(key("tab")),
+                  diff(sinceRevision=1, **policy), diff(sinceRevision=1),
+                  diff(sinceRevision=2), diff(sinceRevision=2, **policy),
+                  request("action", {"nodeId": 75, "revision": 2, "action": "increment"}), TREE)
+    assert "tree.diff" in rows[0]["result"]["methods"]
+    first = rows[1]["result"]
+    assert first["full"] and first["reason"] == "no_base_requested" and first["baseRevision"] is None
+    assert first["privacyMode"] == "explicit_key_allowlist" and first["revision"] == 1
+    assert [n["name"] for n in first["nodes"] if "name" in n] == ["volume"]
+    volume = next(n for n in first["nodes"] if n.get("name") == "volume")
+    assert volume["id"] == 75 and volume["r"] == [2400, 12800, 44800, 7200]
+    delta = rows[3]["result"]
+    assert not delta["full"] and delta["baseRevision"] == 1 and delta["revision"] == 2
+    assert delta["added"] == delta["removed"] == []
+    assert [u["node"]["id"] for u in delta["updated"]] == [12, 75]
+    assert all(u["changedFields"] == ["flags"] for u in delta["updated"])
+    assert delta["updated"][1]["node"]["f"]["b"] & 2
+    strict = rows[4]["result"]
+    assert strict["full"] and strict["reason"] == "base_evicted_or_unknown"
+    assert strict["privacyMode"] == "strict_allowlist" and "volume" not in json.dumps(strict)
+    for row in rows[5:7]:
+        r = row["result"]
+        assert not r["full"] and r["added"] == r["updated"] == r["removed"] == []
+    assert rows[8]["result"]["tree"]["children"][2]["range"][0] == 30
+
+    initial, _, change, current = replay("gallery", diff(), input_events(key("down")),
+                                         diff(sinceRevision=1), diff())
+    before = {n["id"]: n for n in initial["result"]["nodes"]}
+    delta = change["result"]
+    assert delta["added"] and delta["removed"] and delta["updated"]
+    for i in delta["removed"]:
+        del before[i]
+    for n in delta["added"]:
+        assert n["id"] not in before
+        before[n["id"]] = n
+    for update in delta["updated"]:
+        n = update["node"]
+        assert n["id"] in before
+        before[n["id"]] = n
+    assert before == {n["id"]: n for n in current["result"]["nodes"]}
+    assert all(n.get("p") in before for n in list(before.values())[1:])
+
+    rows = replay("editor", input_events(key("ctrl+a"), {"paste": "PRIVATE_TEXT"}),
+                  diff(), diff(allowKeys=["ignored"]), diff(sinceRevision=0))
+    assert "PRIVATE_TEXT" not in json.dumps(rows) and "LOCATION" not in json.dumps(rows)
+    assert rows[-1]["result"]["full"]
+    for bad in ({"sinceRevision": -1}, {"sinceRevision": 1.2}, {"allowKeys": "foo"},
+                {"allowKeys": [{}]}, {"allowKeys": ["a"] * 33}, {"allowKeys": ["b" * 65]}):
+        error(replay("editor", diff(**bad), locked=True)[0], -32602)
+    assert replay("editor", diff(), locked=True)[0]["result"]["full"]
+
+    # Read revision 1 when it is about to be evicted. Only the next read
+    # should fall back. Repeated reads at a revision share the same slot.
+    steps = [diff()]
+    for _ in range(31):
+        steps.extend([input_events(key("tab")), diff(), diff()])
+    steps.extend([input_events(key("tab")), diff(sinceRevision=1), diff(sinceRevision=1),
+                  diff(sinceRevision=2)])
+    rows = replay("semantics", *steps)
+    assert [r["result"]["full"] for r in rows[-3:]] == [False, True, False]
+
+
 def inputs():
     rows = replay("gallery", input_events(key("down"), key("invalid")), TREE,
                   request("input", key("down"), ident="omit"), TREE)
@@ -277,6 +345,7 @@ def local(prefix):
 
 protocol()
 inspection()
+semantic_diffs()
 inputs()
 gallery_replays()
 snapshots()

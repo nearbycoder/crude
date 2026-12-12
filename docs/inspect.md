@@ -30,6 +30,7 @@ with origin (272, 88) in the browser. State persists until the process exits.
 |---|---|
 | `hello`, `windows` | Discover the transport, available methods or current window. |
 | `tree` | `result.tree` is the same JSON object as the [gallery CLI](gallery.md). Every result includes the scene, window dimensions, revision and virtual `timeMs`. |
+| `tree.diff` | Get a compact semantic snapshot or compare with a previous `sinceRevision`. Optionally allow specific keys as node names with `allowKeys`. |
 | `find` | Supply one or more of `key`, `role`, `label` and `text`. Roles ignore ASCII case. Keys match strings exactly. Label and text use case-sensitive substrings, including accessible names and string values. |
 | `action` | Studio accepts `revision`, a string `key` or numeric `nodeId`, and one of `focus`, `click`, `increment` and `decrement`. The target must support that action and be enabled. |
 | `input` | Submit one event, `{"event":{...}}` or `{"events":[...]}`. A rejected event restores the whole batch's model and revision. |
@@ -61,6 +62,36 @@ The frame and revision counters advance for each accepted input batch,
 action, positive clock step or resize. These are logical updates. Rendering
 is on demand. A missing request ID makes a notification and skips the
 response. An explicit null ID still gets a reply.
+
+## Compare two revisions
+
+Run these lines in a fresh Studio session. The last response reports
+the focus change on nodes 12 and 75, each with `changedFields: ["flags"]`.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"tree.diff","params":{"allowKeys":["volume"]}}
+{"jsonrpc":"2.0","id":2,"method":"input","params":{"type":"key","name":"Tab"}}
+{"jsonrpc":"2.0","id":3,"method":"tree.diff","params":{"sinceRevision":1,"allowKeys":["volume"]}}
+```
+
+The first request returns `full: true`, the reason `no_base_requested` and
+a flat `nodes` array. A retained base gives `full: false` and arrays of
+`added` nodes, `updated` nodes with changed fields and `removed` IDs.
+An unknown revision or different key list returns a full snapshot with
+`base_evicted_or_unknown`. Only `tree.diff` observations enter the 32-slot
+history. The 2 MiB ring holds up to 512 nodes per snapshot. Supply the same
+ordered list of up to 32 keys, each 1–64 UTF-8 bytes without control bytes.
+
+The projection follows [Rune’s semantic format](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/rewind/capture/format.rs).
+It includes role, parent `p`, window bounds `r` in hundredths of a pixel,
+opaque `o` of 1000 and available flags `f` such as focus, selection,
+expansion and level. Missing bounds use zeros. Nodes with no role are
+skipped. Direct Studio preserves actionable control IDs. Other IDs follow
+tree order within a scene, so reordering can change identity. Only explicit
+string keys in `allowKeys` can appear as names. Secure nodes and their
+descendants omit names. Text, labels and values are excluded, so changing
+only a value can yield an empty delta. Use `tree` when those fields matter.
+The ordinary `tree` and `find` requests still expose model data.
 
 ## Local permissions
 

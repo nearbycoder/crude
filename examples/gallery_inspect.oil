@@ -223,14 +223,20 @@ fn gallery_rpc_method(method: u64, params: u64) -> result needs { native } {
     }
 }
 
-fn gallery_rpc_find(params: u64) -> result needs { native, stdout } {
+fn gallery_rpc_query(params: u64, diff: bool) -> result needs { native, stdout } {
     match capture_begin(4000000, 65536) {
         ok(begin) {
             gallery_dump();
             match capture_end() {
                 ok(n) {
                     match json_parse(4000000, n, 100000, 16384) {
-                        ok(t) { inspect_query(t, params) }
+                        ok(t) {
+                            if diff {
+                                let shell = if cell(83) == 1 { plus(gallery_count(), 5) } else { 0 };
+                                let studio = shell == 0 && equal(gallery_name(cell(80)), "semantics");
+                                inspect_diff(t, params, cell(80), shell, studio)
+                            } else { inspect_query(t, params) }
+                        }
                         err(code) { err(32000) }
                     }
                 }
@@ -244,7 +250,8 @@ fn gallery_rpc_find(params: u64) -> result needs { native, stdout } {
 fn gallery_rpc_apply(method: u64, params: u64, size: u64) -> result needs { native, stdout, fs } {
     if params != 0 && json_kind(params) != 110 && json_kind(params) != 123 { err(32602) } else {
         if !inspect_valid_window(params) { err(32001) } else {
-            if json_is(method, "find") { gallery_rpc_find(params) } else {
+            let diff = json_is(method, "tree.diff");
+            if json_is(method, "find") || diff { gallery_rpc_query(params, diff) } else {
                 if json_is(method, "snap") { gallery_rpc_snap(params, size) } else {
                     gallery_rpc_method(method, params)
                 }
@@ -279,7 +286,7 @@ fn gallery_rpc_result(method: u64, params: u64, n: u64, socket: bool) -> unit ne
         write(if inspect_read_only() { "true" } else { "false" });
         write(",\"snapEnabled\":");
         write(if cell(3900010) == 0 { "false" } else { "true" });
-        write(",\"methods\":[\"hello\",\"windows\",\"tree\",\"find\",\"snap\",\"input\",\"action\",\"clock\",\"window.resize\",\"quit\"]")
+        write(",\"methods\":[\"hello\",\"windows\",\"tree\",\"tree.diff\",\"find\",\"snap\",\"input\",\"action\",\"clock\",\"window.resize\",\"quit\"]")
     };
     if hello || json_is(method, "windows") {
         write(",\"windows\":[{\"id\":\"main\",");
@@ -287,6 +294,7 @@ fn gallery_rpc_result(method: u64, params: u64, n: u64, socket: bool) -> unit ne
         write("}]")
     };
     if json_is(method, "find") { inspect_candidates(n) };
+    if json_is(method, "tree.diff") { inspect_diff_result(params, n) };
     if json_is(method, "snap") {
         inspect_property(",\"path\":", json_field(params, "path"));
         write(",\"bytes\":"); write(n);
@@ -396,5 +404,6 @@ fn gallery_inspect() -> unit needs { args, native, stdin, stdout, local, fs } {
     set_cell(3900000, if locked { 1 } else { 0 });
     set_cell(3900001, 0);
     set_cell(3900002, 1);
+    set_cell(3900015, 0);
     gallery_rpc_server(path)
 }
