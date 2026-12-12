@@ -1,0 +1,209 @@
+fn diffview_ok(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == expected, "wrong diff result") }
+        err(e) { let failed = fault("unexpected diff error", e); }
+    }
+}
+
+fn diffview_error(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let failed = fault("expected diff error", i); }
+        err(e) { ensure(e == expected, "wrong diff error") }
+    }
+}
+
+fn diffview_press(b: u64, key: bytes) -> unit needs { native } {
+    diffview_ok(diffview_key(b, key, 3, true), 0)
+}
+
+fn diffview_copied(b: u64, expected: bytes) -> unit needs { native } {
+    let n = diffview_copy(b, 44800);
+    ensure(n == len(expected), "copy size");
+    for i in range(n) { ensure(cell(plus(44800, i)) == byte_or(expected, i, 0), "copied byte") }
+}
+
+fn diffview_change(b: u64, id: u64, lo: u64, hi: u64) -> unit needs { native } {
+    let p = diffview_line(b, id);
+    ensure(cell(plus(p, 4)) == lo && cell(plus(p, 5)) == hi, "word change span")
+}
+
+// rune-headless diff/tests.rs. Two substitutions with six folded lines.
+fn diffview_gaps() -> unit needs { native } {
+    let b = 41000;
+    let a = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\n";
+    let z = "line 1\nLINE 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nLINE 11\nline 12\n";
+    diffview_ok(diffview_init(b, 44800, a, z, 1), 2);
+    ensure(cell(41003) == 2 && cell(41004) == 2 && diffview_rows(b) == 11, "hunk counts");
+    let gap = diffview_row(b, 6);
+    ensure(cell(gap) == 2 && cell(plus(gap, 2)) == 6, "gap");
+    diffview_error(diffview_pick(b, 6, 0, 0, true), 2);
+    diffview_error(diffview_pick(b, 6, 0, 2, false), 1);
+    diffview_ok(diffview_pick(b, 6, 0, 2, true), 0);
+    ensure(cell(gap) == 3 && cell(plus(gap, 3)) == 3 && cell(plus(gap, 8)) == 4, "partial gap");
+    ensure(diffview_id(b, diffview_at(b, 6, 0)) == 16 && diffview_id(b, diffview_at(b, 7, 1)) == 17, "gap lines 4-5");
+    diffview_ok(diffview_pick(b, 8, 1, 10, true), 0);
+    ensure(diffview_rows(b) == 16, "gap gone");
+    diffview_press(b, "home");
+    diffview_press(b, "pagedown");
+    diffview_press(b, "shift+down");
+    diffview_copied(b, "line 3\nline 10");
+    diffview_press(b, "f");
+    ensure(cell(plus(gap, 2)) == 6 && diffview_cursor_row(b) == 8, "reset and retain cursor");
+    diffview_ok(diffview_init(b, 44800, a, z, 4), 1);
+    ensure(diffview_rows(b) == 15, "touching context merges")
+}
+
+fn diffview_navigation() -> unit needs { native } {
+    let b = 41000;
+    let a = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\n";
+    let z = "l1\nL2\nl3\nl4\nl5\nl6\nl7\nl8\nL9\nl10\n";
+    diffview_ok(diffview_init(b, 44800, a, z, 1), 2);
+    diffview_press(b, "down");
+    ensure(cell(41008) == 3, "first context new");
+    diffview_press(b, "shift+down");
+    diffview_copied(b, "l1\nl2");
+    diffview_press(b, "escape");
+    diffview_press(b, "]");
+    diffview_copied(b, "l8");
+    diffview_press(b, "[");
+    diffview_copied(b, "l1");
+    diffview_press(b, "tab");
+    diffview_press(b, "down");
+    diffview_copied(b, "L2");
+    diffview_press(b, "left");
+    diffview_copied(b, "l2");
+    diffview_press(b, "shift+up");
+    diffview_copied(b, "l1\nl2");
+    diffview_press(b, "shift+end");
+    diffview_copied(b, "l2\nl3\nl8\nl9\nl10");
+    diffview_press(b, "tab");
+    diffview_copied(b, "l2\nL2\nl3\nl8\nl9\nL9\nl10");
+    diffview_press(b, "space");
+    diffview_press(b, "space");
+    ensure(cell(41010) == 0, "toggle selection");
+    diffview_press(b, "c");
+    ensure(cell(41008) == 0 && diffview_rows(b) == 0, "collapse");
+    diffview_press(b, "c");
+    diffview_press(b, "up");
+    diffview_copied(b, "l10")
+}
+
+fn diffview_pairing() -> unit needs { native } {
+    let b = 41000;
+    let a = "let total_amount = compute_invoice_total(items, discount_rate);\n";
+    let z = "// Prepare billing state.\nlet currency = Currency::Usd;\nlet total_amount = compute_invoice_total(items, updated_rate);\n";
+    diffview_ok(diffview_init(b, 44800, a, z, 0), 1);
+    diffview_press(b, "tab");
+    ensure(diffview_rows(b) == 4 && diffview_at(b, 2, 0) == 3 && diffview_at(b, 3, 0) == 5, "unpaired additions");
+    ensure(diffview_at(b, 4, 0) == 6 && diffview_at(b, 4, 1) == 9, "shifted pairing");
+    diffview_change(b, 1, 48, 61);
+    diffview_change(b, 4, 48, 60);
+    diffview_ok(diffview_init(b, 44800, z, a, 0), 1);
+    ensure(cell(plus(diffview_edit(b, 3), 2)) == 4, "shifted deletions");
+    diffview_ok(diffview_init(b, 44800, "let total = price * count;", "let total = price * amount + tax;", 0), 1);
+    diffview_change(b, 1, 20, 25);
+    diffview_change(b, 2, 20, 32);
+    diffview_ok(diffview_init(b, 44800, "MAX_RETRIES = 3", "MAX_ATTEMPTS = 5", 0), 1);
+    diffview_change(b, 1, 0, 15);
+    diffview_change(b, 2, 0, 16);
+    diffview_ok(diffview_init(b, 44800, "雪 café", "雪 car", 0), 1);
+    diffview_change(b, 1, 4, 9);
+    diffview_change(b, 2, 4, 7);
+    diffview_ok(diffview_init(b, 44800, "a b", "a b c", 0), 1);
+    diffview_change(b, 1, 0, 0);
+    diffview_change(b, 2, 3, 5);
+    // Two emoji count as four UTF-16 units when scoring the shift.
+    diffview_ok(diffview_init(b, 44800, "😀😀\n", "x\n😀😀a!\n", 1), 1);
+    ensure(cell(diffview_edit(b, 1)) == 0, "UTF-16 alignment");
+    diffview_change(b, 3, 8, 10)
+}
+
+fn diffview_edges() -> unit needs { native } {
+    let b = 41000;
+    let s = 44800;
+    diffview_ok(diffview_init(b, s, "", "", 3), 0);
+    diffview_ok(diffview_init(b, s, "a\r\n\r\n", "a\n\n", 1), 0);
+    ensure(diffview_rows(b) == 0, "identical file");
+    diffview_ok(diffview_init(b, s, "one\ntwo", "one\ntwo\n", 3), 1);
+    ensure(cell(plus(diffview_line(b, 2), 2)) == 1 && cell(41003) == 1 && cell(41004) == 1, "missing LF");
+    diffview_change(b, 2, 0, 0);
+    diffview_ok(diffview_init(b, s, "", "\nitem\n\n", 0), 1);
+    diffview_press(b, "home");
+    diffview_press(b, "shift+end");
+    diffview_copied(b, "\nitem\n");
+    diffview_ok(diffview_init(b, s, "a\nb\nc\nd\n", "a\nx\ny\nd\ne\n", 0), 2);
+    ensure(cell(diffview_row(b, 1)) == 2 && cell(diffview_row(b, 7)) == 2, "zero context");
+    diffview_press(b, "tab");
+    ensure(diffview_at(b, 3, 0) == 4 && diffview_at(b, 3, 1) == 9, "deletions first");
+    diffview_ok(diffview_init(b, s, "x\na\nx\nb\nx\n", "x\nx\nb\na\nx\n", 1), 1);
+    ensure(cell(41003) == 1 && cell(41004) == 1, "repeated lines");
+    for i in range(2049) { set_cell(plus(s, i), 97) };
+    let exact = bytes_from_cells(s, 1000);
+    let long = bytes_from_cells(s, 1001);
+    let huge = bytes_from_cells(s, 2049);
+    let same = bytes_from_cells(s, 1024);
+    set_cell(s, 98);
+    let other = bytes_from_cells(s, 1024);
+    for i in range(97) { set_cell(plus(s, i), 10) };
+    let many = bytes_from_cells(s, 97);
+    let limit = bytes_from_cells(s, 96);
+    diffview_ok(diffview_init(b, s, limit, "", 0), 1);
+    ensure(diffview_rows(b) == 97 && cell(41004) == 96, "line capacity");
+    diffview_error(diffview_init(b, s, many, "", 0), 2);
+    diffview_error(diffview_init(b, s, huge, "", 0), 2);
+    diffview_error(diffview_init(b, 44799, "", "", 0), 2);
+    ensure(cell(41004) == 96, "capacity error was not atomic");
+    diffview_ok(diffview_init(b, s, exact, "b", 0), 1);
+    diffview_change(b, 1, 0, 1000);
+    diffview_ok(diffview_init(b, s, long, "b", 0), 1);
+    diffview_change(b, 1, 0, 0);
+    set_cell(s, 195);
+    set_cell(plus(s, 1), 169);
+    let lead = bytes_from_cells(s, 1);
+    let tail = bytes_from_cells(plus(s, 1), 1);
+    diffview_error(diffview_init(b, s, lead, tail, 0), 3);
+    diffview_error(diffview_init(b, s, lead, "", 0), 3);
+    diffview_ok(diffview_init(b, s, same, other, 0), 1);
+    diffview_press(b, "home");
+    diffview_press(b, "shift+end");
+    ensure(diffview_copy(b, s) == 2049 && cell(45824) == 10 && cell(45825) == 98, "unterminated copy bound")
+}
+
+fn diffview_replay() -> unit needs { native } {
+    diffview_scene_setup();
+    let free = bytes_remaining();
+    diffview_scene_paint();
+    ensure(width() == 496 && height() == 368 && diffview_rows(41000) == 12, "initial frame");
+    ensure(cell(pixel_index(450, 100)) == rgb(59, 32, 39), "removed row");
+    ensure(cell(pixel_index(140, 100)) == rgb(135, 54, 65), "word highlight");
+    diffview_error(diffview_scene_key("tab", false), 1);
+    diffview_error(diffview_scene_key("bad", false), 1);
+    diffview_error(diffview_scene_tap(330, 175, false), 1);
+    diffview_error(diffview_scene_tap(0, 0, false), 1);
+    diffview_error(diffview_scene_key("bad", true), 3);
+    diffview_error(diffview_scene_tap(480, 115, true), 2);
+    ensure(cell(41007) == 0 && cell(41008) == 0 && diffview_rows(41000) == 12, "denied mutation");
+    diffview_ok(diffview_scene_key("tab", true), 0);
+    diffview_error(diffview_scene_tap(76, 284, true), 2);
+    diffview_ok(diffview_scene_tap(367, 116, true), 0);
+    diffview_ok(diffview_scene_key("shift+down", true), 0);
+    diffview_ok(diffview_scene_key("e", true), 0);
+    diffview_scene_paint();
+    ensure(cell(41010) == 7 && cell(41011) == 9 && diffview_rows(41000) == 11, "replay");
+    ensure(cell(pixel_index(475, 116)) == rgb(56, 64, 94) && cell(pixel_index(248, 135)) == amber(), "focus and range");
+    diffview_copied(41000, "08:45  PIER 2\n09:00  MILL");
+    diffview_scene_setup();
+    ensure(!diffview_split(41000) && cell(41010) == 0 && !diffview_scene_tick(20), "visit reset");
+    diffview_ok(diffview_scene_tap(250, 175, true), 0);
+    ensure(diffview_rows(41000) == 13 && bytes_remaining() == free, "expand and arena");
+    diffview_ok(diffview_scene_tap(440, 30, true), 0);
+    ensure(diffview_split(41000), "mode tap")
+}
+
+fn main() -> unit needs { native } {
+    diffview_gaps();
+    diffview_navigation();
+    diffview_pairing();
+    diffview_edges();
+    diffview_replay()
+}

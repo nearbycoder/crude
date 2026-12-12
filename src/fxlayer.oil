@@ -1,0 +1,487 @@
+// A caller owns nine cells: x, y, width, height, radius, then a device
+// scissor [left, top, right, bottom). One transient canvas at a time.
+fn fxlayer_fits(w: u64, h: u64) -> bool {
+    w > 0 && h > 0 && w <= 2048 && h <= 2048 && times(w, h) <= 230000
+}
+
+fn fxlayer_clip(b: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    ensure(b >= 41000 && b <= 48991, "invalid effect storage");
+    set_cell(plus(b, 5), x);
+    set_cell(plus(b, 6), y);
+    set_cell(plus(b, 7), plus(x, w));
+    set_cell(plus(b, 8), plus(y, h))
+}
+
+fn fxlayer_init(b: u64, x: u64, y: u64, w: u64, h: u64, radius: u64) -> bool needs { native } {
+    if b < 41000 || b > 48991 || x > 2048 || y > 2048 || !fxlayer_fits(w, h) { false } else {
+        set_cell(b, x);
+        set_cell(plus(b, 1), y);
+        set_cell(plus(b, 2), w);
+        set_cell(plus(b, 3), h);
+        set_cell(plus(b, 4), minimum(radius, minimum(w, h) / 2));
+        fxlayer_clip(b, 0, 0, 2048, 2048);
+        if cell(269999) == b { set_cell(269999, 0) };
+        true
+    }
+}
+
+fn fxlayer_check(b: u64) -> unit needs { native } {
+    ensure(b >= 41000 && b <= 48991 && width() > 0 && height() > 0 &&
+        times(width(), height()) <= 184464, "invalid effect target");
+    ensure(fxlayer_fits(cell(plus(b, 2)), cell(plus(b, 3))), "invalid effect dimensions")
+}
+
+// sRGB EOTF at each byte code, rounded to 1/16384. Build both tables
+// afresh since other gallery scenes can reuse the scratch between visits.
+fn fxlayer_tables() -> unit needs { native } {
+    let lut = "00000005000a000f00140019001e00230028002d00320037003c00420048004e0055005c0063006b0073007b0083008c0096009f00a900b400be00c900d500e000ed00f9010601130121012f013e014c015c016b017b018c019d01ae01c001d201e401f7020b021e02330247025c02720288029e02b502cd02e402fd0315032e03480362037d039803b303cf03eb0408042604440462048104a004c004e00501052205440566058905ad05d005f5061a063f0665068b06b206d90701072a0753077c07a707d107fc08280854088108ae08dc090a09390969099909ca09fb0a2c0a5f0a920ac50af90b2d0b630b980bce0c050c3d0c750cad0ce60d200d5a0d950dd10e0d0e490e870ec40f030f420f820fc210031044108610c9110c1150119411d9121f126512ac12f4133c138513ce1418146314ae14fa1547159415e21630168016cf1720177117c21815186818bb1910196419ba1a101a671abf1b171b701bc91c231c7e1cda1d361d931df01e4e1ead1f0d1f6d1fce202f209220f4215821bc2221228722ed235423bc2424248d24f7256225cd263926a52712278027ef285e28ce293f29b12a232a962b092b7e2bf32c682cdf2d562dce2e472ec02f3a2fb5303030ac312931a7322532a5332433a5342634a9352b35af363336b8373e37c4384c38d4395c39e63a703afb3b873c133ca13d2f3dbd3e4d3edd3f6e4000";
+    let end = fold i in range(256) with prev = 0 {
+        let linear = fold j in range(4) with v = 0 {
+            plus(times(v, 16), hex_value(byte_or(lut, plus(times(i, 4), j), 48)))
+        };
+        set_cell(plus(250000, i), linear);
+        for j in range(minus(linear, prev)) {
+            let n = plus(prev, j);
+            set_cell(plus(250256, n), if times(2, n) < plus(prev, linear) { minus(i, 1) } else { i })
+        };
+        linear
+    };
+    set_cell(plus(250256, end), 255);
+    set_cell(269999, 0)
+}
+
+// Four 16-bit lanes, premultiplied linear A R G B. Each lane is 0..16384.
+fn fxlayer_pack(a: u64, r: u64, g: u64, b: u64) -> u64 {
+    times(a, 281474976710656) | times(r, 4294967296) | times(g, 65536) | b
+}
+
+fn fxlayer_decode(c: u64) -> u64 needs { native } {
+    fxlayer_pack(16384, cell(plus(250000, (c / 65536) & 255)),
+        cell(plus(250000, (c / 256) & 255)), cell(plus(250000, c & 255)))
+}
+
+fn fxlayer_encode(v: u64) -> u64 needs { native } {
+    rgb(cell(plus(250256, (v / 4294967296) & 65535)),
+        cell(plus(250256, (v / 65536) & 65535)), cell(plus(250256, v & 65535)))
+}
+
+fn fxlayer_alpha(a: u64) -> u64 {
+    plus(times(minimum(a, 255), 16384), 127) / 255
+}
+
+fn fxlayer_mul(v: u64, a: u64) -> u64 {
+    plus(times(v, a), 8192) / 16384
+}
+
+fn fxlayer_scale(v: u64, a: u64) -> u64 {
+    if a == 16384 { v } else {
+        fxlayer_pack(fxlayer_mul(v / 281474976710656, a), fxlayer_mul((v / 4294967296) & 65535, a),
+            fxlayer_mul((v / 65536) & 65535, a), fxlayer_mul(v & 65535, a))
+    }
+}
+
+fn fxlayer_over(dst: u64, src: u64) -> u64 {
+    plus(src, fxlayer_scale(dst, minus(16384, src / 281474976710656)))
+}
+
+fn fxlayer_write(index: u64, src: u64) -> unit needs { native } {
+    if src != 0 {
+        let out = fxlayer_over(fxlayer_decode(cell(index)), src);
+        set_cell(index, fxlayer_encode(out))
+    }
+}
+
+// Pixel-centre distance to the rounded box in half-pixel units. Evaluate
+// sqrt only inside the one-pixel antialias band around each circular corner.
+fn fxlayer_coverage(x: u64, y: u64, w: u64, h: u64, r: u64) -> u64 {
+    if x >= w || y >= h { 0 } else {
+        let dx = minus(times(2, outside(x, w, r)), 1);
+        let dy = minus(times(2, outside(y, h, r)), 1);
+        let d = plus(times(dx, dx), times(dy, dy));
+        let edge = plus(times(r, 2), 1);
+        let inner = minus(edge, 2);
+        if d <= times(inner, inner) { 16384 } else {
+            if d >= times(edge, edge) { 0 } else {
+                let start = times(edge, 8192);
+                let root = fold i in range(4) with a = start {
+                    if a > 0 { plus(a, times(d, 67108864) / a) / 2 } else { 0 }
+                };
+                minimum(minus(start, root), 16384)
+            }
+        }
+    }
+}
+
+fn fxlayer_mask(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    if x < cell(b) || y < cell(plus(b, 1)) { 0 } else {
+        fxlayer_coverage(minus(x, cell(b)), minus(y, cell(plus(b, 1))),
+            cell(plus(b, 2)), cell(plus(b, 3)), cell(plus(b, 4)))
+    }
+}
+
+// exp(-2*x*x/sigma2^2) via ((1-t)/(1+t))^1024, t = x*x/(1024*sigma2^2).
+fn fxlayer_gaussian(x: u64, sigma2: u64) -> u64 {
+    let den = times(1024, times(sigma2, sigma2));
+    let d = times(x, x);
+    let start = slider_round(times(1000000000, minus(den, d)), plus(den, d));
+    fold j in range(10) with f = start { plus(times(f, f), 500000000) / 1000000000 }
+}
+
+// Round cumulative weights so the centre tap need not absorb a whole
+// row of rounding errors. The symmetric kernel sums to exactly 65536.
+fn fxlayer_kernel(sigma2: u64) -> u64 needs { native } {
+    ensure(sigma2 > 0 && sigma2 <= 32, "invalid Gaussian width");
+    let radius = plus(times(3, sigma2), 1) / 2;
+    let sum = fold i in range(radius) with total = 1000000000 {
+        let v = fxlayer_gaussian(plus(i, 1), sigma2);
+        set_cell(plus(269401, i), v);
+        plus(total, times(2, v))
+    };
+    let side = fold i in range(radius) with prev = 0 {
+        let p = plus(269401, i);
+        let next = plus(prev, times(cell(p), 65536));
+        set_cell(p, minus(slider_round(next, sum), slider_round(prev, sum)));
+        next
+    };
+    set_cell(269400, minus(65536, times(2, slider_round(side, sum))));
+    radius
+}
+
+// Each half contains two independent 32-bit accumulators. The full
+// weighted sum in each is at most 16384 * 65536, with no lane carry.
+fn fxlayer_convolve(p: u64, radius: u64, high: bool) -> u64 needs { native } {
+    let lanes = 281470681808895;
+    let v = cell(p);
+    let mid = wrap_mul((if high { v / 65536 } else { v }) & lanes, cell(269400));
+    let sum = fold i in range(radius) with acc = mid {
+        let j = wrap_add(i, 1);
+        let pair = wrap_add(cell(wrap_sub(p, j)), cell(wrap_add(p, j)));
+        let weight = cell(wrap_add(269401, i));
+        wrap_add(acc, wrap_mul((if high { pair / 65536 } else { pair }) & lanes, weight))
+    };
+    (wrap_add(sum, 140737488388096) / 65536) & lanes
+}
+
+fn fxlayer_pass(n: u64, lines: u64, stride: u64, step: u64, radius: u64,
+        clamp: bool) -> unit needs { native } {
+    for line in range(lines) {
+        let start = plus(270000, times(line, step));
+        let last = plus(start, times(minus(n, 1), stride));
+        for j in range(radius) {
+            set_cell(minus(267047, j), if clamp { cell(start) } else { 0 });
+            set_cell(plus(267048, plus(n, j)), if clamp { cell(last) } else { 0 })
+        };
+        for j in range(n) { set_cell(plus(267048, j), cell(plus(start, times(j, stride)))) };
+        for j in range(n) {
+            let p = plus(267048, j);
+            let rb = fxlayer_convolve(p, radius, false);
+            let ag = times(fxlayer_convolve(p, radius, true), 65536);
+            set_cell(plus(start, times(j, stride)), rb | ag)
+        }
+    }
+}
+
+fn fxlayer_filter(w: u64, h: u64, sigma2: u64, clamp: bool) -> unit needs { native } {
+    if sigma2 > 0 {
+        ensure(fxlayer_fits(w, h), "effect canvas too large");
+        let radius = fxlayer_kernel(sigma2);
+        fxlayer_pass(w, h, 1, w, radius, clamp);
+        fxlayer_pass(h, w, w, 1, radius, clamp)
+    }
+}
+
+fn fxlayer_begin(b: u64) -> unit needs { native } {
+    fxlayer_check(b);
+    fxlayer_tables();
+    set_cell(269999, b);
+    let n = times(cell(plus(b, 2)), cell(plus(b, 3)));
+    for i in range(n) { set_cell(plus(270000, i), 0) }
+}
+
+fn fxlayer_active(b: u64) -> unit needs { native } {
+    fxlayer_check(b);
+    ensure(cell(269999) == b, "begin effect layer first")
+}
+
+// Local coordinates. Alpha on a primitive is independent of group opacity.
+fn fxlayer_fill(b: u64, x: u64, y: u64, w: u64, h: u64, radius: u64,
+        color: u64, alpha: u64) -> unit needs { native } {
+    fxlayer_active(b);
+    ensure(w <= 2048 && h <= 2048, "invalid layer primitive");
+    let stride = cell(plus(b, 2));
+    let r = minimum(radius, minimum(w, h) / 2);
+    let src = fxlayer_scale(fxlayer_decode(color), fxlayer_alpha(alpha));
+    for j in range(minimum(h, minus(cell(plus(b, 3)), y))) {
+        let row = plus(270000, plus(times(plus(y, j), stride), x));
+        for i in range(minimum(w, minus(stride, x))) {
+            let p = plus(row, i);
+            let ink = fxlayer_scale(src, fxlayer_coverage(i, j, w, h, r));
+            set_cell(p, fxlayer_over(cell(p), ink))
+        }
+    }
+}
+
+fn fxlayer_blur(b: u64, sigma: u64) -> unit needs { native } {
+    fxlayer_active(b);
+    fxlayer_filter(cell(plus(b, 2)), cell(plus(b, 3)), times(2, minimum(sigma, 16)), false)
+}
+
+// An immutable backdrop grade. Each six-digit field holds a coefficient
+// in 1/10000 units: gain on luma, gain on chroma, bias + 16. Four stages
+// of up to 2x fit. Compose before clamping so order is observable.
+fn fxlayer_grade(count: u64, gain: u64, chroma: u64, bias: u64) -> u64 {
+    plus(times(count, 1000000000000000000), plus(times(bias, 1000000000000),
+        plus(times(chroma, 1000000), gain)))
+}
+
+fn fxlayer_identity() -> u64 { fxlayer_grade(0, 10000, 10000, 160000) }
+
+fn fxlayer_then(f: u64, name: bytes, percent: u64) -> u64 needs { native } {
+    let sat = equal(name, "saturate");
+    let bright = equal(name, "brightness");
+    let contrast = equal(name, "contrast");
+    if percent == 100 || !(sat || bright || contrast) { f } else {
+        let count = f / 1000000000000000000;
+        ensure(count < 4 && percent <= 200, "invalid backdrop grade");
+        let gain = f % 1000000;
+        let chroma = (f / 1000000) % 1000000;
+        let bias = (f / 1000000000000) % 1000000;
+        let pivot = if contrast { 165000 } else { 160000 };
+        let shifted = minus(plus(times(100, pivot), times(percent, bias)), times(percent, pivot));
+        fxlayer_grade(plus(count, 1), if sat { gain } else { slider_round(times(gain, percent), 100) },
+            slider_round(times(chroma, percent), 100), if sat { bias } else { slider_round(shifted, 100) })
+    }
+}
+
+fn fxlayer_channel(v: u64, luma: u64, f: u64) -> u64 {
+    let gain = f % 1000000;
+    let chroma = (f / 1000000) % 1000000;
+    let bias = (f / 1000000000000) % 1000000;
+    let pos = plus(times(luma, gain), plus(times(times(v, 10000), chroma), times(2550000, bias)));
+    let neg = plus(times(luma, chroma), times(2550000, 160000));
+    minimum(255, plus(minus(pos, neg), 50000000) / 100000000)
+}
+
+// Rune applies colour matrices in straight sRGB. Captures are opaque.
+fn fxlayer_adjust(v: u64, f: u64) -> u64 needs { native } {
+    if f == fxlayer_identity() { v } else {
+        let c = fxlayer_encode(v);
+        let r = c / 65536;
+        let g = (c / 256) & 255;
+        let b = c & 255;
+        let luma = plus(times(r, 2126), plus(times(g, 7152), times(b, 722)));
+        fxlayer_decode(rgb(fxlayer_channel(r, luma, f), fxlayer_channel(g, luma, f),
+            fxlayer_channel(b, luma, f)))
+    }
+}
+
+fn fxlayer_max(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+// The scissor applies at composite time, never while sampling neighbours.
+fn fxlayer_place(b: u64, left: u64, top: u64, stride: u64, opacity: u64, grade: u64) -> unit needs { native } {
+    let x0 = fxlayer_max(cell(b), cell(plus(b, 5)));
+    let y0 = fxlayer_max(cell(plus(b, 1)), cell(plus(b, 6)));
+    let x1 = minimum(minimum(width(), cell(plus(b, 7))), plus(cell(b), cell(plus(b, 2))));
+    let y1 = minimum(minimum(height(), cell(plus(b, 8))), plus(cell(plus(b, 1)), cell(plus(b, 3))));
+    let a = fxlayer_alpha(opacity);
+    for j in range(minus(y1, y0)) {
+        let y = plus(j, y0);
+        let row = plus(270000, plus(times(minus(y, top), stride), minus(x0, left)));
+        for i in range(minus(x1, x0)) {
+            let x = plus(i, x0);
+            let alpha = fxlayer_mul(a, fxlayer_mask(b, x, y));
+            if alpha > 0 {
+                let src = fxlayer_adjust(cell(plus(row, i)), grade);
+                fxlayer_write(pixel_index(x, y), fxlayer_scale(src, alpha))
+            }
+        }
+    }
+}
+
+fn fxlayer_composite(b: u64, opacity: u64) -> unit needs { native } {
+    fxlayer_active(b);
+    fxlayer_place(b, cell(b), cell(plus(b, 1)), cell(plus(b, 2)), opacity, fxlayer_identity())
+}
+
+// Capture the window, including a three-sigma halo. Only the frame edge
+// repeats. A disabled blur drops its colour filters as well.
+fn fxlayer_backdrop(b: u64, sigma: u64, grade: u64, opacity: u64) -> unit needs { native } {
+    fxlayer_check(b);
+    let s = minimum(sigma, 16);
+    let x = cell(b);
+    let y = cell(plus(b, 1));
+    if s > 0 && opacity > 0 && x < width() && y < height() {
+        let pad = times(3, s);
+        let left = minus(x, pad);
+        let top = minus(y, pad);
+        let w = minus(minimum(width(), plus(plus(x, cell(plus(b, 2))), pad)), left);
+        let h = minus(minimum(height(), plus(plus(y, cell(plus(b, 3))), pad)), top);
+        fxlayer_tables();
+        for j in range(h) {
+            let src = pixel_index(left, plus(top, j));
+            let dst = plus(270000, times(w, j));
+            for i in range(w) { set_cell(plus(dst, i), fxlayer_decode(cell(plus(src, i)))) }
+        };
+        fxlayer_filter(w, h, times(2, s), true);
+        fxlayer_place(b, left, top, w, opacity, grade)
+    }
+}
+
+// The four midpoint samples in Rune's cpu_boot/shade/shadow.rs. Pixel
+// positions are in sixteenths (enough for half-pixel sigma and 4 samples).
+// Store each row's circular span in 1/4096 px and weight in millionths.
+fn fxlayer_shadow_row(y: u64, w: u64, h: u64, r: u64, sigma2: u64) -> unit needs { native } {
+    let half = times(h, 8);
+    let window = times(sigma2, 24);
+    let center = plus(y, window);
+    let lo = minus(center, half);
+    let hi = minimum(times(2, window), plus(center, half));
+    let step = minus(hi, lo) / 4;
+    for i in range(4) {
+        let at = plus(lo, plus(step / 2, times(step, i)));
+        let dy = minus(distance(center, at), minus(half, times(r, 16)));
+        let radius = times(r, 16);
+        let square = times(minus(times(radius, radius), times(dy, dy)), 65536);
+        let root = if dy == 0 { times(r, 4096) } else {
+            fold j in range(12) with a = times(r, 4096) {
+                if a > 0 { plus(a, square / a) / 2 } else { 0 }
+            }
+        };
+        let span = plus(minus(times(w, 2048), times(r, 4096)), root);
+        let density = fxlayer_gaussian(distance(at, window), times(16, sigma2));
+        let weight = slider_round(times(times(density, step), 398942), times(8000000000, sigma2));
+        set_cell(plus(269500, i), span);
+        set_cell(plus(269504, i), weight)
+    }
+}
+
+// erf(d / (sqrt(2) * sigma)), using Rune's polynomial on the positive
+// half-axis. Divide by r squared twice to keep intermediate values in u64.
+fn fxlayer_erf(d: u64, sigma2: u64) -> u64 {
+    let a = slider_round(times(d, 1414214), times(sigma2, 4096));
+    if a >= 5500000 { 1000000 } else {
+        let q = plus(230389, slider_round(times(78108, times(a, a)), 1000000000000));
+        let p = plus(278393, slider_round(times(q, a), 1000000));
+        let r = plus(1000000, slider_round(times(p, a), 1000000));
+        let square = slider_round(times(r, r), 1000000);
+        let inv = slider_round(1000000000000, square);
+        minus(1000000, slider_round(times(inv, 1000000), square))
+    }
+}
+
+fn fxlayer_shadow_value(x: u64, sigma2: u64) -> u64 needs { native } {
+    let total = fold i in range(4) with sum = 0 {
+        let span = cell(plus(269500, i));
+        let far = fxlayer_erf(plus(x, span), sigma2);
+        let near = fxlayer_erf(distance(x, span), sigma2);
+        let area = if x < span { plus(far, near) } else { minus(far, near) };
+        plus(sum, times(area, cell(plus(269504, i))))
+    };
+    minimum(16384, slider_round(times(16384, total), 2000000000000))
+}
+
+// left/top position the offset copy BEFORE spread. Blur is the CSS blur
+// diameter (twice sigma). Outside shadows punch out the original caster.
+fn fxlayer_shadow(b: u64, left: u64, top: u64, spread: u64, blur: u64,
+        color: u64, alpha: u64, outside_only: bool) -> bool needs { native } {
+    fxlayer_check(b);
+    // An offset copy with a cutout uses Rune's minimum half-pixel sigma.
+    let aligned = left == cell(b) && top == cell(plus(b, 1));
+    let sigma2 = if blur == 0 && !aligned && outside_only { 1 } else { minimum(blur, 32) };
+    let reach = if sigma2 == 0 { 0 } else { plus(times(3, sigma2), 3) / 2 };
+    let pad = plus(reach, minimum(spread, 2048));
+    let w = plus(cell(plus(b, 2)), times(2, pad));
+    let h = plus(cell(plus(b, 3)), times(2, pad));
+    if !fxlayer_fits(w, h) || left > 2048 || top > 2048 { false } else {
+        fxlayer_tables();
+        let radius = cell(plus(b, 4));
+        let r = if radius == 0 { 0 } else { plus(radius, spread) };
+        let sw = minus(w, times(2, reach));
+        let sh = minus(h, times(2, reach));
+        // A uniform circular radius gives two mirror axes.
+        for j in range(plus(h, 1) / 2) {
+            let row = plus(270000, times(w, j));
+            let mirror = plus(270000, times(w, minus(h, plus(j, 1))));
+            let dy = distance(plus(times(j, 16), 8), times(h, 8));
+            if sigma2 > 0 { fxlayer_shadow_row(dy, sw, sh, r, sigma2) };
+            for i in range(plus(w, 1) / 2) {
+                let m = if sigma2 == 0 { fxlayer_coverage(i, j, sw, sh, r) } else {
+                    let dx = distance(plus(times(i, 4096), 2048), times(w, 2048));
+                    fxlayer_shadow_value(dx, sigma2)
+                };
+                let other = minus(w, plus(i, 1));
+                set_cell(plus(row, i), m);
+                set_cell(plus(row, other), m);
+                set_cell(plus(mirror, i), m);
+                set_cell(plus(mirror, other), m)
+            }
+        };
+        let ink = fxlayer_scale(fxlayer_decode(color), fxlayer_alpha(alpha));
+        let x0 = fxlayer_max(minus(left, pad), cell(plus(b, 5)));
+        let y0 = fxlayer_max(minus(top, pad), cell(plus(b, 6)));
+        let x1 = minimum(minimum(width(), cell(plus(b, 7))), minus(plus(left, w), pad));
+        let y1 = minimum(minimum(height(), cell(plus(b, 8))), minus(plus(top, h), pad));
+        let ring = sigma2 == 0 && aligned;
+        for j in range(minus(y1, y0)) {
+            let y = plus(y0, j);
+            let row = plus(270000, times(minus(plus(y, pad), top), w));
+            for i in range(minus(x1, x0)) {
+                let x = plus(x0, i);
+                let m = cell(plus(row, minus(plus(x, pad), left)));
+                let hole = if outside_only || ring { fxlayer_mask(b, x, y) } else { 0 };
+                let a = if ring { minus(m, hole) } else { fxlayer_mul(m, minus(16384, hole)) };
+                fxlayer_write(pixel_index(x, y), fxlayer_scale(ink, a))
+            }
+        };
+        true
+    }
+}
+
+// An inside border. The final composite supplies the outer rounded clip.
+fn fxlayer_border(b: u64, thickness: u64, color: u64, alpha: u64) -> unit needs { native } {
+    fxlayer_active(b);
+    let w = cell(plus(b, 2));
+    let h = cell(plus(b, 3));
+    let t = minimum(thickness, plus(minimum(w, h), 1) / 2);
+    let inner_w = minus(w, times(2, t));
+    let inner_h = minus(h, times(2, t));
+    let r = minus(cell(plus(b, 4)), t);
+    let src = fxlayer_scale(fxlayer_decode(color), fxlayer_alpha(alpha));
+    if t > 0 {
+        for y in range(h) {
+            let row = plus(270000, times(y, w));
+            for x in range(w) {
+                let inside = if x < t || y < t { 0 } else {
+                    fxlayer_coverage(minus(x, t), minus(y, t), inner_w, inner_h, r)
+                };
+                if inside < 16384 {
+                    let p = plus(row, x);
+                    set_cell(p, fxlayer_over(cell(p), fxlayer_scale(src, minus(16384, inside))))
+                }
+            }
+        }
+    }
+}
+
+// Paint Crude's five-column pixel font into the group before fading it.
+fn fxlayer_text(b: u64, x: u64, y: u64, label: bytes, size: u64,
+        color: u64, alpha: u64) -> unit needs { native } {
+    ensure(size > 0 && size <= 16, "invalid effect text size");
+    for i in range(len(label)) {
+        let c = byte_or(label, i, 32);
+        let data = glyph(if c >= 97 && c <= 122 { minus(c, 32) } else { c });
+        for col in range(5) {
+            let k = times(col, 2);
+            let bits = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+            let left = plus(x, times(size, plus(times(6, i), col)));
+            let rest = fold row in range(7) with mask = bits {
+                if mask & 1 == 1 {
+                    fxlayer_fill(b, left, plus(y, times(size, row)), size, size, 0, color, alpha)
+                };
+                mask / 2
+            };
+        }
+    }
+}

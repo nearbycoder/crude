@@ -1,0 +1,163 @@
+// Dusk Radio. The radio face, including its lettering, fades as one layer.
+fn fxlayer_scene_setup() -> unit needs { native } {
+    surface(496, 368, 0);
+    ensure(fxlayer_init(41000, 105, 42, 286, 122, 21), "radio bounds");
+    fxlayer_clip(41000, 0, 0, 496, 206);
+    set_cell(269999, 0);
+    column(12, 0, 472, 0);
+    slider("Blur", 0, 16, 1, 6);
+    slider("Opacity", 0, 100, 5, 100);
+    slider("Saturation", 0, 200, 10, 130);
+    slider("Shadow", 0, 100, 5, 75);
+    control_key(0, "blur");
+    control_key(1, "opacity");
+    control_key(2, "saturation");
+    control_key(3, "shadow");
+    for i in range(4) {
+        assign(i, 0, plus(12, times(i % 2, 240)));
+        assign(i, 1, plus(216, times(i / 2, 64)));
+        assign(i, 2, 232);
+        assign(i, 3, 58)
+    }
+}
+
+fn fxlayer_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else { slider_key(key, true) }
+}
+
+fn fxlayer_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else { slider_tap(x, y, true) }
+}
+
+fn fxlayer_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn fxlayer_mix(a: u64, b: u64, v: u64) -> u64 {
+    plus(times(a, minus(100, v)), times(b, v)) / 100
+}
+
+fn fxlayer_ridge(x: u64, center: u64, height_px: u64, slope: u64) -> u64 {
+    minus(height_px, times(distance(x, center), slope) / 10)
+}
+
+fn fxlayer_view() -> unit needs { native } {
+    // Rose sky above a chain of violet islands, reflected in the inlet.
+    for y in range(206) {
+        let t = minimum(100, times(y, 100) / 116);
+        let u = minimum(100, times(minus(y, 116), 100) / 36);
+        let v = times(minus(y, 152), 100) / 54;
+        let sky = rgb(fxlayer_mix(59, 255, t), fxlayer_mix(54, 135, times(t, t) / 100),
+            fxlayer_mix(131, 137, t));
+        let dusk = rgb(255, fxlayer_mix(135, 193, u), fxlayer_mix(137, 121, u));
+        let sea = rgb(fxlayer_mix(231, 51, v), fxlayer_mix(113, 57, v), fxlayer_mix(152, 122, v));
+        panel(0, y, 496, 1, 0, if y < 116 { sky } else { if y < 152 { dusk } else { sea } })
+    };
+    for i in range(68) {
+        let x = plus(3, times(i, 197) % 488);
+        let y = plus(4, times(times(plus(i, 7), i), 17) % 79);
+        pixel(x, y, rgb(255, 210, 215));
+        if i % 11 == 0 {
+            panel(minus(x, 2), y, 5, 1, 0, ivory());
+            panel(x, minus(y, 2), 1, 5, 0, ivory())
+        }
+    };
+    circle(391, 78, 38, rgb(255, 229, 164));
+    for i in range(5) {
+        let span = minus(38, times(plus(i, 1), i));
+        panel(minus(391, span), plus(80, times(8, i)), times(2, span), plus(i, 1), 0, rgb(255, 159, 135))
+    };
+    for x in range(496) {
+        let far = fxlayer_max(fxlayer_ridge(x, 83, 64, 7), fxlayer_ridge(x, 455, 58, 6));
+        let near = fxlayer_max(fxlayer_ridge(x, 7, 63, 5), fxlayer_ridge(x, 502, 50, 4));
+        let rough = plus(distance(x % 39, 20) / 3, distance(x % 13, 6) / 2);
+        let ridge = plus(far, rough);
+        let hill = plus(near, rough / 2);
+        panel(x, minus(152, ridge), 1, ridge, 0, rgb(139, 68, 138));
+        panel(x, minus(152, hill), 1, hill, 0, rgb(70, 53, 121))
+    };
+    for i in range(135) {
+        let x = times(37, i) % 496;
+        let y = plus(153, times(times(plus(i, 23), i), 7) % 51);
+        panel(x, y, plus(4, times(i, 7) % 27), 1, 0,
+            if i % 3 == 0 { rgb(231, 139, 181) } else { rgb(125, 87, 161) })
+    };
+    for i in range(30) {
+        let w = plus(3, times(times(13, i) % 61, minus(62, i)) / 62);
+        panel(plus(minus(382, w / 2), times(17, i) % 19), plus(152, times(5, i) / 3),
+            w, 1, 0, rgb(255, 198, 138))
+    };
+    for x in range(496) {
+        let trees = plus(fxlayer_ridge(x, 0, 81, 6), fxlayer_ridge(x, 496, 54, 7));
+        if trees > 0 {
+            let h = plus(trees, times(distance(x % 9, 4), plus(1, (x / 9) % 4)));
+            panel(x, minus(206, h), 1, h, 0, rgb(29, 28, 63))
+        }
+    }
+}
+
+fn fxlayer_radio() -> unit needs { native } {
+    let b = 41000;
+    let white = rgb(255, 247, 227);
+    let peach = rgb(255, 186, 135);
+    let opacity = slider_round(times(255, prop(1, 4)), 100);
+    let grade = fxlayer_then(fxlayer_identity(), "saturate", prop(2, 4));
+    fxlayer_backdrop(b, prop(0, 4), grade, opacity);
+    let shadow = slider_round(times(opacity, prop(3, 4)), 100);
+    ensure(fxlayer_shadow(b, 105, 52, 2, 21, rgb(15, 7, 45), shadow, true), "radio shadow");
+    fxlayer_begin(b);
+    fxlayer_fill(b, 0, 0, 286, 122, 0, rgb(21, 15, 47), 181);
+    fxlayer_border(b, 1, white, 77);
+    fxlayer_fill(b, 24, 20, 8, 8, 4, peach, 255);
+    fxlayer_text(b, 40, 21, "ON AIR", 1, white, 255);
+    fxlayer_text(b, 220, 21, "98.6 FM", 1, white, 255);
+    fxlayer_text(b, 55, 43, "DUSK RADIO", 3, white, 255);
+    for i in range(48) {
+        let envelope = plus(2, minus(14, distance(i % 16, 7)));
+        let peak = plus(1, times(envelope, plus(2, times(i, 7) % 11)) / 12);
+        fxlayer_fill(b, plus(24, times(5, i)), minus(89, peak), 3, times(2, peak), 1,
+            if i < 31 { peach } else { white }, if i < 31 { 255 } else { 140 })
+    };
+    fxlayer_composite(b, opacity)
+}
+
+fn fxlayer_control(i: u64) -> unit needs { native } {
+    let x = prop(i, 0);
+    let y = prop(i, 1);
+    let focused = cell(5) == i;
+    let accent = rgb(255, 178, 128);
+    let tone = if focused { accent } else { rgb(202, 184, 255) };
+    let bg = if focused { rgb(50, 37, 54) } else { rgb(34, 34, 55) };
+    panel(x, y, 232, 58, 10, if focused { accent } else { bg });
+    panel(plus(x, 2), plus(y, 2), 228, 54, 8, bg);
+    for j in range(prop(i, 5)) {
+        letter(plus(plus(x, 19), times(12, j)), plus(y, 11), prop(i, plus(6, j)), 2, ivory())
+    };
+    let left = number_right(plus(x, 215), plus(y, 11), prop(i, 4), 2, tone);
+    let track = slider_left(i);
+    let cy = plus(y, 41);
+    let knob = slider_x(i);
+    panel(track, minus(cy, 2), slider_width(i), 4, 2, rgb(79, 74, 102));
+    panel(track, minus(cy, 2), minus(knob, track), 4, 2, tone);
+    circle(knob, cy, 7, tone);
+    if focused { circle(knob, cy, 3, bg) }
+}
+
+fn fxlayer_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(18, 18, 34));
+    fxlayer_view();
+    fxlayer_radio();
+    for i in range(4) { fxlayer_control(i) };
+    text(18, 350, "TAB / NEXT", 1, rgb(188, 181, 209));
+    text(174, 350, "ARROWS / ADJUST", 1, rgb(188, 181, 209));
+    text(380, 350, "TAP / SET VALUE", 1, rgb(188, 181, 209))
+}
+
+fn fxlayer_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Dusk Radio glass effects\",\"bounds\":[0,0,496,368],\"backdropBlur\":");
+    write(prop(0, 4));
+    write(",\"children\":[");
+    for i in range(4) {
+        if i > 0 { write(",") };
+        dump_control(i, false, true)
+    };
+    print("]}")
+}

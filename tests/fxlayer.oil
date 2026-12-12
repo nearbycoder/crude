@@ -1,0 +1,203 @@
+fn fxlayer_ok(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { ensure(value == expected, "wrong effect slider") }
+        err(code) { let failed = fault("effect input rejected", code); }
+    }
+}
+
+fn fxlayer_error(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { let failed = fault("accepted invalid effect input", value); }
+        err(code) { ensure(code == expected, "wrong effect error") }
+    }
+}
+
+fn fxlayer_at(x: u64, y: u64) -> u64 needs { native } { cell(pixel_index(x, y)) }
+
+fn fxlayer_groups() -> unit needs { native } {
+    surface(20, 20, 0);
+    let b = 48991;
+    ensure(!fxlayer_init(40999, 0, 0, 4, 4, 0) && !fxlayer_init(48992, 0, 0, 4, 4, 0), "storage bounds");
+    ensure(!fxlayer_init(b, 0, 0, 0, 1, 0) && !fxlayer_init(b, 0, 0, 500, 461, 0), "capacity");
+    ensure(fxlayer_init(b, 5, 4, 12, 12, 50) && cell(plus(b, 4)) == 6, "clamp corner");
+    ensure(fxlayer_init(41000, 16, 17, 9, 6, 0) && cell(b) == 5, "two descriptors");
+    fxlayer_begin(b);
+    for i in range(256) {
+        let color = rgb(i, minus(255, i), times(i, 37));
+        ensure(fxlayer_encode(fxlayer_decode(color)) == color, "sRGB roundtrip")
+    };
+    fxlayer_fill(b, 0, 0, 10, 12, 0, rgb(255, 0, 0), 255);
+    fxlayer_fill(b, 4, 0, 60, 20, 0, rgb(0, 0, 255), 999);
+    fxlayer_fill(b, 0, 0, 12, 12, 0, 16777215, 0);
+    fxlayer_blur(b, 0);
+    fxlayer_composite(b, 0);
+    ensure(fxlayer_at(12, 10) == 0, "invisible layer");
+    fxlayer_clip(b, 0, 0, 16, 11);
+    fxlayer_composite(b, 128);
+    ensure(fxlayer_at(7, 10) == rgb(188, 0, 0), "half red in linear light");
+    ensure(fxlayer_at(12, 10) == rgb(0, 0, 188), "overlap faded twice");
+    ensure(fxlayer_at(5, 4) == 0 && fxlayer_at(16, 10) == 0 && fxlayer_at(12, 11) == 0, "clip leaked");
+    ensure(fxlayer_at(6, 6) > 0 && fxlayer_at(6, 6) < rgb(188, 0, 0), "no edge smoothing");
+    fxlayer_begin(41000);
+    fxlayer_fill(41000, 0, 0, 9, 6, 0, 16777215, 255);
+    fxlayer_border(41000, 1, 0, 255);
+    fxlayer_composite(41000, 255);
+    ensure(fxlayer_at(16, 17) == 0 && fxlayer_at(19, 19) == 16777215, "partial surface clip");
+    fxlayer_begin(41000);
+    fxlayer_composite(41000, 255);
+    ensure(fxlayer_at(19, 19) == 16777215, "empty layer");
+    ensure(fxlayer_init(b, 0, 0, 500, 460, 0), "maximum canvas");
+    fxlayer_begin(b);
+    fxlayer_fill(b, 499, 459, 60, 40, 0, 16777215, 255);
+    ensure(cell(499999) == fxlayer_decode(16777215), "last scratch pixel");
+    ensure(!fxlayer_shadow(b, 0, 0, 0, 1, 0, 255, true), "oversized padded shadow")
+}
+
+fn fxlayer_gaussian_checks() -> unit needs { native } {
+    let b = 41000;
+    surface(9, 9, 0);
+    ensure(fxlayer_init(b, 0, 0, 9, 9, 0), "impulse bounds");
+    fxlayer_begin(b);
+    fxlayer_fill(b, 4, 4, 1, 1, 0, rgb(255, 0, 255), 255);
+    fxlayer_blur(b, 1);
+    fxlayer_composite(b, 255);
+    // sigma 1, reach 3. Centre is (1/sum)^2 = 0.15924 in linear light.
+    ensure(fxlayer_at(4, 4) == rgb(111, 0, 111), "Gaussian centre");
+    ensure(fxlayer_at(4, 3) == fxlayer_at(5, 4) && fxlayer_at(5, 4) > fxlayer_at(5, 5), "separable symmetry");
+    ensure(fxlayer_at(4, 1) > 0 && fxlayer_at(4, 0) == 0, "Gaussian support");
+    surface(9, 9, 0);
+    fxlayer_begin(b);
+    fxlayer_fill(b, 0, 0, 9, 9, 0, 16777215, 255);
+    fxlayer_blur(b, 1);
+    fxlayer_composite(b, 255);
+    ensure(fxlayer_at(0, 0) < fxlayer_at(1, 0) && fxlayer_at(4, 4) == 16777215, "transparent extension")
+}
+
+// Rune tests/integration/backdrop_blur.rs stripe, tint, fade and clip fixtures.
+fn fxlayer_stripes() -> unit needs { native } {
+    surface(200, 120, 0);
+    for i in range(25) { panel(plus(4, times(i, 8)), 0, 4, 120, 0, 16777215) }
+}
+
+fn fxlayer_backdrop_checks() -> unit needs { native } {
+    let b = 41000;
+    let id = fxlayer_identity();
+    ensure(fxlayer_init(b, 40, 30, 120, 60, 16), "bar bounds");
+    fxlayer_stripes();
+    fxlayer_backdrop(b, 0, fxlayer_then(id, "brightness", 0), 255);
+    fxlayer_backdrop(b, 8, id, 0);
+    ensure(fxlayer_at(100, 60) == 16777215 && fxlayer_at(99, 60) == 0, "disabled blur");
+    fxlayer_backdrop(b, 8, id, 255);
+    for y in range(120) {
+        for x in range(200) {
+            if x < 40 || x >= 160 || y < 30 || y >= 90 {
+                ensure(fxlayer_at(x, y) == (if x % 8 < 4 { 0 } else { 16777215 }), "blur escaped bar")
+            }
+        }
+    };
+    ensure(fxlayer_at(41, 31) == 0 && fxlayer_at(158, 88) == 16777215, "rounded backdrop");
+    for x in range(80) {
+        ensure(distance(fxlayer_at(plus(60, x), 60) & 255, 188) <= 1, "flat linear grey")
+    };
+    fxlayer_begin(b);
+    fxlayer_fill(b, 0, 0, 120, 60, 0, rgb(255, 0, 0), 128);
+    fxlayer_composite(b, 255);
+    ensure(fxlayer_at(100, 60) == rgb(225, 137, 137), "tint over blur");
+    fxlayer_stripes();
+    fxlayer_clip(b, 0, 0, 200, 60);
+    fxlayer_backdrop(b, 8, id, 128);
+    let spread = minus(fxlayer_at(100, 59) & 255, fxlayer_at(99, 59) & 255);
+    ensure(spread > 40 && spread < 200 && fxlayer_at(99, 60) == 0, "faded, clipped blur");
+    surface(7, 5, 16777215);
+    ensure(fxlayer_init(b, 0, 0, 7, 5, 0), "edge bounds");
+    fxlayer_backdrop(b, 99, id, 255);
+    ensure(fxlayer_at(0, 0) == 16777215 && fxlayer_at(6, 4) == 16777215, "window darkened");
+    surface(7, 5, rgb(255, 0, 0));
+    fxlayer_backdrop(b, 1, fxlayer_then(id, "saturate", 0), 255);
+    ensure(fxlayer_at(1, 1) == rgb(54, 54, 54), "Rec. 709 grayscale");
+    let dimmed = fxlayer_then(id, "brightness", 50);
+    let flat = fxlayer_then(id, "contrast", 0);
+    ensure(fxlayer_then(dimmed, "missing", 70) == dimmed && fxlayer_then(id, "contrast", 100) == id, "identity");
+    fxlayer_backdrop(b, 1, fxlayer_then(dimmed, "contrast", 0), 255);
+    ensure(fxlayer_at(2, 2) == rgb(128, 128, 128), "brightness then contrast");
+    fxlayer_backdrop(b, 1, fxlayer_then(flat, "brightness", 50), 255);
+    ensure(fxlayer_at(2, 2) == rgb(64, 64, 64), "contrast then brightness");
+    surface(7, 5, 0);
+    pixel(1, 2, 16777215);
+    ensure(fxlayer_init(b, 2, 2, 1, 1, 0), "one pixel");
+    fxlayer_backdrop(b, 1, id, 255);
+    ensure(fxlayer_at(2, 2) > 0 && fxlayer_at(3, 2) == 0, "missing halo")
+}
+
+fn fxlayer_shadow_checks() -> unit needs { native } {
+    let b = 41000;
+    let white = 16777215;
+    surface(120, 72, 0);
+    ensure(fxlayer_init(b, 20, 20, 80, 32, 12), "shadow bounds");
+    ensure(fxlayer_shadow(b, 20, 20, 0, 4, white, 255, false), "soft shadow");
+    ensure(fxlayer_at(20, 20) < fxlayer_at(60, 20) && fxlayer_at(60, 19) > fxlayer_at(60, 17), "rounded falloff");
+    ensure(fxlayer_at(60, 12) == 0 && fxlayer_at(60, 35) > rgb(250, 250, 250), "inside and outside");
+    for y in range(36) {
+        for x in range(60) {
+            let c = fxlayer_at(x, y);
+            ensure(c == fxlayer_at(minus(119, x), y) && c == fxlayer_at(x, minus(71, y)), "mirror symmetry")
+        }
+    };
+    surface(120, 72, 0);
+    ensure(fxlayer_shadow(b, 20, 28, 0, 24, white, 102, true), "shadow hole");
+    ensure(fxlayer_at(60, 51) == 0 && fxlayer_at(60, 52) > 0 && fxlayer_at(60, 52) > fxlayer_at(60, 19), "outside offset");
+    surface(120, 72, 0);
+    fxlayer_clip(b, 16, 0, 60, 72);
+    ensure(fxlayer_shadow(b, 20, 20, 3, 0, white, 255, false), "ring");
+    ensure(fxlayer_at(60, 17) == white && fxlayer_at(60, 20) == 0 && fxlayer_at(76, 17) == 0, "crisp ring");
+    ensure(fxlayer_shadow(b, 0, 0, 0, 0, white, 255, false), "offset copy");
+    ensure(fxlayer_at(15, 4) == 0 && fxlayer_at(16, 4) == white, "shadow scissor");
+    surface(23, 23, 0);
+    ensure(fxlayer_init(b, 0, 0, 9, 9, 4), "odd caster");
+    ensure(fxlayer_shadow(b, 3, 3, 1, 0, white, 255, true), "offset with cutout");
+    ensure(fxlayer_at(6, 6) == 0 && fxlayer_at(9, 7) > 0, "cutout covered caster");
+    ensure(fxlayer_at(13, 7) > 0 && fxlayer_at(13, 7) < fxlayer_at(12, 7), "minimum sigma");
+    ensure(fxlayer_shadow(b, 0, 0, 0, 6, white, 255, false), "odd shadow");
+    ensure(fxlayer_at(4, 4) > fxlayer_at(0, 0), "odd shadow centre")
+}
+
+fn fxlayer_replay() -> unit needs { native } {
+    fxlayer_scene_setup();
+    fxlayer_scene_paint();
+    let base = fxlayer_at(169, 97);
+    ensure(width() == 496 && height() == 368 && prop(0, 4) == 6 && cell(5) == 0, "initial radio");
+    fxlayer_error(fxlayer_scene_key("right", false), 1);
+    fxlayer_error(fxlayer_scene_key("tab", false), 1);
+    fxlayer_error(fxlayer_scene_key("unknown", false), 1);
+    fxlayer_error(fxlayer_scene_tap(82, 319, false), 1);
+    fxlayer_error(fxlayer_scene_tap(0, 0, false), 1);
+    fxlayer_error(fxlayer_scene_tap(244, 216, true), 2);
+    fxlayer_error(fxlayer_scene_key("unknown", true), 3);
+    ensure(!fxlayer_scene_tick(90) && cell(5) == 0 && prop(0, 4) == 6 && prop(2, 4) == 130, "denial changed model");
+    fxlayer_ok(fxlayer_scene_key("right", true), 0);
+    fxlayer_ok(fxlayer_scene_key("right", true), 0);
+    fxlayer_ok(fxlayer_scene_key("tab", true), 1);
+    fxlayer_ok(fxlayer_scene_key("left", true), 1);
+    fxlayer_ok(fxlayer_scene_tap(82, 319, true), 2);
+    fxlayer_ok(fxlayer_scene_key("back", true), 1);
+    fxlayer_ok(fxlayer_scene_key("left", true), 1);
+    fxlayer_scene_paint();
+    ensure(prop(0, 4) == 8 && prop(1, 4) == 90 && prop(2, 4) == 50 && cell(5) == 1, "radio replay");
+    ensure(fxlayer_at(169, 97) != base, "radio not repainted");
+    fxlayer_ok(fxlayer_scene_key("home", true), 1);
+    fxlayer_scene_paint();
+    let clear = fxlayer_at(169, 97);
+    fxlayer_view();
+    ensure(clear == fxlayer_at(169, 97), "hidden panel");
+    fxlayer_scene_setup();
+    fxlayer_scene_paint();
+    ensure(fxlayer_at(169, 97) == base && prop(1, 4) == 100 && cell(5) == 0, "stale visit")
+}
+
+fn main() -> unit needs { native } {
+    fxlayer_groups();
+    fxlayer_gaussian_checks();
+    fxlayer_backdrop_checks();
+    fxlayer_shadow_checks();
+    fxlayer_replay()
+}
