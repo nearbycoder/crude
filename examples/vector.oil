@@ -1,16 +1,51 @@
-// The silhouette at 41000 doubles as a hit region. Small facets reuse 44500.
-fn vector_scene_setup() -> unit needs { native } {
-    surface(496, 368, rgb(12, 13, 15));
-    set_cell(48000, 0);
-    set_cell(48001, 0);
+// Paths at 41000 (hit region) and 44500 (scratch). Model cells 48000..48011
+// hold palette, nodes, smoothing, rotation, zoom step, two local ear tips,
+// capture id, original tip, press location, hover id and wheel remainder.
+fn vector_zoom() -> u64 needs { native } { plus(50, times(25, cell(48004))) }
+
+fn vector_scale() -> u64 needs { native } {
+    if cell(48003) % 2 == 0 { vector_zoom() } else { plus(times(vector_zoom(), 3), 2) / 4 }
+}
+
+fn vector_screen(point: u64) -> u64 needs { native } {
+    let center = vector_xy(248, 176);
+    vector_map(point, center, center, vector_scale(), cell(48003))
+}
+
+fn vector_place(p: u64) -> bool needs { native } {
+    let center = vector_xy(248, 176);
+    vector_transform(p, center, center, vector_scale(), cell(48003))
+}
+
+// Rebuild on input so hit testing never depends on an intervening paint.
+fn vector_outline() -> unit needs { native } {
     let p = 41000;
-    ensure(vector_path(p) && vector_move_to(p, 137, 81) &&
+    let left = cell(48005);
+    let right = cell(48006);
+    ensure(vector_path(p) && vector_move_to(p, left & 4095, left / 4096) &&
         vector_line_to(p, 207, 126) && vector_line_to(p, 248, 116) &&
-        vector_line_to(p, 289, 126) && vector_line_to(p, 359, 81) &&
+        vector_line_to(p, 289, 126) && vector_line_to(p, right & 4095, right / 4096) &&
         vector_line_to(p, 342, 165) && vector_line_to(p, 374, 213) &&
         vector_cubic_to(p, 318, 216, 302, 266, 248, 271) &&
         vector_cubic_to(p, 194, 266, 178, 216, 122, 213) &&
-        vector_line_to(p, 154, 165) && vector_close(p), "invalid silhouette")
+        vector_line_to(p, 154, 165) && vector_close(p) && vector_place(p), "invalid silhouette")
+}
+
+fn vector_reset_view() -> unit needs { native } {
+    set_cell(48010, 0);
+    set_cell(48003, 0);
+    set_cell(48004, 2);
+    set_cell(48005, vector_xy(137, 81));
+    set_cell(48006, vector_xy(359, 81));
+    set_cell(48011, 0);
+    vector_outline()
+}
+
+fn vector_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    for i in range(12) { set_cell(plus(48000, i), 0) };
+    set_cell(48002, 1);
+    vector_reset_view()
 }
 
 fn vector_name(i: u64) -> bytes {
@@ -41,20 +76,128 @@ fn vector_tone(i: u64, level: u64) -> u64 {
     }
 }
 
+fn vector_canvas(x: u64, y: u64) -> bool {
+    x >= 24 && x < 472 && y >= 58 && y < 290
+}
+
+fn vector_handle(x: u64, y: u64) -> u64 needs { native } {
+    if cell(48001) == 0 || !vector_canvas(x, y) { 0 } else {
+        fold i in range(2) with hit = 0 {
+            let tip = vector_screen(cell(plus(48005, i)));
+            let dx = distance(x, tip & 4095);
+            let dy = distance(y, tip / 4096);
+            if plus(times(dx, dx), times(dy, dy)) <= 100 { plus(i, 1) } else { hit }
+        }
+    }
+}
+
+fn vector_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let old = cell(48010);
+    let hit = if !inside || !vector_canvas(x, y) || cell(48007) != 0 { 0 } else {
+        let ear = vector_handle(x, y);
+        if ear != 0 { ear } else {
+            if vector_stroke_contains(41000, x, y, 3) { 3 } else {
+                if vector_contains(41000, x, y, false) { 4 } else { 0 }
+            }
+        }
+    };
+    set_cell(48010, hit);
+    hit != old
+}
+
+fn vector_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let id = cell(48007);
+    if !allowed { err(1) } else {
+        if id == 0 {
+            if !equal(phase, "down") { err(3) } else {
+                let ear = vector_handle(x, y);
+                if ear == 0 { err(2) } else {
+                    set_cell(48007, ear);
+                    set_cell(48008, cell(plus(48004, ear)));
+                    set_cell(48009, vector_xy(x, y));
+                    set_cell(48010, 0);
+                    ok(ear & 3)
+                }
+            }
+        } else {
+            let cancel = equal(phase, "cancel");
+            let up = equal(phase, "up");
+            if !cancel && !up && !equal(phase, "move") { err(3) } else {
+                // Map the total pointer displacement back into local space.
+                // Bias by 2048 before clamping so negative drags stay signed.
+                let scale = vector_scale();
+                let inv = if scale > 0 { plus(10000, scale / 2) / scale } else { 100 };
+                let delta = vector_map(vector_xy(minimum(x, 496), minimum(y, 368)), cell(48009),
+                    vector_xy(2048, 2048), inv, minus(4, cell(48003)) % 4);
+                let original = cell(48008);
+                let u = minus(plus(original & 4095, delta & 4095), 2048);
+                let v = minus(plus(original / 4096, delta / 4096), 2048);
+                let low = if id == 1 { 110 } else { 306 };
+                let tx = plus(low, minimum(80, minus(u, low)));
+                let ty = plus(70, minimum(44, minus(v, 70)));
+                set_cell(plus(48004, id), if cancel { original } else { vector_xy(tx, ty) });
+                if cancel || up { set_cell(48007, 0) };
+                vector_outline();
+                ok(id & 3)
+            }
+        }
+    }
+}
+
+fn vector_set_zoom(step: u64) -> unit needs { native } {
+    set_cell(48004, minimum(4, step));
+    set_cell(48010, 0);
+    vector_outline()
+}
+
+fn vector_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(48007) != 0 { err(3) } else {
+            if !vector_canvas(x, y) { err(2) } else {
+                let step = wheel_offset(48011, cell(48004), 4, 32, dy);
+                if step != cell(48004) { vector_set_zoom(step) };
+                ok(step & 7)
+            }
+        }
+    }
+}
+
+// 0..2 swatches, 3 nodes, 4 smooth, 5 rotate, 6/7 zoom out/in, 8 reset.
 fn vector_select(i: u64) -> result needs { native } {
-    if i == 3 { set_cell(48001, cell(48001) ^ 1) } else { set_cell(48000, i) };
-    ok(i & 3)
+    if i < 3 { set_cell(48000, i) };
+    if i == 3 { set_cell(48001, cell(48001) ^ 1) };
+    if i == 4 { set_cell(48002, cell(48002) ^ 1) };
+    if i == 5 {
+        set_cell(48003, plus(cell(48003), 1) % 4);
+        vector_outline()
+    };
+    if i == 6 || i == 7 {
+        set_cell(48011, 0);
+        vector_set_zoom(if i == 6 { minus(cell(48004), 1) } else { plus(cell(48004), 1) })
+    };
+    if i == 8 { vector_reset_view() };
+    if i == 3 || i == 5 { set_cell(48010, 0) };
+    ok(i & 15)
+}
+
+fn vector_shortcut(key: bytes, choice: u64) -> u64 {
+    if equal(key, "left") || equal(key, "back") { plus(choice, 2) % 3 } else {
+        if equal(key, "right") || equal(key, "tab") { plus(choice, 1) % 3 } else {
+            if equal(key, "press") { 3 } else {
+                if equal(key, "home") { 8 } else {
+                    fold i in range(4) with action = 9 {
+                        if len(key) == 1 && byte_or(key, 0, 0) == byte_or("ar-+", i, 0) { plus(i, 4) } else { action }
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn vector_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let choice = cell(48000);
-        let i = if equal(key, "left") || equal(key, "back") { plus(choice, 2) % 3 } else {
-            if equal(key, "right") || equal(key, "tab") { plus(choice, 1) % 3 } else {
-                if equal(key, "press") { 3 } else { 4 }
-            }
-        };
-        if i == 4 { err(3) } else { vector_select(i) }
+        let action = vector_shortcut(key, cell(48000));
+        if cell(48007) != 0 || action == 9 { err(3) } else { vector_select(action) }
     }
 }
 
@@ -64,22 +207,36 @@ fn vector_button(i: u64) -> u64 {
 
 fn vector_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if (x >= 370 && x < 472 && y >= 14 && y < 46) || vector_contains(41000, x, y, false) {
-            vector_select(3)
-        } else {
-            let choice = fold i in range(3) with found = 3 {
-                let left = vector_button(i);
-                if x >= left && x < plus(left, 144) && y >= 304 && y < 340 { i } else { found }
+        if cell(48007) != 0 { err(3) } else {
+            let action = if y >= 14 && y < 46 {
+                if x >= 370 && x < 472 { 3 } else {
+                    if x >= 146 && x < 204 { 4 } else {
+                        if x >= 210 && x < 264 { 5 } else {
+                            if x >= 270 && x < 364 { if x < 300 { 6 } else { if x >= 334 { 7 } else { 8 } } } else { 9 }
+                        }
+                    }
+                }
+            } else {
+                if vector_canvas(x, y) && vector_contains(41000, x, y, false) { 3 } else {
+                    fold i in range(3) with found = 9 {
+                        let left = vector_button(i);
+                        if x >= left && x < plus(left, 144) && y >= 304 && y < 340 { i } else { found }
+                    }
+                }
             };
-            if choice == 3 { err(2) } else { vector_select(choice) }
+            if action == 9 { err(2) } else { vector_select(action) }
         }
     }
 }
 
 fn vector_scene_tick(ms: u64) -> bool needs { native } { false }
 
+fn vector_paint_fill(p: u64, color: u64) -> bool needs { native } {
+    if cell(48002) == 1 { vector_fill_aa(p, false, color) } else { vector_fill(p, false, color) }
+}
+
 fn vector_facet(p: u64, color: u64) -> unit needs { native } {
-    ensure(vector_close(p) && vector_fill(p, false, color), "facet fill");
+    ensure(vector_close(p) && vector_place(p) && vector_paint_fill(p, color), "facet fill");
     if cell(48001) == 1 { ensure(vector_stroke(p, 0, rgb(48, 45, 50)), "facet edge") }
 }
 
@@ -90,21 +247,27 @@ fn vector_triangle(ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, color: 
     vector_facet(p, color)
 }
 
-fn vector_anchor(x: u64, y: u64) -> unit needs { native } {
+fn vector_anchor(ax: u64, ay: u64) -> unit needs { native } {
+    let point = vector_screen(vector_xy(ax, ay));
+    let x = point & 4095;
+    let y = point / 4096;
     panel(minus(x, 3), minus(y, 3), 7, 7, 0, rgb(23, 26, 32));
     panel(minus(x, 2), minus(y, 2), 5, 5, 0, ivory())
 }
 
 fn vector_half(right: bool) -> unit needs { native } {
     let i = cell(48000);
-    let tip = if right { 359 } else { 137 };
+    let id = if right { 2 } else { 1 };
+    let tip = cell(plus(48004, id));
+    let tx = tip & 4095;
+    let ty = tip / 4096;
     let ear = if right { 342 } else { 154 };
     let brow = if right { 289 } else { 207 };
     let side = if right { 374 } else { 122 };
     let eye = if right { 293 } else { 203 };
     let ink = rgb(31, 25, 31);
-    vector_triangle(tip, 81, ear, 165, brow, 126, vector_tone(i, 2));
-    vector_triangle(if right { 346 } else { 150 }, 104, ear, 165, brow, 126, vector_tone(i, 0));
+    vector_triangle(tx, ty, ear, 165, brow, 126, vector_tone(i, 2));
+    vector_triangle(plus(times(tx, 3), brow) / 4, plus(times(ty, 3), 165) / 4, ear, 165, brow, 126, vector_tone(i, 0));
     vector_triangle(brow, 126, ear, 165, eye, 202, vector_tone(i, 1));
     vector_triangle(ear, 165, side, 213, eye, 202, vector_tone(i, 0));
     vector_triangle(248, 116, brow, 126, eye, 202, vector_tone(i, 2));
@@ -123,10 +286,15 @@ fn vector_half(right: bool) -> unit needs { native } {
         vector_quad_to(p, if right { 288 } else { 208 }, 186,
             if right { 282 } else { 214 }, 205) &&
         vector_quad_to(p, if right { 306 } else { 190 }, 205,
-            if right { 314 } else { 182 }, 181) && vector_fill(p, false, ink), "eye");
-    circle(eye, 195, 2, ivory());
+            if right { 314 } else { 182 }, 181) && vector_place(p) && vector_paint_fill(p, ink), "eye");
+    let pupil = vector_screen(vector_xy(eye, 195));
+    circle(pupil & 4095, pupil / 4096, plus(vector_scale(), 25) / 50, ivory());
     if cell(48001) == 1 {
-        vector_anchor(tip, 81);
+        let handle = vector_screen(tip);
+        let hot = cell(48007) == id || cell(48010) == id;
+        circle(handle & 4095, handle / 4096, if hot { 10 } else { 8 }, ink);
+        circle(handle & 4095, handle / 4096, if hot { 8 } else { 6 }, if hot { ivory() } else { vector_tone(i, 3) });
+        circle(handle & 4095, handle / 4096, 3, ink);
         vector_anchor(ear, 165);
         vector_anchor(brow, 126);
         vector_anchor(eye, 202);
@@ -141,7 +309,40 @@ fn vector_glint(x: u64, y: u64, r: u64, tone: u64) -> unit needs { native } {
         vector_quad_to(p, x, y, x, plus(y, r)) &&
         vector_quad_to(p, x, y, minus(x, r), y) &&
         vector_quad_to(p, x, y, x, minus(y, r)) &&
-        vector_fill(p, false, tone), "glint")
+        vector_paint_fill(p, tone), "glint")
+}
+
+fn vector_status() -> bytes needs { native } {
+    let hit = if cell(48007) != 0 { cell(48007) } else { cell(48010) };
+    if hit == 1 { "LEFT EAR" } else {
+        if hit == 2 { "RIGHT EAR" } else {
+            if hit == 3 { "OUTLINE" } else { if hit == 4 { "FILL" } else { "" } }
+        }
+    }
+}
+
+fn vector_toolbar(light: u64) -> unit needs { native } {
+    let nodes = cell(48001) == 1;
+    let smooth = cell(48002) == 1;
+    let dark = rgb(22, 20, 18);
+    let gray = rgb(40, 42, 46);
+    text(24, 23, "PAPER FOX", 2, ivory());
+    panel(146, 14, 58, 32, 10, if smooth { light } else { gray });
+    text(157, 26, "SMOOTH", 1, if smooth { dark } else { ivory() });
+    panel(210, 14, 54, 32, 10, gray);
+    text(220, 26, "ROTATE", 1, ivory());
+    panel(270, 14, 94, 32, 10, gray);
+    text(279, 23, "-", 2, if cell(48004) == 0 { dim() } else { ivory() });
+    text(344, 23, "+", 2, if cell(48004) == 4 { dim() } else { ivory() });
+    let start = number_right(322, 26, vector_zoom(), 1, light);
+    // The pixel font has no percent glyph.
+    pixel(324, 26, light);
+    pixel(328, 32, light);
+    text(324, 26, "/", 1, light);
+    panel(370, 14, 102, 32, 10, if nodes { light } else { gray });
+    text(388, 26, "NODES", 1, if nodes { dark } else { ivory() });
+    panel(429, 24, 25, 12, 6, if nodes { rgb(49, 44, 40) } else { rgb(86, 88, 92) });
+    circle(if nodes { 447 } else { 435 }, 30, 4, ivory())
 }
 
 fn vector_scene_paint() -> unit needs { native } {
@@ -149,13 +350,6 @@ fn vector_scene_paint() -> unit needs { native } {
     let selected = cell(48000);
     let nodes = cell(48001) == 1;
     let light = vector_tone(selected, 3);
-    text(24, 23, "PAPER FOX", 2, ivory());
-    panel(370, 14, 102, 32, 10, if nodes { light } else { rgb(40, 42, 46) });
-    let label = if nodes { rgb(22, 20, 18) } else { ivory() };
-    text(388, 26, "NODES", 1, label);
-    panel(429, 24, 25, 12, 6, if nodes { rgb(49, 44, 40) } else { rgb(86, 88, 92) });
-    circle(if nodes { 447 } else { 435 }, 30, 4, ivory());
-
     panel(24, 58, 448, 232, 15, rgb(25, 27, 32));
     for j in range(13) {
         for i in range(27) {
@@ -167,7 +361,7 @@ fn vector_scene_paint() -> unit needs { native } {
     vector_glint(400, 127, 15, light);
     vector_glint(419, 150, 7, ivory());
     vector_glint(354, 247, 9, light);
-    ensure(vector_fill(41000, false, vector_tone(selected, 2)), "silhouette");
+    ensure(vector_paint_fill(41000, vector_tone(selected, 2)), "silhouette");
     vector_half(false);
     vector_half(true);
     vector_triangle(231, 238, 265, 238, 248, 254, rgb(31, 25, 31));
@@ -177,6 +371,15 @@ fn vector_scene_paint() -> unit needs { native } {
         vector_anchor(248, 271)
     };
 
+    if cell(48010) == 3 { ensure(vector_stroke(41000, 1, ivory()), "hover stroke") };
+    if cell(48010) != 0 || cell(48007) != 0 {
+        panel(32, 66, 74, 20, 6, rgb(12, 13, 15));
+        text(41, 73, vector_status(), 1, light)
+    };
+    // Mask the zoomed artwork before drawing the fixed controls.
+    panel(0, 0, 496, 58, 0, rgb(12, 13, 15));
+    panel(0, 290, 496, 78, 0, rgb(12, 13, 15));
+    vector_toolbar(light);
     for i in range(3) {
         let x = vector_button(i);
         let ink = vector_tone(i, 3);
@@ -186,16 +389,64 @@ fn vector_scene_paint() -> unit needs { native } {
         text(plus(x, 53), 315, vector_name(i), 2, if i == selected { ink } else { ivory() })
     };
     text(24, 351, "LEFT / RIGHT   COLOR", 1, dim());
-    text(328, 351, "PRESS OR TAP FOX   NODES", 1, dim())
+    text(168, 351, "WHEEL   ZOOM", 1, dim());
+    text(280, 351, if nodes { "DRAG EAR TIPS      HOME   RESET" } else { "PRESS OR TAP FOX   SHOW NODES" }, 1, dim())
 }
 
 fn vector_scene_tree() -> unit needs { native, stdout } {
-    write("{\"role\":\"group\",\"label\":\"Paper fox\",\"children\":[");
-    write("{\"role\":\"button\",\"label\":\"Fox illustration\",\"bounds\":[122,81,253,191],\"pressed\":");
+    let n = vector_count(41000);
+    let x = vector_bound(41000, n, false, false);
+    let y = plus(58, minus(vector_bound(41000, n, true, false), 58));
+    write("{\"role\":\"group\",\"label\":\"Paper fox\",\"hit\":\"");
+    write(vector_status());
+    write("\",\"children\":[{\"role\":\"button\",\"label\":\"Fox illustration\",\"bounds\":[");
+    write(x);
+    write(",");
+    write(y);
+    write(",");
+    write(plus(1, minus(vector_bound(41000, n, false, true), x)));
+    write(",");
+    write(minus(minimum(290, plus(1, vector_bound(41000, n, true, true))), y));
+    write("],\"pressed\":");
     write(if cell(48001) == 1 { "true" } else { "false" });
-    write("},{\"role\":\"switch\",\"label\":\"Nodes\",\"bounds\":[370,14,102,32],\"checked\":");
+    write("},{\"role\":\"switch\",\"label\":\"Smooth fills\",\"bounds\":[146,14,58,32],\"checked\":");
+    write(if cell(48002) == 1 { "true" } else { "false" });
+    write("},{\"role\":\"button\",\"label\":\"Rotate clockwise\",\"bounds\":[210,14,54,32],\"degrees\":");
+    write(times(cell(48003), 90));
+    write("},{\"role\":\"button\",\"label\":\"Zoom out\",\"bounds\":[270,14,30,32]},");
+    write("{\"role\":\"button\",\"label\":\"Reset view and ears\",\"bounds\":[300,14,34,32],\"zoomPercent\":");
+    write(vector_zoom());
+    write("},{\"role\":\"button\",\"label\":\"Zoom in\",\"bounds\":[334,14,30,32]},");
+    write("{\"role\":\"switch\",\"label\":\"Nodes\",\"bounds\":[370,14,102,32],\"checked\":");
     write(if cell(48001) == 1 { "true" } else { "false" });
-    write("},{\"role\":\"radiogroup\",\"label\":\"Color\",\"children\":[");
+    write("},");
+    if cell(48001) == 1 {
+        for i in range(2) {
+            let point = vector_screen(cell(plus(48005, i)));
+            let cy = point / 4096;
+            let top = plus(58, minus(cy, 68));
+            let bottom = minimum(290, plus(cy, 11));
+            write("{\"role\":\"button\",\"label\":\"");
+            write(if i == 0 { "Drag left ear" } else { "Drag right ear" });
+            write("\",\"dragging\":");
+            write(if cell(48007) == plus(i, 1) { "true" } else { "false" });
+            write(",\"x\":");
+            write(point & 4095);
+            write(",\"y\":");
+            write(cy);
+            if top < bottom {
+                write(",\"bounds\":[");
+                write(minus(point & 4095, 10));
+                write(",");
+                write(top);
+                write(",21,");
+                write(minus(bottom, top));
+                write("]")
+            } else { write(",\"hidden\":true") };
+            write("},")
+        }
+    };
+    write("{\"role\":\"radiogroup\",\"label\":\"Color\",\"children\":[");
     for i in range(3) {
         if i != 0 { write(",") };
         write("{\"role\":\"radio\",\"label\":\"");

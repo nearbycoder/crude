@@ -167,22 +167,26 @@ fn vector_stroke(p: u64, radius: u64, color: u64) -> bool needs { native } {
     }
 }
 
-// For a crossing at x on row y + 1/2, return ceil(x - 1/2) with bit 12
-// carrying the edge direction. Horizontal edges never cross. 8192 = miss.
-fn vector_crossing(p: u64, i: u64, y: u64) -> u64 needs { native } {
+// Sample at y + 1/2 on either the whole-pixel or 4x grid. Return
+// ceil(x - 1/2) with the direction above the coordinate bits.
+fn vector_grid_crossing(p: u64, i: u64, y: u64, grid: u64) -> u64 needs { native } {
     let a = vector_point(p, vector_link(p, i) & 511);
     let b = vector_point(p, i);
-    let low = minimum(a / 4096, b / 4096);
-    let h = distance(a / 4096, b / 4096);
-    if y < low || y >= plus(low, h) { 8192 } else {
+    let low = times(grid, minimum(a / 4096, b / 4096));
+    let h = times(grid, distance(a / 4096, b / 4096));
+    if y < low || y >= plus(low, h) { times(grid, 8192) } else {
         let down = a / 4096 < b / 4096;
         let t = plus(times(2, minus(y, low)), 1);
         let span = times(h, 2);
         let s = if down { t } else { minus(span, t) };
         let numerator = plus(times(minus(span, s), a & 4095), times(s, b & 4095));
-        let x = if span > 0 { plus(numerator, minus(h, 1)) / span } else { 0 };
-        if down { x } else { x | 4096 }
+        let x = if span > 0 { plus(times(grid, numerator), minus(h, 1)) / span } else { 0 };
+        if down { x } else { x | times(grid, 4096) }
     }
+}
+
+fn vector_crossing(p: u64, i: u64, y: u64) -> u64 needs { native } {
+    vector_grid_crossing(p, i, y, 1)
 }
 
 fn vector_wind(value: u64, crossing: u64) -> u64 {
@@ -246,5 +250,142 @@ fn vector_fill(p: u64, even_odd: bool, color: u64) -> bool needs { native } {
             };
         };
         true
+    }
+}
+
+// Each pixel holds four 11-bit winding deltas biased by 512 (at most
+// 512 edges) and an accumulated sample count above bit 43. Reuse the
+// existing scanline workspace even on a 2048-pixel surface.
+fn vector_lane(i: u64) -> u64 {
+    if i < 2 { if i == 0 { 1 } else { 2048 } } else {
+        if i == 2 { 4194304 } else { 8589934592 }
+    }
+}
+
+fn vector_mix(old: u64, color: u64, count: u64) -> u64 {
+    let a = minus(16, count);
+    let rb = plus(times(old & 16711935, a), times(color & 16711935, count));
+    let g = plus(times(old & 65280, a), times(color & 65280, count));
+    (plus(rb, 524296) / 16 & 16711935) | (plus(g, 2048) / 16 & 65280)
+}
+
+fn vector_fill_aa(p: u64, even_odd: bool, color: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if n > 512 || color > 16777215 { false } else {
+        let row = plus(p, 1026);
+        let top = vector_bound(p, n, true, false);
+        let bottom = vector_bound(p, n, true, true);
+        let left = vector_bound(p, n, false, false);
+        let right = vector_bound(p, n, false, true);
+        let bias = 4400195043840;
+        let unit = 17592186044416;
+        for k in range(minus(right, left)) { set_cell(plus(row, plus(left, k)), bias) };
+        for j in range(minus(bottom, top)) {
+            let y = plus(top, j);
+            for sub in range(4) {
+                for i in range(n) {
+                    let c = vector_grid_crossing(p, i, plus(times(y, 4), sub), 4);
+                    let x = (c & 16383) / 4;
+                    if c < 32768 && x < right {
+                        let key = plus(row, x);
+                        let step = vector_lane(c & 3);
+                        set_cell(key, if c < 16384 { plus(cell(key), step) } else { minus(cell(key), step) })
+                    }
+                };
+                let winding = fold k in range(minus(right, left)) with w = 0 {
+                    let x = plus(left, k);
+                    let key = plus(row, x);
+                    let data = cell(key);
+                    let next = if data % unit == bias {
+                        if vector_inside(w, even_odd) { set_cell(key, plus(data, times(4, unit))) };
+                        w
+                    } else {
+                        let end = fold lane in range(4) with current = w {
+                            let divisor = vector_lane(lane);
+                            let delta = if divisor > 0 { (data / divisor) & 2047 } else { 0 };
+                            let value = wrap_sub(wrap_add(current, delta), 512);
+                            if vector_inside(value, even_odd) { set_cell(key, plus(cell(key), unit)) };
+                            value
+                        };
+                        set_cell(key, plus(bias, times(cell(key) / unit, unit)));
+                        end
+                    };
+                    if sub == 3 {
+                        let count = cell(key) / unit;
+                        if count > 0 {
+                            let index = pixel_index(x, y);
+                            set_cell(index, if count == 16 { color } else { vector_mix(cell(index), color, count) })
+                        };
+                        set_cell(key, bias)
+                    };
+                    next
+                };
+            }
+        };
+        true
+    }
+}
+
+// Scale a signed displacement. Values >= 4096 lie outside path space.
+fn vector_map_axis(v: u64, origin: u64, dest: u64, percent: u64, reverse: bool) -> u64 {
+    let offset = plus(times(distance(v, origin), percent), 50) / 100;
+    if (v < origin) != reverse {
+        if offset > dest { 4096 } else { minus(dest, offset) }
+    } else { plus(dest, offset) }
+}
+
+// Packed point, pivot and destination. 2^24 is the invalid-point sentinel.
+fn vector_map(point: u64, pivot: u64, dest: u64, percent: u64, turns: u64) -> u64 {
+    if point >= 16777216 || pivot >= 16777216 || dest >= 16777216 ||
+        percent == 0 || percent > 10000 || turns > 3 { 16777216 } else {
+        let swap = turns % 2 == 1;
+        let x = vector_map_axis(if swap { point / 4096 } else { point & 4095 },
+            if swap { pivot / 4096 } else { pivot & 4095 }, dest & 4095, percent, turns == 1 || turns == 2);
+        let y = vector_map_axis(if swap { point & 4095 } else { point / 4096 },
+            if swap { pivot & 4095 } else { pivot / 4096 }, dest / 4096, percent, turns >= 2);
+        if x >= 4096 || y >= 4096 { 16777216 } else { vector_xy(x, y) }
+    }
+}
+
+// Stage all mapped points in the idle scanline before changing any vertex.
+fn vector_transform(p: u64, pivot: u64, dest: u64, percent: u64, turns: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if n > 512 || vector_map(pivot, pivot, dest, percent, turns) >= 16777216 { false } else {
+        let work = plus(p, 1026);
+        let valid = fold i in range(n) with good = true {
+            let point = vector_map(vector_point(p, i), pivot, dest, percent, turns);
+            set_cell(plus(work, i), point);
+            good && point < 16777216
+        };
+        if valid {
+            for i in range(n) { set_cell(plus(plus(p, 2), i), cell(plus(work, i))) }
+        };
+        valid
+    }
+}
+
+// Test exactly the stamped disks used by vector_line. Only sample the
+// major-axis steps within radius of the query (at most 17 per edge).
+fn vector_stroke_contains(p: u64, x: u64, y: u64, radius: u64) -> bool needs { native } {
+    let n = vector_count(p);
+    if n > 512 || radius > 8 || x >= width() || y >= height() { false } else {
+        fold i in range(n) with hit = false {
+            let link = vector_link(p, i);
+            if hit || link < 512 || (link & 511) == i { hit } else {
+                let a = vector_point(p, link & 511);
+                let b = vector_point(p, i);
+                let dx = distance(a & 4095, b & 4095);
+                let dy = distance(a / 4096, b / 4096);
+                let span = if dx > dy { dx } else { dy };
+                let step = if dx > dy { distance(a & 4095, x) } else { distance(a / 4096, y) };
+                let start = minus(step, radius);
+                let end = minimum(plus(step, radius), span);
+                fold k in range(minus(plus(end, 1), start)) with found = false {
+                    let u = distance(x, vector_sample(a & 4095, b & 4095, plus(start, k), span));
+                    let v = distance(y, vector_sample(a / 4096, b / 4096, plus(start, k), span));
+                    found || plus(times(u, u), times(v, v)) <= times(radius, radius)
+                }
+            }
+        }
     }
 }

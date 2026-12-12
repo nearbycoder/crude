@@ -117,11 +117,113 @@ fn vector_denied(r: result, expected: u64) -> unit needs { native } {
     }
 }
 
+fn vector_test_smooth() -> unit needs { native } {
+    let p = 41000;
+    let bg = rgb(32, 64, 240);
+    let ink = rgb(192, 32, 0);
+    surface(12, 12, bg);
+    // The diagonal passes exactly through four sample centers, excluded
+    // on the right edge. Six of the sixteen samples fall inside.
+    ensure(vector_path(p) && vector_move_to(p, 1, 1) && vector_line_to(p, 9, 1) &&
+        vector_line_to(p, 1, 9) && vector_fill_aa(p, false, ink), "smooth triangle");
+    ensure(vector_pixels(ink) == 28 && vector_pixels(rgb(92, 52, 150)) == 8 &&
+        vector_at(8, 1) == rgb(92, 52, 150) && vector_at(8, 2) == bg, "sample weights");
+    ensure(!vector_fill_aa(p, false, 16777216) && vector_at(8, 1) == rgb(92, 52, 150), "invalid ink");
+    ensure(vector_path(p), "smooth box");
+    vector_box(p, 0, 4095, true);
+    vector_box(p, 2, 8, true);
+    ensure(vector_fill_aa(p, false, ink) && vector_pixels(ink) == 144 &&
+        vector_fill_aa(p, true, bg) && vector_pixels(ink) == 36, "clipped parity");
+    vector_box(p, 2, 8, false);
+    ensure(vector_fill_aa(p, false, bg) && vector_pixels(bg) == 144, "coincident edges");
+    surface(2048, 1, 0);
+    ensure(vector_path(45925), "smooth path and guard");
+    vector_box(45925, 0, 2048, false);
+    set_cell(48999, 42);
+    ensure(vector_fill_aa(45925, true, ink) && vector_pixels(ink) == 2048 &&
+        cell(48999) == 42, "last smooth column")
+}
+
+fn vector_test_mapping() -> unit needs { native } {
+    let p = 41000;
+    surface(24, 24, 0);
+    ensure(vector_path(p) && vector_move_to(p, 2, 3) && vector_line_to(p, 8, 3) &&
+        vector_line_to(p, 5, 10), "open corner");
+    let origin = vector_xy(2, 3);
+    let dest = vector_xy(18, 4);
+    ensure(!vector_transform(p, origin, 0, 200, 1) && !vector_transform(p, origin, dest, 0, 1) &&
+        vector_point(p, 0) == origin && vector_point(p, 2) == vector_xy(5, 10), "partial transform");
+    ensure(vector_transform(p, origin, dest, 200, 1) && vector_point(p, 0) == dest &&
+        vector_point(p, 1) == vector_xy(18, 16) && vector_point(p, 2) == vector_xy(4, 10) &&
+        vector_contains(p, 14, 10, false) && !vector_stroke_contains(p, 11, 7, 1), "rotated open path");
+    for i in range(3) {
+        if i == 1 { ensure(vector_close(p), "close transformed path") };
+        surface(24, 24, 0);
+        ensure(vector_stroke(p, i, 1), "transformed stroke");
+        for y in range(24) {
+            for x in range(24) {
+                ensure(vector_stroke_contains(p, x, y, i) == (vector_at(x, y) == 1), "stroke hit differs")
+            }
+        }
+    };
+    ensure(!vector_stroke_contains(p, 18, 4, 9) && !vector_stroke_contains(p, 24, 4, 8), "invalid stroke hit")
+}
+
+fn vector_test_controls() -> unit needs { native } {
+    vector_scene_setup();
+    vector_denied(vector_scene_pointer("down", 137, 81, true), 2);
+    vector_denied(vector_scene_key("a", false), 1);
+    vector_denied(vector_scene_tap(230, 25, false), 1);
+    vector_denied(vector_scene_wheel(248, 176, 1000000000000, 999968000000, 0, false), 1);
+    vector_denied(vector_scene_wheel(12, 25, 1000000000000, 999968000000, 0, true), 2);
+    ensure(cell(48002) == 1 && cell(48003) == 0 && vector_zoom() == 100, "denied view change");
+    ensure(vector_scene_hover(137, 81, true) && equal(vector_status(), "OUTLINE") &&
+        vector_scene_hover(248, 180, true) && equal(vector_status(), "FILL") &&
+        !vector_scene_hover(249, 180, true) && vector_scene_hover(249, 180, false) &&
+        equal(vector_status(), ""), "hover regions");
+    let nodes = vector_scene_key("press", true);
+    vector_denied(vector_scene_pointer("down", 137, 81, false), 1);
+    let grab = vector_scene_pointer("down", 139, 83, true);
+    vector_denied(vector_scene_pointer("up", 150, 97, false), 1);
+    vector_denied(vector_scene_key("r", true), 3);
+    ensure(cell(48007) == 1 && cell(48005) == vector_xy(137, 81), "lost capture");
+    let drag = vector_scene_pointer("move", 0, 400, true);
+    ensure(vector_point(41000, 0) == vector_xy(110, 114), "captured drag clamp");
+    let cancel = vector_scene_pointer("cancel", 0, 0, true);
+    ensure(cell(48007) == 0 && vector_point(41000, 0) == vector_xy(137, 81), "drag rollback");
+    let rotate = vector_scene_tap(238, 27, true);
+    ensure(vector_scene_hover(319, 259, true) && equal(vector_status(), "RIGHT EAR") &&
+        vector_handle(359, 81) == 0, "rotated handle");
+    let start = vector_scene_pointer("down", 321, 260, true);
+    let finish = vector_scene_pointer("up", 306, 245, true);
+    ensure(cell(48006) == vector_xy(339, 101) && vector_point(41000, 4) == vector_xy(304, 244) &&
+        vector_handle(304, 244) == 2 && cell(48007) == 0, "inverse rotation and grab offset");
+    for i in range(3) { let turn = vector_scene_key("r", true); };
+    ensure(vector_point(41000, 4) == vector_xy(339, 101), "rotation drift");
+    for i in range(4) { let wheel = vector_scene_wheel(248, 176, 1000000000000, 999992000000, 0, true); };
+    ensure(vector_zoom() == 125 && vector_handle(362, 82) == 2, "wheel accumulation");
+    let zoom = vector_scene_key("+", true);
+    let limit = vector_scene_tap(350, 32, true);
+    ensure(vector_zoom() == 150 && vector_handle(82, 34) == 0, "zoom cap or toolbar clip");
+    let crisp = vector_scene_tap(165, 30, true);
+    let home = vector_scene_key("home", true);
+    ensure(vector_zoom() == 100 && cell(48006) == vector_xy(359, 81) &&
+        cell(48002) == 0 && cell(48001) == 1, "reset view");
+    vector_scene_paint();
+    let edge = vector_at(169, 101);
+    let smooth = vector_scene_key("a", true);
+    vector_scene_paint();
+    ensure(vector_at(169, 101) != edge, "smooth toggle left pixels unchanged")
+}
+
 fn main() -> unit needs { native } {
     vector_test_lines();
     vector_test_fill();
     vector_test_curves();
     vector_test_bounds();
+    vector_test_smooth();
+    vector_test_mapping();
+    vector_test_controls();
     vector_scene_setup();
     vector_denied(vector_scene_key("right", false), 1);
     vector_denied(vector_scene_tap(248, 180, false), 1);
