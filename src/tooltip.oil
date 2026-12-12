@@ -1,0 +1,280 @@
+// One caller-owned hint. Policy and delays 0..3, phase and clocks 4..7,
+// active inputs 8..10, tag 11, inset edges 12..15, trigger and content
+// xywh 16..23, resolved side, alignment, collision flags and layout status.
+fn tooltip_cells() -> u64 { 28 }
+
+fn tooltip_valid(b: u64) -> bool needs { native } {
+    b >= 41000 && plus(b, tooltip_cells()) <= 49000 && cell(plus(b, 11)) == 7419
+}
+
+fn tooltip_read(b: u64, i: u64) -> u64 needs { native } {
+    ensure(tooltip_valid(b) && i < tooltip_cells(), "invalid tooltip");
+    cell(plus(b, i))
+}
+
+fn tooltip_reset(b: u64) -> unit needs { native } {
+    ensure(tooltip_valid(b), "invalid tooltip");
+    for i in range(7) { set_cell(plus(b, plus(4, i)), 0) }
+}
+
+fn tooltip_init(b: u64, show: u64, hide: u64, skip: u64, on_focus: bool,
+                interactive: bool, dismiss_press: bool) -> unit needs { native } {
+    ensure(b >= 41000 && plus(b, tooltip_cells()) <= 49000, "invalid tooltip storage");
+    for i in range(tooltip_cells()) { set_cell(plus(b, i), 0) };
+    set_cell(b, (if on_focus { 1 } else { 0 }) | (if interactive { 2 } else { 0 }) |
+        (if dismiss_press { 4 } else { 0 }));
+    set_cell(plus(b, 1), show);
+    set_cell(plus(b, 2), hide);
+    set_cell(plus(b, 3), skip);
+    set_cell(plus(b, 11), 7419)
+}
+
+fn tooltip_tip(b: u64) -> unit needs { native } { tooltip_init(b, 600, 0, 300, true, true, true) }
+fn tooltip_card(b: u64) -> unit needs { native } { tooltip_init(b, 300, 200, 0, false, true, false) }
+
+fn tooltip_phase(b: u64) -> u64 needs { native } { tooltip_read(b, 4) }
+fn tooltip_open(b: u64) -> bool needs { native } { tooltip_phase(b) >= 2 }
+fn tooltip_due(b: u64) -> u64 needs { native } { tooltip_read(b, 5) }
+fn tooltip_last_closed(b: u64) -> u64 needs { native } { tooltip_read(b, 6) }
+fn tooltip_has_closed(b: u64) -> bool needs { native } { tooltip_read(b, 7) != 0 }
+fn tooltip_trigger_hovered(b: u64) -> bool needs { native } { tooltip_read(b, 8) != 0 }
+fn tooltip_content_hovered(b: u64) -> bool needs { native } { tooltip_read(b, 9) != 0 }
+fn tooltip_focused(b: u64) -> bool needs { native } { tooltip_read(b, 10) != 0 }
+
+// Phases: closed 0, opening 1, open 2, closing 3.
+// Effects: none 0, wake at due 1, opened 2, closed 3.
+fn tooltip_transition(b: u64, phase: u64, due: u64) -> u64 needs { native } {
+    let visible = tooltip_open(b);
+    set_cell(plus(b, 4), phase);
+    set_cell(plus(b, 5), due);
+    if due != 0 { 1 } else {
+        if visible == (phase >= 2) { 0 } else { if visible { 3 } else { 2 } }
+    }
+}
+
+fn tooltip_natural_close(b: u64, now: u64) -> u64 needs { native } {
+    set_cell(plus(b, 6), now);
+    set_cell(plus(b, 7), 1);
+    tooltip_transition(b, 0, 0)
+}
+
+fn tooltip_leave(b: u64, now: u64) -> u64 needs { native } {
+    let phase = tooltip_phase(b);
+    if tooltip_trigger_hovered(b) || tooltip_content_hovered(b) ||
+        ((cell(b) & 1) != 0 && tooltip_focused(b)) || phase == 0 || phase == 3 { 0 } else {
+        let hide = cell(plus(b, 2));
+        if phase == 1 { tooltip_transition(b, 0, 0) } else {
+            if hide == 0 { tooltip_natural_close(b, now) } else {
+                tooltip_transition(b, 3, plus(now, hide))
+            }
+        }
+    }
+}
+
+fn tooltip_enter(b: u64, now: u64) -> u64 needs { native } {
+    let show = cell(plus(b, 1));
+    let skip = cell(plus(b, 3));
+    let last = tooltip_last_closed(b);
+    let warm = skip > 0 && tooltip_has_closed(b) && now >= last && minus(now, last) <= skip;
+    if tooltip_phase(b) == 1 { 0 } else {
+        if tooltip_open(b) || warm || show == 0 { tooltip_transition(b, 2, 0) } else {
+            tooltip_transition(b, 1, plus(now, show))
+        }
+    }
+}
+
+fn tooltip_event(b: u64, event: bytes, now: u64) -> u64 needs { native } {
+    let policy = cell(b);
+    if equal(event, "tick") {
+        let due = tooltip_due(b);
+        // Rune's TICK_EPS allows a wake one millisecond early.
+        if due == 0 || plus(now, 1) < due { 0 } else {
+            if tooltip_open(b) { tooltip_natural_close(b, now) } else { tooltip_transition(b, 2, 0) }
+        }
+    } else { if equal(event, "escape") || equal(event, "press") {
+        if equal(event, "press") && (policy & 4) == 0 { 0 } else {
+            for i in range(2) { set_cell(plus(b, plus(6, i)), 0) };
+            set_cell(plus(b, 9), 0);
+            tooltip_transition(b, 0, 0)
+        }
+    } else { if equal(event, "focus") || equal(event, "blur") {
+        let gain = equal(event, "focus");
+        set_cell(plus(b, 10), if gain { 1 } else { 0 });
+        if !gain { tooltip_leave(b, now) } else {
+            if (policy & 1) == 0 { 0 } else { tooltip_transition(b, 2, 0) }
+        }
+    } else { if equal(event, "trigger-enter") || equal(event, "trigger-leave") {
+        let enter = equal(event, "trigger-enter");
+        set_cell(plus(b, 8), if enter { 1 } else { 0 });
+        if enter { tooltip_enter(b, now) } else { tooltip_leave(b, now) }
+    } else { if equal(event, "content-enter") || equal(event, "content-leave") {
+        if (policy & 2) == 0 { 0 } else {
+            let enter = equal(event, "content-enter");
+            set_cell(plus(b, 9), if enter { 1 } else { 0 });
+            if !enter { tooltip_leave(b, now) } else {
+                if tooltip_phase(b) == 3 { tooltip_transition(b, 2, 0) } else { 0 }
+            }
+        }
+    } else { 4 } } } } }
+}
+
+fn tooltip_step(b: u64, event: bytes, now: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !tooltip_valid(b) { err(3) } else {
+            let effect = tooltip_event(b, event, now);
+            if effect == 4 { err(3) } else { ok(effect & 3) }
+        }
+    }
+}
+
+fn tooltip_boundary(b: u64, x: u64, y: u64, w: u64, h: u64, margin: u64) -> result needs { native } {
+    if !tooltip_valid(b) || plus(x, w) > 65535 || plus(y, h) > 65535 ||
+        plus(margin, margin) >= minimum(w, h) { err(3) } else {
+        set_cell(plus(b, 12), plus(x, margin));
+        set_cell(plus(b, 13), plus(y, margin));
+        set_cell(plus(b, 14), minus(plus(x, w), margin));
+        set_cell(plus(b, 15), minus(plus(y, h), margin));
+        set_cell(plus(b, 27), 1);
+        ok(0)
+    }
+}
+
+fn tooltip_x(b: u64) -> u64 needs { native } { tooltip_read(b, 20) }
+fn tooltip_y(b: u64) -> u64 needs { native } { tooltip_read(b, 21) }
+fn tooltip_width(b: u64) -> u64 needs { native } { tooltip_read(b, 22) }
+fn tooltip_height(b: u64) -> u64 needs { native } { tooltip_read(b, 23) }
+fn tooltip_side(b: u64) -> u64 needs { native } { tooltip_read(b, 24) }
+fn tooltip_align(b: u64) -> u64 needs { native } { tooltip_read(b, 25) }
+fn tooltip_flags(b: u64) -> u64 needs { native } { tooltip_read(b, 26) }
+
+// Bottom, top, right, left. Without fit, compute_in only clamps the
+// primary origin at the near edge. Fit reserves one pixel on overflow.
+fn tooltip_primary(b: u64, axis: u64, side: u64, size: u64, gap: u64, mode: u64) -> u64 needs { native } {
+    let p = plus(b, axis);
+    let lo = cell(plus(p, 12));
+    let hi = cell(plus(p, 14));
+    let start = cell(plus(p, 16));
+    let end = plus(start, cell(plus(p, 18)));
+    let before = minus(start, plus(lo, gap));
+    let after = minus(hi, plus(end, gap));
+    let reverse = (side & 1) != 0;
+    let room = if reverse { before } else { after };
+    let other = if reverse { after } else { before };
+    let fit = (mode & 4) != 0;
+    let flip = (mode & 1) != 0 && room < size && (other >= size || (fit && other > room));
+    let actual = if flip { side ^ 1 } else { side };
+    let space = if flip { other } else { room };
+    let length = if fit && size > space { minus(space, 1) } else { size };
+    let back = (actual & 1) != 0;
+    let pos = if back { minus(start, plus(length, gap)) } else { plus(end, gap) };
+    let moved = pos < lo || (back && start < plus(length, gap));
+    set_cell(plus(p, 20), if moved { lo } else { pos });
+    set_cell(plus(p, 22), length);
+    set_cell(plus(b, 24), actual);
+    (if flip { 1 } else { 0 }) | (if moved { 4 } else { 0 }) | (if length < size { 8 } else { 0 })
+}
+
+// Compute twice the cross-axis origin before rounding so even a half
+// pixel shift is reported, including underflow at a zero margin.
+fn tooltip_cross(b: u64, axis: u64, align: u64, size: u64, mode: u64) -> u64 needs { native } {
+    let p = plus(b, axis);
+    let lo = cell(plus(p, 12));
+    let hi = cell(plus(p, 14));
+    let start = cell(plus(p, 16));
+    let end = plus(start, cell(plus(p, 18)));
+    let length = if (mode & 4) != 0 { minimum(size, minus(hi, lo)) } else { size };
+    let overflow = plus(start, length) > hi;
+    let underflow = end < plus(lo, length);
+    let flip = (mode & 2) != 0 && ((align == 0 && overflow && !underflow) ||
+        (align == 2 && underflow && !overflow));
+    let actual = if flip { minus(2, align) } else { align };
+    let sum = if actual == 0 { times(start, 2) } else {
+        if actual == 1 { plus(start, end) } else { times(end, 2) }
+    };
+    let offset = times(actual, length);
+    let limit = if hi < plus(lo, length) { lo } else { minus(hi, length) };
+    let low = sum < plus(times(lo, 2), offset);
+    let high = minus(sum, offset) > times(limit, 2);
+    let pos = minimum(limit, plus(minus(sum, offset), 1) / 2);
+    set_cell(plus(p, 20), if pos < lo { lo } else { pos });
+    set_cell(plus(p, 22), length);
+    set_cell(plus(b, 25), actual);
+    (if flip { 2 } else { 0 }) | (if low || high { 4 } else { 0 }) | (if length < size { 8 } else { 0 })
+}
+
+fn tooltip_place(b: u64, x: u64, y: u64, w: u64, h: u64, pw: u64, ph: u64,
+                 side: u64, align: u64, gap: u64, mode: u64) -> result needs { native } {
+    if !tooltip_valid(b) || cell(plus(b, 27)) == 0 || w == 0 || h == 0 || pw == 0 || ph == 0 ||
+        plus(x, w) > 65535 || plus(y, h) > 65535 || pw > 65535 || ph > 65535 ||
+        side > 3 || align > 2 || gap > 65535 || mode > 7 { err(3) } else {
+        set_cell(plus(b, 16), x);
+        set_cell(plus(b, 17), y);
+        set_cell(plus(b, 18), w);
+        set_cell(plus(b, 19), h);
+        let vertical = side < 2;
+        let axis = if vertical { 1 } else { 0 };
+        let main_flags = tooltip_primary(b, axis, side, if vertical { ph } else { pw }, gap, mode);
+        let cross_flags = tooltip_cross(b, axis ^ 1, align, if vertical { pw } else { ph }, mode);
+        set_cell(plus(b, 26), main_flags | cross_flags);
+        set_cell(plus(b, 27), 2);
+        ok(0)
+    }
+}
+
+fn tooltip_contains(p: u64, x: u64, y: u64) -> bool needs { native } {
+    x >= cell(p) && y >= cell(plus(p, 1)) && minus(x, cell(p)) < cell(plus(p, 2)) &&
+        minus(y, cell(plus(p, 1))) < cell(plus(p, 3))
+}
+
+// Join the facing edges of the two rectangles by straight lines.
+// Interpolate in the resolved direction, even after a side/align flip.
+fn tooltip_bridge(b: u64, x: u64, y: u64) -> bool needs { native } {
+    let side = tooltip_side(b);
+    let axis = if side < 2 { 1 } else { 0 };
+    let a = plus(b, if (side & 1) == 0 { 16 } else { 20 });
+    let c = plus(b, if (side & 1) == 0 { 20 } else { 16 });
+    let start = plus(cell(plus(a, axis)), cell(plus(plus(a, axis), 2)));
+    let end = cell(plus(c, axis));
+    let u = if axis == 1 { y } else { x };
+    let v = if axis == 1 { x } else { y };
+    if u < start || u >= end || v > 65535 { false } else {
+        let i = plus(a, axis ^ 1);
+        let j = plus(c, axis ^ 1);
+        let first = minus(end, u);
+        let last = minus(u, start);
+        let low = plus(times(first, cell(i)), times(last, cell(j)));
+        let span = plus(times(first, cell(plus(i, 2))), times(last, cell(plus(j, 2))));
+        let value = times(v, minus(end, start));
+        value >= low && value < plus(low, span)
+    }
+}
+
+// The bridge extends an existing hover only. Crossing directly between
+// regions enters the destination first to avoid a spurious close/open.
+fn tooltip_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    let live = tooltip_open(b) && (cell(b) & 2) != 0 && tooltip_width(b) > 0 && tooltip_height(b) > 0;
+    if tooltip_read(b, 27) != 2 { 0 } else {
+        if live && tooltip_contains(plus(b, 20), x, y) { 2 } else {
+            if tooltip_contains(plus(b, 16), x, y) { 1 } else {
+                if live && (tooltip_trigger_hovered(b) || tooltip_content_hovered(b)) &&
+                    tooltip_bridge(b, x, y) { 3 } else { 0 }
+            }
+        }
+    }
+}
+
+fn tooltip_pointer(b: u64, x: u64, y: u64, inside: bool, now: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !tooltip_valid(b) || cell(plus(b, 27)) != 2 { err(3) } else {
+            let hit = if inside { tooltip_hit(b, x, y) } else { 0 };
+            let trigger = tooltip_trigger_hovered(b);
+            let content = tooltip_content_hovered(b);
+            let entered = if hit == 1 && !trigger { tooltip_event(b, "trigger-enter", now) } else {
+                if hit >= 2 && !content { tooltip_event(b, "content-enter", now) } else { 0 }
+            };
+            let left = if hit != 1 && trigger { tooltip_event(b, "trigger-leave", now) } else { 0 };
+            let away = if hit < 2 && content { tooltip_event(b, "content-leave", now) } else { 0 };
+            ok((entered | left | away) & 3)
+        }
+    }
+}
