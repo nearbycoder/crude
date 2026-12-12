@@ -1,0 +1,202 @@
+fn disclosure_ok(r: result, effect: u64) -> unit needs { native } {
+    match r {
+        ok(actual) { ensure(effect == actual, "wrong disclosure effect") }
+        err(code) { let failed = fault("unexpected disclosure error", code); }
+    }
+}
+
+fn disclosure_error(r: result, code: u64) -> unit needs { native } {
+    match r {
+        ok(effect) { let failed = fault("unexpected disclosure success", effect); }
+        err(actual) { ensure(code == actual, "wrong disclosure rejection") }
+    }
+}
+
+// Rune headless_tests.rs plus the other idempotent transitions.
+fn disclosure_machine_test() -> unit needs { native } {
+    let b = 48981;
+    ensure(disclosure_slots(1) == 19 && disclosure_slots(128) == 908, "storage size");
+    ensure(disclosure_slots(0) == 0 && disclosure_slots(129) == 0, "invalid capacities");
+    disclosure_init(b, 1, false, true, 0);
+    disclosure_error(disclosure_key(b, "tab", true), 2);
+    disclosure_error(disclosure_key(b, "press", true), 2);
+    disclosure_add(b, 77, false, false);
+    ensure(!disclosure_open(b, 0), "initially closed");
+    disclosure_ok(disclosure_step(b, 0, "open", true), 1);
+    ensure(disclosure_open(b, 0) && disclosure_visible(b, 0) == 77 && cell(48999) == 1000000, "snap open");
+    disclosure_ok(disclosure_step(b, 0, "open", true), 0);
+    disclosure_ok(disclosure_step(b, 0, "outside", true), 0);
+    ensure(!disclosure_open(b, 0) && disclosure_visible(b, 0) == 0, "outside dismiss");
+    disclosure_ok(disclosure_step(b, 0, "toggle", true), 1);
+    disclosure_ok(disclosure_step(b, 0, "escape", true), 2);
+    disclosure_ok(disclosure_step(b, 0, "escape", true), 0);
+    disclosure_ok(disclosure_step(b, 0, "close", true), 0);
+    disclosure_ok(disclosure_step(b, 0, "outside", true), 0);
+    disclosure_ok(disclosure_key(b, "enter", true), 1);
+    disclosure_ok(disclosure_key(b, "space", true), 2);
+    disclosure_ok(disclosure_key(b, "press", true), 1);
+    disclosure_ok(disclosure_step(b, 0, "close", true), 2);
+    disclosure_ok(disclosure_action(b, 0, "focus", true), 0);
+    disclosure_ok(disclosure_action(b, 0, "expand", true), 1);
+    disclosure_ok(disclosure_action(b, 0, "expand", true), 0);
+    disclosure_error(disclosure_action(b, 0, "collapse", false), 1);
+    disclosure_ok(disclosure_action(b, 0, "collapse", true), 2);
+    disclosure_ok(disclosure_action(b, 0, "click", true), 1);
+    disclosure_ok(disclosure_action(b, 0, "click", true), 2);
+    disclosure_error(disclosure_step(b, 1, "open", true), 2);
+    disclosure_error(disclosure_step(b, 0, "invalid", true), 3);
+    disclosure_error(disclosure_step(b, 512, "invalid", false), 1);
+    ensure(!disclosure_open(b, 0) && !disclosure_tick(b, 10000), "settled snap")
+}
+
+fn disclosure_group_test() -> unit needs { native } {
+    let b = 41000;
+    let c = 42000;
+    disclosure_init(b, 4, false, false, 0);
+    disclosure_init(c, 2, true, true, 0);
+    disclosure_add(c, 100, true, false);
+    disclosure_add(c, 100, true, false);
+    disclosure_add(b, 20, false, true);
+    disclosure_add(b, 30, false, false);
+    disclosure_add(b, 40, false, true);
+    disclosure_add(b, 50, false, false);
+    ensure(disclosure_focus_index(b) == 1 && disclosure_open_count(b) == 0, "initial enabled trigger");
+    disclosure_ok(disclosure_key(b, "up", true), 0);
+    ensure(disclosure_focus_index(b) == 3, "wrap previous");
+    disclosure_ok(disclosure_key(b, "right", true), 0);
+    ensure(disclosure_focus_index(b) == 1, "wrap next");
+    disclosure_ok(disclosure_key(b, "end", true), 0);
+    disclosure_ok(disclosure_key(b, "enter", true), 1);
+    disclosure_ok(disclosure_key(b, "space", true), 0);
+    disclosure_ok(disclosure_key(b, "escape", true), 0);
+    ensure(disclosure_open(b, 3) && !disclosure_can_close(b, 3), "required selection");
+    disclosure_ok(disclosure_key(b, "home", true), 0);
+    ensure(disclosure_focus_index(b) == 1 && disclosure_open(b, 3), "moving changed expansion");
+    disclosure_ok(disclosure_key(b, "press", true), 1);
+    ensure(disclosure_open(b, 1) && !disclosure_open(b, 3), "single replacement");
+    disclosure_set_multiple(b, true);
+    disclosure_ok(disclosure_key(b, "down", true), 0);
+    disclosure_ok(disclosure_key(b, "space", true), 1);
+    ensure(disclosure_open_count(b) == 2 && disclosure_can_close(b, 1), "multiple");
+    disclosure_ok(disclosure_action(b, 1, "outside", true), 0);
+    ensure(disclosure_focus_index(b) == 3 && !disclosure_open(b, 1), "outside stole focus");
+    disclosure_ok(disclosure_step(b, 1, "open", true), 1);
+    ensure(disclosure_focus_index(b) == 3, "headless focus request stole focus");
+    disclosure_set_multiple(b, false);
+    ensure(disclosure_open_count(b) == 1 && disclosure_open(b, 3), "single keeps focused open");
+    disclosure_ok(disclosure_key(b, "left", true), 0);
+    disclosure_set_multiple(b, false);
+    ensure(disclosure_open(b, 3), "single preserves unfocused selection");
+    disclosure_error(disclosure_focus(b, 0, true), 1);
+    disclosure_error(disclosure_action(b, 2, "open", true), 1);
+    disclosure_error(disclosure_focus(b, 3, false), 1);
+    ensure(disclosure_focus_index(b) == 1, "blocked focus");
+    disclosure_set_disabled(b, 1, true);
+    ensure(disclosure_focus_index(b) == 3, "focus repair");
+    disclosure_set_disabled(b, 3, true);
+    ensure(disclosure_focus_index(b) == 512 && disclosure_open(b, 3), "all disabled");
+    disclosure_error(disclosure_key(b, "back", true), 2);
+    disclosure_set_disabled(b, 1, false);
+    ensure(disclosure_focus_index(b) == 1, "enabled focus");
+    disclosure_disable_group(b, true);
+    disclosure_set_disabled(b, 3, false);
+    ensure(disclosure_focus_index(b) == 512 && disclosure_disabled(b, 3), "disabled parent");
+    disclosure_error(disclosure_step(b, 1, "toggle", true), 1);
+    disclosure_disable_group(b, false);
+    ensure(disclosure_focus_index(b) == 1 && disclosure_disabled(b, 2), "restore group");
+    disclosure_ok(disclosure_key(b, "tab", true), 0);
+    disclosure_ok(disclosure_key(b, "back", true), 0);
+    ensure(disclosure_focus_index(b) == 1, "tab traversal");
+    ensure(disclosure_open_count(c) == 2 && disclosure_focus_index(c) == 0, "independent models");
+    disclosure_ok(disclosure_action(c, 1, "close", true), 2);
+    ensure(disclosure_focus_index(c) == 1, "return to trigger")
+}
+
+fn disclosure_motion_test() -> unit needs { native } {
+    let a = 41000;
+    let b = 42000;
+    for j in range(2) {
+        let base = plus(a, times(j, 1000));
+        disclosure_init(base, 2, true, true, 300);
+        disclosure_layout(base, 5, 10, 7, 32);
+        disclosure_add(base, 34, false, false);
+        disclosure_add(base, 0, false, false);
+        disclosure_ok(disclosure_tap(base, 5, 10, true), 1)
+    };
+    ensure(disclosure_visible(a, 0) == 0 && disclosure_top(a, 1) == 42, "initial clip");
+    for j in range(74) { let change = disclosure_tick(a, plus(j, 1)); };
+    ensure(disclosure_tick(b, 74) && !disclosure_tick(a, 73), "absolute time");
+    ensure(disclosure_progress(a, 0) == disclosure_progress(b, 0), "frame cadence");
+    ensure(distance(disclosure_progress(a, 0), 458719) <= 3 && disclosure_visible(b, 0) == 16, "critical response");
+    ensure(disclosure_hit(a, 11, 41) == 0 && disclosure_hit(a, 12, 41) == 512, "right edge");
+    ensure(disclosure_hit(a, 5, 42) == 512 && disclosure_hit(a, 5, 57) == 512, "content miss");
+    ensure(disclosure_hit(a, 5, 58) == 1 && disclosure_top(a, 2) == 90, "live header");
+    ensure(disclosure_hit(a, 5, 90) == 512 && disclosure_hit(a, 4, 10) == 512, "outer edges");
+    surface(24, 100, 0);
+    disclosure_fill(a, 0, 0, 0, 64, 64, amber());
+    disclosure_text(a, 0, 0, 10, "MMMM", 2, ivory());
+    ensure(cell(pixel_index(5, 57)) == ivory() && cell(pixel_index(11, 42)) == amber(), "partial glyph");
+    ensure(cell(pixel_index(12, 57)) == 0 && cell(pixel_index(5, 58)) == 0, "clip overflow");
+    disclosure_arrow(10, 10, 0, false, ivory());
+    disclosure_arrow(10, 30, 0, true, ivory());
+    disclosure_arrow(10, 75, 1000000, false, ivory());
+    ensure(cell(pixel_index(17, 10)) == ivory() && cell(pixel_index(3, 10)) == 0, "closed arrow");
+    ensure(cell(pixel_index(3, 30)) == ivory() && cell(pixel_index(17, 30)) == 0, "RTL arrow");
+    ensure(cell(pixel_index(10, 82)) == ivory() && cell(pixel_index(17, 75)) == 0, "open arrow");
+    disclosure_ok(disclosure_key(a, "escape", true), 2);
+    ensure(!disclosure_open(a, 0) && disclosure_progress(a, 0) == disclosure_progress(b, 0), "reversal jump");
+    ensure(disclosure_tick(a, 75) && disclosure_progress(a, 0) > disclosure_progress(b, 0), "velocity lost");
+    ensure(disclosure_tick(a, 974) && disclosure_visible(a, 0) == 0, "close completion");
+    ensure(!disclosure_tick(a, 99999999), "idle tick");
+    ensure(disclosure_tick(b, 1000) && disclosure_visible(b, 0) == 34, "open completion");
+    disclosure_ok(disclosure_tap(b, 11, 76, true), 1);
+    ensure(disclosure_open(b, 1) && disclosure_visible(b, 1) == 0, "zero height");
+    disclosure_init(a, 128, true, true, 0);
+    disclosure_layout(a, 0, 0, 1, 65535);
+    for j in range(128) { disclosure_add(a, 65535, true, false) };
+    ensure(disclosure_hit(a, 0, times(127, 131070)) == 127 && disclosure_top(a, 128) == 16776960, "maximum layout")
+}
+
+fn disclosure_scene_test() -> unit needs { native } {
+    disclosure_scene_setup();
+    disclosure_scene_paint();
+    ensure(width() == 496 && height() == 368, "size");
+    ensure(cell(pixel_index(20, 88)) == amber() && cell(pixel_index(20, 122)) == disclosure_mint(), "initial frame");
+    disclosure_error(disclosure_scene_tap(20, 122, true), 2);
+    disclosure_error(disclosure_scene_tap(300, 191, true), 1);
+    disclosure_error(disclosure_scene_key("bad", true), 3);
+    disclosure_error(disclosure_scene_key("bad", false), 1);
+    disclosure_error(disclosure_scene_key("down", false), 1);
+    disclosure_error(disclosure_scene_key("enter", false), 1);
+    disclosure_error(disclosure_scene_key("m", false), 1);
+    disclosure_error(disclosure_scene_tap(420, 346, false), 1);
+    disclosure_error(disclosure_scene_tap(100, 159, false), 1);
+    ensure(!disclosure_scene_tick(0) && !disclosure_multiple(41000), "denied mode");
+    ensure(disclosure_focus_index(41000) == 0 && disclosure_open(41000, 0), "denied focus");
+    disclosure_ok(disclosure_scene_key("down", true), 0);
+    disclosure_ok(disclosure_scene_key("enter", true), 1);
+    ensure(disclosure_scene_tick(100), "mid frame");
+    disclosure_scene_paint();
+    ensure(disclosure_visible(41000, 0) == 13 && cell(pixel_index(20, 135)) == amber(), "moving focus ring");
+    ensure(disclosure_scene_tick(600), "settle swap");
+    disclosure_ok(disclosure_scene_tap(420, 346, true), 0);
+    disclosure_ok(disclosure_scene_key("end", true), 0);
+    disclosure_ok(disclosure_scene_key("space", true), 1);
+    ensure(disclosure_scene_tick(1200), "finish replay");
+    disclosure_scene_paint();
+    ensure(disclosure_open_count(41000) == 2 && disclosure_focus_index(41000) == 3, "replay selection");
+    ensure(cell(pixel_index(20, 224)) == amber() && cell(pixel_index(20, 260)) == disclosure_mint(), "replay pixels");
+    disclosure_ok(disclosure_scene_key("m", true), 0);
+    ensure(disclosure_open(41000, 3) && !disclosure_open(41000, 1), "mode key");
+    disclosure_scene_setup();
+    ensure(disclosure_open(41000, 0) && disclosure_open_count(41000) == 1 && !disclosure_scene_tick(1200), "visit reset");
+    disclosure_ok(disclosure_scene_tap(200, 170, true), 1);
+    ensure(disclosure_open(41000, 1) && disclosure_focus_index(41000) == 1, "pointer trigger")
+}
+
+fn main() -> unit needs { native } {
+    disclosure_machine_test();
+    disclosure_group_test();
+    disclosure_motion_test();
+    disclosure_scene_test()
+}
