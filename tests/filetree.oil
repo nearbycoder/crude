@@ -245,11 +245,221 @@ fn filetree_test_scene() -> unit needs { native } {
     ensure(filetree_cursor(b) == model && filetree_opened(b) == 512 && filetree_find(b, "assets/icons/file2.svg") == 512, "visit did not reset")
 }
 
+fn filetree_test_multi(b: u64) -> unit needs { native } {
+    filetree_repo(b);
+    let assets = filetree_at(b, 0);
+    let readme = filetree_at(b, 4);
+    filetree_ok(filetree_key(b, "home", true), assets);
+    filetree_error(filetree_key(b, "ctrl+space", true), 3);
+    filetree_error(filetree_key(b, "shift+down", true), 3);
+    filetree_error(filetree_set_multi(b, true, false), 1);
+    ensure(!filetree_multi(b), "multi should be opt-in");
+    filetree_ok(filetree_set_multi(b, true, true), 1);
+    filetree_ok(filetree_key(b, "ctrl+end", true), readme);
+    ensure(filetree_selected(b) == assets && !filetree_is_selected(b, readme), "focus replaced selection");
+    filetree_error(filetree_key(b, "ctrl+space", false), 1);
+    filetree_error(filetree_toggle_selected(b, 512, true), 2);
+    filetree_ok(filetree_key(b, "ctrl+space", true), readme);
+    ensure(filetree_is_selected(b, assets) && filetree_selection_count(b) == 2, "individual toggle");
+    filetree_ok(filetree_key(b, "ctrl+space", true), readme);
+    ensure(filetree_cursor(b) == readme && filetree_selected(b) == assets, "toggle lost focus or primary");
+    filetree_ok(filetree_toggle_selected(b, assets, true), assets);
+    ensure(!filetree_expanded(b, assets) && filetree_selected(b) == 512, "toggle activated folder");
+    filetree_ok(filetree_key(b, "ctrl+a", true), 5);
+    filetree_ok(filetree_set_multi(b, false, true), 1);
+    ensure(filetree_selected(b) == assets && filetree_selection_count(b) == 1, "single mode");
+    filetree_scene_setup();
+    filetree_ok(filetree_scene_tap(24, 340, true), 1);
+    filetree_ok(filetree_scene_key("ctrl+down", true), filetree_at(41000, 5));
+    filetree_ok(filetree_scene_key("ctrl+space", true), filetree_at(41000, 5));
+    filetree_scene_paint();
+    ensure(cell(pixel_index(25, 194)) == rgb(26, 66, 64) && cell(pixel_index(25, 226)) == rgb(26, 66, 64), "multi paint");
+    filetree_ok(filetree_scene_key("ctrl+m", true), 1)
+}
+
+fn filetree_test_range(b: u64) -> unit needs { native } {
+    filetree_repo(b);
+    filetree_ok(filetree_all(b, true, true), 13);
+    filetree_ok(filetree_set_multi(b, true, true), 0);
+    filetree_ok(filetree_key(b, "down", true), filetree_at(b, 0));
+    filetree_ok(filetree_key(b, "shift+down", true), filetree_at(b, 1));
+    filetree_ok(filetree_key(b, "shift+down", true), filetree_at(b, 2));
+    ensure(filetree_selection_count(b) == 3 && filetree_anchor(b) == filetree_at(b, 0), "Rune assets range");
+    let middle = filetree_at(b, 5);
+    filetree_ok(filetree_select(b, middle), middle);
+    filetree_ok(filetree_key(b, "shift+pagedown", true), filetree_at(b, 8));
+    ensure(filetree_selection_count(b) == 4 && filetree_first(b) == 5, "page extension");
+    filetree_ok(filetree_key(b, "shift+up", true), filetree_at(b, 7));
+    ensure(!filetree_is_selected(b, filetree_at(b, 8)) && filetree_selection_count(b) == 3, "range shrink");
+    filetree_ok(filetree_key(b, "shift+pageup", true), filetree_at(b, 4));
+    ensure(filetree_anchor(b) == middle && filetree_selection_count(b) == 2, "cross anchor");
+    filetree_error(filetree_select_range(b, 512, true), 2);
+    filetree_error(filetree_key(b, "shift+end", false), 1);
+    ensure(filetree_selection_count(b) == 2 && filetree_cursor(b) == filetree_at(b, 4), "rejected range");
+    filetree_ok(filetree_key(b, "shift+end", true), filetree_at(b, 12));
+    ensure(filetree_selection_count(b) == 8 && filetree_first(b) == 9, "end extension");
+    filetree_ok(filetree_key(b, "shift+home", true), filetree_at(b, 0));
+    ensure(filetree_selection_count(b) == 6 && filetree_anchor(b) == middle, "home extension");
+    filetree_ok(filetree_key(b, "down", true), filetree_at(b, 1));
+    ensure(filetree_selection_count(b) == 1 && filetree_anchor(b) == filetree_at(b, 1), "plain move")
+}
+
+fn filetree_test_hidden(b: u64) -> unit needs { native } {
+    filetree_repo(b);
+    filetree_ok(filetree_all(b, true, true), 13);
+    filetree_ok(filetree_set_multi(b, true, true), 0);
+    let src = filetree_find(b, "src");
+    let leaf = filetree_find(b, "src/ui/tree/row.rs");
+    let readme = filetree_find(b, "README.md");
+    filetree_ok(filetree_select(b, readme), readme);
+    filetree_ok(filetree_toggle_selected(b, leaf, true), leaf);
+    filetree_ok(filetree_expand(b, src, false, true), src);
+    ensure(filetree_anchor(b) == src && filetree_cursor(b) == src && !filetree_is_selected(b, src), "collapse lifted membership");
+    ensure(filetree_next_selected(b, 512) == leaf && filetree_next_selected(b, leaf) == readme, "hidden selected order");
+    filetree_ok(filetree_key(b, "shift+down", true), filetree_find(b, "Cargo.toml"));
+    ensure(filetree_selection_count(b) == 2 && filetree_is_selected(b, src) && !filetree_is_selected(b, leaf), "range after collapse");
+    filetree_ok(filetree_expand(b, src, true, true), src);
+    filetree_ok(filetree_select(b, leaf), leaf);
+    filetree_ok(filetree_toggle_selected(b, readme, true), readme);
+    filetree_ok(filetree_key(b, "ctrl+up", true), filetree_find(b, "Cargo.toml"));
+    filetree_ok(filetree_filter(b, "cargo", true), 1);
+    ensure(filetree_anchor(b) == filetree_cursor(b) && filetree_anchor(b) != 512, "filtered anchor");
+    filetree_ok(filetree_key(b, "ctrl+a", true), 3);
+    filetree_ok(filetree_filter(b, "none", true), 0);
+    ensure(filetree_cursor(b) == 512 && filetree_anchor(b) == 512 && filetree_selection_count(b) == 3, "hidden selection");
+    filetree_error(filetree_key(b, "ctrl+space", true), 2);
+    filetree_ok(filetree_filter(b, "", true), 13);
+    ensure(filetree_is_selected(b, leaf) && filetree_is_selected(b, readme), "clear filter");
+    filetree_init(b, 12, 3, true, true);
+    ensure(filetree_folder(b, "assets", true) && filetree_add(b, "x/y/z/item", 2), "lazy multi setup");
+    let item = filetree_find(b, "x/y/z/item");
+    filetree_ok(filetree_set_multi(b, true, true), 0);
+    filetree_ok(filetree_expand(b, 0, true, true), 0);
+    filetree_ok(filetree_reveal(b, item, true), item);
+    filetree_ok(filetree_toggle_selected(b, 0, true), 0);
+    filetree_ok(filetree_key(b, "ctrl+end", true), item);
+    ensure(filetree_add(b, "assets/item", 0) && filetree_add(b, "x/other", 3), "lazy insertion and split");
+    ensure(filetree_cursor(b) == item && filetree_row(b, item) == 4 && filetree_anchor(b) == 0, "insertion moved focus or anchor");
+    ensure(filetree_is_selected(b, item) && filetree_is_selected(b, 0) && filetree_selection_count(b) == 2, "insertion changed membership");
+    filetree_ok(filetree_filter(b, "item", true), 5);
+    ensure(filetree_add(b, "assets/item2", 4) && filetree_visible(b) == 5 && filetree_selection_count(b) == 2, "filter snapshot");
+    filetree_ok(filetree_filter(b, "item", true), 6);
+    ensure(!filetree_is_selected(b, filetree_find(b, "assets/item2")), "new row inherited selection");
+    filetree_init(b, 4, 2, true, true);
+    ensure(filetree_add(b, "a/b", 1) && filetree_add(b, "other", 2), "promotion fixture");
+    filetree_ok(filetree_set_multi(b, true, true), 0);
+    filetree_ok(filetree_toggle_selected(b, 0, true), 0);
+    filetree_ok(filetree_toggle_selected(b, 2, true), 2);
+    ensure(filetree_add(b, "a/b/c", 3), "promote only child");
+    ensure(filetree_find(b, "a") == 0 && filetree_next_selected(b, 512) == 0, "compaction consumed selected path");
+    ensure(filetree_next_selected(b, 0) == 2 && filetree_selected(b) == 2, "promotion changed primary")
+}
+
+fn filetree_test_scrollbar() -> unit needs { native } {
+    let b = 41000;
+    filetree_scene_setup();
+    let model = filetree_cursor(b);
+    filetree_error(filetree_scene_pointer("down", 467, 61, true), 2);
+    filetree_error(filetree_scene_pointer("down", 474, 59, true), 2);
+    filetree_error(filetree_scene_pointer("down", 474, 264, true), 2);
+    filetree_error(filetree_scene_pointer("move", 474, 60, true), 3);
+    filetree_error(filetree_scene_pointer("down", 474, 200, false), 1);
+    filetree_ok(filetree_scene_pointer("down", 474, 200, true), 0);
+    filetree_error(filetree_scene_pointer("down", 474, 200, true), 3);
+    filetree_error(filetree_scene_key("end", true), 3);
+    filetree_error(filetree_scene_tap(100, 76, true), 3);
+    filetree_ok(filetree_scene_pointer("move", 0, 200, true), 0);
+    filetree_ok(filetree_scene_pointer("move", 0, 226, true), 1);
+    filetree_error(filetree_scene_pointer("up", 0, 0, false), 1);
+    filetree_error(filetree_scene_pointer("cancel", 0, 0, false), 1);
+    ensure(filetree_dragging(b) && filetree_first(b) == 1, "denied release");
+    filetree_ok(filetree_scene_pointer("move", 600, 999, true), 2);
+    filetree_scene_paint();
+    ensure(cell(pixel_index(474, 313)) == filetree_mint(), "drag paint");
+    filetree_ok(filetree_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(!filetree_dragging(b) && filetree_first(b) == 0, "cancel should roll back");
+    filetree_ok(filetree_scene_pointer("down", 474, 61, true), 0);
+    filetree_ok(filetree_scene_pointer("up", 100, 350, true), 2);
+    ensure(!filetree_dragging(b) && filetree_cursor(b) == model && filetree_selected(b) == model, "drag changed focus");
+    filetree_ok(filetree_scene_pointer("down", 474, 315, true), 2);
+    filetree_ok(filetree_scene_pointer("move", 474, 0, true), 0);
+    filetree_ok(filetree_scene_key("escape", true), 2);
+    filetree_error(filetree_scene_pointer("up", 474, 0, true), 3);
+    filetree_ok(filetree_scene_key("home", true), filetree_at(b, 0));
+    ensure(filetree_first(b) == 0, "navigation should reveal after drag");
+    filetree_ok(filetree_scene_key("z", true), 0);
+    filetree_error(filetree_scene_pointer("down", 474, 70, true), 2);
+    filetree_scene_setup()
+}
+
+// Rune tree/tests.rs typing_jumps_by_prefix_and_a_repeated_letter_cycles.
+fn filetree_test_typeahead(b: u64) -> unit needs { native } {
+    filetree_init(b, 6, 1, false, false);
+    ensure(filetree_add(b, "alpha/blue", 1) && filetree_add(b, "beta", 2) && filetree_add(b, "bravo", 3), "jump fixture");
+    let beta = filetree_find(b, "beta");
+    let bravo = filetree_find(b, "bravo");
+    filetree_error(filetree_set_typeahead(b, true, false), 1);
+    ensure(!filetree_typeahead(b), "default filter mode");
+    filetree_ok(filetree_set_typeahead(b, true, true), 3);
+    filetree_ok(filetree_key(b, "B", true), beta);
+    ensure(filetree_first(b) == 1 && !filetree_filtering(b) && !filetree_expanded(b, 0), "jump visited hidden row");
+    ensure(!filetree_tick(b, 100), "expired early");
+    filetree_ok(filetree_key(b, "b", true), bravo);
+    ensure(!filetree_tick(b, 200), "expired cycle");
+    filetree_ok(filetree_key(b, "r", true), 512);
+    ensure(filetree_cursor(b) == bravo && filetree_prefix_length(b) == 3, "unmatched bbr");
+    ensure(!filetree_tick(b, 1200) && filetree_tick(b, 1201) && !filetree_tick(b, 2000), "strict pause");
+    filetree_ok(filetree_key(b, "b", true), beta);
+    filetree_error(filetree_key(b, "r", false), 1);
+    ensure(filetree_prefix_length(b) == 1 && filetree_cursor(b) == beta, "denied prefix");
+    ensure(filetree_add(b, "dir/file", 4), "last vacant node");
+    filetree_ok(filetree_key(b, "R", true), bravo);
+    filetree_ok(filetree_key(b, "a", true), bravo);
+    ensure(filetree_visible(b) == 4 && filetree_prefix_length(b) == 3, "insert overwrote prefix");
+    filetree_ok(filetree_key(b, "backspace", true), 4);
+    ensure(filetree_prefix_length(b) == 2, "prefix backspace");
+    filetree_ok(filetree_key(b, "escape", true), 4);
+    filetree_ok(filetree_filter(b, "et", true), 1);
+    filetree_ok(filetree_key(b, "b", true), beta);
+    filetree_ok(filetree_key(b, "r", true), 512);
+    filetree_ok(filetree_key(b, "escape", true), 1);
+    ensure(filetree_filtering(b) && filetree_visible(b) == 1 && filetree_prefix_length(b) == 0, "prefix changed filter");
+    filetree_ok(filetree_set_typeahead(b, false, true), 1);
+    filetree_ok(filetree_key(b, "a", true), 1);
+    ensure(cell(plus(b, 11)) == 3, "filter did not resume");
+    filetree_scene_setup();
+    filetree_ok(filetree_scene_tap(150, 345, true), 10);
+    filetree_ok(filetree_scene_key("r", true), filetree_find(41000, "src/ui/tree/row.oil"));
+    ensure(!filetree_scene_tick(1000), "scene pause boundary");
+    filetree_ok(filetree_scene_key("r", true), filetree_find(41000, "README.md"));
+    ensure(filetree_scene_tick(2001), "scene clock");
+    filetree_ok(filetree_scene_key("ctrl+j", true), 10);
+    filetree_ok(filetree_scene_key("z", true), 0);
+    filetree_scene_setup()
+}
+
+fn filetree_test_storage(b: u64) -> unit needs { native } {
+    filetree_init(b, 1, 1, true, true);
+    set_cell(plus(b, 192), 45);
+    ensure(filetree_add(b, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1), "long label");
+    filetree_ok(filetree_set_typeahead(b, true, true), 1);
+    for j in range(63) { filetree_ok(filetree_key(b, "a", true), 0) };
+    filetree_error(filetree_key(b, "b", true), 3);
+    ensure(!filetree_add(b, "other", 2) && filetree_prefix_length(b) == 63, "full tree");
+    ensure(cell(plus(b, 192)) == 45 && cell(filetree_end(b, 0)) == 0, "storage boundary")
+}
+
 fn main() -> unit needs { native } {
     filetree_test_scene();
     filetree_test_repo(45000);
     filetree_test_insert(45000);
     filetree_test_lazy(45000);
     filetree_test_limits(45000);
+    filetree_test_multi(45000);
+    filetree_test_range(45000);
+    filetree_test_hidden(45000);
+    filetree_test_scrollbar();
+    filetree_test_typeahead(45000);
+    filetree_test_storage(45000);
     ensure(filetree_visible(41000) == 10, "models shared state")
 }

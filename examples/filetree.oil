@@ -35,18 +35,40 @@ fn filetree_dispatch(action: result) -> result needs { native } {
 }
 
 fn filetree_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-    filetree_dispatch(filetree_key(41000, key, allowed))
+    if !filetree_dragging(41000) && (equal(key, "multi") || equal(key, "ctrl+m")) {
+        filetree_set_multi(41000, !filetree_multi(41000), allowed)
+    } else {
+        if !filetree_dragging(41000) && (equal(key, "typeahead") || equal(key, "ctrl+j")) {
+            filetree_set_typeahead(41000, !filetree_typeahead(41000), allowed)
+        } else { filetree_dispatch(filetree_key(41000, key, allowed)) }
+    }
 }
 
-fn filetree_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+fn filetree_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if x < 20 || x >= 468 || y < 60 || y >= 316 { err(2) } else {
-            filetree_dispatch(filetree_click(41000, plus(filetree_first(41000), minus(y, 60) / 32), true))
+        if equal(phase, "down") && (x < 468 || x >= 481 || y < 60 || y >= 316) { err(2) } else {
+            filetree_scrollbar(41000, phase, minus(y, 60), 256, true)
         }
     }
 }
 
-fn filetree_scene_tick(ms: u64) -> bool needs { native } { false }
+fn filetree_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if filetree_dragging(41000) { err(3) } else {
+            let multi = x >= 20 && x < 124;
+            let jump = x >= 132 && x < 236;
+            if (multi || jump) && y >= 331 && y < 359 {
+                filetree_scene_key(if multi { "multi" } else { "typeahead" }, true)
+            } else {
+                if x < 20 || x >= 468 || y < 60 || y >= 316 { err(2) } else {
+                    filetree_dispatch(filetree_click(41000, plus(filetree_first(41000), minus(y, 60) / 32), true))
+                }
+            }
+        }
+    }
+}
+
+fn filetree_scene_tick(ms: u64) -> bool needs { native } { filetree_tick(41000, ms) }
 
 fn filetree_mint() -> u64 { rgb(108, 226, 189) }
 
@@ -88,7 +110,7 @@ fn filetree_paint_row(i: u64, y: u64) -> unit needs { native } {
     let b = 41000;
     let depth = filetree_depth(b, i);
     let x = plus(49, times(depth, 24));
-    let selected = i == filetree_selected(b);
+    let selected = filetree_is_selected(b, i);
     if selected { panel(20, y, 448, 32, 5, rgb(26, 66, 64)) };
     if i == filetree_cursor(b) { panel(20, plus(y, 4), 3, 24, 1, filetree_mint()) };
     for d in range(depth) { panel(plus(35, times(d, 24)), y, 1, 32, 0, rgb(60, 72, 84)) };
@@ -119,10 +141,21 @@ fn filetree_scene_paint() -> unit needs { native } {
     circle(198, 27, 6, filetree_mint());
     circle(198, 27, 4, bg);
     for j in range(6) { panel(plus(202, j), plus(31, j), 2, 2, 0, filetree_mint()) };
-    if filetree_filtering(b) {
-        let n = cell(41011);
-        filetree_letters(41016, n, 219, 22, if n > 20 { 1 } else { 2 }, ivory())
-    } else { text(219, 22, "TYPE TO FILTER", 2, dim()) };
+    let jump = filetree_typeahead(b);
+    if jump {
+        text(219, 19, "JUMP", 1, filetree_mint());
+        let n = filetree_prefix_length(b);
+        filetree_letters(plus(41049, minus(n, 35)), minimum(35, n), 255, 19, 1, ivory());
+        if filetree_filtering(b) {
+            text(219, 32, "FILTER", 1, dim());
+            filetree_letters(41016, cell(41011), 267, 32, 1, ivory())
+        } else { text(219, 32, "TYPE A NAME TO JUMP", 1, dim()) }
+    } else {
+        if filetree_filtering(b) {
+            let n = cell(41011);
+            filetree_letters(41016, n, 219, 22, if n > 20 { 1 } else { 2 }, ivory())
+        } else { text(219, 22, "TYPE TO FILTER", 2, dim()) }
+    };
     panel(14, 54, 468, 268, 10, rgb(54, 65, 80));
     panel(15, 55, 466, 266, 9, bg);
     let n = filetree_visible(b);
@@ -131,21 +164,26 @@ fn filetree_scene_paint() -> unit needs { native } {
         filetree_paint_row(filetree_at(b, plus(first, r)), plus(60, times(r, 32)))
     };
     if n == 0 { text(164, 181, "NO FILES FOUND", 2, dim()) };
-    let overflow = minus(n, 8);
-    if overflow > 0 {
-        let h = if n > 0 { 2048 / n } else { 0 };
-        let top = plus(60, times(minus(256, h), first) / overflow);
-        panel(473, top, 3, h, 1, rgb(109, 126, 146))
+    if filetree_limit(b) > 0 {
+        let top = plus(60, filetree_thumb_top(b, 256));
+        let color = if filetree_dragging(b) { filetree_mint() } else { rgb(109, 126, 146) };
+        panel(473, top, 3, filetree_thumb_height(b, 256), 1, color)
     };
+    let multi = filetree_multi(b);
+    panel(20, 331, 104, 28, 6, if multi { rgb(26, 66, 64) } else { bg });
+    text(29, 342, "CTRL M  MULTI", 1, if multi { filetree_mint() } else { ivory() });
+    panel(132, 331, 104, 28, 6, if jump { rgb(26, 66, 64) } else { bg });
+    text(141, 342, "CTRL J  JUMP", 1, if jump { filetree_mint() } else { ivory() });
     let opened = filetree_opened(b);
-    if opened == 512 {
-        text(21, 342, "LEFT / RIGHT  FOLD", 1, dim());
-        text(182, 342, "ENTER  OPEN", 1, ivory())
+    if multi {
+        let count = number_right(265, 342, filetree_selection_count(b), 1, filetree_mint());
+        text(271, 342, "SELECTED    CTRL SPACE  TOGGLE", 1, ivory())
     } else {
-        text(21, 342, "OPEN", 1, filetree_mint());
-        filetree_letters(plus(filetree_slot(b, opened), 16), filetree_get(b, opened, 15), 60, 342, 1, ivory())
-    };
-    text(384, 342, "ESC  CLEAR FILTER", 1, filetree_mint())
+        if opened == 512 { text(265, 342, if jump { "ENTER  OPEN      ESC  CLEAR PREFIX" } else { "ENTER  OPEN      ESC  CLEAR FILTER" }, 1, dim()) } else {
+            text(246, 342, "OPEN", 1, filetree_mint());
+            filetree_letters(plus(filetree_slot(b, opened), 16), filetree_get(b, opened, 15), 282, 342, 1, ivory())
+        }
+    }
 }
 
 fn filetree_quote(a: u64, n: u64) -> unit needs { native, stdout } {
@@ -164,16 +202,45 @@ fn filetree_scene_tree() -> unit needs { native, stdout } {
     let b = 41000;
     write("{\"role\":\"tree\",\"label\":\"Changed files\",\"bounds\":[20,60,448,256],\"filter\":");
     filetree_quote(41016, cell(41011));
+    if filetree_typeahead(b) {
+        write(",\"typeahead\":true,\"prefix\":");
+        filetree_quote(41049, filetree_prefix_length(b))
+    };
     write(",\"activeDescendant\":");
     let cursor = filetree_cursor(b);
     filetree_id(if filetree_row(b, cursor) == 512 { 512 } else { cursor });
     write(",\"selected\":");
     filetree_id(filetree_selected(b));
+    if filetree_multi(b) {
+        write(",\"multiselectable\":true,\"anchor\":");
+        filetree_id(filetree_anchor(b));
+        write(",\"selectedIds\":[");
+        let last = fold j in range(filetree_selection_count(b)) with previous = 512 {
+            let i = filetree_next_selected(b, previous);
+            if j != 0 { write(",") };
+            filetree_id(i);
+            i
+        };
+        write("]")
+    };
     write(",\"opened\":");
     filetree_id(filetree_opened(b));
     write(",\"first\":");
     let first = filetree_first(b);
     write(first);
+    if filetree_limit(b) > 0 {
+        write(",\"scrollbar\":{\"role\":\"scrollbar\",\"orientation\":\"vertical\",\"max\":");
+        write(filetree_limit(b));
+        write(",\"value\":");
+        write(first);
+        write(",\"dragging\":");
+        write(if filetree_dragging(b) { "true" } else { "false" });
+        write(",\"thumb\":[473,");
+        write(plus(60, filetree_thumb_top(b, 256)));
+        write(",3,");
+        write(filetree_thumb_height(b, 256));
+        write("]}")
+    };
     write(",\"children\":[");
     for r in range(filetree_visible(b)) {
         let i = filetree_at(b, r);
@@ -193,7 +260,7 @@ fn filetree_scene_tree() -> unit needs { native, stdout } {
         write(",\"setSize\":");
         write(filetree_size(b, i));
         write(",\"selected\":");
-        write(if filetree_selected(b) == i { "true" } else { "false" });
+        write(if filetree_is_selected(b, i) { "true" } else { "false" });
         write(",\"matched\":");
         write(if filetree_matched(b, i) { "true" } else { "false" });
         if filetree_branch(b, i) {
