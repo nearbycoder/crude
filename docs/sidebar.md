@@ -14,6 +14,11 @@ out/gallery png sidebar ctrl+shift+b peek > peek.png
 out/gallery tree sidebar tap 72 133 alt+j ctrl+r paste 'Sea Pass' enter
 out/gallery tree sidebar grab 170 135 move 170 167 release 170 167
 out/gallery tree sidebar ctrl+r paste 'Draft' escape
+out/gallery tree sidebar down alt+p alt+j
+out/gallery tree sidebar alt+3 alt+p ctrl+2 alt+g
+out/gallery tree sidebar alt+4 alt+m alt+n alt+n ctrl+2
+out/gallery tree sidebar alt+6 alt+g ctrl+1 ctrl+shift+b alt+6
+out/gallery tree sidebar alt+c move 20 128 at 300
 ```
 
 - **Navigate** with Up and Down, Home and End, or tap a row. Selection
@@ -21,6 +26,25 @@ out/gallery tree sidebar ctrl+r paste 'Draft' escape
   initial cycles matches. A pause longer than one second resets the prefix.
   Enter or Space presses the selection. Tab and Back cycle through the
   list as one stop, the sidebar toggle and the right-hand toolbar action.
+- **Pin** with Alt+P or Pin. Pinned routes come first in their section
+  and have an underline below their shortcut number. Pinning adds to the
+  end of the pinned rows. Unpinning puts the route immediately after them.
+  Dragging and Alt+J/K stop at the boundary in both directions.
+- **Move to the other section** with Alt+G or Move. The destination
+  opens and the route joins the end of its pinned or unpinned rows.
+  Empty sections keep their header. Counts update even when folded.
+- **Change unread notes** with the + button or Alt+N (up to 99 per route).
+  Tap the page's unread count or use Alt+M to mark the route read.
+  Fold a section in the wide pane to see its combined unread badge.
+- **Jump** with Alt+1 through Alt+6. Numbers follow insertion order.
+  They stay with routes through reorders, section moves and renames.
+  Jumping reveals the route even when the pane is hidden or its section folded.
+- **Switch to the compact rail** with Alt+C or Slim while docked.
+  Hover over a number or section for 300 ms to see its name. Moving to
+  another target restarts the delay. Escape or leaving dismisses the tip.
+  Tap a number to select, or use keyboard navigation and reordering.
+  Wide restores drag handles. Hiding the pane or starting a rename also
+  exits compact mode.
 - **Fold a section** by tapping its counted header or using Ctrl+1 or
   Ctrl+2. The selected page stays open. If its row is hidden, the list
   has focus and Enter reveals the row. Arrows skip hidden rows and headers.
@@ -59,7 +83,8 @@ sidebar_add(41000, "Desktop", false)
 
 Start each section with a header. IDs are zero-based insertion indices.
 The first row is selected automatically. A slot is a display index
-including headers and folded rows. Headers keep their slots. Use
+including headers and folded rows. Moving a route between sections may
+change header slots. Use
 `sidebar_id(base, slot)` and `sidebar_slot(base, id)` to convert.
 `sidebar_label(base, id)` addresses a read-only editor value. The
 `sidebar_group`, `sidebar_open`, `sidebar_selected`, `sidebar_editing`
@@ -69,7 +94,18 @@ and `sidebar_mode` queries expose grouping, expansion and state. Mode
 - Send `sidebar_tick(base, ms)` increasing absolute times and
   `sidebar_key(base, key, allowed)` for keyboard events.
   `sidebar_select` and `sidebar_disclose` take stable IDs.
-  `sidebar_pane` accepts `toggle`, `peek` and `dismiss`.
+  `sidebar_pane` accepts `toggle`, `peek`, `dismiss` and `compact`.
+  `sidebar_compact(base)` reports the docked rail state.
+- `sidebar_place(base, id, group, pinned, allowed)` sets membership and
+  pin state by stable ID. `sidebar_pinned` reads it. `sidebar_last` returns
+  a section's last slot, or its header slot if empty.
+- `sidebar_set_badge(base, id, count, allowed)` updates the numeric badge.
+  Read it with `sidebar_badge` or get a section sum with `sidebar_badge_total`.
+- `sidebar_number(base, id)` returns the one-based row number excluding
+  headers. `sidebar_jump(base, number, allowed)` reveals and selects it.
+  The model maps Alt+1 through Alt+9 where those rows exist.
+- `sidebar_hover(base, id, allowed)` takes a visible ID or 512 for exit.
+  Read `sidebar_tooltip(base)` after ticks for the current tip ID or 512.
 - `sidebar_rename` accepts `begin`, `commit` and `cancel`.
   `sidebar_text` inserts text into the active draft.
 - `sidebar_move` takes source and destination slots.
@@ -105,8 +141,10 @@ dx = −81, −80, 0, 80, 81 and dy = −80 through 80 at pitch 26.
 [Oil tests](../tests/sidebar.oil) cover multi-event gestures, disclosure,
 permission checks, rename, navigation and rendering.
 
-The example uses two fixed, fully visible groups and immediate transitions.
-Peek opens explicitly because the scene receives captured motion only.
-Scrolling, sticky headers, virtualization, hover delays, resize grips,
-animated springs and Rune's arbitrary child views are outside this increment.
-The comparison covers integer reorder behavior only.
+The example uses two named sections and six routes. Unread notes are
+counts only. Pin order, section moves, number shortcuts and the compact
+rail are Trail Log conventions. Rune's section counts and row descriptions
+inform the presentation. Peek still opens explicitly. Scrolling, sticky
+headers, virtualization, resize grips, animated springs and arbitrary
+child views remain outside this example. The Rune comparison covers
+integer reorder behavior only.

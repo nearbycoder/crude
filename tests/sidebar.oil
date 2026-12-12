@@ -192,6 +192,13 @@ fn sidebar_denials() -> unit needs { native } {
     sidebar_err(sidebar_disclose(b, 0, false), 1);
     sidebar_err(sidebar_select(b, 2, false), 1);
     sidebar_err(sidebar_pane(b, "peek", false), 1);
+    sidebar_err(sidebar_pane(b, "compact", false), 1);
+    sidebar_err(sidebar_place(b, 1, 4, true, false), 1);
+    sidebar_err(sidebar_jump(b, 6, false), 1);
+    sidebar_err(sidebar_set_badge(b, 2, 11, false), 1);
+    sidebar_err(sidebar_scene_key("alt+g", false), 1);
+    sidebar_err(sidebar_scene_tap(462, 213, false), 1);
+    ensure(!sidebar_hover(b, 2, false), "denied hover");
     for i in range(sidebar_slots(8)) { ensure(cell(plus(b, i)) == cell(plus(43000, i)), "denied mutation") }
 }
 
@@ -243,10 +250,115 @@ fn sidebar_render_checks() -> unit needs { native } {
     sidebar_expect(sidebar_label(b, 2), "Blue Mesa")
 }
 
+fn sidebar_pin_checks() -> unit needs { native } {
+    let b = 41000;
+    sidebar_scene_setup();
+    sidebar_ok(sidebar_scene_key("alt+3", true));
+    sidebar_ok(sidebar_scene_tap(210, 24, true));
+    ensure(sidebar_pinned(b, 3) && sidebar_id(b, 1) == 3 && sidebar_id(b, 2) == 1, "pin to front");
+    sidebar_ok(sidebar_scene_key("alt+j", true));
+    ensure(sidebar_id(b, 1) == 3, "keyboard pin boundary");
+    sidebar_err(sidebar_move(b, 2, 1, true), 2);
+    sidebar_ok(sidebar_scene_pointer("down", 170, 134, true));
+    sidebar_ok(sidebar_scene_pointer("move", 170, 64, true));
+    ensure(sidebar_target(b) == 2, "drag pin boundary");
+    sidebar_err(sidebar_place(b, 2, 0, true, true), 3);
+    sidebar_err(sidebar_jump(b, 4, true), 3);
+    sidebar_ok(sidebar_scene_key("escape", true));
+    sidebar_ok(sidebar_scene_key("alt+2", true));
+    sidebar_ok(sidebar_scene_key("alt+p", true));
+    sidebar_ok(sidebar_scene_key("alt+k", true));
+    ensure(sidebar_id(b, 1) == 2 && sidebar_id(b, 2) == 3, "reorder pinned");
+    sidebar_ok(sidebar_scene_key("alt+p", true));
+    ensure(!sidebar_pinned(b, 2) && sidebar_id(b, 1) == 3 && sidebar_id(b, 2) == 2, "unpin after prefix")
+}
+
+fn sidebar_group_checks() -> unit needs { native } {
+    let b = 41000;
+    sidebar_scene_setup();
+    sidebar_err(sidebar_place(b, 0, 4, true, true), 2);
+    sidebar_err(sidebar_place(b, 1, 3, false, true), 2);
+    sidebar_ok(sidebar_scene_key("ctrl+2", true));
+    sidebar_ok(sidebar_scene_tap(265, 28, true));
+    ensure(sidebar_open(b, 4) && sidebar_group(b, 1) == 4 && sidebar_id(b, 7) == 1, "append and reveal");
+    ensure(sidebar_slot(b, 4) == 3 && sidebar_hit(18, 164) == 3 && sidebar_badge_total(b, 4) == 7, "header shifted");
+    sidebar_ok(sidebar_scene_tap(18, 164, true));
+    ensure(!sidebar_open(b, 4) && sidebar_hit(18, 200) == 512, "fold moved header");
+    sidebar_ok(sidebar_scene_key("alt+2", true));
+    sidebar_ok(sidebar_scene_key("alt+g", true));
+    sidebar_ok(sidebar_place(b, 3, 4, true, true));
+    ensure(sidebar_last(b, 0) == 0 && sidebar_id(b, 1) == 4 && sidebar_id(b, 2) == 3, "empty source");
+    sidebar_ok(sidebar_scene_pointer("down", 172, 164, true));
+    sidebar_ok(sidebar_scene_pointer("up", 172, 228, true));
+    ensure(sidebar_id(b, 5) == 5 && sidebar_selected(b) == 5, "drag after regroup");
+    sidebar_ok(sidebar_scene_key("alt+3", true));
+    sidebar_ok(sidebar_scene_key("alt+g", true));
+    ensure(sidebar_id(b, 1) == 3 && sidebar_pinned(b, 3) && sidebar_badge(b, 3) == 1, "back to empty group");
+    sidebar_ok(sidebar_scene_key("ctrl+r", true));
+    sidebar_err(sidebar_set_badge(b, 3, 2, true), 3);
+    sidebar_ok(sidebar_scene_text("Coast", true));
+    sidebar_ok(sidebar_scene_key("enter", true));
+    sidebar_ok(sidebar_scene_key("alt+4", true));
+    sidebar_ok(sidebar_scene_key("ctrl+1", true));
+    sidebar_ok(sidebar_scene_key("ctrl+shift+b", true));
+    sidebar_err(sidebar_scene_key("alt+7", true), 2);
+    ensure(sidebar_mode(b) == 0 && !sidebar_open(b, 0), "invalid jump leaves pane alone");
+    sidebar_ok(sidebar_scene_key("alt+3", true));
+    ensure(sidebar_mode(b) == 1 && sidebar_selected(b) == 3 && sidebar_open(b, 0), "shortcut reveals route");
+    sidebar_expect(sidebar_label(b, 3), "Coast")
+}
+
+fn sidebar_badge_checks() -> unit needs { native } {
+    let b = 41000;
+    sidebar_scene_setup();
+    sidebar_ok(sidebar_scene_tap(462, 211, true));
+    sidebar_ok(sidebar_scene_key("alt+n", true));
+    ensure(sidebar_badge(b, 1) == 4 && sidebar_badge_total(b, 0) == 5, "note count");
+    sidebar_ok(sidebar_scene_key("ctrl+1", true));
+    sidebar_scene_paint();
+    ensure(cell(pixel_index(142, 69)) == amber(), "folded unread total");
+    sidebar_ok(sidebar_scene_tap(375, 211, true));
+    ensure(sidebar_badge_total(b, 0) == 1, "read only selected route");
+    sidebar_err(sidebar_set_badge(b, 4, 8, true), 2);
+    sidebar_ok(sidebar_set_badge(b, 1, 99, true));
+    sidebar_err(sidebar_scene_key("alt+n", true), 3);
+    ensure(sidebar_badge(b, 1) == 99 && sidebar_badge_total(b, 0) == 100, "badge limit");
+    sidebar_ok(sidebar_scene_key("alt+m", true));
+    ensure(sidebar_badge(b, 1) == 0, "clear badge")
+}
+
+fn sidebar_compact_checks() -> unit needs { native } {
+    let b = 41000;
+    sidebar_scene_setup();
+    sidebar_ok(sidebar_scene_tap(335, 22, true));
+    ensure(sidebar_compact(b) && sidebar_hit(55, 90) == 1 && sidebar_hit(56, 90) == 512, "rail bounds");
+    sidebar_err(sidebar_scene_pointer("down", 170, 90, true), 2);
+    ensure(sidebar_scene_hover(22, 90, true) && !sidebar_scene_tick(299), "hover waiting");
+    sidebar_denials();
+    ensure(!sidebar_scene_hover(28, 99, true) && sidebar_scene_tick(300) && sidebar_tooltip(b) == 1, "hover deadline");
+    sidebar_scene_paint();
+    ensure(cell(pixel_index(78, 98)) == sidebar_ink(), "tooltip painted");
+    ensure(sidebar_scene_hover(28, 125, true) && sidebar_tooltip(b) == 512, "change target");
+    ensure(!sidebar_scene_tick(599) && sidebar_scene_tick(600) && sidebar_tooltip(b) == 2, "fresh delay");
+    ensure(sidebar_scene_hover(28, 125, false) && sidebar_tooltip(b) == 512, "leave");
+    sidebar_ok(sidebar_scene_key("ctrl+1", true));
+    ensure(sidebar_scene_hover(20, 70, true) && sidebar_scene_tick(900) && sidebar_tooltip(b) == 0, "folded header tip");
+    sidebar_ok(sidebar_scene_key("escape", true));
+    ensure(sidebar_compact(b) && sidebar_tooltip(b) == 512, "escape dismisses tip");
+    sidebar_ok(sidebar_scene_tap(23, 130, true));
+    ensure(sidebar_selected(b) == 5, "compact tap");
+    sidebar_ok(sidebar_scene_key("ctrl+r", true));
+    ensure(!sidebar_compact(b) && sidebar_editing(b), "rename expands rail")
+}
+
 fn main() -> unit needs { native } {
     sidebar_reorder_checks();
     sidebar_edges();
     sidebar_navigation_checks();
     sidebar_edit_checks();
-    sidebar_render_checks()
+    sidebar_render_checks();
+    sidebar_pin_checks();
+    sidebar_group_checks();
+    sidebar_badge_checks();
+    sidebar_compact_checks()
 }

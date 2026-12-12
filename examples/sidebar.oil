@@ -10,12 +10,16 @@ fn sidebar_scene_setup() -> unit needs { native } {
     sidebar_add(41000, "Overnight", true);
     sidebar_add(41000, "Bear Pass", false);
     sidebar_add(41000, "Skyline", false);
-    sidebar_add(41000, "Twin Falls", false)
+    sidebar_add(41000, "Twin Falls", false);
+    let lake = sidebar_set_badge(41000, 1, 2, true);
+    let bluff = sidebar_set_badge(41000, 3, 1, true);
+    let pass = sidebar_set_badge(41000, 5, 5, true);
 }
 
 fn sidebar_scene_tick(ms: u64) -> bool needs { native } {
+    let before = sidebar_tooltip(41000);
     sidebar_tick(41000, ms);
-    false
+    before != sidebar_tooltip(41000)
 }
 
 fn sidebar_scene_text(value: bytes, allowed: bool) -> result needs { native } {
@@ -23,24 +27,50 @@ fn sidebar_scene_text(value: bytes, allowed: bool) -> result needs { native } {
 }
 
 fn sidebar_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    let id = sidebar_selected(b);
     if !allowed { err(1) } else {
-        if !sidebar_busy(41000) && (equal(key, "ctrl+1") || equal(key, "ctrl+2")) {
-            sidebar_disclose(41000, if equal(key, "ctrl+1") { 0 } else { 4 }, true)
-        } else { sidebar_key(41000, key, true) }
+        if sidebar_busy(b) { sidebar_key(b, key, true) } else {
+            if equal(key, "ctrl+1") || equal(key, "ctrl+2") {
+                sidebar_disclose(b, if equal(key, "ctrl+1") { 0 } else { 4 }, true)
+            } else {
+                if equal(key, "alt+g") {
+                    sidebar_place(b, id, if sidebar_group(b, id) == 0 { 4 } else { 0 }, sidebar_pinned(b, id), true)
+                } else {
+                    if equal(key, "alt+n") || equal(key, "alt+m") {
+                        sidebar_set_badge(b, id, if equal(key, "alt+n") { plus(sidebar_badge(b, id), 1) } else { 0 }, true)
+                    } else { sidebar_key(b, key, true) }
+                }
+            }
+        }
     }
+}
+
+fn sidebar_width() -> u64 needs { native } { if sidebar_compact(41000) { 64 } else { 192 } }
+
+fn sidebar_visible(slot: u64) -> bool needs { native } {
+    let id = sidebar_id(41000, slot);
+    id == sidebar_group(41000, id) || sidebar_open(41000, id)
 }
 
 fn sidebar_top(i: u64) -> u64 needs { native } {
-    let skip = if i >= 4 && !sidebar_open(41000, 0) { 3 } else { 0 };
-    plus(56, times(32, minus(i, skip)))
+    fold j in range(i) with y = 56 {
+        if sidebar_visible(j) { plus(y, 32) } else { y }
+    }
 }
 
 fn sidebar_hit(x: u64, y: u64) -> u64 needs { native } {
-    fold i in range(8) with found = 512 {
-        let top = sidebar_top(i);
-        if sidebar_mode(41000) != 0 && x >= 8 && x < 184 && y >= top && y < plus(top, 28) &&
-            (i % 4 == 0 || sidebar_open(41000, i)) { i } else { found }
+    if sidebar_mode(41000) == 0 || x < 8 || x >= minus(sidebar_width(), 8) { 512 } else {
+        fold i in range(sidebar_count(41000)) with found = 512 {
+            let top = sidebar_top(i);
+            if y >= top && y < plus(top, 28) && sidebar_visible(i) { i } else { found }
+        }
     }
+}
+
+fn sidebar_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let slot = if inside && sidebar_compact(41000) { sidebar_hit(x, y) } else { 512 };
+    sidebar_hover(41000, if slot == 512 { 512 } else { sidebar_id(41000, slot) }, true)
 }
 
 fn sidebar_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
@@ -53,6 +83,31 @@ fn sidebar_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result 
                 sidebar_follow(41000, x, y)
             };
             sidebar_drag(41000, phase, x, y, true)
+        }
+    }
+}
+
+fn sidebar_controls(x: u64, y: u64, slot: u64) -> result needs { native } {
+    let b = 41000;
+    let mode = sidebar_mode(b);
+    if y >= 8 && y < 40 && x >= 184 && x < 384 && mode != 0 {
+        if x < 244 { sidebar_scene_key("alt+p", true) } else {
+            if x >= 252 && x < 312 { sidebar_scene_key("alt+g", true) } else {
+                if x >= 320 && x < 380 && mode == 1 { sidebar_scene_key("alt+c", true) } else { err(2) }
+            }
+        }
+    } else {
+        if mode != 2 && y >= 200 && y < 228 && x >= 352 && x < 476 {
+            if x < 444 { sidebar_scene_key("alt+m", true) } else {
+                if x >= 448 { sidebar_scene_key("alt+n", true) } else { err(2) }
+            }
+        } else {
+            if slot == 512 {
+                if mode == 2 && x >= 192 && x < 496 && y < 368 { sidebar_pane(b, "dismiss", true) } else { err(2) }
+            } else {
+                let id = sidebar_id(b, slot);
+                if sidebar_group(b, id) == id { sidebar_disclose(b, id, true) } else { sidebar_select(b, id, true) }
+            }
         }
     }
 }
@@ -77,13 +132,7 @@ fn sidebar_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
                 if bar && x >= 12 && x < 48 { sidebar_pane(b, "toggle", true) } else {
                     if action {
                         if sidebar_mode(b) == 0 { sidebar_pane(b, "peek", true) } else { sidebar_rename(b, "begin", true) }
-                    } else {
-                        if slot == 512 {
-                            if sidebar_mode(b) == 2 && x >= 192 && x < 496 && y < 368 { sidebar_pane(b, "dismiss", true) } else { err(2) }
-                        } else {
-                            if slot % 4 == 0 { sidebar_disclose(b, slot, true) } else { sidebar_select(b, sidebar_id(b, slot), true) }
-                        }
-                    }
+                    } else { sidebar_controls(x, y, slot) }
                 }
             }
         }
@@ -109,6 +158,11 @@ fn sidebar_name(at: u64, x: u64, y: u64, scale: u64, ink: u64) -> unit needs { n
     if editor_focused(at) { panel(minus(plus(x, times(step, editor_caret(at))), 2), minus(y, 4), 2, 22, 0, ink) }
 }
 
+fn sidebar_pill(x: u64, top: u64, n: u64) -> unit needs { native } {
+    panel(x, plus(top, 6), 23, 16, 7, amber());
+    let digits = number_right(plus(x, if n < 10 { 15 } else { if n < 100 { 18 } else { 21 } }), plus(top, 10), n, 1, sidebar_ink());
+}
+
 fn sidebar_row(i: u64, top: u64) -> unit needs { native } {
     let b = 41000;
     let id = sidebar_id(b, i);
@@ -116,16 +170,31 @@ fn sidebar_row(i: u64, top: u64) -> unit needs { native } {
     let lifted = sidebar_lifted(b) && sidebar_from(b) == i;
     let ink = if selected || lifted { sidebar_ink() } else { ivory() };
     if selected || lifted {
-        panel(8, top, 176, 28, 6, if lifted { amber() } else { sidebar_mint() });
+        panel(8, top, minus(sidebar_width(), 16), 28, 6, if lifted { amber() } else { sidebar_mint() });
         if !lifted && sidebar_focus(b) == 0 { panel(0, plus(top, 6), 3, 16, 1, sidebar_mint()) }
     };
     let edit = selected && sidebar_editing(b);
-    if edit { panel(10, plus(top, 2), 172, 24, 4, ivory()) };
-    sidebar_name(if edit { sidebar_draft(b) } else { sidebar_label(b, id) }, 22, plus(top, 7), 2, ink);
-    if !edit {
-        for j in range(6) {
-            panel(plus(166, times(5, j % 2)), plus(plus(top, 8), times(5, j / 2)), 2, 2, 0, if selected || lifted { ink } else { sidebar_muted() })
-        }
+    let slim = sidebar_compact(b);
+    let badge = sidebar_badge(b, id);
+    if edit {
+        panel(10, plus(top, 2), 172, 24, 4, ivory());
+        sidebar_name(sidebar_draft(b), 22, plus(top, 7), 2, ink)
+    } else {
+        let num = sidebar_number(b, id);
+        letter(14, plus(top, if slim { 6 } else { 10 }), plus(48, num), if slim { 2 } else { 1 },
+            if selected || lifted { ink } else { sidebar_muted() });
+        if sidebar_pinned(b, id) {
+            panel(13, plus(top, 22), if slim { 12 } else { 7 }, 2, 1, if selected || lifted { ink } else { amber() })
+        };
+        if !slim {
+            let name = sidebar_label(b, id);
+            let small = badge > 0 && editor_length(name) > 9;
+            sidebar_name(name, 26, plus(top, if small { 10 } else { 7 }), if small { 1 } else { 2 }, ink);
+            for j in range(6) {
+                panel(plus(166, times(5, j % 2)), plus(plus(top, 8), times(5, j / 2)), 2, 2, 0, if selected || lifted { ink } else { sidebar_muted() })
+            }
+        };
+        if badge > 0 { sidebar_pill(if slim { 28 } else { 136 }, top, badge) }
     }
 }
 
@@ -136,24 +205,28 @@ fn sidebar_row_y(i: u64) -> u64 needs { native } {
 
 fn sidebar_list() -> unit needs { native } {
     let b = 41000;
-    panel(0, 48, 192, 320, 0, sidebar_ink());
+    let slim = sidebar_compact(b);
+    panel(0, 48, sidebar_width(), 320, 0, sidebar_ink());
     if sidebar_mode(b) == 2 { panel(192, 48, 3, 320, 0, sidebar_mint()) };
-    for i in range(8) {
+    for i in range(sidebar_count(b)) {
         let top = sidebar_top(i);
-        if i % 4 == 0 {
-            let open = sidebar_open(b, i);
-            if !open && sidebar_focus(b) == 0 && sidebar_group(b, sidebar_selected(b)) == i {
+        let id = sidebar_id(b, i);
+        if sidebar_group(b, id) == id {
+            let open = sidebar_open(b, id);
+            if !open && sidebar_focus(b) == 0 && sidebar_group(b, sidebar_selected(b)) == id {
                 panel(0, plus(top, 6), 3, 16, 1, sidebar_mint())
             };
             for k in range(4) {
                 let n = minus(7, times(k, 2));
-                panel(plus(19, k), plus(plus(top, if open { 12 } else { 10 }), k),
+                panel(plus(15, k), plus(plus(top, if open { 12 } else { 10 }), k),
                     if open { n } else { 1 }, if open { 1 } else { n }, 0, sidebar_muted())
             };
-            sidebar_name(sidebar_label(b, i), 35, plus(top, 10), 1, sidebar_muted());
-            text(168, plus(top, 10), "3", 1, sidebar_muted())
+            if !slim { sidebar_name(sidebar_label(b, id), 30, plus(top, 10), 1, sidebar_muted()) };
+            let total = sidebar_badge_total(b, id);
+            if !open && total > 0 && !slim { sidebar_pill(136, top, total) };
+            let count = number_right(if slim { 46 } else { 174 }, plus(top, 10), minus(sidebar_last(b, id), i), 1, sidebar_muted());
         } else {
-            if sidebar_open(b, i) && !(sidebar_lifted(b) && sidebar_from(b) == i) {
+            if sidebar_open(b, id) && !(sidebar_lifted(b) && sidebar_from(b) == i) {
                 sidebar_row(i, sidebar_shifted(b, i, top))
             }
         }
@@ -162,9 +235,16 @@ fn sidebar_list() -> unit needs { native } {
         let from = sidebar_from(b);
         sidebar_row(from, sidebar_row_y(from))
     };
-    if !sidebar_lifted(b) {
+    if !sidebar_lifted(b) && !slim {
         panel(16, 322, 160, 1, 0, rgb(58, 81, 80));
-        text(19, 341, if sidebar_editing(b) { "ENTER SAVE / ESC CANCEL" } else { "DRAG DOTS OR ALT J/K" }, 1, sidebar_muted())
+        text(18, 333, if sidebar_editing(b) { "ENTER SAVE / ESC CANCEL" } else { "ALT 1-6 JUMP  ALT J/K MOVE" }, 1, sidebar_muted());
+        text(18, 349, "ALT N NOTE   ALT M READ", 1, sidebar_muted())
+    };
+    let tip = sidebar_tooltip(b);
+    if tip != 512 {
+        let y = sidebar_top(sidebar_slot(b, tip));
+        panel(70, y, 158, 28, 6, sidebar_ink());
+        sidebar_name(sidebar_label(b, tip), 82, plus(y, 7), 2, ivory())
     }
 }
 
@@ -211,12 +291,20 @@ fn sidebar_landscape(left: u64, id: u64) -> unit needs { native } {
 
 fn sidebar_page() -> unit needs { native } {
     let id = sidebar_selected(41000);
-    let left = if sidebar_mode(41000) == 1 { 192 } else { 0 };
+    let left = if sidebar_mode(41000) == 1 { sidebar_width() } else { 0 };
     let x = plus(left, 20);
     sidebar_landscape(left, id);
     let ink = sidebar_ink();
     let muted = rgb(74, 101, 90);
     sidebar_name(sidebar_label(41000, sidebar_group(41000, id)), x, 215, 1, muted);
+    if sidebar_mode(41000) != 2 {
+        panel(352, 200, 92, 28, 6, rgb(223, 231, 213));
+        let n = number_right(376, 210, sidebar_badge(41000, id), 1, ink);
+        text(382, 210, "UNREAD", 1, ink);
+        panel(448, 200, 28, 28, 6, sidebar_ink());
+        panel(457, 213, 10, 2, 0, ivory());
+        panel(461, 209, 2, 10, 0, ivory())
+    };
     sidebar_name(sidebar_label(41000, id), x, 235, 3, ink);
     panel(x, 277, minus(476, x), 1, 0, rgb(201, 205, 186));
     text(x, 299, "DISTANCE", 1, muted);
@@ -225,6 +313,12 @@ fn sidebar_page() -> unit needs { native } {
     text(plus(x, 43), 327, "KM", 2, muted);
     let c = number_right(404, 320, sidebar_gain(id), 3, ink);
     text(414, 327, "M", 2, muted)
+}
+
+fn sidebar_tool(x: u64, title: bytes, hint: bytes, active: bool) -> unit needs { native } {
+    panel(x, 8, 60, 32, 6, if active { sidebar_mint() } else { rgb(42, 66, 65) });
+    text(minus(plus(x, 30), times(len(title), 3)), 13, title, 1, if active { sidebar_ink() } else { ivory() });
+    text(plus(x, 15), 26, hint, 1, if active { sidebar_ink() } else { sidebar_muted() })
 }
 
 fn sidebar_scene_paint() -> unit needs { native } {
@@ -242,7 +336,17 @@ fn sidebar_scene_paint() -> unit needs { native } {
     panel(392, 8, 92, 32, 6, if sidebar_focus(41000) == 2 { amber() } else { sidebar_mint() });
     text(minus(439, times(len(name), 6)), 17, name, 2, sidebar_ink());
     if sidebar_lifted(41000) { text(268, 20, if sidebar_target(41000) == 512 { "CANCEL DROP" } else { "MOVING ROUTE" }, 1, amber()) } else {
-        text(265, 20, if sidebar_mode(41000) == 2 { "ESC TO DISMISS" } else { "CTRL SHIFT B" }, 1, sidebar_muted())
+        if sidebar_mode(41000) == 0 || sidebar_editing(41000) {
+            text(265, 20, if sidebar_editing(41000) { "ESC CANCEL" } else { "CTRL SHIFT B" }, 1, sidebar_muted())
+        } else {
+            let pin = sidebar_pinned(41000, sidebar_selected(41000));
+            let slim = sidebar_compact(41000);
+            sidebar_tool(184, if pin { "UNPIN" } else { "PIN" }, "ALT P", pin);
+            sidebar_tool(252, "MOVE", "ALT G", false);
+            if sidebar_mode(41000) == 1 { sidebar_tool(320, if slim { "WIDE" } else { "SLIM" }, "ALT C", slim) } else {
+                text(336, 20, "ESC", 1, sidebar_muted())
+            }
+        }
     }
 }
 
@@ -259,8 +363,17 @@ fn sidebar_dump_row(i: u64) -> unit needs { native, stdout } {
     write("\",\"label\":"); editor_write_value(sidebar_label(b, id));
     write(",\"selected\":"); sidebar_bool(selected);
     write(",\"focused\":"); sidebar_bool(selected && sidebar_focus(b) == 0 && !edit);
-    write(",\"positionInSet\":"); write(i % 4);
-    write(",\"setSize\":3,\"bounds\":[8,"); write(y); write(",176,28]");
+    let group = sidebar_group(b, id);
+    let header = sidebar_slot(b, group);
+    write(",\"positionInSet\":"); write(minus(i, header));
+    write(",\"setSize\":"); write(minus(sidebar_last(b, group), header));
+    write(",\"pinned\":"); sidebar_bool(sidebar_pinned(b, id));
+    write(",\"badge\":"); write(sidebar_badge(b, id));
+    write(",\"shortcut\":\"alt+"); write(sidebar_number(b, id));
+    write("\",\"description\":\"");
+    if sidebar_pinned(b, id) { write("Pinned, ") };
+    write(sidebar_badge(b, id)); write(" unread, Alt+"); write(sidebar_number(b, id));
+    write("\",\"bounds\":[8,"); write(y); write(","); write(minus(sidebar_width(), 16)); write(",28]");
     if edit {
         let d = sidebar_draft(b);
         write(",\"children\":[{\"role\":\"textbox\",\"key\":\"rename\",\"focused\":true,\"label\":");
@@ -269,7 +382,9 @@ fn sidebar_dump_row(i: u64) -> unit needs { native, stdout } {
         write(",\"anchor\":"); write(editor_anchor(d));
         write(",\"caret\":"); write(editor_caret(d)); write("}]")
     } else {
-        write(",\"handle\":[160,"); write(y); write(",24,28],\"dragging\":"); sidebar_bool(lifted)
+        if !sidebar_compact(b) {
+            write(",\"handle\":[160,"); write(y); write(",24,28],\"dragging\":"); sidebar_bool(lifted)
+        }
     };
     write("}")
 }
@@ -280,6 +395,7 @@ fn sidebar_scene_tree() -> unit needs { native, stdout } {
     let id = sidebar_selected(b);
     write("{\"role\":\"group\",\"label\":\"Trail Log\",\"open\":"); sidebar_bool(mode == 1);
     write(",\"peeking\":"); sidebar_bool(mode == 2);
+    write(",\"compact\":"); sidebar_bool(sidebar_compact(b));
     write(",\"selectedId\":"); write(id);
     if sidebar_from(b) != 512 {
         write(",\"fromSlot\":"); write(sidebar_from(b));
@@ -291,7 +407,20 @@ fn sidebar_scene_tree() -> unit needs { native, stdout } {
     write("\",\"bounds\":[12,8,36,32],\"focused\":"); sidebar_bool(sidebar_focus(b) == 1);
     write("},{\"role\":\"button\",\"label\":\""); write(sidebar_action());
     write("\",\"bounds\":[392,8,92,32],\"focused\":"); sidebar_bool(sidebar_focus(b) == 2);
-    write("}]}");
+    write("}");
+    if mode != 0 && !sidebar_editing(b) && !sidebar_lifted(b) {
+        write(",{\"role\":\"button\",\"label\":\"");
+        write(if sidebar_pinned(b, id) { "Unpin route" } else { "Pin route" });
+        write("\",\"shortcut\":\"alt+p\",\"bounds\":[184,8,60,32]}");
+        write(",{\"role\":\"button\",\"label\":\"Move to ");
+        write(if sidebar_group(b, id) == 0 { "Overnight" } else { "Day hikes" });
+        write("\",\"shortcut\":\"alt+g\",\"bounds\":[252,8,60,32]}");
+        if mode == 1 {
+            write(",{\"role\":\"button\",\"label\":\"Compact sidebar\",\"shortcut\":\"alt+c\",\"pressed\":");
+            sidebar_bool(sidebar_compact(b)); write(",\"bounds\":[320,8,60,32]}")
+        }
+    };
+    write("]}");
     if mode != 0 {
         write(",{\"role\":\"list\",\"key\":\"sidebar-list\",\"label\":\"Routes\",\"focused\":");
         sidebar_bool(sidebar_focus(b) == 0 && !sidebar_open(b, id));
@@ -301,9 +430,12 @@ fn sidebar_scene_tree() -> unit needs { native, stdout } {
             if j != 0 { write(",") };
             write("{\"role\":\"group\",\"children\":[{\"role\":\"button\",\"label\":");
             editor_write_value(sidebar_label(b, g));
-            write(",\"description\":\"3 items\",\"expanded\":"); sidebar_bool(sidebar_open(b, g));
-            write(",\"bounds\":[8,"); write(sidebar_top(g)); write(",176,28]}");
-            if sidebar_open(b, g) { for k in range(3) { sidebar_dump_row(plus(plus(g, k), 1)) } };
+            let header = sidebar_slot(b, g);
+            let count = minus(sidebar_last(b, g), header);
+            write(",\"description\":\""); write(count); write(if count == 1 { " item, " } else { " items, " });
+            write(sidebar_badge_total(b, g)); write(" unread\",\"expanded\":"); sidebar_bool(sidebar_open(b, g));
+            write(",\"bounds\":[8,"); write(sidebar_top(header)); write(","); write(minus(sidebar_width(), 16)); write(",28]}");
+            if sidebar_open(b, g) { for k in range(count) { sidebar_dump_row(plus(plus(header, k), 1)) } };
             write("]}")
         };
         write("]}")
@@ -311,6 +443,18 @@ fn sidebar_scene_tree() -> unit needs { native, stdout } {
     write(",{\"role\":\"main\",\"label\":"); editor_write_value(sidebar_label(b, id));
     write(",\"distanceKm\":"); write(sidebar_km(id));
     write(",\"gainM\":"); write(sidebar_gain(id));
-    write(",\"bounds\":"); write(if mode == 1 { "[192,48,304,320]" } else { "[0,48,496,320]" });
-    print("}]}")
+    write(",\"badge\":"); write(sidebar_badge(b, id));
+    let left = if mode == 1 { sidebar_width() } else { 0 };
+    write(",\"bounds\":["); write(left); write(",48,"); write(minus(496, left)); write(",320]");
+    if mode != 2 {
+        write(",\"children\":[{\"role\":\"button\",\"label\":\"Mark read\",\"shortcut\":\"alt+m\",\"bounds\":[352,200,92,28]},");
+        write("{\"role\":\"button\",\"label\":\"Add unread note\",\"shortcut\":\"alt+n\",\"bounds\":[448,200,28,28]}]")
+    };
+    write("}");
+    let tip = sidebar_tooltip(b);
+    if tip != 512 {
+        write(",{\"role\":\"tooltip\",\"label\":"); editor_write_value(sidebar_label(b, tip));
+        write(",\"bounds\":[70,"); write(sidebar_top(sidebar_slot(b, tip))); write(",158,28]}")
+    };
+    print("]}")
 }

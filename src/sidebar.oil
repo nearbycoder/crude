@@ -1,11 +1,12 @@
 // Stable IDs are insertion indices. Each record has one independent order
 // slot, parent section ID (self for headers), collapsed bit and 18 editor
-// cells. Moving a row only rotates the permutation. 512 means no row.
+// cells, pin and badge. Only the permutation rotates. 512 means no row.
 // Header: capacity, count, selection, pane, focus; capture slot, destination,
 // press x/y, last y, lifted, pitch, half-row, horizontal margin;
-// clock, last typed, prefix length + bytes; private draft editor at +28.
+// clock, last typed, prefix length + bytes; private draft editor at +28;
+// compact, hovered ID and hover start at +46..48.
 fn sidebar_slots(cap: u64) -> u64 {
-    if cap > 0 && cap <= 128 { plus(46, times(cap, 21)) } else { 0 }
+    if cap > 0 && cap <= 128 { plus(49, times(cap, 23)) } else { 0 }
 }
 
 fn sidebar_init(b: u64, cap: u64, pitch: u64, half: bool, margin: u64) -> unit needs { native } {
@@ -19,7 +20,8 @@ fn sidebar_init(b: u64, cap: u64, pitch: u64, half: bool, margin: u64) -> unit n
     set_cell(plus(b, 6), 512);
     set_cell(plus(b, 11), if pitch == 0 { 1 } else { pitch });
     set_cell(plus(b, 12), if half { 1 } else { 0 });
-    set_cell(plus(b, 13), margin)
+    set_cell(plus(b, 13), margin);
+    set_cell(plus(b, 47), 512)
 }
 
 fn sidebar_count(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
@@ -34,7 +36,7 @@ fn sidebar_editing(b: u64) -> bool needs { native } { editor_focused(sidebar_dra
 
 fn sidebar_record(b: u64, id: u64) -> u64 needs { native } {
     ensure(id < sidebar_count(b), "sidebar index");
-    plus(plus(b, 46), times(id, 21))
+    plus(plus(b, 49), times(id, 23))
 }
 
 fn sidebar_id(b: u64, slot: u64) -> u64 needs { native } { cell(sidebar_record(b, slot)) }
@@ -50,7 +52,7 @@ fn sidebar_add(b: u64, label: bytes, header: bool) -> unit needs { native } {
     set_cell(plus(b, 1), plus(id, 1));
     let p = sidebar_record(b, id);
     set_cell(p, id);
-    set_cell(plus(p, 1), if header { id } else { sidebar_group(b, minus(id, 1)) });
+    set_cell(plus(p, 1), if header { id } else { sidebar_group(b, sidebar_id(b, minus(id, 1))) });
     match editor_init(plus(p, 3), 11, 11, label) {
         ok(n) {}
         err(code) { ensure(false, "sidebar label") }
@@ -65,13 +67,53 @@ fn sidebar_slot(b: u64, id: u64) -> u64 needs { native } {
 }
 
 fn sidebar_last(b: u64, group: u64) -> u64 needs { native } {
-    fold i in range(sidebar_count(b)) with last = group {
-        if sidebar_group(b, i) == group { i } else { last }
+    fold i in range(sidebar_count(b)) with last = 512 {
+        if sidebar_group(b, sidebar_id(b, i)) == group { i } else { last }
     }
 }
 
 fn sidebar_busy(b: u64) -> bool needs { native } {
     sidebar_editing(b) || sidebar_from(b) != 512
+}
+
+fn sidebar_pinned(b: u64, id: u64) -> bool needs { native } { cell(plus(sidebar_record(b, id), 21)) != 0 }
+fn sidebar_badge(b: u64, id: u64) -> u64 needs { native } { cell(plus(sidebar_record(b, id), 22)) }
+fn sidebar_compact(b: u64) -> bool needs { native } { cell(plus(b, 46)) != 0 }
+
+fn sidebar_set_badge(b: u64, id: u64, n: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if id >= sidebar_count(b) || sidebar_group(b, id) == id { err(2) } else {
+            if n > 99 || sidebar_busy(b) { err(3) } else {
+                set_cell(plus(sidebar_record(b, id), 22), n);
+                ok(id & 127)
+            }
+        }
+    }
+}
+
+fn sidebar_badge_total(b: u64, g: u64) -> u64 needs { native } {
+    fold i in range(sidebar_count(b)) with n = 0 {
+        if sidebar_group(b, i) == g { plus(n, sidebar_badge(b, i)) } else { n }
+    }
+}
+
+fn sidebar_hover(b: u64, id: u64, allowed: bool) -> bool needs { native } {
+    let next = if sidebar_compact(b) && !sidebar_busy(b) && id < sidebar_count(b) &&
+        (id == sidebar_group(b, id) || sidebar_open(b, id)) { id } else { 512 };
+    if !allowed || next == cell(plus(b, 47)) { false } else {
+        set_cell(plus(b, 47), next);
+        set_cell(plus(b, 48), cell(plus(b, 14)));
+        true
+    }
+}
+
+fn sidebar_tooltip(b: u64) -> u64 needs { native } {
+    if minus(cell(plus(b, 14)), cell(plus(b, 48))) >= 300 { cell(plus(b, 47)) } else { 512 }
+}
+
+fn sidebar_reset_input(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 16), 0);
+    set_cell(plus(b, 47), 512)
 }
 
 fn sidebar_select(b: u64, id: u64, allowed: bool) -> result needs { native } {
@@ -80,7 +122,7 @@ fn sidebar_select(b: u64, id: u64, allowed: bool) -> result needs { native } {
             if sidebar_mode(b) == 0 || id >= sidebar_count(b) || id == sidebar_group(b, id) || !sidebar_open(b, id) { err(2) } else {
                 set_cell(plus(b, 2), id);
                 set_cell(plus(b, 4), 0);
-                set_cell(plus(b, 16), 0);
+                sidebar_reset_input(b);
                 ok(id & 127)
             }
         }
@@ -93,14 +135,14 @@ fn sidebar_disclose(b: u64, group: u64, allowed: bool) -> result needs { native 
             if sidebar_mode(b) == 0 || group >= sidebar_count(b) || sidebar_group(b, group) != group { err(2) } else {
                 let p = plus(sidebar_record(b, group), 2);
                 set_cell(p, cell(p) ^ 1);
-                set_cell(plus(b, 16), 0);
+                sidebar_reset_input(b);
                 ok(512)
             }
         }
     }
 }
 
-// Docked = 1, hidden = 0, overlay peek = 2. Opening a peek pins it.
+// Docked = 1, hidden = 0, overlay peek = 2. Compact applies only when docked.
 fn sidebar_pane(b: u64, action: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let mode = sidebar_mode(b);
@@ -109,13 +151,20 @@ fn sidebar_pane(b: u64, action: bytes, allowed: bool) -> result needs { native }
                 if equal(action, "dismiss") { if mode == 2 { 0 } else { mode } } else { 3 }
             }
         };
-        if sidebar_busy(b) || next == 3 { err(3) } else {
-            if next != mode {
-                set_cell(plus(b, 3), next);
-                set_cell(plus(b, 4), if next == 0 { 1 } else { 0 });
-                set_cell(plus(b, 16), 0)
-            };
+        if equal(action, "compact") && mode == 1 && !sidebar_busy(b) {
+            set_cell(plus(b, 46), cell(plus(b, 46)) ^ 1);
+            sidebar_reset_input(b);
             ok(512)
+        } else {
+            if sidebar_busy(b) || next == 3 { err(3) } else {
+                if next != mode {
+                    set_cell(plus(b, 3), next);
+                    set_cell(plus(b, 4), if next == 0 { 1 } else { 0 });
+                    set_cell(plus(b, 46), 0);
+                    sidebar_reset_input(b)
+                };
+                ok(512)
+            }
         }
     }
 }
@@ -134,6 +183,8 @@ fn sidebar_rename(b: u64, action: bytes, allowed: bool) -> result needs { native
                 if save && !valid { err(3) } else {
                     let name = sidebar_label(b, id);
                     if start {
+                        set_cell(plus(b, 46), 0);
+                        sidebar_reset_input(b);
                         set_cell(plus(sidebar_record(b, sidebar_group(b, id)), 2), 0);
                         for k in range(18) { set_cell(plus(d, k), cell(plus(name, k))) };
                         let all = editor_select(d, 0, editor_length(d), true);
@@ -155,24 +206,86 @@ fn sidebar_text(b: u64, value: bytes, allowed: bool) -> result needs { native } 
     }
 }
 
-// Restrict movement to the current section. Slots include headers.
+// Shortcut numbers are insertion order excluding headers, even after regrouping.
+fn sidebar_number(b: u64, id: u64) -> u64 needs { native } {
+    fold i in range(sidebar_count(b)) with n = 0 {
+        if i <= id && sidebar_group(b, i) != i { plus(n, 1) } else { n }
+    }
+}
+
+fn sidebar_jump(b: u64, n: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if sidebar_busy(b) { err(3) } else {
+            // Each header at or before the candidate shifts the row ID by one.
+            let row = fold i in range(sidebar_count(b)) with candidate = minus(n, 1) {
+                if i <= candidate && sidebar_group(b, i) == i { plus(candidate, 1) } else { candidate }
+            };
+            if n == 0 || row >= sidebar_count(b) { err(2) } else {
+                if sidebar_mode(b) == 0 { let shown = sidebar_pane(b, "toggle", true); };
+                set_cell(plus(sidebar_record(b, sidebar_group(b, row)), 2), 0);
+                sidebar_select(b, row, true)
+            }
+        }
+    }
+}
+
+// A section's pinned prefix ends just before this insertion slot.
+fn sidebar_boundary(b: u64, g: u64) -> u64 needs { native } {
+    fold i in range(sidebar_count(b)) with edge = 0 {
+        let id = sidebar_id(b, i);
+        if id == g || (sidebar_group(b, id) == g && sidebar_pinned(b, id)) { plus(i, 1) } else { edge }
+    }
+}
+
+fn sidebar_first_move(b: u64, id: u64) -> u64 needs { native } {
+    let g = sidebar_group(b, id);
+    if sidebar_pinned(b, id) { plus(sidebar_slot(b, g), 1) } else { sidebar_boundary(b, g) }
+}
+
+fn sidebar_last_move(b: u64, id: u64) -> u64 needs { native } {
+    let g = sidebar_group(b, id);
+    if sidebar_pinned(b, id) { minus(sidebar_boundary(b, g), 1) } else { sidebar_last(b, g) }
+}
+
+fn sidebar_rotate(b: u64, from: u64, to: u64) -> unit needs { native } {
+    let id = sidebar_id(b, from);
+    for j in range(distance(from, to)) {
+        let i = if from < to { plus(from, j) } else { minus(from, j) };
+        let next = if from < to { plus(i, 1) } else { minus(i, 1) };
+        set_cell(sidebar_record(b, i), sidebar_id(b, next))
+    };
+    set_cell(sidebar_record(b, to), id)
+}
+
+// Insert before the boundary, compensating for removal of the source.
+fn sidebar_place(b: u64, id: u64, g: u64, pin: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if sidebar_busy(b) { err(3) } else {
+            if sidebar_mode(b) == 0 || id >= sidebar_count(b) || sidebar_group(b, id) == id ||
+                g >= sidebar_count(b) || sidebar_group(b, g) != g { err(2) } else {
+                let from = sidebar_slot(b, id);
+                let edge = if pin || sidebar_group(b, id) == g { sidebar_boundary(b, g) } else { plus(sidebar_last(b, g), 1) };
+                if sidebar_group(b, id) != g || sidebar_pinned(b, id) != pin {
+                    sidebar_rotate(b, from, if from < edge { minus(edge, 1) } else { edge });
+                    set_cell(plus(sidebar_record(b, id), 1), g);
+                    set_cell(plus(sidebar_record(b, id), 21), if pin { 1 } else { 0 })
+                };
+                set_cell(plus(sidebar_record(b, g), 2), 0);
+                sidebar_select(b, id, true)
+            }
+        }
+    }
+}
+
+// Reorder only within the same section and pin state. Slots include headers.
 fn sidebar_move(b: u64, from: u64, to: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if sidebar_busy(b) { err(3) } else {
             if from >= sidebar_count(b) || to >= sidebar_count(b) { err(2) } else {
                 let id = sidebar_id(b, from);
-                let g = sidebar_group(b, id);
-                if g == id || to <= g || to > sidebar_last(b, g) { err(2) } else {
+                if sidebar_group(b, id) == id || to < sidebar_first_move(b, id) || to > sidebar_last_move(b, id) { err(2) } else {
                     match sidebar_select(b, id, true) {
-                        ok(row) {
-                            for j in range(distance(from, to)) {
-                                let i = if from < to { plus(from, j) } else { minus(from, j) };
-                                let next = if from < to { plus(i, 1) } else { minus(i, 1) };
-                                set_cell(sidebar_record(b, i), sidebar_id(b, next))
-                            };
-                            set_cell(sidebar_record(b, to), id);
-                            ok(row)
-                        }
+                        ok(row) { sidebar_rotate(b, from, to); ok(row) }
                         err(code) { err(code) }
                     }
                 }
@@ -184,7 +297,7 @@ fn sidebar_move(b: u64, from: u64, to: u64, allowed: bool) -> result needs { nat
 fn sidebar_press(b: u64, slot: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if sidebar_editing(b) || sidebar_mode(b) == 0 || slot >= sidebar_count(b) ||
-            slot == sidebar_group(b, slot) || !sidebar_open(b, slot) { err(2) } else {
+            sidebar_compact(b) || sidebar_id(b, slot) == sidebar_group(b, sidebar_id(b, slot)) || !sidebar_open(b, sidebar_id(b, slot)) { err(2) } else {
             set_cell(plus(b, 5), slot);
             set_cell(plus(b, 6), 512);
             set_cell(plus(b, 7), x);
@@ -204,10 +317,10 @@ fn sidebar_follow(b: u64, x: u64, y: u64) -> unit needs { native } {
         let bias = if cell(plus(b, 12)) == 1 { 0 } else { pitch / 2 };
         let steps = if pitch == 0 { dy } else { plus(dy, bias) / pitch };
         let from = sidebar_from(b);
-        let g = sidebar_group(b, from);
+        let id = sidebar_id(b, from);
         let dest = if y < start {
-            minus(from, minimum(steps, minus(from, plus(g, 1))))
-        } else { minimum(plus(from, steps), sidebar_last(b, g)) };
+            minus(from, minimum(steps, minus(from, sidebar_first_move(b, id))))
+        } else { minimum(plus(from, steps), sidebar_last_move(b, id)) };
         let outside = distance(x, cell(plus(b, 7))) > cell(plus(b, 13));
         set_cell(plus(b, 6), if outside { 512 } else { dest });
         set_cell(plus(b, 9), y);
@@ -302,9 +415,8 @@ fn sidebar_navigate(b: u64, key: bytes) -> result needs { native } {
     } else {
         if equal(key, "alt+up") || equal(key, "alt+down") || equal(key, "alt+k") || equal(key, "alt+j") {
             if id == 512 { err(2) } else {
-                let g = sidebar_group(b, id);
                 let before = equal(key, "alt+up") || equal(key, "alt+k");
-                let to = if before { if pos > plus(g, 1) { minus(pos, 1) } else { pos } } else { minimum(plus(pos, 1), sidebar_last(b, g)) };
+                let to = if before { if pos > sidebar_first_move(b, id) { minus(pos, 1) } else { pos } } else { minimum(plus(pos, 1), sidebar_last_move(b, id)) };
                 sidebar_move(b, pos, to, true)
             }
         } else {
@@ -344,6 +456,27 @@ fn sidebar_command(b: u64, key: bytes, allowed: bool) -> result needs { native }
     }
 }
 
+fn sidebar_shortcut(b: u64, key: bytes) -> result needs { native } {
+    let id = sidebar_selected(b);
+    let digit = byte_or(key, 4, 0);
+    let alt = len(key) == 5 && fold i in range(4) with same = true {
+        same && byte_or(key, i, 0) == byte_or("alt+", i, 0)
+    };
+    if alt && digit >= 49 && digit <= 57 {
+        sidebar_jump(b, minus(digit, 48), true)
+    } else {
+        if equal(key, "alt+c") { sidebar_pane(b, "compact", true) } else {
+            if equal(key, "alt+p") && id != 512 {
+                sidebar_place(b, id, sidebar_group(b, id), !sidebar_pinned(b, id), true)
+            } else {
+                if equal(key, "escape") && cell(plus(b, 47)) != 512 { sidebar_reset_input(b); ok(512) } else {
+                    sidebar_command(b, key, true)
+                }
+            }
+        }
+    }
+}
+
 fn sidebar_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let esc = equal(key, "escape");
@@ -355,7 +488,7 @@ fn sidebar_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
                 if esc || enter { sidebar_rename(b, if esc { "cancel" } else { "commit" }, true) } else {
                     editor_key(sidebar_draft(b), key, true)
                 }
-            } else { sidebar_command(b, key, true) }
+            } else { sidebar_shortcut(b, key) }
         }
     }
 }
