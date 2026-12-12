@@ -1,0 +1,236 @@
+fn tooltip_ok(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { ensure(value == expected, "wrong tooltip effect") }
+        err(code) { let failed = fault("unexpected tooltip error", code); }
+    }
+}
+
+fn tooltip_error(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { let failed = fault("unexpected tooltip success", value); }
+        err(code) { ensure(code == expected, "wrong tooltip error") }
+    }
+}
+
+fn tooltip_expect(b: u64, event: bytes, ms: u64, effect: u64, phase: u64, due: u64) -> unit needs { native } {
+    tooltip_ok(tooltip_step(b, event, ms, true), effect);
+    ensure(tooltip_phase(b) == phase && tooltip_due(b) == due, "wrong phase or deadline");
+    ensure(tooltip_open(b) == (phase >= 2), "wrong mount state")
+}
+
+// Sequences from rune-headless/src/tooltip_tests.rs, in milliseconds.
+fn tooltip_timers() -> unit needs { native } {
+    let b = minus(49000, tooltip_cells());
+    tooltip_tip(b);
+    tooltip_error(tooltip_step(plus(b, 1), "focus", 0, true), 3);
+    tooltip_error(tooltip_step(40999, "escape", 0, false), 1);
+    tooltip_error(tooltip_step(b, "bogus", 0, true), 3);
+    tooltip_expect(b, "trigger-enter", 1000, 1, 1, 1600);
+    tooltip_expect(b, "trigger-enter", 1200, 0, 1, 1600);
+    tooltip_expect(b, "trigger-leave", 1300, 0, 0, 0);
+    tooltip_expect(b, "tick", 2000, 0, 0, 0);
+    ensure(!tooltip_has_closed(b), "cancel warmed the tooltip");
+    tooltip_expect(b, "trigger-enter", 2000, 1, 1, 2600);
+    tooltip_expect(b, "tick", 2598, 0, 1, 2600);
+    tooltip_error(tooltip_step(b, "tick", 2600, false), 1);
+    tooltip_expect(b, "tick", 2600, 2, 2, 0);
+    tooltip_expect(b, "trigger-leave", 3000, 3, 0, 0);
+    ensure(tooltip_has_closed(b) && tooltip_last_closed(b) == 3000, "natural close");
+    tooltip_expect(b, "trigger-enter", 3200, 2, 2, 0);
+    tooltip_expect(b, "trigger-leave", 3500, 3, 0, 0);
+    tooltip_expect(b, "trigger-enter", 4000, 1, 1, 4600);
+    tooltip_expect(b, "tick", 4599, 2, 2, 0);
+    tooltip_expect(b, "trigger-leave", 5000, 3, 0, 0);
+    tooltip_expect(b, "trigger-enter", 5300, 2, 2, 0);
+    tooltip_expect(b, "escape", 5400, 3, 0, 0);
+    ensure(!tooltip_has_closed(b) && tooltip_trigger_hovered(b), "escape memory");
+    tooltip_expect(b, "trigger-leave", 5400, 0, 0, 0);
+    tooltip_expect(b, "trigger-enter", 5401, 1, 1, 6001);
+    tooltip_expect(b, "escape", 5500, 0, 0, 0);
+    tooltip_reset(b);
+    ensure(!tooltip_trigger_hovered(b), "reset trigger");
+    tooltip_expect(b, "focus", 0, 2, 2, 0);
+    tooltip_expect(b, "trigger-enter", 100, 0, 2, 0);
+    tooltip_expect(b, "trigger-leave", 200, 0, 2, 0);
+    tooltip_expect(b, "blur", 500, 3, 0, 0);
+    tooltip_expect(b, "focus", 1000, 2, 2, 0);
+    tooltip_expect(b, "escape", 1100, 3, 0, 0);
+    ensure(tooltip_focused(b) && !tooltip_has_closed(b), "dismiss stole focus");
+    tooltip_expect(b, "trigger-enter", 1150, 1, 1, 1750);
+    tooltip_expect(b, "focus", 1200, 2, 2, 0);
+    tooltip_expect(b, "press", 1300, 3, 0, 0);
+    tooltip_expect(b, "tick", 1800, 0, 0, 0)
+}
+
+fn tooltip_interactive() -> unit needs { native } {
+    let b = 42100;
+    tooltip_card(b);
+    tooltip_expect(b, "focus", 500, 0, 0, 0);
+    tooltip_expect(b, "trigger-enter", 1000, 1, 1, 1300);
+    tooltip_expect(b, "tick", 1300, 2, 2, 0);
+    tooltip_expect(b, "press", 1400, 0, 2, 0);
+    tooltip_expect(b, "trigger-leave", 2000, 1, 3, 2200);
+    tooltip_expect(b, "content-enter", 2100, 0, 2, 0);
+    tooltip_expect(b, "tick", 2500, 0, 2, 0);
+    tooltip_expect(b, "content-leave", 3000, 1, 3, 3200);
+    tooltip_expect(b, "tick", 3200, 3, 0, 0);
+    tooltip_expect(b, "trigger-enter", 3200, 1, 1, 3500);
+    tooltip_expect(b, "tick", 3600, 2, 2, 0);
+    tooltip_expect(b, "trigger-leave", 3800, 1, 3, 4000);
+    tooltip_expect(b, "trigger-enter", 3900, 0, 2, 0);
+    tooltip_expect(b, "trigger-leave", 3950, 1, 3, 4150);
+    tooltip_expect(b, "escape", 4000, 3, 0, 0);
+    tooltip_init(b, 0, 200, 0, true, false, true);
+    tooltip_expect(b, "trigger-enter", 0, 2, 2, 0);
+    tooltip_expect(b, "trigger-leave", 1000, 1, 3, 1200);
+    tooltip_expect(b, "content-enter", 1050, 0, 3, 1200);
+    tooltip_expect(b, "tick", 1250, 3, 0, 0);
+    ensure(!tooltip_content_hovered(b) && tooltip_last_closed(b) == 1250, "noninteractive or late tick");
+    tooltip_expect(b, "focus", 1300, 2, 2, 0);
+    tooltip_expect(b, "blur", 1400, 1, 3, 1600);
+    tooltip_expect(b, "focus", 1500, 0, 2, 0);
+    tooltip_init(b, 0, 0, 0, true, true, true);
+    tooltip_expect(b, "focus", 0, 2, 2, 0);
+    tooltip_expect(b, "blur", 0, 3, 0, 0);
+    ensure(tooltip_has_closed(b) && tooltip_last_closed(b) == 0, "close at zero")
+}
+
+fn tooltip_rect(b: u64, x: u64, y: u64, side: u64, align: u64, flags: u64) -> unit needs { native } {
+    ensure(tooltip_x(b) == x && tooltip_y(b) == y, "floating origin");
+    ensure(tooltip_side(b) == side && tooltip_align(b) == align && tooltip_flags(b) == flags, "collision")
+}
+
+fn tooltip_placements() -> unit needs { native } {
+    let b = 41000;
+    tooltip_tip(b);
+    tooltip_error(tooltip_pointer(b, 100, 100, true, 0, true), 3);
+    tooltip_error(tooltip_place(b, 20, 250, 40, 20, 100, 80, 0, 0, 4, 3), 3);
+    tooltip_error(tooltip_boundary(b, 0, 0, 400, 300, 150), 3);
+    tooltip_ok(tooltip_boundary(b, 0, 0, 400, 300, 8), 0);
+    tooltip_ok(tooltip_place(b, 20, 250, 40, 20, 100, 80, 0, 0, 4, 3), 0);
+    tooltip_rect(b, 20, 166, 1, 0, 1);
+    tooltip_ok(tooltip_place(b, 20, 250, 40, 20, 100, 80, 0, 0, 4, 2), 0);
+    tooltip_rect(b, 20, 274, 0, 0, 0);
+    tooltip_ok(tooltip_place(b, 10, 20, 20, 20, 100, 40, 0, 2, 4, 3), 0);
+    tooltip_rect(b, 10, 44, 0, 0, 2);
+    tooltip_ok(tooltip_boundary(b, 0, 0, 400, 300, 12), 0);
+    tooltip_ok(tooltip_place(b, 370, 40, 25, 20, 100, 40, 0, 1, 4, 3), 0);
+    tooltip_rect(b, 288, 64, 0, 1, 4);
+    tooltip_ok(tooltip_boundary(b, 100, 0, 400, 400, 8), 0);
+    tooltip_ok(tooltip_place(b, 380, 100, 100, 31, 200, 60, 2, 1, 4, 3), 0);
+    tooltip_rect(b, 176, 86, 3, 1, 1);
+    tooltip_error(tooltip_place(b, 0, 0, 0, 5, 20, 20, 3, 1, 2, 7), 3);
+    tooltip_rect(b, 176, 86, 3, 1, 1);
+    tooltip_ok(tooltip_boundary(b, 0, 0, 400, 300, 8), 0);
+    tooltip_ok(tooltip_place(b, 20, 200, 100, 30, 450, 800, 0, 0, 4, 7), 0);
+    tooltip_rect(b, 8, 9, 1, 0, 13);
+    ensure(tooltip_width(b) == 384 && tooltip_height(b) == 187, "anchored fit");
+    tooltip_ok(tooltip_boundary(b, 0, 0, 400, 300, 0), 0);
+    tooltip_ok(tooltip_place(b, 0, 0, 39, 20, 40, 20, 0, 1, 0, 3), 0);
+    tooltip_rect(b, 0, 20, 0, 1, 4);
+    tooltip_ok(tooltip_place(b, 0, 0, 400, 299, 40, 20, 0, 1, 8, 7), 0);
+    tooltip_expect(b, "focus", 0, 2, 2, 0);
+    tooltip_ok(tooltip_pointer(b, 200, 298, true, 0, true), 0);
+    ensure(tooltip_height(b) == 0 && tooltip_hit(b, 200, 299) == 0, "phantom bridge")
+}
+
+fn tooltip_corridors() -> unit needs { native } {
+    let b = 43000;
+    tooltip_init(b, 0, 0, 0, false, true, true);
+    tooltip_ok(tooltip_boundary(b, 0, 0, 400, 400, 8), 0);
+    for side in range(4) {
+        tooltip_reset(b);
+        tooltip_ok(tooltip_place(b, 180, 180, 40, 40, 100, 100, side, 1, 20, 3), 0);
+        let mid = if side % 2 == 0 { 230 } else { 170 };
+        let x = if side < 2 { 165 } else { mid };
+        let y = if side < 2 { mid } else { 165 };
+        ensure(tooltip_hit(b, x, y) == 0 && tooltip_hit(b, 220, 200) == 0, "hidden gap or trigger edge");
+        tooltip_ok(tooltip_pointer(b, 180, 180, true, 10, true), 2);
+        ensure(tooltip_hit(b, x, y) == 3, "corridor lower edge");
+        ensure(tooltip_hit(b, if side < 2 { 164 } else { mid }, if side < 2 { mid } else { 164 }) == 0, "outside slope");
+        ensure(tooltip_hit(b, if side < 2 { 235 } else { mid }, if side < 2 { mid } else { 235 }) == 0, "upper edge");
+        tooltip_ok(tooltip_pointer(b, x, y, true, 20, true), 0);
+        tooltip_expect(b, "tick", 1200, 0, 2, 0);
+        ensure(tooltip_content_hovered(b) && !tooltip_trigger_hovered(b), "bridge hover");
+        tooltip_ok(tooltip_pointer(b, tooltip_x(b), tooltip_y(b), true, 1250, true), 0);
+        tooltip_ok(tooltip_pointer(b, x, y, true, 1275, true), 0);
+        tooltip_ok(tooltip_pointer(b, 219, 219, true, 1300, true), 0);
+        tooltip_error(tooltip_pointer(b, 10, 10, false, 1400, false), 1);
+        ensure(tooltip_trigger_hovered(b), "denial");
+        tooltip_ok(tooltip_pointer(b, 200, 200, false, 1500, true), 3)
+    }
+}
+
+fn tooltip_scene_checks() -> unit needs { native } {
+    tooltip_scene_setup();
+    tooltip_scene_paint();
+    ensure(width() == 496 && height() == 368 && cell(pixel_index(144, 126)) == amber(), "tide plot");
+    ensure(tooltip_scene_hover(80, 290, true) && !tooltip_scene_hover(90, 290, true), "motion edges");
+    ensure(!tooltip_scene_tick(598) && tooltip_scene_tick(600), "show delay");
+    tooltip_scene_paint();
+    ensure(cell(pixel_index(50, 220)) == ivory(), "tip background");
+    tooltip_error(tooltip_scene_key("escape", false), 1);
+    tooltip_error(tooltip_scene_tap(300, 300, false), 1);
+    ensure(tooltip_open(41000) && tooltip_trigger_hovered(41000), "denied dismiss");
+    tooltip_ok(tooltip_scene_key("escape", true), 0);
+    ensure(!tooltip_scene_hover(100, 280, true) && !tooltip_scene_tick(1800), "dismissed in place");
+    ensure(tooltip_scene_hover(250, 270, true), "card enter");
+    ensure(tooltip_scene_tick(2100), "card delayed");
+    tooltip_rect(41028, 228, 142, 1, 2, 3);
+    ensure(tooltip_scene_hover(240, 264, true), "flipped bridge");
+    ensure(!tooltip_scene_tick(3000) && tooltip_open(41028), "slow crossing");
+    let stable = tooltip_scene_hover(242, 208, true);
+    ensure(tooltip_scene_hover(242, 208, false), "window exit");
+    ensure(tooltip_phase(41028) == 3 && !tooltip_scene_tick(3198), "mounted through closing");
+    ensure(tooltip_scene_hover(359, 285, true) && !tooltip_scene_tick(3200), "return during grace");
+    ensure(tooltip_scene_hover(30, 30, true) && tooltip_scene_tick(3400), "exit closes");
+    tooltip_scene_paint();
+    ensure(cell(pixel_index(250, 155)) != ivory(), "stale card");
+    tooltip_ok(tooltip_scene_key("back", true), 512);
+    ensure(!tooltip_open(41028) && tooltip_focused(41028), "card focus");
+    tooltip_ok(tooltip_scene_key("space", true), 2);
+    ensure(tooltip_scene_tick(3700), "keyboard preview");
+    tooltip_ok(tooltip_scene_key("enter", true), 3);
+    ensure(cell(41058) == 1 && tooltip_open(41028), "save by keyboard");
+    tooltip_ok(tooltip_scene_key("tab", true), 512);
+    ensure(tooltip_scene_tick(3900) && tooltip_open(41000) && !tooltip_open(41028), "blur keyboard preview")
+}
+
+fn tooltip_replay() -> unit needs { native } {
+    tooltip_scene_setup();
+    tooltip_error(tooltip_scene_key("bad", true), 3);
+    tooltip_error(tooltip_scene_key("bad", false), 1);
+    tooltip_error(tooltip_scene_tap(496, 0, true), 2);
+    tooltip_error(tooltip_scene_key("tab", false), 1);
+    tooltip_error(tooltip_scene_key("press", false), 1);
+    tooltip_error(tooltip_scene_tap(360, 292, false), 1);
+    ensure(!tooltip_scene_tick(300), "denied replay armed a timer");
+    tooltip_error(tooltip_scene_tap(354, 225, false), 1);
+    ensure(cell(41057) == 0 && cell(41058) == 0 && cell(41059) == 0, "denied replay mutation");
+    tooltip_scene_setup();
+    tooltip_ok(tooltip_scene_key("tab", true), 512);
+    tooltip_scene_paint();
+    ensure(cell(pixel_index(24, 295)) == amber() && tooltip_open(41000), "focus opens");
+    tooltip_ok(tooltip_scene_key("press", true), 1);
+    tooltip_ok(tooltip_scene_tap(360, 292, true), 2);
+    ensure(tooltip_scene_tick(300), "replay show");
+    tooltip_error(tooltip_scene_tap(354, 225, false), 1);
+    ensure(!tooltip_content_hovered(41028) && cell(41058) == 0, "denied card action");
+    tooltip_ok(tooltip_scene_tap(354, 225, true), 3);
+    tooltip_scene_paint();
+    ensure(cell(41057) == 1 && cell(41058) == 1 && tooltip_content_hovered(41028), "replay state");
+    ensure(cell(pixel_index(250, 155)) == ivory() && cell(pixel_index(260, 221)) == rgb(17, 112, 105), "card pixels");
+    tooltip_ok(tooltip_scene_tap(10, 10, true), 0);
+    ensure(!tooltip_open(41028), "outside tap");
+    tooltip_scene_setup();
+    ensure(cell(41056) == 0 && cell(41057) == 0 && cell(41058) == 0 && !tooltip_open(41028), "visit reset")
+}
+
+fn main() -> unit needs { native } {
+    tooltip_timers();
+    tooltip_interactive();
+    tooltip_placements();
+    tooltip_corridors();
+    tooltip_scene_checks();
+    tooltip_replay()
+}

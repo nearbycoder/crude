@@ -1,0 +1,395 @@
+// Wheel positions and speeds are in millionths of a row (per second),
+// biased about picker_zero(). 512 denotes no enabled row or no capture.
+fn picker_zero() -> u64 { 100000000000 }
+fn picker_row(i: u64) -> u64 { plus(picker_zero(), times(i, 1000000)) }
+fn picker_shift(x: u64, amount: u64, forward: bool) -> u64 {
+    if forward { plus(x, amount) } else { minus(x, amount) }
+}
+
+// Group header: column count, focus, captured column, focus before press.
+// Each wheel: length, looping, pitch, page, offset, selected, target,
+// phase, anchor, saved selection, press y, sample y, ms, initial speed,
+// continuous destination, spare cell, then 64 disabled flags.
+fn picker_slots(n: u64) -> u64 {
+    if n > 0 && n <= 64 { plus(4, times(80, n)) } else { 0 }
+}
+
+fn picker_init(b: u64, n: u64) -> unit needs { native } {
+    let size = picker_slots(n);
+    ensure(size > 0 && b >= 41000 && plus(b, size) <= 49000, "invalid picker storage");
+    for j in range(size) { set_cell(plus(b, j), 0) };
+    set_cell(b, n);
+    set_cell(plus(b, 2), 512)
+}
+
+fn picker_column(b: u64, i: u64) -> u64 needs { native } {
+    ensure(b >= 41000 && b < 49000 && i < cell(b) && picker_slots(cell(b)) > 0 &&
+        plus(b, picker_slots(cell(b))) <= 49000, "unknown picker column");
+    plus(plus(b, 4), times(i, 80))
+}
+
+fn picker_get(p: u64, k: u64) -> u64 needs { native } { cell(plus(p, k)) }
+fn picker_focus(b: u64) -> u64 needs { native } { picker_get(b, 1) }
+fn picker_capture(b: u64) -> u64 needs { native } { picker_get(b, 2) }
+fn picker_offset(p: u64) -> u64 needs { native } { picker_get(p, 4) }
+fn picker_selected(p: u64) -> u64 needs { native } { picker_get(p, 5) }
+fn picker_target(p: u64) -> u64 needs { native } { picker_get(p, 6) }
+fn picker_phase(p: u64) -> u64 needs { native } { picker_get(p, 7) }
+fn picker_enabled(p: u64, i: u64) -> bool needs { native } {
+    i < cell(p) && picker_get(p, plus(16, i)) == 0
+}
+
+fn picker_land(p: u64, i: u64) -> unit needs { native } {
+    set_cell(plus(p, 4), picker_row(if i == 512 { 0 } else { i }));
+    set_cell(plus(p, 5), i);
+    set_cell(plus(p, 6), i);
+    set_cell(plus(p, 7), 0);
+    set_cell(plus(p, 13), picker_zero())
+}
+
+fn picker_configure(b: u64, i: u64, n: u64, initial: u64, looping: bool, pitch: u64, page: u64) -> unit needs { native } {
+    let p = picker_column(b, i);
+    ensure(picker_capture(b) == 512 && n <= 64 && (n == 0 || initial < n) &&
+        pitch > 0 && pitch <= 2048 && page > 0 && page <= 255, "invalid wheel");
+    for k in range(80) { set_cell(plus(p, k), 0) };
+    set_cell(p, n);
+    set_cell(plus(p, 1), if looping { 1 } else { 0 });
+    set_cell(plus(p, 2), pitch);
+    set_cell(plus(p, 3), page);
+    picker_land(p, if n == 0 { 512 } else { initial })
+}
+
+fn picker_wrap(x: u64, span: u64) -> u64 {
+    let z = picker_zero();
+    if span > 0 { plus(z, minus(plus(x % span, span), z % span) % span) } else { z }
+}
+
+fn picker_bound(p: u64, x: u64, rubber: bool) -> u64 needs { native } {
+    let n = cell(p);
+    if picker_get(p, 1) == 1 { picker_wrap(x, times(n, 1000000)) } else {
+        let hi = picker_row(minus(n, 1));
+        let edge = if x < picker_zero() { picker_zero() } else { minimum(x, hi) };
+        let d = distance(x, edge);
+        let denom = plus(4000000, d);
+        let stretch = if denom > 0 { times(d, 1400000) / denom } else { 0 };
+        if rubber { picker_shift(edge, stretch, x > edge) } else { edge }
+    }
+}
+
+// Closest copy of a row on the unwrapped axis. Half turns go forward.
+fn picker_near(p: u64, x: u64, i: u64) -> u64 needs { native } {
+    let span = if picker_get(p, 1) == 1 { times(cell(p), 1000000) } else { 0 };
+    if span > 0 {
+        let d = minus(plus(picker_row(i), span), picker_wrap(x, span)) % span;
+        if d > span / 2 { minus(x, minus(span, d)) } else { plus(x, d) }
+    } else { picker_row(i) }
+}
+
+fn picker_nearest(p: u64, x: u64) -> u64 needs { native } {
+    let pos = picker_bound(p, x, false);
+    fold i in range(cell(p)) with best = 512 {
+        if picker_enabled(p, i) && (best == 512 ||
+            distance(pos, picker_near(p, pos, i)) < distance(pos, picker_near(p, pos, best))) {
+            i
+        } else { best }
+    }
+}
+
+fn picker_disable(p: u64, i: u64, disabled: bool) -> unit needs { native } {
+    ensure(i < cell(p) && picker_phase(p) == 0, "invalid disabled row");
+    set_cell(plus(p, plus(16, i)), if disabled { 1 } else { 0 });
+    if !picker_enabled(p, picker_selected(p)) { picker_land(p, picker_nearest(p, picker_offset(p))) }
+}
+
+fn picker_edge(p: u64, last: bool) -> u64 needs { native } {
+    fold k in range(cell(p)) with found = 512 {
+        let i = if last { minus(cell(p), plus(k, 1)) } else { k };
+        if found == 512 && picker_enabled(p, i) { i } else { found }
+    }
+}
+
+fn picker_step(p: u64, amount: u64, forward: bool) -> u64 needs { native } {
+    let n = cell(p);
+    if n > 0 {
+        let start = picker_selected(p);
+        let raw = picker_shift(plus(n, start), amount % n, forward);
+        let target = if picker_get(p, 1) == 1 { raw % n } else {
+            minimum(minus(n, 1), picker_shift(start, amount, forward))
+        };
+        let hit = fold j in range(n) with found = 512 {
+            let k = picker_shift(plus(n, target), j, forward) % n;
+            if found == 512 && picker_enabled(p, k) &&
+                (picker_get(p, 1) == 1 || (if forward { k >= target } else { k <= target })) {
+                k
+            } else { found }
+        };
+        if hit == 512 { picker_edge(p, forward) } else { hit }
+    } else { 512 }
+}
+
+// For a fling use the projected position as the reference, preserving
+// full turns. For a programmatic glide use the current position.
+fn picker_glide(p: u64, i: u64, reference: u64, speed: u64, ms: u64) -> unit needs { native } {
+    set_cell(plus(p, 6), i);
+    set_cell(plus(p, 7), 2);
+    set_cell(plus(p, 8), picker_offset(p));
+    set_cell(plus(p, 12), ms);
+    set_cell(plus(p, 13), speed);
+    set_cell(plus(p, 14), picker_near(p, reference, i))
+}
+
+fn picker_set(p: u64, x: u64, animate: bool, ms: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = picker_nearest(p, x);
+        if i == 512 { err(2) } else {
+            if picker_phase(p) == 1 { err(3) } else {
+                if animate && picker_offset(p) != picker_row(i) {
+                    picker_glide(p, i, picker_offset(p), picker_zero(), ms);
+                    set_cell(plus(p, 5), i)
+                } else { picker_land(p, i) };
+                ok(i & 63)
+            }
+        }
+    }
+}
+
+fn picker_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let f = picker_focus(b);
+        let p = picker_column(b, f);
+        let left = equal(key, "left");
+        let up = equal(key, "up") || equal(key, "decrement") || equal(key, "pageup");
+        let down = equal(key, "down") || equal(key, "increment") || equal(key, "pagedown");
+        let edge = equal(key, "home") || equal(key, "end");
+        if picker_capture(b) != 512 { err(3) } else {
+            if left || equal(key, "right") {
+                set_cell(plus(b, 1), minimum(minus(cell(b), 1), picker_shift(f, 1, !left)));
+                ok(512)
+            } else {
+                if !(up || down || edge) { err(3) } else {
+                    let page = equal(key, "pageup") || equal(key, "pagedown");
+                    let i = if edge { picker_edge(p, equal(key, "end")) } else {
+                        picker_step(p, if page { picker_get(p, 3) } else { 1 }, down)
+                    };
+                    if i != 512 { picker_land(p, i) };
+                    ok(512)
+                }
+            }
+        }
+    }
+}
+
+fn picker_project(x: u64, speed: u64) -> u64 {
+    let v = distance(speed, picker_zero());
+    let delta = if v < 600000 { 0 } else { times(minimum(v, 220000000), 2) / 11 };
+    picker_shift(x, delta, speed > picker_zero())
+}
+
+fn picker_begin(b: u64, i: u64, y: u64, ms: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= cell(b) { err(2) } else {
+            let p = picker_column(b, i);
+            if picker_capture(b) != 512 || y > 65535 { err(3) } else {
+                if !picker_enabled(p, picker_selected(p)) { err(2) } else {
+                    set_cell(plus(b, 3), picker_focus(b));
+                    set_cell(plus(b, 1), i);
+                    set_cell(plus(b, 2), i);
+                    set_cell(plus(p, 7), 1);
+                    set_cell(plus(p, 8), picker_offset(p));
+                    set_cell(plus(p, 9), picker_selected(p));
+                    set_cell(plus(p, 10), y);
+                    set_cell(plus(p, 11), y);
+                    set_cell(plus(p, 12), ms);
+                    set_cell(plus(p, 13), picker_zero());
+                    set_cell(plus(p, 6), picker_selected(p));
+                    ok(i & 63)
+                }
+            }
+        }
+    }
+}
+
+fn picker_sample(p: u64, y: u64, ms: u64) -> unit needs { native } {
+    let last = picker_get(p, 11);
+    let pitch = picker_get(p, 2);
+    if pitch > 0 {
+        let start = picker_get(p, 10);
+        let dy = times(distance(start, y), 1000000) / pitch;
+        let x = picker_bound(p, picker_shift(picker_get(p, 8), dy, start > y), true);
+        let i = picker_nearest(p, x);
+        set_cell(plus(p, 4), x);
+        set_cell(plus(p, 5), i);
+        set_cell(plus(p, 6), i);
+        if y != last {
+            let dt = minus(ms, picker_get(p, 12));
+            let v = if dt > 0 { times(distance(last, y), 1000000000) / pitch / dt } else { 0 };
+            set_cell(plus(p, 11), y);
+            set_cell(plus(p, 12), ms);
+            set_cell(plus(p, 13), picker_shift(picker_zero(), minimum(v, 1000000000), last > y))
+        }
+    }
+}
+
+fn picker_drag(b: u64, phase: bytes, y: u64, ms: u64, animate: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = picker_capture(b);
+        let up = equal(phase, "up");
+        let cancel = equal(phase, "cancel");
+        if i == 512 || !(up || cancel || equal(phase, "move")) { err(3) } else {
+            let p = picker_column(b, i);
+            if cancel {
+                set_cell(plus(b, 1), picker_get(b, 3));
+                set_cell(plus(p, 4), picker_get(p, 8));
+                set_cell(plus(p, 5), picker_get(p, 9));
+                set_cell(plus(p, 6), picker_get(p, 9));
+                set_cell(plus(p, 7), 0);
+                set_cell(plus(p, 13), picker_zero());
+                set_cell(plus(b, 2), 512);
+                ok(512)
+            } else {
+                picker_sample(p, minimum(y, 65535), ms);
+                if up {
+                    let speed = if minus(ms, picker_get(p, 12)) > 100 { picker_zero() } else { picker_get(p, 13) };
+                    let x = picker_project(picker_offset(p), speed);
+                    let dest = picker_nearest(p, x);
+                    if animate { picker_glide(p, dest, x, speed, ms) } else { picker_land(p, dest) };
+                    set_cell(plus(b, 2), 512);
+                    ok(dest & 63)
+                } else { ok(picker_selected(p) & 63) }
+            }
+        }
+    }
+}
+
+// exp(-2*pi*t/280) at scale 10^9, using a symmetric rational step
+// over t/1024 followed by ten squarings. t is in milliseconds.
+fn picker_decay(t: u64) -> u64 {
+    let a = times(minimum(t, 1000), 22439948) / 2048;
+    let divisor = plus(1000000000, a);
+    let e = if divisor > 0 { times(minus(1000000000, a), 1000000000) / divisor } else { 0 };
+    fold j in range(10) with v = e { plus(times(v, v), 500000000) / 1000000000 }
+}
+
+// Evaluate the critical spring from release, so skipped gallery frames
+// cannot alter a later sample. d = (x0 + b*t) exp(-w*t), b = v0 + w*x0.
+fn picker_motion(p: u64, ms: u64) -> bool needs { native } {
+    let elapsed = minus(ms, picker_get(p, 12));
+    if picker_phase(p) != 2 || elapsed == 0 { false } else {
+        let t = minimum(elapsed, 1000);
+        let z = picker_zero();
+        let start = picker_get(p, 8);
+        let goal = picker_get(p, 14);
+        let v = picker_get(p, 13);
+        let b = picker_shift(v, times(distance(start, goal), 22439948) / 1000000, start > goal);
+        let bt = times(distance(b, z), t) / 1000;
+        let x = picker_shift(start, bt, b > z);
+        let speed = picker_shift(v, times(bt, 22439948) / 1000000, b < z);
+        let e = picker_decay(t);
+        let d = times(distance(x, goal), e) / 1000000000;
+        let velocity = times(distance(speed, z), e) / 1000000000;
+        if t == 1000 || (d < 2000 && velocity < 20000) {
+            picker_land(p, picker_target(p))
+        } else {
+            let pos = picker_shift(goal, d, x > goal);
+            set_cell(plus(p, 4), pos);
+            set_cell(plus(p, 5), picker_nearest(p, pos))
+        };
+        true
+    }
+}
+
+// Numeric draft: length, limit, separator byte (0 disables), flags, text.
+// Edits return 0 unchanged, 1 changed, 2 completed, 3 cleared, 4 submitted.
+fn picker_pad_init(p: u64, limit: u64, sep: u64, negative: bool, leading_zero: bool) -> unit needs { native } {
+    ensure(p >= 41000 && limit > 0 && limit <= 64 && plus(p, plus(limit, 4)) <= 49000 &&
+        (sep == 0 || sep == 46 || sep == 44), "invalid number pad");
+    for i in range(plus(limit, 4)) { set_cell(plus(p, i), 0) };
+    set_cell(plus(p, 1), limit);
+    set_cell(plus(p, 2), sep);
+    set_cell(plus(p, 3), plus(if negative { 1 } else { 0 }, if leading_zero { 2 } else { 0 }))
+}
+
+fn picker_pad_byte(p: u64, i: u64) -> u64 needs { native } {
+    if i < cell(p) { picker_get(p, plus(4, i)) } else { 45 }
+}
+
+fn picker_pad_insert(p: u64, c: u64) -> result needs { native } {
+    let n = cell(p);
+    let flags = picker_get(p, 3);
+    let neg = n > 0 && picker_pad_byte(p, 0) == 45;
+    let a = plus(p, 4);
+    if c == 45 && (flags & 1) != 0 && neg {
+        for i in range(minus(n, 1)) { set_cell(plus(a, i), picker_get(a, plus(i, 1))) };
+        set_cell(p, minus(n, 1));
+        ok(1)
+    } else {
+        let sign = c == 45 && (flags & 1) != 0;
+        let point = c != 0 && c == picker_get(p, 2);
+        let digit = c >= 48 && c <= 57;
+        let duplicate = fold i in range(n) with seen = false { seen || picker_get(a, i) == c };
+        let zero = point && (flags & 2) != 0 && (n == 0 || (neg && n == 1));
+        let end = plus(n, if zero { 2 } else { 1 });
+        if end > picker_get(p, 1) || !(digit || sign || (point && !duplicate)) { err(2) } else {
+            if sign {
+                for j in range(n) {
+                    let i = minus(n, j);
+                    set_cell(plus(a, i), picker_get(a, minus(i, 1)))
+                }
+            };
+            if zero { set_cell(plus(a, n), 48) };
+            set_cell(plus(a, if sign { 0 } else { minus(end, 1) }), c);
+            set_cell(p, end);
+            if end == picker_get(p, 1) && !sign { ok(2) } else { ok(1) }
+        }
+    }
+}
+
+fn picker_pad_key(p: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let clear = equal(key, "delete") || equal(key, "escape") || equal(key, "clear");
+        if clear || equal(key, "backspace") {
+            if cell(p) == 0 { ok(0) } else {
+                set_cell(p, if clear { 0 } else { minus(cell(p), 1) });
+                if clear { ok(3) } else { ok(1) }
+            }
+        } else {
+            if equal(key, "enter") { ok(4) } else {
+                if len(key) == 1 { picker_pad_insert(p, byte_or(key, 0, 0)) } else { err(3) }
+            }
+        }
+    }
+}
+
+// Use with a four-digit unsigned draft. Reject an impossible HH:MM prefix
+// before inserting, so every reachable partial draft has a completion.
+fn picker_time_digit(p: u64, d: u64) -> bool needs { native } {
+    let n = cell(p);
+    n < 4 && d < 10 && (n != 0 || d <= 2) &&
+        (n != 1 || picker_pad_byte(p, 0) != 50 || d <= 3) && (n != 2 || d <= 5)
+}
+
+fn picker_pair(p: u64, i: u64) -> u64 needs { native } {
+    plus(times(minus(picker_pad_byte(p, i), 48), 10), minus(picker_pad_byte(p, plus(i, 1)), 48))
+}
+
+fn picker_time_key(b: u64, p: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if picker_capture(b) != 512 { err(3) } else {
+            let c = byte_or(key, 0, 0);
+            if len(key) == 1 && (c < 48 || !picker_time_digit(p, minus(c, 48))) { err(2) } else {
+                if equal(key, "enter") {
+                    let h = picker_column(b, 0);
+                    let m = picker_column(b, 1);
+                    let hour = picker_pair(p, 0);
+                    let minute = picker_pair(p, 2);
+                    if cell(p) != 4 || !picker_enabled(h, hour) || !picker_enabled(m, minute) { err(2) } else {
+                        picker_land(h, hour);
+                        picker_land(m, minute);
+                        set_cell(p, 0);
+                        ok(4)
+                    }
+                } else { picker_pad_key(p, key, true) }
+            }
+        }
+    }
+}

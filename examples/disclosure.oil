@@ -1,0 +1,155 @@
+// Trail guide. One four-item group at 41000..41039, no scratch cells.
+fn disclosure_spruce() -> u64 { rgb(12, 32, 35) }
+fn disclosure_mint() -> u64 { rgb(127, 224, 190) }
+fn disclosure_muted() -> u64 { rgb(160, 189, 184) }
+
+fn disclosure_scene_setup() -> unit needs { native } {
+    surface(496, 368, disclosure_spruce());
+    disclosure_init(41000, 4, false, true, 300);
+    disclosure_layout(41000, 20, 88, 456, 34);
+    disclosure_add(41000, 34, true, false);
+    disclosure_add(41000, 34, false, false);
+    disclosure_add(41000, 34, false, true);
+    disclosure_add(41000, 34, false, false)
+}
+
+fn disclosure_mode() -> result needs { native } {
+    disclosure_set_multiple(41000, !disclosure_multiple(41000));
+    ok(0)
+}
+
+fn disclosure_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "m") || equal(key, "M") { disclosure_mode() } else { disclosure_key(41000, key, true) }
+    }
+}
+
+fn disclosure_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 358 && x < 476 && y >= 334 && y < 360 { disclosure_mode() } else {
+            disclosure_tap(41000, x, y, true)
+        }
+    }
+}
+
+fn disclosure_scene_tick(ms: u64) -> bool needs { native } { disclosure_tick(41000, ms) }
+
+fn disclosure_route(i: u64) -> bytes {
+    if i == 0 { "North ridge" } else {
+        if i == 1 { "Lake loop" } else { if i == 2 { "River pass" } else { "Pine grove" } }
+    }
+}
+
+fn disclosure_grade(i: u64) -> bytes {
+    if i == 0 { "MODERATE" } else {
+        if i == 1 { "EASY" } else { if i == 2 { "CLOSED" } else { "STEEP" } }
+    }
+}
+
+fn disclosure_stats(i: u64) -> bytes {
+    if i == 0 { "6.2 KM / +320 M / 2H 15M" } else {
+        if i == 1 { "3.8 KM /  +45 M / 1H 10M" } else {
+            if i == 2 { "BRIDGE UNDER REPAIR" } else { "4.5 KM / +510 M / 2H 40M" }
+        }
+    }
+}
+
+fn disclosure_profile(i: u64) -> bytes {
+    if i == 0 { "12334566878654321" } else {
+        if i == 1 { "12323345543232211" } else { "12233465667788999" }
+    }
+}
+
+// Two ridgelines in front of a sunset. The nearest slopes use the same
+// colour as the ground so the banner blends into the list.
+fn disclosure_landscape() -> unit needs { native } {
+    for y in range(80) {
+        panel(0, y, 496, 1, 0, rgb(plus(118, times(2, y)), plus(124, y), plus(146, y / 5)))
+    };
+    circle(394, 40, 24, rgb(255, 227, 146));
+    for x in range(496) {
+        let noise = plus(times(x / 4, 17) % 3, times(x / 11, 9) % 4);
+        let far = minimum(plus(22, distance(x, 329) / 2), plus(29, distance(x, 448) / 3));
+        let ridge = minimum(80, plus(far, noise));
+        panel(x, ridge, 1, minus(80, ridge), 0, rgb(69, 86, 102));
+        let middle = minimum(plus(43, distance(x, 297) / 3), plus(38, distance(x, 478) / 3));
+        let edge = minimum(80, plus(middle, noise));
+        panel(x, edge, 1, minus(80, edge), 0, rgb(34, 66, 75));
+        let slope = plus(minus(x, 213) / 2, noise);
+        let near = minimum(minus(slope, 8), plus(54, minus(480, x) / 4));
+        panel(x, near, 1, minus(80, near), 0, disclosure_spruce())
+    };
+    for i in range(20) {
+        let x = plus(261, times(i, 12));
+        let y = plus(minimum(71, plus(15, times(i, 6))), times(i, 31) % 7);
+        let top = minus(minimum(y, plus(49, minus(485, x) / 4)), 9);
+        for j in range(22) {
+            let r = plus(j / 5, (j % 7) / 2);
+            panel(minus(x, r), plus(top, j), plus(1, times(r, 2)), 1, 0, disclosure_spruce())
+        }
+    };
+    text(23, 19, "ALPINE PARK  /  04 ROUTES", 1, disclosure_mint());
+    text(22, 38, "TRAIL GUIDE", 3, ivory())
+}
+
+fn disclosure_draw_item(i: u64) -> unit needs { native } {
+    let y = disclosure_top(41000, i);
+    let disabled = disclosure_disabled(41000, i);
+    let focus = disclosure_focus_index(41000) == i;
+    let open = disclosure_open(41000, i);
+    let edge = rgb(55, 82, 84);
+    let fill = if open { rgb(33, 66, 65) } else { rgb(23, 47, 51) };
+    let ink = if disabled { rgb(120, 148, 150) } else { ivory() };
+    let accent = if disabled { ink } else { if open { disclosure_mint() } else { disclosure_muted() } };
+    panel(20, y, 456, 34, 0, if focus { amber() } else { edge });
+    let inset = if focus { 2 } else { 1 };
+    panel(plus(20, inset), plus(y, inset), minus(456, times(2, inset)), minus(34, times(2, inset)), 0, fill);
+    disclosure_arrow(38, plus(y, 16), disclosure_progress(41000, i), false, if focus { amber() } else { accent });
+    text(60, plus(y, 10), disclosure_route(i), 2, ink);
+    let grade = disclosure_grade(i);
+    text(minus(459, times(6, len(grade))), plus(y, 14), grade, 1, accent);
+    if disclosure_visible(41000, i) > 0 {
+        disclosure_fill(41000, i, 0, 0, 456, 34, rgb(18, 42, 44));
+        disclosure_fill(41000, i, 0, 0, 3, 34, disclosure_mint());
+        disclosure_text(41000, i, 16, 9, disclosure_stats(i), 2, disclosure_muted());
+        let samples = disclosure_profile(i);
+        for j in range(len(samples)) {
+            let h = times(2, minus(byte_or(samples, j, 48), 48));
+            disclosure_fill(41000, i, plus(356, times(j, 5)), minus(25, h), 4, h, disclosure_mint())
+        }
+    }
+}
+
+fn disclosure_scene_paint() -> unit needs { native } {
+    surface(496, 368, disclosure_spruce());
+    disclosure_landscape();
+    for i in range(4) { disclosure_draw_item(i) };
+    text(22, 343, "ARROWS / MOVE", 1, disclosure_muted());
+    text(146, 343, "SPACE / TOGGLE", 1, disclosure_muted());
+    panel(358, 334, 118, 26, 7, rgb(34, 65, 66));
+    text(372, 343, if disclosure_multiple(41000) { "M / MULTIPLE" } else { "M / SINGLE" }, 1, disclosure_mint())
+}
+
+fn disclosure_item_tree(i: u64) -> unit needs { native, stdout } {
+    let label = disclosure_route(i);
+    disclosure_item_begin(41000, i, label, disclosure_grade(i), true);
+    if disclosure_open(41000, i) {
+        write("{\"role\":\"label\",\"label\":");
+        disclosure_string(disclosure_stats(i));
+        write("}")
+    };
+    disclosure_item_end(41000, i, true)
+}
+
+fn disclosure_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Trail guide\",\"children\":[{\"role\":\"group\",\"key\":\"accordion\",\"multiple\":");
+    disclosure_bool(disclosure_multiple(41000));
+    write(",\"collapsible\":true,\"children\":[");
+    for i in range(4) {
+        if i > 0 { write(",") };
+        disclosure_item_tree(i)
+    };
+    write("]},{\"role\":\"button\",\"label\":\"Allow multiple routes\",\"pressed\":");
+    disclosure_bool(disclosure_multiple(41000));
+    print(",\"shortcut\":\"M\",\"bounds\":[358,334,118,26]}]}")
+}

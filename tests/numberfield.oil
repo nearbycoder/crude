@@ -1,0 +1,262 @@
+fn numberfield_ok(event: result) -> unit needs { native } {
+    match event {
+        ok(i) {}
+        err(code) { let stopped = fault("number field rejection", code); }
+    }
+}
+
+fn numberfield_error(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { let stopped = fault("unexpected action", i); }
+        err(code) { ensure(code == expected, "wrong rejection") }
+    }
+}
+
+fn numberfield_check_text(b: u64, s: bytes) -> unit needs { native } {
+    let e = numberfield_editor(b);
+    ensure(editor_ready(e) && editor_length(e) == len(s), "wrong draft length");
+    for i in range(len(s)) {
+        ensure(editor_byte(e, i) == byte_or(s, i, 0), "wrong draft byte")
+    }
+}
+
+fn numberfield_edit(b: u64, s: bytes, draft: u64) -> unit needs { native } {
+    numberfield_ok(numberfield_key(b, "ctrl+a", true));
+    numberfield_ok(numberfield_text(b, s, true));
+    numberfield_check_text(b, s);
+    ensure(numberfield_draft(b) == draft, "wrong draft state")
+}
+
+// Rune codec_tests.rs, fixed_decimal_codec_exact_point_one_plus_point_two_and_rounding.
+fn numberfield_codec_tests() -> unit needs { native } {
+    let b = 48840;
+    let z = numberfield_zero();
+    numberfield_init(41000, 1, "0", "10", ".1", "0.1", false, true);
+    numberfield_ok(numberfield_step(41000, true, 2, true));
+    numberfield_check_text(41000, "0.3");
+    numberfield_init(b, 2, "0", "100", ".25", "1.5", true, false);
+    numberfield_error(numberfield_key(b, "up", true), 2);
+    numberfield_ok(numberfield_focus(b, true, true, true));
+    numberfield_check_text(b, "1.50");
+    numberfield_edit(b, "1.2", 1);
+    ensure(numberfield_value(b) == plus(z, 120), "accepted live value");
+    numberfield_edit(b, "1.", 2);
+    ensure(numberfield_value(b) == plus(z, 120) && numberfield_effective(b) == plus(z, 100), "trailing dot");
+    numberfield_edit(b, "1.235", 3);
+    ensure(numberfield_value(b) == plus(z, 120), "excess precision accepted");
+    numberfield_ok(numberfield_commit(b, false, true));
+    numberfield_check_text(b, "1.24");
+    match numberfield_commit(b, false, true) {
+        ok(done) { ensure(done == 0, "double blur") }
+        err(code) { let stopped = fault("blur rejected", code); }
+    };
+    numberfield_edit(b, "", 3);
+    numberfield_ok(numberfield_key(b, "enter", true));
+    numberfield_check_text(b, "1.24");
+    numberfield_edit(b, "+.", 2);
+    numberfield_edit(b, "-", 2);
+    numberfield_edit(b, ".", 2);
+    numberfield_edit(b, "1e3", 3);
+    numberfield_edit(b, "nan", 3);
+    numberfield_edit(b, "1.2.3", 3);
+    numberfield_edit(b, "1,2", 3);
+    numberfield_edit(b, "1 2", 3);
+    numberfield_ok(numberfield_key(b, "enter", true));
+    numberfield_check_text(b, "1.24");
+    numberfield_edit(b, "90000000000000000000000000000000000000000000", 3);
+    ensure(numberfield_limit(b, true) && numberfield_value(b) == plus(z, 124), "overflow");
+    numberfield_ok(numberfield_key(b, "escape", true));
+    numberfield_check_text(b, "1.24");
+    numberfield_edit(b, "150", 3);
+    numberfield_ok(numberfield_focus(b, false, false, true));
+    numberfield_check_text(b, "100.00");
+    numberfield_ok(numberfield_set(b, "-999999999999999999999999999", true));
+    numberfield_check_text(b, "0.00");
+    numberfield_ok(numberfield_focus(b, true, true, true));
+    numberfield_edit(b, " +.25  ", 1);
+    numberfield_ok(numberfield_key(b, "increment", true));
+    numberfield_check_text(b, "0.50");
+    numberfield_error(numberfield_set(b, "--2", true), 3);
+    numberfield_error(numberfield_text(b, "é", true), 3);
+    numberfield_check_text(b, "0.50");
+    numberfield_check_text(41000, "0.3");
+    numberfield_edit(b, "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999", 3);
+    numberfield_error(numberfield_text(b, "0", true), 3);
+    ensure(editor_length(numberfield_editor(b)) == 128 && numberfield_invalid(b), "full draft");
+    numberfield_ok(numberfield_key(b, "enter", true));
+    numberfield_check_text(b, "100.00")
+}
+
+fn numberfield_precision_tests() -> unit needs { native } {
+    let b = 41000;
+    numberfield_init(b, 2, "-5", "5", ".25", "", false, true);
+    numberfield_options(b, 4, 4, true, false);
+    numberfield_ok(numberfield_focus(b, true, false, true));
+    ensure(numberfield_value(b) == 0 && !numberfield_limit(b, false), "empty");
+    numberfield_edit(b, "-1,235", 3);
+    numberfield_ok(numberfield_key(b, "enter", true));
+    numberfield_check_text(b, "-1,24");
+    numberfield_edit(b, "-0.00", 1);
+    numberfield_ok(numberfield_key(b, "enter", true));
+    numberfield_check_text(b, "0");
+    ensure(numberfield_value(b) == numberfield_zero(), "negative zero");
+    numberfield_edit(b, " ", 1);
+    ensure(numberfield_value(b) == 0, "empty differs from zero");
+    numberfield_ok(numberfield_key(b, "pageup", true));
+    numberfield_check_text(b, "1");
+    numberfield_edit(b, "1,2.3", 3);
+    numberfield_edit(b, "-,", 2);
+    numberfield_edit(b, "-.5", 1);
+    numberfield_ok(numberfield_key(b, "pagedown", true));
+    numberfield_check_text(b, "-1,5");
+    numberfield_ok(numberfield_key(b, "decrement", true));
+    numberfield_check_text(b, "-1,75");
+    numberfield_options(b, 4, 4, false, true);
+    numberfield_ok(numberfield_set(b, "-.125", true));
+    numberfield_check_text(b, "0");
+    numberfield_ok(numberfield_set(b, "-.125001", true));
+    numberfield_check_text(b, "-0.25");
+    numberfield_ok(numberfield_set(b, "+.124999", true));
+    numberfield_check_text(b, "0");
+    numberfield_ok(numberfield_set(b, "+.125", true));
+    numberfield_check_text(b, "0.25");
+    numberfield_init(b, 2, "-.11", ".29", ".10", "0", false, false);
+    numberfield_options(b, 0, 0, false, true);
+    numberfield_check_text(b, "-0.01");
+    numberfield_ok(numberfield_set(b, "0.03999", true));
+    numberfield_check_text(b, "-0.01");
+    numberfield_ok(numberfield_set(b, ".04", true));
+    numberfield_check_text(b, "0.09");
+    numberfield_ok(numberfield_step(b, false, 18446744073709551615, true));
+    numberfield_check_text(b, "-0.11");
+    numberfield_init(b, 18, "-.999999999999999999", ".999999999999999999", ".000000000000000001", "-.999999999999999999", true, false);
+    numberfield_check_text(b, "-0.999999999999999999");
+    numberfield_ok(numberfield_step(b, true, 1, true));
+    numberfield_check_text(b, "-0.999999999999999998");
+    numberfield_init(b, 0, "9007199254740992", "9007199254740995", "1", "9007199254740993", false, false);
+    numberfield_ok(numberfield_step(b, true, 1, true));
+    numberfield_check_text(b, "9007199254740994");
+    numberfield_init(b, 0, "1", "-1", "0", "100", false, false);
+    ensure(numberfield_limit(b, true) && numberfield_limit(b, false), "collapsed range")
+}
+
+// Rune codec_tests.rs, discrete_scrub_alt_shift_remainder_and_bound_reset.
+fn numberfield_scrub_tests() -> unit needs { native } {
+    let b = 42000;
+    numberfield_init(b, 0, "0", "10", "1", "5", false, false);
+    numberfield_ok(numberfield_pointer(b, "down", 20, 10, false, false, true));
+    numberfield_ok(numberfield_pointer(b, "move", 23, 80, false, false, true));
+    ensure(numberfield_phase(b) == 1, "dead zone");
+    numberfield_ok(numberfield_pointer(b, "up", 22, 10, false, false, true));
+    ensure(editor_focused(numberfield_editor(b)), "click focus");
+    numberfield_ok(numberfield_pointer(b, "down", 0, 0, false, false, true));
+    for i in range(10) {
+        numberfield_check_text(b, "5");
+        numberfield_ok(numberfield_pointer(b, "move", times(plus(i, 1), 4), 0, false, true, true))
+    };
+    numberfield_check_text(b, "6");
+    numberfield_ok(numberfield_pointer(b, "move", 46, 0, true, false, true));
+    numberfield_check_text(b, "10");
+    numberfield_ok(numberfield_pointer(b, "move", 49, 0, false, false, true));
+    numberfield_ok(numberfield_pointer(b, "move", 45, 0, false, false, true));
+    numberfield_check_text(b, "9");
+    numberfield_ok(numberfield_pointer(b, "move", 41, 0, true, true, true));
+    numberfield_check_text(b, "8");
+    numberfield_ok(numberfield_pointer(b, "cancel", 0, 0, false, false, true));
+    numberfield_check_text(b, "5");
+    numberfield_edit(b, ".", 3);
+    numberfield_edit(b, "1.", 3);
+    numberfield_ok(numberfield_key(b, "enter", true));
+    numberfield_check_text(b, "1");
+    numberfield_edit(b, "9.6", 3);
+    numberfield_ok(numberfield_key(b, "down", true));
+    numberfield_check_text(b, "9")
+}
+
+fn numberfield_denied() -> unit needs { native } {
+    for i in range(320) { set_cell(plus(43000, i), cell(plus(41000, i))) };
+    numberfield_error(numberfield_scene_tap(440, 282, false), 1);
+    numberfield_error(numberfield_scene_key("tab", false), 1);
+    numberfield_error(numberfield_scene_key("up", false), 1);
+    numberfield_error(numberfield_scene_text("2", false), 1);
+    numberfield_error(numberfield_scene_key("escape", false), 1);
+    numberfield_error(numberfield_scene_pointer("down", 50, 280, false), 1);
+    numberfield_error(numberfield_scene_pointer("move", 180, 220, false), 1);
+    numberfield_error(numberfield_scene_pointer("cancel", 0, 0, false), 1);
+    numberfield_error(numberfield_scene_pointer("up", 80, 220, false), 1);
+    numberfield_error(numberfield_set(41000, "0", false), 1);
+    numberfield_error(numberfield_step(41000, true, 10, false), 1);
+    numberfield_error(numberfield_commit(41000, true, false), 1);
+    numberfield_error(numberfield_focus(41000, false, false, false), 1);
+    for i in range(320) { ensure(cell(plus(41000, i)) == cell(plus(43000, i)), "denied mutation") }
+}
+
+fn numberfield_scene_tests() -> unit needs { native, stdout } {
+    numberfield_scene_setup();
+    numberfield_denied();
+    let arena = bytes_remaining();
+    numberfield_scene_paint();
+    ensure(width() == 496 && height() == 368 && !numberfield_scene_tick(500), "size or tick");
+    ensure(cell(pixel_index(168, 218)) == amber(), "initial focus");
+    let sky = cell(pixel_index(32, 63));
+    numberfield_error(numberfield_scene_pointer("down", 180, 195, true), 2);
+    numberfield_error(numberfield_scene_pointer("down", 162, 208, true), 2);
+    numberfield_error(numberfield_scene_pointer("up", 20, 20, true), 3);
+    numberfield_error(numberfield_scene_tap(420, 250, true), 2);
+    numberfield_error(numberfield_scene_key("unknown", true), 3);
+    numberfield_ok(numberfield_scene_pointer("down", 24, 186, true));
+    numberfield_ok(numberfield_scene_pointer("move", 36, 420, true));
+    numberfield_check_text(41000, "0.25");
+    numberfield_denied();
+    numberfield_error(numberfield_scene_text("3", true), 3);
+    numberfield_error(numberfield_scene_tap(440, 270, true), 3);
+    numberfield_error(numberfield_scene_key("tab", true), 3);
+    numberfield_ok(numberfield_scene_key("escape", true));
+    numberfield_check_text(41000, "-0.50");
+    ensure(editor_start(numberfield_editor(41000)) == 0, "cancel selection");
+    numberfield_ok(numberfield_scene_text("9", true));
+    numberfield_scene_paint();
+    ensure(cell(pixel_index(190, 244)) == rgb(255, 108, 97), "invalid underline");
+    numberfield_error(numberfield_scene_tap(440, 215, true), 1);
+    numberfield_ok(numberfield_scene_key("tab", true));
+    numberfield_check_text(41000, "4.00");
+    numberfield_ok(numberfield_scene_key("space", true));
+    numberfield_check_text(41160, " ");
+    numberfield_ok(numberfield_scene_key("escape", true));
+    numberfield_ok(numberfield_scene_tap(188, 280, true));
+    numberfield_ok(numberfield_scene_key("shift+right", true));
+    numberfield_ok(numberfield_scene_text("-", true));
+    numberfield_check_text(41160, "-0");
+    numberfield_ok(numberfield_scene_pointer("down", 80, 290, true));
+    numberfield_ok(numberfield_scene_pointer("move", 76, 5, true));
+    numberfield_ok(numberfield_scene_pointer("up", 76, 5, true));
+    numberfield_check_text(41160, "-5");
+    numberfield_ok(numberfield_scene_pointer("down", 80, 290, true));
+    numberfield_ok(numberfield_scene_pointer("up", 88, 290, true));
+    numberfield_check_text(41160, "5");
+    numberfield_scene_setup();
+    numberfield_ok(numberfield_scene_key("ctrl+a", true));
+    numberfield_ok(numberfield_scene_key("-", true));
+    numberfield_ok(numberfield_scene_key("1", true));
+    numberfield_ok(numberfield_scene_key(".", true));
+    numberfield_ok(numberfield_scene_key("3", true));
+    numberfield_check_text(41000, "-1.3");
+    numberfield_ok(numberfield_scene_key("enter", true));
+    numberfield_check_text(41000, "-1.25");
+    numberfield_ok(numberfield_scene_key("up", true));
+    numberfield_ok(numberfield_scene_tap(445, 292, true));
+    numberfield_ok(numberfield_scene_key("pagedown", true));
+    numberfield_check_text(41000, "-1.00");
+    numberfield_check_text(41160, "-25");
+    numberfield_scene_paint();
+    ensure(cell(pixel_index(32, 63)) != sky && cell(pixel_index(168, 292)) == amber(), "replay pixels");
+    numberfield_scene_tree();
+    ensure(bytes_remaining() == arena, "snapshot leak")
+}
+
+fn main() -> unit needs { native, stdout } {
+    numberfield_codec_tests();
+    numberfield_precision_tests();
+    numberfield_scrub_tests();
+    numberfield_scene_tests()
+}

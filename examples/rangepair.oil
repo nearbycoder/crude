@@ -1,0 +1,116 @@
+// Loop Cut. Model at 41000..41019, decimal scratch at 41020..41033.
+fn rangepair_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(15, 18, 25));
+    rangepair_init(41000, "-2.5", "2", "-4", "4", "0.125", "0.5");
+    rangepair_rail(41000, 38, 85, 420, 156, 20);
+    for j in range(14) { set_cell(plus(41020, j), 0) }
+}
+
+fn rangepair_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let mirror = equal(key, "r");
+        let lock = equal(key, "l");
+        if (mirror || lock) && rangepair_capture(41000) == 2 {
+            rangepair_mode(41000, rangepair_rtl(41000) != mirror, rangepair_disabled(41000) != lock);
+            ok(2)
+        } else { rangepair_key(41000, key, true) }
+    }
+}
+
+fn rangepair_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    rangepair_pointer(41000, phase, x, y, allowed)
+}
+
+fn rangepair_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    rangepair_pointer(41000, "tap", x, y, allowed)
+}
+
+fn rangepair_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn rangepair_scene_tree() -> unit needs { native, stdout } {
+    rangepair_dump(41000, "loop", "Loop Cut", "Loop start", "Loop end", " beats", 41020);
+    print("")
+}
+
+fn rangepair_number(right: u64, y: u64, value: u64, scale: u64, ink: u64) -> unit needs { native } {
+    let n = rangepair_format(value, 41020);
+    let pitch = times(scale, 6);
+    for i in range(n) {
+        letter(minus(right, times(pitch, minus(n, i))), y, cell(plus(41020, i)), scale, ink)
+    }
+}
+
+fn rangepair_color(h: u64) -> u64 needs { native } {
+    if rangepair_disabled(41000) { dim() } else {
+        if h == 0 { rgb(102, 233, 195) } else { rgb(255, 177, 110) }
+    }
+}
+
+fn rangepair_marker(h: u64) -> unit needs { native } {
+    let x = rangepair_x(41000, h);
+    let ink = rangepair_color(h);
+    let focus = rangepair_focus(41000) == h;
+    let dark = rgb(15, 18, 25);
+    panel(minus(x, 1), 102, 3, 116, 1, ink);
+    panel(minus(x, 4), 101, 9, 5, 2, ink);
+    if focus { circle(x, 218, 14, ink) };
+    circle(x, 218, 12, dark);
+    circle(x, 218, 10, ink);
+    if rangepair_capture(41000) == h { circle(x, 218, 5, dark) } else {
+        for i in range(2) { panel(minus(plus(x, times(i, 4)), 3), 214, 2, 9, 1, dark) }
+    };
+    let left = if h == 0 { 22 } else { 254 };
+    panel(left, 258, 220, 55, 10, if focus { ink } else { rgb(51, 58, 71) });
+    panel(plus(left, 2), 260, 216, 51, 8, rgb(26, 31, 41));
+    text(plus(left, 16), 279, if h == 0 { "IN" } else { "OUT" }, 2, ink);
+    rangepair_number(plus(left, 206), 276, rangepair_value(41000, h), 3, if focus { ink } else { ivory() })
+}
+
+fn rangepair_wave(left: u64, right: u64) -> unit needs { native } {
+    let rtl = rangepair_rtl(41000);
+    let disabled = rangepair_disabled(41000);
+    let mint = if disabled { dim() } else { rgb(103, 211, 198) };
+    panel(22, 70, 452, 176, 14, rgb(26, 31, 41));
+    panel(left, 103, minus(right, left), 101, 0, if disabled { rgb(43, 45, 51) } else { rgb(29, 60, 65) });
+    for i in range(9) {
+        let x = plus(48, times(i, 50));
+        panel(x, 103, 1, 101, 0, rgb(63, 76, 88));
+        let j = if rtl { minus(8, i) } else { i };
+        if j < 4 { letter(minus(x, 8), 87, 45, 1, dim()) };
+        letter(minus(x, 2), 87, plus(48, distance(j, 4)), 1, if j == 4 { ivory() } else { dim() })
+    };
+    // An eight-beat percussive waveform with accents and decaying tails.
+    for i in range(100) {
+        let x = plus(49, times(i, 4));
+        let j = if rtl { minus(99, i) } else { i };
+        let beat = times(j, 2) / 25;
+        let tail = minus(25, times(j, 2) % 25);
+        let accent = minus(byte_or("95869784", beat, 48), 48);
+        let noise = plus(8, times(plus(j, 3), plus(j, 13)) % 11);
+        let amplitude = plus(2, times(times(tail, accent), noise) / 92);
+        let tone = if x >= left && x < right { mint } else { rgb(80, 94, 115) };
+        panel(x, minus(154, amplitude), 3, plus(1, times(amplitude, 2)), 1, tone)
+    };
+    panel(48, 216, 401, 5, 2, rgb(67, 76, 93));
+    panel(left, 216, plus(1, minus(right, left)), 5, 0, mint)
+}
+
+fn rangepair_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(15, 18, 25));
+    text(24, 21, "LOOP CUT", 3, ivory());
+    text(25, 51, "STEP 0.125    MIN SPAN 0.5", 1, dim());
+    let length = minus(rangepair_value(41000, 1), rangepair_value(41000, 0));
+    rangepair_number(402, 27, plus(fixed_zero(), length), 2, ivory());
+    text(415, 27, if length == fixed_scale() { "BEAT" } else { "BEATS" }, 2, dim());
+    let rtl = rangepair_rtl(41000);
+    let locked = rangepair_disabled(41000);
+    let low = rangepair_x(41000, 0);
+    let high = rangepair_x(41000, 1);
+    rangepair_wave(if rtl { high } else { low }, if rtl { low } else { high });
+    rangepair_marker(0);
+    rangepair_marker(1);
+    text(24, 339, "TAB / THUMB", 1, dim());
+    text(129, 339, "ARROWS / STEP", 1, dim());
+    text(261, 339, if rtl { "R / RTL" } else { "R / LTR" }, 1, if rtl { amber() } else { dim() });
+    text(382, 339, if locked { "L / UNLOCK" } else { "L / LOCK" }, 1, if locked { amber() } else { dim() })
+}

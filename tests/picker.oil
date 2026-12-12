@@ -1,0 +1,218 @@
+fn picker_ok(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { ensure(value == expected, "unexpected picker result") }
+        err(code) { let failed = fault("picker rejected action", code); }
+    }
+}
+
+fn picker_err(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(value) { let failed = fault("picker accepted action", value); }
+        err(code) { ensure(code == expected, "wrong picker error") }
+    }
+}
+
+// Cases from wheel_picker/tests.rs, including disabled and seam ties.
+fn picker_rows_test() -> unit needs { native } {
+    let b = 48836;
+    ensure(picker_slots(2) == 164 && picker_slots(0) == 0 && picker_slots(65) == 0, "storage");
+    picker_init(b, 2);
+    let p = picker_column(b, 0);
+    let q = picker_column(b, 1);
+    let z = picker_zero();
+    picker_configure(b, 0, 0, 0, false, 44, 5);
+    ensure(picker_nearest(p, z) == 512 && picker_step(p, 1, true) == 512, "empty wheel");
+    picker_err(picker_begin(b, 0, 0, 0, true), 2);
+    picker_configure(b, 0, 5, 0, false, 44, 5);
+    ensure(picker_nearest(p, minus(z, 3500000)) == 0 && picker_nearest(p, picker_row(99)) == 4, "clamp");
+    ensure(picker_nearest(p, plus(z, 490000)) == 0 && picker_nearest(p, plus(z, 510000)) == 1, "snap");
+    ensure(picker_nearest(p, plus(z, 2500000)) == 2, "lower tie");
+    picker_disable(p, 2, true);
+    picker_disable(p, 4, true);
+    ensure(picker_nearest(p, picker_row(2)) == 1 && picker_nearest(p, plus(z, 2100000)) == 3, "disabled row");
+    picker_ok(picker_key(b, "up", true), 512);
+    ensure(picker_selected(p) == 0, "clamped start");
+    picker_ok(picker_key(b, "down", true), 512);
+    picker_ok(picker_key(b, "increment", true), 512);
+    ensure(picker_selected(p) == 3 && picker_step(p, 1, true) == 3, "clamped disabled end");
+    picker_ok(picker_key(b, "decrement", true), 512);
+    ensure(picker_selected(p) == 1, "reverse disabled skip");
+    picker_ok(picker_key(b, "pageup", true), 512);
+    ensure(picker_selected(p) == 0, "previous page");
+    picker_ok(picker_key(b, "pagedown", true), 512);
+    ensure(picker_selected(p) == 3, "next page");
+    picker_disable(p, 0, true);
+    picker_ok(picker_key(b, "home", true), 512);
+    ensure(picker_selected(p) == 1, "first enabled");
+    picker_ok(picker_key(b, "end", true), 512);
+    ensure(picker_selected(p) == 3, "last enabled");
+    picker_disable(p, 1, true);
+    picker_disable(p, 3, true);
+    picker_err(picker_set(p, z, false, 0, true), 2);
+    ensure(picker_selected(p) == 512 && picker_step(p, 1, false) == 512, "all disabled");
+    picker_disable(p, 2, false);
+    picker_configure(b, 1, 12, 11, true, 44, 5);
+    ensure(picker_bound(q, minus(z, 250000), false) == plus(z, 11750000), "wrap");
+    ensure(picker_near(q, z, 11) == minus(z, 1000000) && picker_near(q, picker_row(6), 0) == picker_row(12), "short arc");
+    ensure(picker_nearest(q, minus(z, 500000)) == 0 && picker_nearest(q, minus(z, 700000)) == 11, "seam tie");
+    picker_ok(picker_set(q, z, true, 0, true), 0);
+    ensure(picker_motion(q, 16) && picker_offset(q) > picker_row(11), "animated shortest arc");
+    ensure(picker_motion(q, 1000) && picker_offset(q) == z && picker_phase(q) == 0, "land on zero");
+    picker_disable(q, 0, true);
+    ensure(picker_nearest(q, plus(z, 11800000)) == 11, "disabled seam");
+    picker_ok(picker_key(b, "right", true), 512);
+    picker_ok(picker_key(b, "up", true), 512);
+    ensure(picker_selected(q) == 11 && picker_selected(p) == 2, "column selection");
+    picker_ok(picker_key(b, "down", true), 512);
+    ensure(picker_selected(q) == 1, "loop over disabled");
+    picker_ok(picker_key(b, "left", true), 512);
+    ensure(picker_focus(b) == 0, "previous column")
+}
+
+fn picker_drag_test() -> unit needs { native } {
+    let b = 42000;
+    let z = picker_zero();
+    picker_init(b, 1);
+    picker_configure(b, 0, 10, 0, false, 44, 5);
+    let p = picker_column(b, 0);
+    picker_ok(picker_begin(b, 0, 200, 0, true), 0);
+    picker_ok(picker_drag(b, "move", 288, 60, true, true), 0);
+    ensure(picker_offset(p) == minus(z, 466666), "rubber band");
+    picker_ok(picker_drag(b, "move", 112, 120, true, true), 2);
+    ensure(picker_offset(p) == picker_row(2), "cumulative drag");
+    picker_err(picker_key(b, "down", true), 3);
+    picker_err(picker_set(p, z, true, 0, true), 3);
+    picker_ok(picker_drag(b, "cancel", 0, 0, true, true), 512);
+    ensure(picker_phase(p) == 0 && picker_offset(p) == z && picker_selected(p) == 0, "rollback");
+    ensure(picker_project(picker_row(1), plus(z, 11000000)) == picker_row(3), "projection");
+    ensure(picker_project(z, minus(z, 599999)) == z && picker_project(z, plus(z, 600000)) > z, "threshold");
+    ensure(picker_project(z, minus(z, 999000000)) == minus(z, 40000000), "fling cap");
+    picker_ok(picker_begin(b, 0, 200, 0, true), 0);
+    picker_ok(picker_drag(b, "up", 112, 100, true, true), 6);
+    ensure(picker_phase(p) == 2 && picker_selected(p) == 2 && picker_target(p) == 6, "fling pending");
+    ensure(!picker_motion(p, 100) && picker_motion(p, 116) && picker_offset(p) > picker_row(2), "moving");
+    ensure(picker_motion(p, 900) && picker_offset(p) == picker_row(6) && !picker_motion(p, 901), "settled");
+    picker_ok(picker_begin(b, 0, 200, 910, true), 0);
+    picker_ok(picker_drag(b, "move", 244, 1000, true, true), 5);
+    picker_ok(picker_drag(b, "up", 244, 1200, false, true), 5);
+    ensure(picker_phase(p) == 0 && picker_offset(p) == picker_row(5), "pause cancels velocity");
+    picker_configure(b, 0, 12, 1, true, 44, 5);
+    picker_ok(picker_begin(b, 0, 200, 0, true), 0);
+    picker_ok(picker_drag(b, "up", 68, 100, true, true), 9);
+    ensure(picker_motion(p, 1000) && picker_selected(p) == 9, "loop fling")
+}
+
+// StringEditOutcome examples from number_pad/tests.rs.
+fn picker_pad_test() -> unit needs { native } {
+    let p = 48990;
+    picker_pad_init(p, 6, 46, true, false);
+    picker_ok(picker_pad_key(p, "backspace", true), 0);
+    picker_ok(picker_pad_key(p, "delete", true), 0);
+    picker_ok(picker_pad_key(p, "1", true), 1);
+    picker_ok(picker_pad_key(p, "2", true), 1);
+    picker_ok(picker_pad_key(p, ".", true), 1);
+    picker_err(picker_pad_key(p, ".", true), 2);
+    picker_ok(picker_pad_key(p, "-", true), 1);
+    picker_ok(picker_pad_key(p, "5", true), 1);
+    picker_ok(picker_pad_key(p, "0", true), 2);
+    picker_err(picker_pad_key(p, "9", true), 2);
+    picker_err(picker_pad_key(p, "delete", false), 1);
+    for j in range(6) { ensure(picker_pad_byte(p, j) == byte_or("-12.50", j, 0), "signed decimal") };
+    picker_ok(picker_pad_key(p, "-", true), 1);
+    picker_ok(picker_pad_key(p, "enter", true), 4);
+    picker_ok(picker_pad_key(p, "backspace", true), 1);
+    ensure(cell(p) == 4 && picker_pad_byte(p, 3) == 53, "delete last digit");
+    picker_ok(picker_pad_key(p, "clear", true), 3);
+    picker_pad_init(p, 5, 44, false, true);
+    picker_err(picker_pad_key(p, "-", true), 2);
+    picker_ok(picker_pad_key(p, ",", true), 1);
+    ensure(cell(p) == 2 && picker_pad_byte(p, 0) == 48 && picker_pad_byte(p, 1) == 44, "locale separator");
+    picker_err(picker_pad_key(p, ",", true), 2);
+    picker_err(picker_pad_key(p, "ctrl+1", true), 3)
+}
+
+fn picker_scene_test() -> unit needs { native } {
+    picker_scene_setup();
+    let h = picker_column(41000, 0);
+    let m = picker_column(41000, 1);
+    picker_scene_paint();
+    ensure(width() == 496 && height() == 368 && cell(pixel_index(36, 210)) == picker_gold(), "initial focus");
+    picker_err(picker_scene_pointer("down", 274, 90, true), 2);
+    picker_err(picker_scene_pointer("up", 100, 110, true), 3);
+    picker_err(picker_scene_tap(244, 210, true), 2);
+    picker_err(picker_scene_tap(440, 100, true), 1);
+    picker_err(picker_scene_key("3", true), 2);
+    picker_err(picker_scene_key("unknown", true), 3);
+    picker_err(picker_scene_pointer("down", 188, 210, false), 1);
+    picker_ok(picker_scene_pointer("down", 188, 210, true), 1);
+    picker_ok(picker_scene_pointer("move", 700, 122, true), 32);
+    for j in range(214) { set_cell(plus(44000, j), cell(plus(41000, j))) };
+    picker_err(picker_scene_pointer("move", 300, 10, false), 1);
+    picker_err(picker_scene_pointer("up", 300, 10, false), 1);
+    picker_err(picker_scene_pointer("cancel", 0, 0, false), 1);
+    picker_err(picker_scene_tap(300, 90, false), 1);
+    picker_err(picker_scene_key("escape", false), 1);
+    picker_err(picker_scene_key("1", false), 1);
+    picker_err(picker_scene_key("right", true), 3);
+    picker_err(picker_scene_tap(300, 90, true), 3);
+    picker_scene_paint();
+    for j in range(214) { ensure(cell(plus(44000, j)) == cell(plus(41000, j)), "denied or paint changed state") };
+    picker_ok(picker_scene_key("escape", true), 512);
+    ensure(picker_selected(m) == 30 && picker_focus(41000) == 0, "cancel restores focus");
+    picker_ok(picker_scene_pointer("down", 76, 254, true), 0);
+    picker_ok(picker_scene_pointer("up", 700, 254, true), 512);
+    ensure(picker_selected(h) == 7, "release outside tapped an off-center row");
+    picker_ok(picker_scene_pointer("down", 76, 254, true), 0);
+    picker_ok(picker_scene_pointer("up", 76, 254, true), 8);
+    picker_ok(picker_scene_tap(76, 166, true), 7);
+    picker_ok(picker_scene_key("tab", true), 512);
+    picker_ok(picker_scene_key("tab", true), 512);
+    ensure(cell(41211) == 0, "first keypad key");
+    picker_ok(picker_scene_key("right", true), 512);
+    picker_ok(picker_scene_key("press", true), 1);
+    for i in range(10) { ensure(picker_time_digit(41200, i) == (i <= 3), "second hour digit") };
+    picker_ok(picker_scene_key("down", true), 512);
+    ensure(cell(41211) == 10, "skip disabled rows");
+    picker_ok(picker_scene_key("space", true), 1);
+    picker_err(picker_scene_key("6", true), 2);
+    picker_ok(picker_scene_key("backspace", true), 1);
+    picker_ok(picker_scene_key("delete", true), 3);
+    picker_scene_setup();
+    picker_ok(picker_scene_key("back", true), 512);
+    picker_ok(picker_scene_key("press", true), 1);
+    picker_ok(picker_scene_key("enter", true), 1);
+    picker_ok(picker_scene_key("space", true), 1);
+    picker_ok(picker_scene_key("press", true), 2);
+    ensure(cell(41211) == 12, "completion focuses Done");
+    picker_ok(picker_scene_key("enter", true), 4);
+    ensure(picker_selected(h) == 0 && picker_selected(m) == 0, "midnight via keypad");
+    picker_scene_setup();
+    picker_ok(picker_scene_key("right", true), 512);
+    picker_ok(picker_scene_key("down", true), 512);
+    picker_ok(picker_scene_key("2", true), 1);
+    picker_ok(picker_scene_tap(443, 104, true), 1);
+    picker_ok(picker_scene_key("5", true), 1);
+    picker_ok(picker_scene_key("9", true), 2);
+    picker_err(picker_scene_key("enter", false), 1);
+    ensure(picker_selected(h) == 7 && picker_selected(m) == 31 && picker_available(12), "draft committed early");
+    picker_ok(picker_scene_key("enter", true), 4);
+    ensure(picker_selected(h) == 23 && picker_selected(m) == 59 && cell(41200) == 0, "submit");
+    picker_ok(picker_scene_key("up", true), 512);
+    ensure(!picker_scene_tick(320) && picker_selected(m) == 58, "replay");
+    picker_scene_paint();
+    ensure(cell(pixel_index(36, 210)) != picker_gold() && cell(pixel_index(149, 210)) == picker_gold(), "changed focus");
+    picker_ok(picker_scene_pointer("down", 188, 210, true), 1);
+    ensure(!picker_scene_tick(420), "drag tick");
+    picker_ok(picker_scene_pointer("up", 188, 122, true), 4);
+    ensure(picker_scene_tick(458) && picker_phase(m) == 2, "scene momentum");
+    ensure(picker_scene_tick(1500) && picker_selected(m) == 4, "scene landing");
+    picker_scene_setup();
+    ensure(picker_selected(h) == 7 && picker_selected(m) == 30 && cell(41210) == 0, "revisit reset")
+}
+
+fn main() -> unit needs { native } {
+    picker_rows_test();
+    picker_drag_test();
+    picker_pad_test();
+    picker_scene_test()
+}

@@ -1,0 +1,520 @@
+// Single-choice select. The caller owns the block. Indices exclude headings,
+// physical rows include them. Index 512 denotes no option.
+// Header: capacity, count, x, y, width, page, disabled, open, selected,
+// active, first, row count, step closed, clock, last key, length, prefix[32].
+// Record: disabled, row, header, then length-prefixed id, label, group, detail.
+fn select_cells(capacity: u64) -> u64 {
+    if capacity == 0 || capacity > 83 { 0 } else { plus(48, times(95, capacity)) }
+}
+
+fn select_valid(b: u64, capacity: u64) -> bool {
+    let size = select_cells(capacity);
+    size != 0 && b >= 41000 && plus(b, size) <= 49000
+}
+
+fn select_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, rows: u64) -> unit needs { native } {
+    ensure(select_valid(b, capacity), "invalid select block");
+    let space = plus(14, times(rows, 31));
+    ensure(w >= 176 && plus(x, w) <= width() && rows > 0 && rows <= 63 &&
+        plus(y, 44) <= height() && (y >= space || plus(plus(y, 44), space) <= height()), "invalid select bounds");
+    for i in range(select_cells(capacity)) { set_cell(plus(b, i), 0) };
+    set_cell(b, capacity);
+    set_cell(plus(b, 2), x);
+    set_cell(plus(b, 3), y);
+    set_cell(plus(b, 4), w);
+    set_cell(plus(b, 5), rows);
+    set_cell(plus(b, 8), 512);
+    set_cell(plus(b, 9), 512)
+}
+
+fn select_count(b: u64) -> u64 needs { native } {
+    ensure(b >= 41000 && b < 49000, "invalid select base");
+    ensure(select_valid(b, cell(b)) && cell(plus(b, 1)) <= cell(b), "uninitialized select");
+    cell(plus(b, 1))
+}
+
+fn select_slot(b: u64, i: u64) -> u64 { plus(plus(b, 48), times(i, 95)) }
+fn select_open(b: u64) -> bool needs { native } { cell(plus(b, 7)) == 1 }
+fn select_selected(b: u64) -> u64 needs { native } { cell(plus(b, 8)) }
+fn select_active(b: u64) -> u64 needs { native } { cell(plus(b, 9)) }
+fn select_first(b: u64) -> u64 needs { native } { cell(plus(b, 10)) }
+fn select_rows(b: u64) -> u64 needs { native } { cell(plus(b, 11)) }
+fn select_row(b: u64, i: u64) -> u64 needs { native } { cell(plus(select_slot(b, i), 1)) }
+fn select_trigger_focused(b: u64) -> bool needs { native } { !select_open(b) && cell(plus(b, 6)) == 0 }
+
+fn select_printable(s: bytes, limit: u64) -> bool {
+    if len(s) > limit { false } else {
+        fold i in range(len(s)) with valid = true {
+            let c = byte_or(s, i, 0);
+            valid && c >= 32 && c < 127
+        }
+    }
+}
+
+fn select_blank(s: bytes) -> bool {
+    fold i in range(len(s)) with blank = true { blank && byte_or(s, i, 0) == 32 }
+}
+
+fn select_copy(p: u64, s: bytes) -> unit needs { native } {
+    set_cell(p, len(s));
+    for i in range(len(s)) { set_cell(plus(plus(p, 1), i), byte_or(s, i, 0)) }
+}
+
+fn select_same(p: u64, s: bytes) -> bool needs { native } {
+    if cell(p) != len(s) { false } else {
+        fold j in range(len(s)) with same = true {
+            same && cell(plus(plus(p, 1), j)) == byte_or(s, j, 0)
+        }
+    }
+}
+
+fn select_find(b: u64, id: bytes) -> u64 needs { native } {
+    fold i in range(select_count(b)) with found = 512 {
+        if select_same(plus(select_slot(b, i), 3), id) { i } else { found }
+    }
+}
+
+fn select_add(b: u64, id: bytes, label: bytes, group: bytes, detail: bytes, enabled: bool, chosen: bool) -> bool needs { native } {
+    let n = select_count(b);
+    if n == cell(b) || select_open(b) || !select_printable(id, 16) || select_blank(id) ||
+        !select_printable(label, 32) || select_blank(label) || !select_printable(group, 20) ||
+        !select_printable(detail, 20) || select_find(b, id) != 512 ||
+        (chosen && (!enabled || select_selected(b) != 512)) { false } else {
+        let p = select_slot(b, n);
+        let header = !select_blank(group) && (n == 0 || !select_same(plus(select_slot(b, minus(n, 1)), 53), group));
+        let row = plus(select_rows(b), if header { 1 } else { 0 });
+        set_cell(p, if enabled { 0 } else { 1 });
+        set_cell(plus(p, 1), row);
+        set_cell(plus(p, 2), if header { 1 } else { 0 });
+        select_copy(plus(p, 3), id);
+        select_copy(plus(p, 20), label);
+        if !select_blank(group) { select_copy(plus(p, 53), group) };
+        if !select_blank(detail) { select_copy(plus(p, 74), detail) };
+        if chosen { set_cell(plus(b, 8), n) };
+        set_cell(plus(b, 1), plus(n, 1));
+        set_cell(plus(b, 11), plus(row, 1));
+        true
+    }
+}
+
+// Scan in source order (or reverse). No neighbor returns 512, including
+// when stepping off an end. A missing current value starts at the edge.
+fn select_step(b: u64, current: u64, down: bool) -> u64 needs { native } {
+    let n = select_count(b);
+    fold k in range(n) with found = 512 {
+        let i = if down { k } else { minus(n, plus(k, 1)) };
+        if found == 512 && (current >= n || (if down { i > current } else { i < current })) &&
+            cell(select_slot(b, i)) == 0 { i } else { found }
+    }
+}
+
+fn select_reveal(b: u64, i: u64) -> unit needs { native } {
+    set_cell(plus(b, 9), i);
+    if i != 512 {
+        let row = select_row(b, i);
+        let page = cell(plus(b, 5));
+        let first = select_first(b);
+        let header = if page > 1 { cell(plus(select_slot(b, i), 2)) } else { 0 };
+        let top = minus(row, header);
+        if top < first { set_cell(plus(b, 10), top) } else {
+            if row >= plus(first, page) { set_cell(plus(b, 10), minus(plus(row, 1), page)) }
+        }
+    }
+}
+
+fn select_close(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 7), 0);
+    set_cell(plus(b, 9), 512);
+    set_cell(plus(b, 10), 0);
+    set_cell(plus(b, 15), 0)
+}
+
+fn select_disable(b: u64, disabled: bool) -> unit needs { native } {
+    if disabled { select_close(b) };
+    set_cell(plus(b, 6), if disabled { 1 } else { 0 })
+}
+
+fn select_step_closed(b: u64, step: bool) -> unit needs { native } {
+    set_cell(plus(b, 12), if step { 1 } else { 0 })
+}
+
+fn select_expand(b: u64, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
+        if !select_open(b) {
+            let i = select_selected(b);
+            set_cell(plus(b, 7), 1);
+            select_reveal(b, if i == 512 { select_step(b, 512, true) } else { i })
+        };
+        ok(select_active(b) & 1023)
+    }
+}
+
+fn select_choose(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
+        if !select_open(b) || i >= select_count(b) { err(2) } else {
+            if cell(select_slot(b, i)) != 0 { err(1) } else {
+                select_close(b);
+                set_cell(plus(b, 8), i);
+                ok(i & 511)
+            }
+        }
+    }
+}
+
+fn select_tick(b: u64, ms: u64) -> bool needs { native } {
+    ensure(ms >= cell(plus(b, 13)), "select time reversed");
+    set_cell(plus(b, 13), ms);
+    let expired = cell(plus(b, 15)) != 0 && minus(ms, cell(plus(b, 14))) > 1000;
+    if expired { set_cell(plus(b, 15), 0) };
+    expired
+}
+
+fn select_lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { plus(c, 32) } else { c }
+}
+
+fn select_starts(p: u64, q: u64, size: u64) -> bool needs { native } {
+    if cell(p) < size { false } else {
+        fold j in range(size) with same = true {
+            same && select_lower(cell(plus(plus(p, 1), j))) == cell(plus(q, j))
+        }
+    }
+}
+
+// Repeated letters cycle from the next enabled match. A longer prefix
+// searches from the start. Once over 32 bytes only cycling can still match.
+fn select_type(b: u64, c: u64) -> unit needs { native } {
+    let q = plus(b, 16);
+    let size = cell(plus(b, 15));
+    let ch = select_lower(c);
+    if size < 32 { set_cell(plus(q, size), ch) };
+    let cycle = fold j in range(minimum(size, 32)) with same = size <= 33 {
+        same && cell(plus(q, j)) == ch
+    };
+    let length = if size < 32 { plus(size, 1) } else { if cycle { 33 } else { 34 } };
+    set_cell(plus(b, 15), length);
+    set_cell(plus(b, 14), cell(plus(b, 13)));
+    let n = select_count(b);
+    let start = if cycle && select_active(b) != 512 { plus(select_active(b), 1) } else { 0 };
+    let found = fold k in range(n) with hit = 512 {
+        let pos = plus(start, k);
+        let i = if pos >= n { minus(pos, n) } else { pos };
+        let p = select_slot(b, i);
+        if hit == 512 && cell(p) == 0 && select_starts(plus(p, 20), q, if cycle { 1 } else { length }) {
+            i
+        } else { hit }
+    };
+    if found != 512 { select_reveal(b, found) }
+}
+
+// A page includes both endpoints and intervening headings and disabled rows.
+// If nothing fits in that distance, move at least one enabled option.
+fn select_move(b: u64, down: bool, page: bool, edge: bool) -> unit needs { native } {
+    set_cell(plus(b, 15), 0);
+    let from = select_active(b);
+    if from != 512 {
+        let next = select_step(b, from, down);
+        if edge || (!page && next == 512) {
+            select_reveal(b, select_step(b, 512, down))
+        } else {
+            if next != 512 {
+                let target = if !page { next } else {
+                    let row = select_row(b, from);
+                    fold i in range(select_count(b)) with far = next {
+                        if (if down { i > far } else { i < far }) && cell(select_slot(b, i)) == 0 &&
+                            distance(row, select_row(b, i)) < cell(plus(b, 5)) { i } else { far }
+                    }
+                };
+                select_reveal(b, target)
+            }
+        }
+    }
+}
+
+fn select_trigger_key(b: u64, key: bytes, arrow: bool, press: bool) -> result needs { native } {
+    if arrow && cell(plus(b, 12)) != 0 {
+        let i = select_step(b, select_selected(b), equal(key, "down"));
+        if i != 512 { set_cell(plus(b, 8), i) };
+        ok(i & 1023)
+    } else {
+        if arrow || press || equal(key, "alt+down") { select_expand(b, true) } else { ok(512) }
+    }
+}
+
+fn select_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
+        let arrow = equal(key, "up") || equal(key, "down");
+        let press = equal(key, "enter") || equal(key, "press") || equal(key, "space") || equal(key, " ");
+        let edge = equal(key, "home") || equal(key, "end");
+        let page = equal(key, "pageup") || equal(key, "pagedown");
+        let typed = len(key) == 1 && select_printable(key, 1) && !press;
+        let escape = equal(key, "escape");
+        if !press && !arrow && !edge && !page && !typed && !escape && !equal(key, "tab") &&
+            !equal(key, "back") && !equal(key, "alt+down") { err(3) } else {
+            if !select_open(b) { select_trigger_key(b, key, arrow, press) } else {
+                if press && select_active(b) != 512 { select_choose(b, select_active(b), true) } else {
+                    if escape { select_close(b) };
+                    if arrow || page || edge {
+                        let down = equal(key, "down") || equal(key, "pagedown") || equal(key, "home");
+                        select_move(b, down, page, edge)
+                    };
+                    if typed { select_type(b, byte_or(key, 0, 0)) };
+                    ok(select_active(b) & 1023)
+                }
+            }
+        }
+    }
+}
+
+fn select_visible(b: u64) -> u64 needs { native } {
+    if select_open(b) { minimum(select_rows(b), cell(plus(b, 5))) } else { 0 }
+}
+
+fn select_height(b: u64) -> u64 needs { native } {
+    plus(8, times(31, if select_visible(b) == 0 { 1 } else { select_visible(b) }))
+}
+
+fn select_top(b: u64) -> u64 needs { native } {
+    let y = cell(plus(b, 3));
+    let h = select_height(b);
+    if plus(plus(y, 50), h) <= height() { plus(y, 50) } else { minus(y, plus(h, 6)) }
+}
+
+fn select_thumb(b: u64) -> u64 needs { native } {
+    let rows = select_rows(b);
+    let span = minus(select_height(b), 22);
+    if rows > 0 { plus(6, times(span, select_visible(b)) / rows) } else { 0 }
+}
+
+fn select_thumb_y(b: u64) -> u64 needs { native } {
+    let travel = minus(select_rows(b), select_visible(b));
+    let span = minus(minus(select_height(b), 16), select_thumb(b));
+    let offset = if travel > 0 { times(span, select_first(b)) / travel } else { 0 };
+    plus(plus(select_top(b), 8), offset)
+}
+
+fn select_tap_list(b: u64, x: u64, y: u64) -> result needs { native } {
+    let right = plus(cell(plus(b, 2)), cell(plus(b, 4)));
+    if select_rows(b) > select_visible(b) && x >= minus(right, 12) {
+        let thumb = select_thumb_y(b);
+        if y < thumb || y >= plus(thumb, select_thumb(b)) {
+            select_move(b, y > thumb, true, false)
+        };
+        ok(select_active(b) & 1023)
+    } else {
+        let top = plus(select_top(b), 4);
+        let row = minus(y, top) / 31;
+        let target = fold i in range(select_count(b)) with hit = 512 {
+            if select_row(b, i) == plus(select_first(b), row) { i } else { hit }
+        };
+        if y < top || row >= select_visible(b) || target == 512 { ok(512) } else {
+            select_choose(b, target, true)
+        }
+    }
+}
+
+fn select_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
+        let left = cell(plus(b, 2));
+        let top = cell(plus(b, 3));
+        let inside = x >= left && x < plus(left, cell(plus(b, 4)));
+        let list = select_top(b);
+        if !select_open(b) {
+            if inside && y >= top && y < plus(top, 44) { select_expand(b, true) } else { err(2) }
+        } else {
+            if !inside || y < list || y >= plus(list, select_height(b)) {
+                select_close(b);
+                ok(512)
+            } else { select_tap_list(b, x, y) }
+        }
+    }
+}
+
+fn select_accent() -> u64 { rgb(117, 227, 202) }
+fn select_muted() -> u64 { rgb(155, 174, 178) }
+
+fn select_letters(p: u64, x: u64, y: u64, scale: u64, limit: u64, ink: u64) -> unit needs { native } {
+    for j in range(minimum(cell(p), limit)) {
+        letter(plus(x, times(j, times(scale, 6))), y, cell(plus(plus(p, 1), j)), scale, ink)
+    }
+}
+
+fn select_fields(p: u64, x: u64, right: u64, cy: u64, ink: u64, minor: u64) -> unit needs { native } {
+    let detail = plus(p, 74);
+    let count = minimum(cell(detail), minus(right, x) / 18);
+    let dx = minus(right, times(count, 6));
+    let width = minus(minus(dx, x), if count > 0 { 14 } else { 0 });
+    select_letters(plus(p, 20), x, minus(cy, 7), 2, width / 12, ink);
+    select_letters(detail, dx, minus(cy, 3), 1, count, minor)
+}
+
+fn select_paint_trigger(b: u64) -> unit needs { native } {
+    let x = cell(plus(b, 2));
+    let y = cell(plus(b, 3));
+    let w = cell(plus(b, 4));
+    let cy = plus(y, 22);
+    let cx = minus(plus(x, w), 24);
+    let enabled = cell(plus(b, 6)) == 0;
+    let ink = if enabled { select_accent() } else { select_muted() };
+    panel(x, y, w, 44, 10, if select_trigger_focused(b) { ink } else { rgb(68, 85, 92) });
+    panel(plus(x, 2), plus(y, 2), minus(w, 4), 40, 8, rgb(28, 39, 44));
+    let id = select_selected(b);
+    if id == 512 { text(plus(x, 16), minus(cy, 7), "CHOOSE", 2, select_muted()) } else {
+        select_fields(select_slot(b, id), plus(x, 16), minus(cx, 32), cy, if enabled { ivory() } else { ink }, ink)
+    };
+    panel(minus(cx, 21), minus(cy, 10), 1, 20, 0, rgb(66, 83, 87));
+    for j in range(8) {
+        let dy = if select_open(b) { plus(cy, 2) } else { minus(cy, 4) };
+        let py = if select_open(b) { minus(dy, j) } else { plus(dy, j) };
+        panel(minus(minus(cx, 1), minus(7, j)), py, 3, 3, 1, ink);
+        panel(plus(minus(cx, 1), minus(7, j)), py, 3, 3, 1, ink)
+    }
+}
+
+fn select_in_view(b: u64, row: u64) -> bool needs { native } {
+    row >= select_first(b) && row < plus(select_first(b), select_visible(b))
+}
+
+fn select_y(b: u64, row: u64) -> u64 needs { native } {
+    plus(plus(select_top(b), 4), times(31, minus(row, select_first(b))))
+}
+
+fn select_paint_option(b: u64, i: u64) -> unit needs { native } {
+    let x = cell(plus(b, 2));
+    let w = cell(plus(b, 4));
+    let p = select_slot(b, i);
+    let row = select_row(b, i);
+    if cell(plus(p, 2)) == 1 && select_in_view(b, minus(row, 1)) {
+        let cy = plus(select_y(b, minus(row, 1)), 15);
+        let group = plus(p, 53);
+        let size = minimum(cell(group), minus(w, 48) / 6);
+        let line = plus(28, times(6, size));
+        select_letters(group, plus(x, 16), minus(cy, 3), 1, size, select_accent());
+        panel(plus(x, line), cy, minus(minus(w, line), 18), 1, 0, rgb(67, 83, 89))
+    };
+    if select_in_view(b, row) {
+        let cy = plus(select_y(b, row), 15);
+        let cx = plus(x, 21);
+        let active = i == select_active(b);
+        let disabled = cell(p) != 0;
+        let ink = if disabled { rgb(132, 143, 148) } else { if active { rgb(13, 39, 38) } else { ivory() } };
+        if active { panel(plus(x, 5), minus(cy, 14), minus(w, 18), 29, 6, select_accent()) };
+        if disabled {
+            circle(cx, cy, 6, ink);
+            circle(cx, cy, 4, rgb(23, 32, 38));
+            panel(minus(cx, 3), minus(cy, 1), 7, 2, 0, ink)
+        };
+        if i == select_selected(b) {
+            let mark = if active { ink } else { select_accent() };
+            for j in range(5) { panel(plus(minus(cx, 7), j), plus(minus(cy, 1), j), 3, 3, 1, mark) };
+            for j in range(10) { panel(plus(minus(cx, 3), j), minus(plus(cy, 3), j), 3, 3, 1, mark) }
+        };
+        select_fields(p, plus(x, 40), minus(plus(x, w), 26), cy, ink, if active || disabled { ink } else { select_muted() })
+    }
+}
+
+fn select_paint_overlay(b: u64) -> unit needs { native } {
+    if select_open(b) {
+        let x = cell(plus(b, 2));
+        let y = select_top(b);
+        let w = cell(plus(b, 4));
+        let h = select_height(b);
+        let rows = select_rows(b);
+        panel(x, y, w, h, 10, rgb(68, 85, 92));
+        panel(plus(x, 1), plus(y, 1), minus(w, 2), minus(h, 2), 9, rgb(23, 32, 38));
+        if rows == 0 { text(plus(x, 16), plus(y, 12), "NO OPTIONS", 2, select_muted()) };
+        for i in range(select_count(b)) { select_paint_option(b, i) };
+        if rows > select_visible(b) {
+            let left = minus(plus(x, w), 8);
+            panel(left, plus(y, 8), 3, minus(h, 16), 1, rgb(50, 66, 73));
+            panel(left, select_thumb_y(b), 3, select_thumb(b), 1, select_muted())
+        }
+    }
+}
+
+fn select_paint(b: u64) -> unit needs { native } {
+    select_paint_trigger(b);
+    select_paint_overlay(b)
+}
+
+fn select_escape(c: u64) -> unit needs { native, stdout } {
+    if c == 34 || c == 92 { let slash = emit_byte(92); };
+    let sent = emit_byte(c);
+}
+
+fn select_bytes(s: bytes) -> unit needs { native, stdout } {
+    for i in range(len(s)) { select_escape(byte_or(s, i, 0)) }
+}
+
+fn select_string(p: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for j in range(cell(p)) { select_escape(cell(plus(plus(p, 1), j))) };
+    write("\"")
+}
+
+fn select_bool(value: bool) -> unit needs { stdout } {
+    write(if value { "true" } else { "false" })
+}
+
+fn select_bounds(b: u64, y: u64, w: u64, h: u64) -> unit needs { native, stdout } {
+    write(",\"bounds\":["); write(cell(plus(b, 2))); write(","); write(y);
+    write(","); write(w); write(","); write(h); write("]")
+}
+
+fn select_option_key(key: bytes, p: u64) -> unit needs { native, stdout } {
+    write("\""); select_bytes(key); write("-option-");
+    for j in range(cell(plus(p, 3))) { select_escape(cell(plus(plus(p, 4), j))) };
+    write("\"")
+}
+
+fn select_tree(b: u64, key: bytes, name: bytes) -> unit needs { native, stdout } {
+    ensure(select_printable(key, 32) && !select_blank(key) && select_printable(name, 80) &&
+        !select_blank(name), "invalid select key or label");
+    let selected = select_selected(b);
+    let active = select_active(b);
+    let n = select_count(b);
+    write("{\"role\":\"combobox\",\"key\":\""); select_bytes(key);
+    write("-trigger\",\"label\":\""); select_bytes(name);
+    write("\",\"editable\":false,\"hasPopup\":\"listbox\",\"controls\":[\""); select_bytes(key);
+    write("-content\"],\"expanded\":"); select_bool(select_open(b));
+    write(",\"focused\":"); select_bool(select_trigger_focused(b));
+    write(",\"disabled\":"); select_bool(cell(plus(b, 6)) != 0);
+    if selected != 512 {
+        let p = select_slot(b, selected);
+        write(",\"selected\":"); select_string(plus(p, 3));
+        write(",\"value\":"); select_string(plus(p, 20))
+    };
+    let w = cell(plus(b, 4));
+    select_bounds(b, cell(plus(b, 3)), w, 44);
+    if select_open(b) {
+        write(",\"children\":[{\"role\":\"listbox\",\"key\":\""); select_bytes(key);
+        write("-content\",\"label\":\""); select_bytes(name);
+        write("\",\"focused\":"); select_bool(active == 512);
+        write(",\"firstRow\":"); write(select_first(b));
+        write(",\"rowCount\":"); write(select_rows(b));
+        if active != 512 {
+            write(",\"activeDescendant\":"); select_option_key(key, select_slot(b, active))
+        };
+        select_bounds(b, select_top(b), w, select_height(b));
+        let row_width = if select_rows(b) > select_visible(b) { minus(w, 12) } else { w };
+        write(",\"children\":[");
+        for i in range(n) {
+            let p = select_slot(b, i);
+            let row = select_row(b, i);
+            if i != 0 { write(",") };
+            write("{\"role\":\"option\",\"key\":"); select_option_key(key, p);
+            write(",\"id\":"); select_string(plus(p, 3));
+            write(",\"label\":"); select_string(plus(p, 20));
+            if cell(plus(p, 53)) > 0 { write(",\"group\":"); select_string(plus(p, 53)) };
+            if cell(plus(p, 74)) > 0 { write(",\"description\":"); select_string(plus(p, 74)) };
+            write(",\"position\":"); write(plus(i, 1)); write(",\"setSize\":"); write(n);
+            write(",\"disabled\":"); select_bool(cell(p) != 0);
+            write(",\"selected\":"); select_bool(i == selected);
+            write(",\"focused\":"); select_bool(i == active);
+            if select_in_view(b, row) { select_bounds(b, select_y(b, row), row_width, 31) } else { write(",\"offscreen\":true") };
+            write("}")
+        };
+        write("]}]")
+    };
+    print("}")
+}

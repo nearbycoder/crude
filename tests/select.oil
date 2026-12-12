@@ -1,0 +1,250 @@
+fn select_ok(input: result, expected: u64) -> unit needs { native } {
+    match input {
+        ok(i) { if i != expected { let ignored = fault("unexpected select result", i); } }
+        err(code) { let ignored = fault("unexpected select rejection", code); }
+    }
+}
+
+fn select_err(input: result, expected: u64) -> unit needs { native } {
+    match input {
+        ok(i) { let ignored = fault("unexpected select success", i); }
+        err(code) { ensure(code == expected, "wrong select error") }
+    }
+}
+
+// Fruit and event order from Rune's headless select keyboard test.
+fn select_test_fruit() -> unit needs { native } {
+    let b = 43000;
+    select_init(b, 4, 10, 40, 220, 4);
+    ensure(select_add(b, "apple", "Apple", "", "Crisp", true, true), "apple");
+    ensure(!select_add(b, "pear", "Pear", "", "", true, true), "second choice");
+    ensure(select_add(b, "banana", "Banana", "", "", false, false), "banana");
+    ensure(select_add(b, "cherry", "Cherry", "", "Sweet", true, false), "cherry");
+    ensure(select_add(b, "plum", "Plum", "", "", true, false), "plum");
+    select_ok(select_key(b, "tab", true), 512);
+    ensure(select_trigger_focused(b), "initial trigger focus");
+    select_ok(select_key(b, "down", true), 0);
+    ensure(!select_trigger_focused(b), "modal focus");
+    select_ok(select_key(b, "down", true), 2);
+    select_ok(select_key(b, "tab", true), 2);
+    select_ok(select_key(b, "back", true), 2);
+    select_ok(select_key(b, "escape", true), 512);
+    ensure(select_trigger_focused(b) && select_selected(b) == 0, "escape commits or loses focus");
+    select_ok(select_key(b, "space", true), 0);
+    select_ok(select_key(b, "P", true), 3);
+    select_ok(select_key(b, "enter", true), 3);
+    ensure(select_trigger_focused(b) && select_selected(b) == 3, "keyboard choice");
+    select_ok(select_key(b, "down", true), 3);
+    select_err(select_tap(b, 15, 125, true), 1);
+    ensure(select_open(b) && select_active(b) == 3 && select_selected(b) == 3, "disabled click");
+    select_ok(select_tap(b, 390, 290, true), 512);
+    ensure(select_trigger_focused(b) && select_selected(b) == 3, "outside dismissal");
+    select_step_closed(b, true);
+    select_ok(select_key(b, "down", true), 512);
+    select_ok(select_key(b, "up", true), 2);
+    select_ok(select_key(b, "up", true), 0);
+    select_ok(select_key(b, "up", true), 512);
+    select_ok(select_key(b, "down", true), 2);
+    ensure(select_selected(b) == 2 && select_trigger_focused(b), "closed stepping");
+    select_ok(select_key(b, "alt+down", true), 2);
+    select_ok(select_key(b, " ", true), 2);
+    select_step_closed(b, false);
+    select_ok(select_key(b, "up", true), 2);
+    select_disable(b, true);
+    ensure(!select_open(b) && !select_trigger_focused(b), "disabled trigger");
+    select_err(select_key(b, "press", true), 1);
+    select_err(select_tap(b, 10, 40, true), 1);
+    select_err(select_choose(b, 0, true), 1);
+    select_err(select_expand(b, true), 1);
+    select_disable(b, false);
+    ensure(select_trigger_focused(b) && select_selected(b) == 2, "enable")
+}
+
+fn select_test_limits() -> unit needs { native } {
+    let b = 48762;
+    ensure(select_cells(2) == 238 && select_valid(b, 2) && !select_valid(48763, 2), "last cell");
+    ensure(!select_valid(40999, 1) && !select_valid(41000, 0) && !select_valid(41000, 84), "capacity");
+    select_init(b, 2, 320, 324, 176, 1);
+    select_ok(select_expand(b, true), 512);
+    select_ok(select_key(b, "x", true), 512);
+    select_ok(select_key(b, "pageup", true), 512);
+    select_ok(select_key(b, "press", true), 512);
+    select_paint(b);
+    ensure(select_open(b) && select_top(b) == 279, "empty or flipped");
+    ensure(!select_add(b, "a", "A", "", "", true, true), "append while open");
+    select_close(b);
+    ensure(!select_add(b, "", "A", "", "", true, false), "blank id");
+    ensure(!select_add(b, "a", " ", "", "", true, false), "blank label");
+    ensure(!select_add(b, "a", "A", "BAD\n", "", true, false), "bad group");
+    ensure(!select_add(b, "a", "A", "", "", false, true), "disabled initial choice");
+    ensure(select_add(b, "a", "Fast", "  ", "  ", false, false), "disabled");
+    ensure(!select_add(b, "a", "Fast", "", "", true, false), "duplicate id");
+    select_ok(select_key(b, "up", true), 512);
+    select_ok(select_key(b, "down", true), 512);
+    select_ok(select_key(b, "enter", true), 512);
+    select_err(select_tap(b, 495, 313, true), 1);
+    ensure(select_open(b) && select_selected(b) == 512 && select_rows(b) == 1, "all disabled");
+    select_close(b);
+    ensure(select_add(b, "1234567890123456", "Fast", "12345678901234567890", "12345678901234567890", true, false), "max fields");
+    ensure(!select_add(b, "b", "Extra", "", "", true, false), "overflow");
+    ensure(select_find(b, "1234567890123456") == 1 && select_find(b, "Fast") == 512, "id lookup");
+    ensure(cell(48999) == 48, "upper storage boundary");
+    select_ok(select_key(b, "press", true), 1);
+    ensure(select_first(b) == 2 && select_visible(b) == 1, "one row reveal");
+    select_paint(b);
+    select_ok(select_tap(b, 320, 283, true), 1);
+    ensure(select_trigger_focused(b) && select_selected(b) == 1, "flipped choice");
+    select_init(b, 2, 0, 0, 176, 1);
+    ensure(select_count(b) == 0 && select_selected(b) == 512, "reinit");
+    ensure(select_add(b, "a", "A", "", "", true, false), "a");
+    ensure(select_add(b, "b", "B", "", "", true, false), "b");
+    select_step_closed(b, true);
+    select_ok(select_key(b, "up", true), 1);
+    select_ok(select_expand(b, true), 1);
+    select_ok(select_key(b, "pageup", true), 0);
+    select_ok(select_key(b, "pagedown", true), 1);
+    select_ok(select_key(b, "pagedown", true), 1);
+    select_ok(select_choose(b, 0, true), 0);
+    select_err(select_choose(b, 1, true), 2);
+    ensure(select_selected(b) == 0 && select_trigger_focused(b), "offscreen choice");
+    ensure(select_selected(43000) == 2 && select_selected(41000) == 0, "model overlap")
+}
+
+fn select_test_ids() -> unit needs { native } {
+    let b = 44000;
+    select_init(b, 4, 0, 0, 200, 3);
+    ensure(select_add(b, "pool-a", "Fast", "Local", "A", true, false), "pool a");
+    ensure(select_add(b, "pool-b", "Fast", "Local", "B", true, false), "pool b");
+    ensure(select_add(b, "none", "Slow", "", "", true, false), "ungrouped");
+    ensure(select_add(b, "pool-c", "Fast", "Local", "C", true, false), "pool c");
+    ensure(select_rows(b) == 6 && select_row(b, 3) == 5, "repeated group header");
+    select_step_closed(b, true);
+    select_ok(select_key(b, "down", true), 0);
+    select_ok(select_expand(b, true), 0);
+    select_ok(select_key(b, "f", true), 1);
+    select_ok(select_key(b, "a", true), 0);
+    select_ok(select_key(b, "down", true), 1);
+    select_ok(select_key(b, "enter", true), 1);
+    ensure(select_selected(b) == select_find(b, "pool-b"), "duplicate label lost identity")
+}
+
+fn select_test_navigation() -> unit needs { native } {
+    let b = 41000;
+    select_ok(select_scene_key("s", true), 512);
+    ensure(!select_open(b) && select_selected(b) == 0, "closed typing");
+    select_ok(select_scene_key("up", true), 0);
+    ensure(select_rows(b) == 13 && select_visible(b) == 7 && select_row(b, 4) == 6, "group layout");
+    select_ok(select_scene_key("up", true), 9);
+    ensure(select_first(b) == 6, "wrap to bottom");
+    select_ok(select_scene_key("down", true), 0);
+    ensure(select_first(b) == 0, "wrap to top with heading");
+    select_ok(select_scene_key("pagedown", true), 4);
+    select_ok(select_scene_key("pagedown", true), 9);
+    select_ok(select_scene_key("pageup", true), 4);
+    ensure(select_first(b) == 5, "heading on page up");
+    select_ok(select_scene_key("home", true), 0);
+    select_ok(select_scene_tap(465, 320, true), 4);
+    select_ok(select_scene_tap(465, 320, true), 9);
+    select_ok(select_scene_tap(465, 110, true), 4);
+    select_ok(select_scene_key("end", true), 9);
+    select_ok(select_scene_tap(24, 201, true), 512);
+    ensure(select_active(b) == 9 && select_selected(b) == 0, "header tap");
+    select_ok(select_scene_tap(459, 232, true), 7);
+    ensure(select_selected(b) == 7 && select_trigger_focused(b), "scrolled tap");
+    select_ok(select_scene_key("down", true), 7);
+    ensure(select_first(b) == 4, "reopen reveals choice");
+    select_ok(select_scene_tap(471, 97, true), 512);
+    select_err(select_scene_tap(472, 54, true), 2);
+    select_err(select_scene_tap(24, 98, true), 2);
+    select_ok(select_scene_tap(24, 54, true), 7);
+    select_ok(select_scene_tap(23, 104, true), 512);
+    ensure(select_selected(b) == 7 && select_trigger_focused(b), "outside close")
+}
+
+fn select_test_type() -> unit needs { native } {
+    let b = 41000;
+    select_scene_setup();
+    select_ok(select_scene_key("enter", true), 0);
+    select_ok(select_scene_key("S", true), 2);
+    select_ok(select_scene_key("s", true), 3);
+    select_ok(select_scene_key("S", true), 7);
+    select_ok(select_scene_key("s", true), 8);
+    select_ok(select_scene_key("s", true), 2);
+    select_ok(select_scene_key("l", true), 2);
+    ensure(!select_scene_tick(1000), "expired at boundary");
+    ensure(select_scene_tick(1001) && !select_scene_tick(1002), "timeout repaint");
+    select_ok(select_scene_key("s", true), 3);
+    ensure(!select_scene_tick(2002), "early timeout");
+    select_ok(select_scene_key("l", true), 8);
+    ensure(!select_scene_tick(3002), "timeout counted from first key");
+    select_ok(select_scene_key("up", true), 7);
+    select_ok(select_scene_key("m", true), 4);
+    select_ok(select_scene_key("I", true), 6);
+    select_ok(select_scene_key("z", true), 6);
+    select_err(select_scene_key("backspace", true), 3);
+    ensure(select_selected(b) == 0 && select_count(b) == 10, "typing filtered or committed");
+    select_ok(select_scene_key("home", true), 0);
+    for j in range(40) { select_ok(select_scene_key("s", true), if j % 4 < 2 { plus(j % 4, 2) } else { plus(j % 4, 5) }) };
+    select_ok(select_scene_key("m", true), 8);
+    select_ok(select_scene_key("s", true), 8);
+    ensure(select_find(b, "ember") == 0, "prefix overflow");
+    select_ok(select_scene_key("escape", true), 512);
+    select_ok(select_scene_key("press", true), 0);
+    select_ok(select_scene_key("m", true), 4)
+}
+
+fn select_test_denied() -> unit needs { native } {
+    let b = 41000;
+    let size = select_cells(10);
+    for j in range(size) { set_cell(plus(45000, j), cell(plus(b, j))) };
+    select_err(select_scene_key("unknown", false), 1);
+    select_err(select_scene_key("escape", false), 1);
+    select_err(select_scene_key("down", false), 1);
+    select_err(select_scene_key("i", false), 1);
+    select_err(select_scene_key("enter", false), 1);
+    select_err(select_scene_tap(0, 0, false), 1);
+    select_err(select_scene_tap(70, 72, false), 1);
+    select_err(select_scene_tap(70, 222, false), 1);
+    select_err(select_choose(b, 7, false), 1);
+    select_err(select_expand(b, false), 1);
+    select_err(select_scene_key("unknown", true), 3);
+    select_err(select_choose(b, 10, true), 2);
+    select_err(select_scene_tap(24, 170, true), 1);
+    select_scene_paint();
+    for j in range(size) { ensure(cell(plus(45000, j)) == cell(plus(b, j)), "denial or paint mutated state") }
+}
+
+fn select_test_replay() -> unit needs { native } {
+    let b = 41000;
+    select_scene_setup();
+    ensure(width() == 496 && height() == 368 && select_trigger_focused(b), "reset trigger");
+    select_scene_paint();
+    ensure(cell(pixel_index(65, 54)) == select_accent(), "focus ring");
+    let sky = cell(pixel_index(100, 134));
+    select_ok(select_scene_tap(88, 72, true), 0);
+    select_scene_paint();
+    ensure(cell(pixel_index(300, 154)) == select_accent(), "initial highlight");
+    select_ok(select_scene_key("down", true), 2);
+    select_scene_paint();
+    ensure(cell(pixel_index(300, 216)) == select_accent() && cell(pixel_index(300, 154)) != select_accent(), "highlight moved");
+    ensure(cell(pixel_index(43, 157)) == select_accent(), "committed checkmark");
+    select_ok(select_scene_key("s", true), 3);
+    ensure(select_scene_tick(1001), "reset clock");
+    select_ok(select_scene_key("m", true), 4);
+    ensure(!select_scene_tick(1200), "early timeout");
+    select_ok(select_scene_key("i", true), 6);
+    select_ok(select_scene_key("enter", true), 6);
+    select_scene_paint();
+    ensure(select_trigger_focused(b) && select_selected(b) == 6 && cell(pixel_index(100, 134)) != sky, "replay result")
+}
+
+fn main() -> unit needs { native } {
+    select_scene_setup();
+    select_test_fruit();
+    select_test_limits();
+    select_test_ids();
+    select_test_navigation();
+    select_test_type();
+    select_test_denied();
+    select_test_replay()
+}
