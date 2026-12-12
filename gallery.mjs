@@ -1,4 +1,4 @@
-import {scene, steps, fixed} from "./runtime.mjs?v=4fbb90fcb557"
+import {scene, steps, fixed} from "./runtime.mjs?v=8104fe72a6e7"
 import {renderer} from "./renderer.mjs?v=78bdd32d1209"
 
 const $ = id => document.getElementById(id)
@@ -6,9 +6,10 @@ const dialog = document.querySelector("dialog")
 const surface = $("surface")
 const repo = "https://github.com/nearbycoder/crude/blob/main/"
 const modes = {software: "Oil software", webgl: "WebGL 2", webgpu: "WebGPU"}
-const categories = ["All", "HiDPI", "Controls", "Layout", "Data", "Text", "Graphics", "Motion"]
+const categories = ["All", "Showcases", "Controls", "Layout", "Data", "Text", "Graphics", "Motion"]
 const initialCategory = new URLSearchParams(location.search).get("category")
-let category = categories.includes(initialCategory) ? initialCategory : "All"
+let category = initialCategory === "HiDPI" ? "Showcases" :
+  categories.includes(initialCategory) ? initialCategory : "All"
 let entries = [], visible = [], current = null, generation = 0
 const modules = new Map()
 const prefersReduced = matchMedia("(prefers-reduced-motion: reduce)")
@@ -48,7 +49,7 @@ function filter() {
   visible = entries.filter(e => {
     const tags = e.hidpi ? "hidpi high resolution retina 2x" : ""
     const haystack = [e.name, e.category, e.title, e.hint, tags, ...e.tours.map(t => t.title)].join(" ").toLowerCase()
-    const matches = category === "HiDPI" ? e.hidpi : category === "All" || category === e.category
+    const matches = category === "Showcases" ? e.pixelRatio === 1 : category === "All" || category === e.category
     return matches && query.every(term => haystack.includes(term))
   })
   const matched = new Set(visible)
@@ -75,8 +76,8 @@ function stop() {
 
 function coordinates(event, info) {
   const rect = surface.getBoundingClientRect()
-  return [Math.max(0, Math.floor((event.clientX - rect.left) * info.width / rect.width)),
-          Math.max(0, Math.floor((event.clientY - rect.top) * info.height / rect.height))]
+  return [Math.max(0, Math.floor((event.clientX - rect.left) * info.width / info.pixelRatio / rect.width)),
+          Math.max(0, Math.floor((event.clientY - rect.top) * info.height / info.pixelRatio / rect.height))]
 }
 
 function chord(event, info) {
@@ -245,7 +246,7 @@ function attach(session) {
     interact(3,0,0,"shift+f10")
   })
   if (info.hooks.includes("w")) listen("wheel", event => {
-    const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? info.height : 1
+    const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? info.height / info.pixelRatio : 1
     const delta = d => fixed(Math.max(-9999, Math.min(9999, -d * factor)))
     const [x,y] = coordinates(event, info)
     const mods = (event.ctrlKey || event.metaKey ? 4 : 0) | (event.altKey ? 8 : 0) | +event.shiftKey
@@ -454,7 +455,7 @@ window.addEventListener("keydown", event => {
 })
 window.addEventListener("hashchange", route)
 try {
-  entries = await (await fetch("./catalog.json?v=840a7603cd63")).json()
+  entries = await (await fetch("./catalog.json?v=c1403d634c64")).json()
   for (const entry of entries) entry.tours ??= []
   $("count").textContent = entries.length
   for (const label of categories) {

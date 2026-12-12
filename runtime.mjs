@@ -18,8 +18,12 @@ export function scene(module, info) {
   const output = []
   const {exports: api} = new WebAssembly.Instance(module, {oil: {emit_byte: b => output.push(b)}})
   const cells = new BigUint64Array(api.memory.buffer, 131072, 4194304)
-  const {width, height} = info
-  const pixels = new Uint32Array(api.memory.buffer, 131072 + 65536 * 8, width * height * 2)
+  const {width, height, pixelRatio} = info
+  // Full-size designs use one u64 cell per pixel. The 2x surface uses
+  // packed RGB words in Oil's separate pixel arena after the workspace.
+  const stride = pixelRatio === 2 ? 1 : 2
+  const offset = 131072 + (pixelRatio === 2 ? 4194304 : 65536) * 8
+  const pixels = new Uint32Array(api.memory.buffer, offset, width * height * stride)
   const material = info.name === "material"
   const rgba = new Uint8ClampedArray(width * (height + 1) * 4)
   const image = rgba.subarray(0, width * height * 4)
@@ -47,7 +51,8 @@ export function scene(module, info) {
     return result
   }
   call(0)
-  if (Number(cells[0]) !== width || Number(cells[1]) !== height) throw Error("Unexpected Oil surface size")
+  if (Number(cells[0]) * pixelRatio !== width || Number(cells[1]) * pixelRatio !== height ||
+      (pixelRatio === 2 && Number(cells[126]) !== width)) throw Error("Unexpected Oil surface size")
   return {
     call,
     parameters() {
@@ -55,7 +60,7 @@ export function scene(module, info) {
     },
     paint(gpu = false) {
       call(1, 0, 0, "", +gpu)
-      for (let i = 0, j = 0; i < pixels.length; i += 2) {
+      for (let i = 0, j = 0; i < pixels.length; i += stride) {
         const pixel = pixels[i]
         rgba[j++] = pixel >>> 16 & 255
         rgba[j++] = pixel >>> 8 & 255
