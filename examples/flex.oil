@@ -1,23 +1,38 @@
 // Two axis buttons, three weighted panels and a nested line in each panel.
-// Cells 41000..41004 hold focus, axis and the three independent weights.
+// Cells 41000..41007 hold focus, axis, weights, preset, alignment and reversal.
 fn flex_card(i: u64) -> u64 { plus(41300, times(i, 40)) }
 fn flex_factor(i: u64) -> u64 needs { native } { cell(plus(41002, i)) }
 
+fn flex_demo_basis(i: u64) -> u64 needs { native } {
+    if cell(41005) == 0 { 100 } else { flex_percent(if i == 0 { 40 } else { if i == 1 { 50 } else { 30 } }) }
+}
+
+fn flex_demo_min(i: u64) -> u64 needs { native } {
+    if cell(41005) == 0 { 46 } else {
+        if cell(41005) == 2 && i == 1 { flex_percent(48) } else { if cell(41001) == 1 { 42 } else { 90 } }
+    }
+}
+
 fn flex_reflow() -> unit needs { native } {
     let column_mode = cell(41001) == 1;
+    let wrap = cell(41005) == 3;
     flex_begin(41200, 3, column_mode, 10, flex_start(), flex_stretch());
     for i in range(3) {
         let weight = flex_factor(i);
-        flex_item(41200, 100, 46, 224, weight, weight, 0)
+        let breadth = if column_mode { if i == 2 { 184 } else { 196 } } else { if i == 2 { 74 } else { 78 } };
+        flex_item(41200, flex_demo_basis(i), flex_demo_min(i), if wrap { 448 } else { 224 }, weight, weight, breadth)
     };
-    ensure(flex_layout(41200, 24, 90, 448, 204) == 0, "panel overflow");
+    let overflow = if wrap {
+        flex_wrap(41200, 24, 90, 448, 204, 10, cell(41006), cell(41007) == 1)
+    } else { flex_layout(41200, 24, 90, 448, 204) };
+    ensure(overflow == 0 && flex_cross_overflow(41200) == 0, "panel overflow");
     for i in range(3) {
         let base = flex_card(i);
-        flex_begin(base, 3, !column_mode, 8, flex_start(), flex_stretch());
-        flex_item(base, if column_mode { 56 } else { 14 }, 14, 56, 0, 0, 0);
+        flex_begin(base, 3, !column_mode, if wrap { 5 } else { 8 }, flex_start(), flex_stretch());
+        flex_item(base, if column_mode { if wrap { 44 } else { 56 } } else { 14 }, 14, 56, 0, 0, 0);
         flex_item(base, 0, 0, 448, 1, 0, 0);
-        flex_item(base, if column_mode { 76 } else { 14 }, 14, 76, 0, 0, 0);
-        ensure(flex_nested(base, 41200, i, 14) == 0, "inner overflow")
+        flex_item(base, if column_mode { if wrap { 56 } else { 76 } } else { 14 }, 14, 76, 0, 0, 0);
+        ensure(flex_nested(base, 41200, i, if wrap { 10 } else { 14 }) == 0, "inner overflow")
     }
 }
 
@@ -28,11 +43,31 @@ fn flex_scene_setup() -> unit needs { native } {
     set_cell(41002, 1);
     set_cell(41003, 3);
     set_cell(41004, 2);
+    set_cell(41005, 0);
+    set_cell(41006, flex_start());
+    set_cell(41007, 0);
+    flex_row(41020, 5, 6, flex_start(), flex_stretch());
+    for i in range(5) { flex_item(41020, 70, 70, 120, if i == 3 { 3 } else { 1 }, 0, 0) };
+    ensure(flex_layout(41020, 24, 305, 448, 28) == 0, "preset overflow");
     flex_row(41100, 2, 6, flex_start(), flex_stretch());
     flex_item(41100, 60, 60, 60, 0, 0, 0);
     flex_item(41100, 94, 94, 94, 0, 0, 0);
     ensure(flex_layout(41100, 312, 24, 160, 36) == 0, "button overflow");
     flex_reflow()
+}
+
+fn flex_control(i: u64) -> bytes {
+    if i == 0 { "s" } else { if i == 1 { "m" } else { if i == 2 { "w" } else { if i == 3 { "a" } else { "r" } } } }
+}
+
+fn flex_choose(i: u64) -> unit needs { native } {
+    if i < 3 {
+        let preset = plus(i, 1);
+        set_cell(41005, if cell(41005) == preset { 0 } else { preset })
+    } else {
+        set_cell(41005, 3);
+        if i == 3 { set_cell(41006, plus(cell(41006), 1) % 7) } else { set_cell(41007, cell(41007) ^ 1) }
+    }
 }
 
 fn flex_scene_key(key: bytes, allowed: bool) -> result needs { native } {
@@ -43,7 +78,11 @@ fn flex_scene_key(key: bytes, allowed: bool) -> result needs { native } {
         let more = equal(key, "right") || equal(key, "up");
         let less = equal(key, "left") || equal(key, "down");
         let axis = equal(key, "press");
-        if !forward && !back && !more && !less && !axis { err(3) } else {
+        let control = fold j in range(5) with hit = 5 {
+            if equal(key, flex_control(j)) { j } else { hit }
+        };
+        if !forward && !back && !more && !less && !axis && control == 5 { err(3) } else {
+            if control < 5 { flex_choose(control) };
             if forward || back { set_cell(41000, plus(i, if forward { 1 } else { 2 }) % 3) };
             if axis { set_cell(41001, cell(41001) ^ 1) };
             let weight = flex_factor(i);
@@ -59,10 +98,11 @@ fn flex_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let axis = flex_hit(41100, x, y);
         let i = flex_hit(41200, x, y);
-        if axis < 2 {
-            set_cell(41001, axis);
+        let control = flex_hit(41020, x, y);
+        if axis < 2 || control < 5 {
+            if axis < 2 { set_cell(41001, axis) } else { flex_choose(control) };
             flex_reflow();
-            ok(axis & 1)
+            ok(if axis < 2 { axis & 1 } else { control & 7 })
         } else {
             if i < 3 {
                 if i == cell(41000) { set_cell(plus(41002, i), plus(1, flex_factor(i) % 4)) };
@@ -128,6 +168,28 @@ fn flex_paint_card(i: u64) -> unit needs { native } {
     text(minus(edge, 13), plus(bottom, 7), "PX", 1, dim())
 }
 
+fn flex_content_label(mode: u64) -> bytes {
+    if mode == flex_start() { "START" } else {
+        if mode == flex_center() { "CENTER" } else {
+            if mode == flex_end() { "END" } else {
+                if mode == flex_between() { "BETWEEN" } else {
+                    if mode == flex_stretch() { "STRETCH" } else { if mode == flex_around() { "AROUND" } else { "EVENLY" } }
+                }
+            }
+        }
+    }
+}
+
+fn flex_button_label(i: u64) -> bytes needs { native } {
+    if i == 0 { "SHRINK" } else { if i == 1 { "MIN B" } else {
+        if i == 2 { "WRAP" } else { if i == 3 { flex_content_label(cell(41006)) } else { "REVERSE" } }
+    } }
+}
+
+fn flex_selected(i: u64) -> bool needs { native } {
+    if i < 3 { cell(41005) == plus(i, 1) } else { cell(41005) == 3 && (i == 3 || cell(41007) == 1) }
+}
+
 fn flex_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     panel(24, 26, 10, 21, 3, amber());
@@ -135,8 +197,25 @@ fn flex_scene_paint() -> unit needs { native } {
     panel(37, 38, 13, 9, 2, amber());
     text(64, 26, "FLEX LAYOUT", 3, ivory());
     let vertical = cell(41001) == 1;
-    text(25, 62, if vertical { "SHRINK / 116 PX" } else { "GROW / 128 PX" }, 1, amber());
-    text(150, 62, "GAP / 10 PX", 1, dim());
+    let preset = cell(41005);
+    if preset == 0 {
+        text(25, 62, if vertical { "SHRINK / 116 PX" } else { "GROW / 128 PX" }, 1, amber());
+        text(150, 62, "GAP / 10 PX", 1, dim())
+    } else {
+        let main = if vertical { 204 } else { 448 };
+        text(25, 62, "BASES /", 1, amber());
+        for i in range(3) {
+            let left = number_right(plus(91, times(24, i)), 62, flex_resolve(flex_demo_basis(i), main), 1, amber());
+        };
+        text(145, 62, "PX", 1, amber());
+        if preset == 2 {
+            text(184, 62, "B MIN /", 1, ivory());
+            let left = number_right(250, 62, flex_resolve(flex_demo_min(1), main), 1, ivory());
+            text(256, 62, "PX", 1, ivory())
+        } else {
+            text(184, 62, if preset == 3 { "2 LINES / 10 GAP" } else { "SCALED SHRINK" }, 1, dim())
+        }
+    };
     for i in range(2) {
         let selected = i == cell(41001);
         let x = flex_x(41100, i);
@@ -146,10 +225,18 @@ fn flex_scene_paint() -> unit needs { native } {
             if selected { rgb(29, 24, 18) } else { dim() })
     };
     for i in range(3) { flex_paint_card(i) };
-    panel(24, 315, 448, 1, 0, rgb(47, 48, 50));
-    text(25, 334, "TAB / FOCUS", 1, dim());
-    text(168, 334, "LEFT RIGHT / WEIGHT", 1, ivory());
-    text(395, 334, "SPACE / AXIS", 1, dim())
+    for i in range(5) {
+        let x = flex_x(41020, i);
+        let y = flex_y(41020, i);
+        let active = flex_selected(i);
+        panel(x, y, flex_w(41020, i), flex_h(41020, i), 7, if active { rgb(64, 48, 27) } else { rgb(35, 37, 41) });
+        text(plus(x, 9), plus(y, 10), flex_control(i), 1, amber());
+        panel(plus(x, 19), plus(y, 8), 1, 11, 0, rgb(95, 92, 85));
+        text(plus(x, 26), plus(y, 10), flex_button_label(i), 1, if active { amber() } else { ivory() })
+    };
+    text(25, 346, "TAB / FOCUS", 1, dim());
+    text(168, 346, "LEFT RIGHT / WEIGHT", 1, ivory());
+    text(395, 346, "SPACE / AXIS", 1, dim())
 }
 
 fn flex_print_bounds(base: u64, i: u64) -> unit needs { native, stdout } {
@@ -174,8 +261,30 @@ fn flex_scene_tree() -> unit needs { native, stdout } {
         flex_print_bounds(41100, i);
         write("},")
     };
-    write("{\"role\":\"group\",\"name\":");
-    write(if cell(41001) == 0 { "\"Row grow weights\"" } else { "\"Column shrink weights\"" });
+    for i in range(5) {
+        write("{\"role\":\"button\",\"name\":\"");
+        if i == 3 { write("Align lines / ") };
+        write(flex_button_label(i));
+        write("\",\"key\":\"");
+        write(flex_control(i));
+        write("\",\"pressed\":");
+        write(if flex_selected(i) { "true" } else { "false" });
+        flex_print_bounds(41020, i);
+        write("},")
+    };
+    let wrap = cell(41005) == 3;
+    let main = if cell(41001) == 0 { 448 } else { 204 };
+    write("{\"role\":\"group\",\"name\":\"");
+    write(if cell(41001) == 0 { "Row" } else { "Column" });
+    write(if wrap { " wrapped weights" } else { if cell(41001) == 0 && cell(41005) == 0 { " grow weights" } else { " shrink weights" } });
+    write("\",\"lines\":");
+    write(flex_lines(41200));
+    if wrap {
+        write(",\"lineGap\":10,\"alignContent\":\"");
+        write(flex_content_label(cell(41006)));
+        write("\",\"wrapReverse\":");
+        write(if cell(41007) == 1 { "true" } else { "false" })
+    };
     write(",\"gap\":10,\"bounds\":[24,90,448,204],\"children\":[");
     for i in range(3) {
         if i > 0 { write(",") };
@@ -185,6 +294,12 @@ fn flex_scene_tree() -> unit needs { native, stdout } {
         write(if cell(41000) == i { "true" } else { "false" });
         write(",\"min\":1,\"max\":4,\"value\":");
         write(flex_factor(i));
+        write(",\"line\":");
+        write(flex_line(41200, i));
+        write(",\"basis\":");
+        write(flex_resolve(flex_demo_basis(i), main));
+        write(",\"minimum\":");
+        write(flex_resolve(flex_demo_min(i), main));
         write(",\"size\":");
         write(flex_span(i));
         flex_print_bounds(41200, i);
