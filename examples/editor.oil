@@ -1,5 +1,9 @@
 // Two independent field editors. Each has room for 64 printable bytes.
-// Cells 41200 and 41201 store the latest tick and the last input time.
+// 41200..01 clock and blink epoch. 02 captured click count (0 idle),
+// 03..07 click history (count, time, x, y, field base). 08..12 saved
+// anchor, caret, first, active field and blink epoch for cancellation.
+// 13 original hit, 14..16 scroll direction, start time and initial hit,
+// 17 last drag x (don't resample after word snapping moves the viewport).
 fn editor_scene_base(index: u64) -> u64 { plus(41000, times(index, 100)) }
 fn editor_scene_top(index: u64) -> u64 { plus(114, times(index, 106)) }
 fn editor_scene_label(index: u64) -> bytes { if index == 0 { "LOCATION" } else { "OBSERVATION" } }
@@ -19,13 +23,13 @@ fn editor_scene_setup() -> unit needs { native } {
     let note = editor_init(41100, 64, 34, "Fresh snow above 4800 ft");
     let select = editor_select(41000, 14, 19, true);
     let active = editor_scene_switch(0);
-    set_cell(41200, 0);
-    set_cell(41201, 0)
+    for i in range(18) { set_cell(plus(41200, i), 0) }
 }
 
 fn editor_scene_reset(action: result) -> result needs { native } {
     match action {
         ok(pos) {
+            set_cell(41203, 0);
             set_cell(41201, cell(41200));
             ok(pos)
         }
@@ -36,44 +40,136 @@ fn editor_scene_reset(action: result) -> result needs { native } {
 fn editor_scene_text(value: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let active = editor_scene_active();
-        if active == 2 { err(3) } else {
+        if active == 2 || cell(41202) != 0 { err(3) } else {
             editor_scene_reset(editor_replace(editor_scene_base(active), value, true))
         }
     }
 }
 
+fn editor_scene_near(x: u64, y: u64) -> bool needs { native } {
+    distance(x, cell(41205)) <= 4 && distance(y, cell(41206)) <= 4
+}
+
+fn editor_scene_down(x: u64, y: u64) -> result needs { native } {
+    let index = if y < editor_scene_top(1) { 0 } else { 1 };
+    let base = editor_scene_base(index);
+    if !editor_contains(base, 24, editor_scene_top(index), x, y) { err(2) } else {
+        let repeat = base == cell(41207) && editor_scene_near(x, y) && minus(cell(41200), cell(41204)) <= 500;
+        let clicks = if repeat { minimum(3, plus(cell(41203), 1)) } else { 1 };
+        let hit = editor_hit(base, 24, x, clicks == 2);
+        set_cell(41202, clicks);
+        set_cell(41203, clicks);
+        set_cell(41204, cell(41200));
+        set_cell(41205, x);
+        set_cell(41206, y);
+        set_cell(41207, base);
+        set_cell(41208, editor_anchor(base));
+        set_cell(41209, editor_caret(base));
+        set_cell(41210, editor_first(base));
+        set_cell(41211, editor_scene_active());
+        set_cell(41212, cell(41201));
+        set_cell(41213, hit);
+        set_cell(41214, 0);
+        set_cell(41217, x);
+        let focus = editor_scene_switch(index);
+        editor_drag_select(base, clicks, hit, hit, true)
+    }
+}
+
+fn editor_scene_cancel() -> result needs { native } {
+    let base = cell(41207);
+    set_cell(plus(base, 5), cell(41210));
+    let restored = editor_position(base, cell(41208), cell(41209));
+    let blur = editor_focus(base, false, true);
+    if cell(41211) < 2 { let focus = editor_scene_switch(cell(41211)); };
+    set_cell(41201, cell(41212));
+    set_cell(41202, 0);
+    set_cell(41203, 0);
+    set_cell(41214, 0);
+    restored
+}
+
 fn editor_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let active = editor_scene_active();
-        if equal(key, "tab") || equal(key, "back") || equal(key, "press") {
-            let next = if active == 2 { if equal(key, "back") { 1 } else { 0 } } else { minus(1, active) };
-            editor_scene_reset(editor_scene_switch(next))
+        if cell(41202) != 0 {
+            if equal(key, "escape") { editor_scene_cancel() } else { err(3) }
         } else {
-            if active == 2 { err(3) } else {
-                editor_scene_reset(editor_key(editor_scene_base(active), key, true))
+            let active = editor_scene_active();
+            if equal(key, "tab") || equal(key, "back") || equal(key, "press") {
+                let next = if active == 2 { if equal(key, "back") { 1 } else { 0 } } else { minus(1, active) };
+                editor_scene_reset(editor_scene_switch(next))
+            } else {
+                if active == 2 { err(3) } else {
+                    editor_scene_reset(editor_key(editor_scene_base(active), key, true))
+                }
+            }
+        }
+    }
+}
+
+fn editor_scene_motion(x: u64, y: u64) -> result needs { native } {
+    let base = cell(41207);
+    let clicks = cell(41202);
+    if cell(41203) != 0 && editor_scene_near(x, y) { ok(editor_caret(base) & 8191) } else {
+        set_cell(41203, 0);
+        let edge = if x <= 44 { 1 } else { if x >= plus(44, times(12, editor_columns(base))) { 2 } else { 0 } };
+        if clicks == 3 || x == cell(41217) || (edge != 0 && edge == cell(41214)) { ok(editor_caret(base) & 8191) } else {
+            let hit = editor_hit(base, 24, x, clicks == 2);
+            set_cell(41217, x);
+            set_cell(41214, edge);
+            set_cell(41215, cell(41200));
+            set_cell(41216, hit);
+            editor_drag_select(base, clicks, cell(41213), hit, true)
+        }
+    }
+}
+
+fn editor_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let down = equal(phase, "down");
+        let up = equal(phase, "up");
+        let cancel = equal(phase, "cancel");
+        if down != (cell(41202) == 0) || !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+            if down { editor_scene_down(x, y) } else {
+                if cancel { editor_scene_cancel() } else {
+                    let action = editor_scene_motion(x, y);
+                    if up {
+                        set_cell(41202, 0);
+                        set_cell(41214, 0);
+                        set_cell(41201, cell(41200))
+                    };
+                    action
+                }
             }
         }
     }
 }
 
 fn editor_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    if !allowed { err(1) } else {
-        let index = if y < editor_scene_top(1) { 0 } else { 1 };
-        match editor_point(editor_scene_base(index), 24, editor_scene_top(index), x, y, false, true) {
-            ok(pos) { editor_scene_reset(editor_scene_switch(index)) }
-            err(code) { err(code) }
-        }
+    match editor_scene_pointer("down", x, y, allowed) {
+        ok(pos) { editor_scene_pointer("up", x, y, allowed) }
+        err(code) { err(code) }
     }
 }
 
 fn editor_scene_visible(ms: u64) -> bool needs { native } {
-    (minus(ms, cell(41201)) / 500) % 2 == 0
+    cell(41202) != 0 || (minus(ms, cell(41201)) / 500) % 2 == 0
 }
 
 fn editor_scene_tick(ms: u64) -> bool needs { native } {
-    let before = editor_scene_visible(cell(41200));
+    let last = cell(41200);
     set_cell(41200, ms);
-    editor_scene_active() < 2 && before != editor_scene_visible(ms)
+    if cell(41214) == 0 { editor_scene_active() < 2 && editor_scene_visible(last) != editor_scene_visible(ms) } else {
+        let base = cell(41207);
+        let left = cell(41214) == 1;
+        let previous = editor_edge_hit(base, cell(41216), left, minus(last, cell(41215)));
+        let hit = editor_edge_hit(base, cell(41216), left, minus(ms, cell(41215)));
+        if hit == previous { false } else {
+            let old = editor_caret(base);
+            let action = editor_drag_select(base, cell(41202), cell(41213), hit, true);
+            old != editor_caret(base)
+        }
+    }
 }
 
 // Snow line and sun above a stepped mountain silhouette.
@@ -112,12 +208,25 @@ fn editor_scene_paint() -> unit needs { native } {
         editor_paint(base, 24, top, editor_scene_visible(cell(41200)))
     };
     panel(24, 312, 448, 1, 0, rgb(49, 50, 52));
-    text(25, 334, "TAB", 1, amber());
-    text(53, 334, "NEXT FIELD", 1, dim());
-    text(154, 334, "SHIFT + ARROWS", 1, amber());
-    text(248, 334, "SELECT", 1, dim());
-    text(342, 334, "BACKSPACE", 1, amber());
-    text(406, 334, "DELETE TEXT", 1, dim())
+    text(25, 326, "TAB", 1, amber());
+    text(53, 326, "NEXT FIELD", 1, dim());
+    text(154, 326, "SHIFT + ARROWS", 1, amber());
+    text(248, 326, "SELECT", 1, dim());
+    text(342, 326, "BACKSPACE", 1, amber());
+    text(406, 326, "DELETE TEXT", 1, dim());
+    if cell(41202) == 0 {
+        text(25, 346, "DRAG", 1, amber());
+        text(59, 346, "SELECT", 1, dim());
+        text(154, 346, "DOUBLE CLICK", 1, amber());
+        text(236, 346, "WORD", 1, dim());
+        text(342, 346, "TRIPLE CLICK", 1, amber());
+        text(424, 346, "FIELD", 1, dim())
+    } else {
+        text(25, 346, "ESC", 1, amber());
+        text(53, 346, "CANCEL", 1, dim());
+        text(154, 346, "RELEASE", 1, amber());
+        text(206, 346, "KEEP SELECTION", 1, dim())
+    }
 }
 
 fn editor_scene_tree() -> unit needs { native, stdout } {
@@ -141,6 +250,11 @@ fn editor_scene_tree() -> unit needs { native, stdout } {
         write(editor_end(base));
         write("],\"firstVisible\":");
         write(editor_first(base));
+        if cell(41202) != 0 && cell(41207) == base {
+            write(",\"dragUnit\":\"");
+            write(if cell(41202) == 1 { "byte" } else { if cell(41202) == 2 { "word" } else { "field" } });
+            write("\"")
+        };
         write(",\"maxLength\":64,\"bounds\":[24,");
         write(editor_scene_top(i));
         write(",448,64]}")

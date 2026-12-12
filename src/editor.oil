@@ -176,17 +176,79 @@ fn editor_width(base: u64) -> u64 needs { native } {
     plus(40, times(12, editor_columns(base)))
 }
 
+fn editor_contains(base: u64, left: u64, top: u64, x: u64, y: u64) -> bool needs { native } {
+    x >= left && y >= top && minus(x, left) < editor_width(base) && minus(y, top) < 64
+}
+
+// Captured drags clamp to the visible line. A word hit uses the cell
+// under the pointer, even on the right half of the word's final letter.
+fn editor_hit(base: u64, left: u64, x: u64, word: bool) -> u64 needs { native } {
+    let dx = minus(minus(x, left), 20);
+    let col = if word { minimum(minus(editor_columns(base), 1), dx / 12) } else {
+        minimum(editor_columns(base), plus(dx, 6) / 12)
+    };
+    let limit = if word { minus(editor_length(base), 1) } else { editor_length(base) };
+    minimum(plus(editor_first(base), col), limit)
+}
+
+// Measure from the original edge hit, independent of frame rate and
+// how far a word selection has already moved the caret.
+fn editor_edge_hit(base: u64, hit: u64, left: bool, elapsed: u64) -> u64 needs { native } {
+    let steps = elapsed / 50;
+    if left { minus(hit, steps) } else { minimum(editor_length(base), plus(hit, steps)) }
+}
+
 fn editor_point(base: u64, left: u64, top: u64, x: u64, y: u64, extend: bool, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if !editor_ready(base) { err(3) } else {
-            if x < left || y < top || minus(x, left) >= editor_width(base) || minus(y, top) >= 64 {
+            if !editor_contains(base, left, top, x, y) {
                 err(2)
             } else {
-                let dx = minus(minus(x, left), 20);
-                let col = minimum(editor_columns(base), plus(dx, 6) / 12);
-                let pos = minimum(plus(editor_first(base), col), editor_length(base));
+                let pos = editor_hit(base, left, x, false);
                 set_cell(plus(base, 6), 1);
                 editor_position(base, if extend { editor_anchor(base) } else { pos }, pos)
+            }
+        }
+    }
+}
+
+// Letters, digits and underscores share a run. Spaces form their own
+// runs and punctuation stands alone.
+fn editor_word_class(c: u64) -> u64 {
+    if c == 32 { 1 } else {
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 { 2 } else { 0 }
+    }
+}
+
+fn editor_word_edge(base: u64, hit: u64, right: bool) -> u64 needs { native } {
+    let n = editor_length(base);
+    let pos = minimum(hit, minus(n, 1));
+    let kind = editor_word_class(editor_byte(base, pos));
+    let start = if right { minimum(n, plus(pos, 1)) } else { pos };
+    let count = if right { minus(n, start) } else { start };
+    fold i in range(count) with edge = start {
+        let index = if right { plus(start, i) } else { minus(start, plus(i, 1)) };
+        if kind != 0 && distance(start, edge) == i && editor_word_class(editor_byte(base, index)) == kind {
+            if right { plus(edge, 1) } else { minus(edge, 1) }
+        } else { edge }
+    }
+}
+
+// Keep the original hit fixed for the entire drag, including reversals.
+// A backwards word drag anchors at the far end of the original word.
+fn editor_drag_select(base: u64, clicks: u64, origin: u64, hit: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !editor_ready(base) || clicks < 1 || clicks > 3 { err(3) } else {
+            let n = editor_length(base);
+            if origin > n || hit > n { err(3) } else {
+                if clicks == 1 { editor_position(base, origin, hit) } else {
+                    if clicks == 3 { editor_position(base, 0, n) } else {
+                        let lo = editor_word_edge(base, origin, false);
+                        if hit < lo {
+                            editor_position(base, editor_word_edge(base, origin, true), editor_word_edge(base, hit, false))
+                        } else { editor_position(base, lo, editor_word_edge(base, hit, true)) }
+                    }
+                }
             }
         }
     }

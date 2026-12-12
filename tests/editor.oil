@@ -166,10 +166,145 @@ fn editor_test_scene() -> unit needs { native } {
     editor_check(41100, "Fresh snow above 4800 ft", 17, 17, 0)
 }
 
+fn editor_test_drag() -> unit needs { native } {
+    editor_scene_setup();
+    editor_reject(editor_scene_pointer("move", 44, 140, true), 3);
+    editor_reject(editor_scene_pointer("down", 472, 140, true), 2);
+    editor_reject(editor_scene_pointer("down", 104, 250, false), 1);
+    editor_expect(editor_scene_pointer("down", 272, 140, true), 19);
+    editor_reject(editor_scene_pointer("down", 104, 250, true), 3);
+    editor_reject(editor_scene_pointer("drag", 104, 250, true), 3);
+    editor_reject(editor_scene_key("tab", true), 3);
+    editor_reject(editor_scene_text("ignored", true), 3);
+    editor_reject(editor_scene_pointer("move", 44, 250, false), 1);
+    editor_reject(editor_scene_pointer("cancel", 0, 0, false), 1);
+    editor_reject(editor_scene_pointer("up", 44, 250, false), 1);
+    editor_check(41000, "Mount Baker / North Ridge", 19, 19, 0);
+    editor_expect(editor_scene_pointer("move", 480, 250, true), 25);
+    editor_expect(editor_scene_pointer("move", 180, 250, true), 11);
+    ensure(editor_scene_active() == 0, "drag changed field");
+    editor_expect(editor_scene_pointer("up", 116, 250, true), 6);
+    editor_check(41000, "Mount Baker / North Ridge", 19, 6, 0);
+    editor_reject(editor_scene_pointer("cancel", 0, 0, true), 3);
+    editor_expect(editor_scene_text("West", true), 10);
+    editor_check(41000, "Mount West Ridge", 10, 10, 0);
+
+    ensure(editor_scene_tick(500), "caret due before grab");
+    editor_expect(editor_scene_pointer("down", 80, 250, true), 3);
+    editor_expect(editor_scene_pointer("move", 260, 250, true), 18);
+    editor_expect(editor_scene_pointer("cancel", 0, 0, true), 24);
+    editor_check(41100, "Fresh snow above 4800 ft", 24, 24, 0);
+    ensure(editor_scene_active() == 0 && !editor_focused(41100) && !editor_scene_visible(500), "cancel focus and blink");
+    editor_expect(editor_scene_key("escape", true), 10);
+    editor_expect(editor_scene_pointer("down", 80, 250, true), 3);
+    editor_expect(editor_scene_key("escape", true), 24);
+    ensure(editor_scene_active() == 2, "cancel restored blur")
+}
+
+fn editor_test_edges() -> unit needs { native } {
+    let line = "01234567890123456789012345678901234567890123456789";
+    editor_scene_setup();
+    editor_expect(editor_scene_key("selectall", true), 25);
+    editor_expect(editor_scene_text(line, true), 50);
+    editor_expect(editor_scene_key("shift+left", true), 49);
+    editor_expect(editor_scene_pointer("down", 104, 140, true), 21);
+    editor_expect(editor_scene_pointer("move", 0, 140, true), 16);
+    ensure(!editor_scene_tick(49) && editor_scene_tick(50), "first edge step");
+    editor_expect(editor_scene_pointer("move", 25, 140, true), 15);
+    ensure(editor_scene_tick(325) && !editor_scene_tick(325), "edge tick repeated");
+    editor_check(41000, line, 21, 10, 10);
+    editor_expect(editor_scene_pointer("cancel", 0, 0, true), 49);
+    editor_check(41000, line, 50, 49, 16);
+    editor_expect(editor_scene_key("home", true), 0);
+    editor_expect(editor_scene_pointer("down", 104, 140, true), 5);
+    editor_expect(editor_scene_pointer("move", 484, 140, true), 34);
+    ensure(editor_scene_tick(625), "right edge scroll");
+    editor_check(41000, line, 5, 40, 6);
+    editor_expect(editor_scene_pointer("move", 104, 140, true), 11);
+    ensure(!editor_scene_tick(900), "scroll after reentry");
+    editor_expect(editor_scene_pointer("move", 44, 140, true), 6);
+    ensure(editor_scene_tick(5000) && !editor_scene_tick(5100), "scroll stops at start");
+    editor_check(41000, line, 5, 0, 0);
+    editor_expect(editor_scene_pointer("move", 452, 140, true), 34);
+    ensure(editor_scene_tick(5400), "scroll after reversal");
+    editor_expect(editor_scene_pointer("up", 495, 140, true), 40);
+    ensure(!editor_scene_tick(5700), "scroll after release");
+    editor_check(41000, line, 5, 40, 6);
+
+    // A whole-word jump must not advance the next timed hit by a word.
+    let words = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj";
+    editor_scene_setup();
+    editor_expect(editor_scene_key("selectall", true), 25);
+    editor_expect(editor_scene_text(words, true), 49);
+    editor_expect(editor_scene_key("home", true), 0);
+    editor_expect(editor_scene_tap(116, 140, true), 6);
+    editor_expect(editor_scene_pointer("down", 116, 140, true), 9);
+    editor_expect(editor_scene_pointer("move", 480, 140, true), 34);
+    ensure(editor_scene_tick(100) && !editor_scene_tick(150), "word edge scroll");
+    editor_expect(editor_scene_pointer("up", 485, 140, true), 39);
+    editor_check(41000, words, 5, 39, 5)
+}
+
+fn editor_test_clicks() -> unit needs { native } {
+    editor_scene_setup();
+    // Right half of the r in Baker. Single-click rounds up to the space.
+    editor_expect(editor_scene_tap(174, 140, true), 11);
+    ensure(editor_scene_tick(500), "click interval");
+    editor_expect(editor_scene_pointer("down", 170, 144, true), 11);
+    editor_check(41000, "Mount Baker / North Ridge", 6, 11, 0);
+    editor_expect(editor_scene_pointer("move", 224, 140, true), 19);
+    editor_check(41000, "Mount Baker / North Ridge", 6, 19, 0);
+    editor_expect(editor_scene_pointer("up", 65, 140, true), 0);
+    editor_check(41000, "Mount Baker / North Ridge", 11, 0, 0);
+    editor_expect(editor_scene_tap(170, 144, true), 11);
+    editor_expect(editor_scene_tap(175, 144, true), 11);
+    editor_check(41000, "Mount Baker / North Ridge", 11, 11, 0);
+    ensure(editor_scene_tick(1001), "click timeout");
+    editor_expect(editor_scene_tap(175, 144, true), 11);
+    editor_check(41000, "Mount Baker / North Ridge", 11, 11, 0);
+    editor_expect(editor_scene_tap(175, 144, true), 11);
+    editor_expect(editor_scene_pointer("down", 175, 144, true), 25);
+    editor_expect(editor_scene_pointer("up", 0, 250, true), 25);
+    editor_check(41000, "Mount Baker / North Ridge", 0, 25, 0);
+    editor_expect(editor_scene_tap(80, 250, true), 3);
+    editor_expect(editor_scene_tap(80, 250, true), 5);
+    editor_expect(editor_scene_tap(80, 250, true), 24);
+    editor_expect(editor_scene_tap(80, 250, true), 24);
+    editor_expect(editor_scene_text("Fog", true), 3);
+    editor_expect(editor_scene_tap(80, 250, true), 3);
+    editor_check(41100, "Fog", 3, 3, 0)
+}
+
+fn editor_test_units() -> unit needs { native } {
+    let b = 41500;
+    let line = "A_b2  //XYZ";
+    editor_expect(editor_init(b, 11, 4, line), 11);
+    editor_reject(editor_drag_select(b, 2, 3, 5, false), 1);
+    editor_reject(editor_drag_select(b, 0, 3, 5, true), 3);
+    editor_reject(editor_drag_select(b, 2, 12, 5, true), 3);
+    editor_check(b, line, 11, 11, 7);
+    editor_expect(editor_drag_select(b, 2, 2, 2, true), 4);
+    editor_check(b, line, 0, 4, 4);
+    editor_expect(editor_drag_select(b, 2, 4, 5, true), 6);
+    editor_check(b, line, 4, 6, 4);
+    editor_expect(editor_drag_select(b, 2, 6, 6, true), 7);
+    editor_check(b, line, 6, 7, 4);
+    editor_expect(editor_drag_select(b, 2, 11, 11, true), 11);
+    editor_check(b, line, 8, 11, 7);
+    editor_expect(editor_init(b, 11, 4, ""), 0);
+    editor_expect(editor_drag_select(b, 2, 0, 0, true), 0);
+    editor_expect(editor_drag_select(b, 3, 0, 0, true), 0);
+    editor_check(b, "", 0, 0, 0)
+}
+
 fn main() -> unit needs { native } {
     editor_test_limits();
     editor_test_splices();
     editor_test_keys();
     editor_test_pointer();
-    editor_test_scene()
+    editor_test_scene();
+    editor_test_drag();
+    editor_test_edges();
+    editor_test_clicks();
+    editor_test_units()
 }
