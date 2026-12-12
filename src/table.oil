@@ -1,7 +1,10 @@
 // Header cells 0..5: x, y, columns, rows, visible rows, pixel width.
-// 6..8: construction counters. 9..10: sort column and direction (0/1/2).
+// 6..8: construction counters. 9..10: sort count, captured divider (position + 1).
 // 11..15: cursor position, active column, selection ID, top row, header focus.
-// Column descriptors store x, width, numeric, sortable and a counted label.
+// 16..18: grab x, original width and fractional wheel offset.
+// Column descriptors store x, width, numeric, sortable, a counted label,
+// visual and sort permutations (indexed by position), direction and minimum.
+// Column IDs are declaration indices, independent of both permutations.
 // Each row holds one permutation entry, its immutable ID and 21 slots per value.
 fn table_stride(columns: u64) -> u64 {
     plus(2, times(21, columns))
@@ -9,7 +12,7 @@ fn table_stride(columns: u64) -> u64 {
 
 fn table_size(columns: u64, rows: u64) -> u64 {
     if columns == 0 || columns > 32 || rows > 340 { 0 } else {
-        plus(plus(16, times(25, columns)), times(rows, table_stride(columns)))
+        plus(plus(19, times(29, columns)), times(rows, table_stride(columns)))
     }
 }
 
@@ -22,7 +25,7 @@ fn table_init(b: u64, slots: u64, x: u64, y: u64, columns: u64, rows: u64, visib
     ensure(table_fits(b, slots, columns, rows), "invalid table storage");
     let count = minimum(rows, visible);
     ensure(visible > 0 && plus(y, plus(32, times(36, count))) <= height(), "invalid table height");
-    for i in range(16) { set_cell(plus(b, i), 0) };
+    for i in range(19) { set_cell(plus(b, i), 0) };
     set_cell(b, x);
     set_cell(plus(b, 1), y);
     set_cell(plus(b, 2), columns);
@@ -42,13 +45,13 @@ fn table_on_header(b: u64) -> bool needs { native } { cell(plus(b, 15)) != 0 }
 
 fn table_header(b: u64, col: u64) -> u64 needs { native } {
     ensure(col < table_columns(b), "table column outside bounds");
-    plus(plus(b, 16), times(25, col))
+    plus(plus(b, 19), times(29, col))
 }
 
 fn table_record(b: u64, row: u64) -> u64 needs { native } {
     ensure(row < table_rows(b), "table row outside bounds");
     let columns = table_columns(b);
-    plus(plus(b, plus(16, times(columns, 25))), times(row, table_stride(columns)))
+    plus(plus(b, plus(19, times(columns, 29))), times(row, table_stride(columns)))
 }
 
 fn table_valid_text(s: bytes) -> bool {
@@ -74,6 +77,9 @@ fn table_column(b: u64, label: bytes, w: u64, numeric: bool, sortable: bool) -> 
     set_cell(plus(p, 1), w);
     set_cell(plus(p, 2), if numeric { 1 } else { 0 });
     set_cell(plus(p, 3), if sortable { 1 } else { 0 });
+    set_cell(plus(p, 25), col);
+    set_cell(plus(p, 27), 0);
+    set_cell(plus(p, 28), plus(38, times(6, len(label))));
     set_cell(plus(b, 5), plus(cell(plus(b, 5)), w));
     set_cell(plus(b, 6), plus(col, 1))
 }
@@ -100,7 +106,9 @@ fn table_append(b: u64, numeric: bool, size: u64) -> u64 needs { native } {
     let h = table_header(b, col);
     let n = cell(plus(b, 7));
     ensure(n > 0 && (cell(plus(h, 2)) != 0) == numeric, "invalid table field");
-    ensure(plus(24, times(12, size)) <= cell(plus(h, 1)), "table field too wide");
+    let required = plus(24, times(12, size));
+    ensure(required <= cell(plus(h, 1)), "table field too wide");
+    if required > cell(plus(h, 28)) { set_cell(plus(h, 28), required) };
     set_cell(plus(b, 8), plus(col, 1));
     table_field(table_record(b, minus(n, 1)), col)
 }
@@ -109,13 +117,16 @@ fn table_text(b: u64, s: bytes) -> unit needs { native } {
     table_store(table_append(b, false, len(s)), s)
 }
 
-fn table_number(b: u64, value: u64) -> unit needs { native } {
-    ensure(value <= 4294967295, "table number too large");
-    let digits = fold i in range(10) with n = 1 {
+fn table_digits(value: u64) -> u64 {
+    fold i in range(10) with n = 1 {
         let power = fold j in range(i) with p = 1 { times(p, 10) };
         if power <= value { plus(i, 1) } else { n }
-    };
-    set_cell(table_append(b, true, digits), value)
+    }
+}
+
+fn table_number(b: u64, value: u64) -> unit needs { native } {
+    ensure(value <= 4294967295, "table number too large");
+    set_cell(table_append(b, true, table_digits(value)), value)
 }
 
 fn table_ready(b: u64) -> unit needs { native } {
@@ -138,7 +149,27 @@ fn table_cursor_id(b: u64) -> u64 needs { native } {
 }
 
 fn table_direction(b: u64, col: u64) -> u64 needs { native } {
-    if cell(plus(b, 9)) == col { cell(plus(b, 10)) } else { 0 }
+    if col >= table_columns(b) { 0 } else { cell(plus(table_header(b, col), 27)) }
+}
+
+fn table_column_id(b: u64, pos: u64) -> u64 needs { native } {
+    cell(plus(table_header(b, pos), 25))
+}
+
+fn table_column_position(b: u64, col: u64) -> u64 needs { native } {
+    fold i in range(table_columns(b)) with found = table_columns(b) {
+        if table_column_id(b, i) == col { i } else { found }
+    }
+}
+
+fn table_sort_column(b: u64, rank: u64) -> u64 needs { native } {
+    cell(plus(table_header(b, rank), 26))
+}
+
+fn table_priority(b: u64, col: u64) -> u64 needs { native } {
+    fold i in range(cell(plus(b, 9))) with priority = 0 {
+        if table_sort_column(b, i) == col { plus(i, 1) } else { priority }
+    }
 }
 
 fn table_upper(ch: u64) -> u64 {
@@ -163,25 +194,44 @@ fn table_before(a: u64, z: u64, numeric: bool) -> bool needs { native } {
 fn table_reveal(b: u64, pos: u64) -> unit needs { native } {
     set_cell(plus(b, 11), pos);
     let top = minimum(pos, table_top(b));
-    if plus(top, table_visible(b)) <= pos {
-        set_cell(plus(b, 14), minus(plus(pos, 1), table_visible(b)))
-    } else { set_cell(plus(b, 14), top) }
+    let next = if plus(top, table_visible(b)) <= pos { minus(plus(pos, 1), table_visible(b)) } else { top };
+    if next != table_top(b) {
+        set_cell(plus(b, 14), next);
+        set_cell(plus(b, 18), times(next, 36000000))
+    }
 }
 
-// Rebuild from declaration order so equal values stay stable in both directions.
-fn table_order(b: u64, col: u64, direction: u64) -> unit needs { native } {
+// Stop comparing at the first unequal key. Equal records retain declaration order.
+fn table_precedes(b: u64, item: u64, other: u64) -> bool needs { native } {
+    let order = fold i in range(cell(plus(b, 9))) with decision = 0 {
+        if decision != 0 { decision } else {
+            let col = table_sort_column(b, i);
+            let numeric = cell(plus(table_header(b, col), 2)) != 0;
+            let a = table_field(item, col);
+            let z = table_field(other, col);
+            let dir = table_direction(b, col);
+            if table_before(a, z, numeric) { dir } else {
+                if table_before(z, a, numeric) { minus(3, dir) } else { 0 }
+            }
+        }
+    };
+    order == 1
+}
+
+fn table_find(b: u64, id: u64) -> u64 needs { native } {
+    fold i in range(table_rows(b)) with found = table_rows(b) {
+        if cell(plus(table_at(b, i), 1)) == id { i } else { found }
+    }
+}
+
+fn table_resort(b: u64) -> unit needs { native } {
     let cursor = table_cursor_id(b);
-    let numeric = cell(plus(table_header(b, col), 2)) != 0;
     for i in range(table_rows(b)) {
-        let item = table_field(table_record(b, i), col);
+        let item = table_record(b, i);
         let dest = fold j in range(i) with pos = i {
-            if direction == 0 || pos != minus(i, j) { pos } else {
+            if cell(plus(b, 9)) == 0 || pos != minus(i, j) { pos } else {
                 let prior = minus(pos, 1);
-                let other = table_field(table_at(b, prior), col);
-                let move = if direction == 1 { table_before(item, other, numeric) } else {
-                    table_before(other, item, numeric)
-                };
-                if move {
+                if table_precedes(b, item, table_at(b, prior)) {
                     set_cell(table_record(b, pos), cell(table_record(b, prior)));
                     prior
                 } else { pos }
@@ -189,19 +239,74 @@ fn table_order(b: u64, col: u64, direction: u64) -> unit needs { native } {
         };
         set_cell(table_record(b, dest), i)
     };
-    for i in range(table_rows(b)) {
-        if table_row_id(b, i) == cursor { table_reveal(b, i) }
-    };
-    set_cell(plus(b, 9), col);
-    set_cell(plus(b, 10), direction)
+    if cursor != 0 { table_reveal(b, table_find(b, cursor)) }
+}
+
+fn table_order(b: u64, col: u64, direction: u64) -> unit needs { native } {
+    for i in range(table_columns(b)) { set_cell(plus(table_header(b, i), 27), 0) };
+    set_cell(plus(b, 9), if direction == 0 { 0 } else { 1 });
+    set_cell(plus(table_header(b, 0), 26), col);
+    set_cell(plus(table_header(b, col), 27), direction);
+    table_resort(b)
+}
+
+fn table_cycle_sort(b: u64, col: u64, additive: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        table_ready(b);
+        if col >= table_columns(b) || cell(plus(b, 10)) != 0 { err(3) } else {
+            let h = table_header(b, col);
+            if cell(plus(h, 3)) == 0 { err(2) } else {
+                let dir = plus(table_direction(b, col), 1) % 3;
+                if additive {
+                    let n = cell(plus(b, 9));
+                    if dir == 1 {
+                        set_cell(plus(table_header(b, n), 26), col);
+                        set_cell(plus(b, 9), plus(n, 1))
+                    };
+                    if dir == 0 {
+                        let rank = table_priority(b, col);
+                        for i in range(minus(n, rank)) {
+                            let at = plus(rank, i);
+                            set_cell(plus(table_header(b, minus(at, 1)), 26), table_sort_column(b, at))
+                        };
+                        set_cell(plus(b, 9), minus(n, 1))
+                    };
+                    set_cell(plus(h, 27), dir);
+                    table_resort(b)
+                } else { table_order(b, col, dir) };
+                ok(table_cursor_id(b) & 4294967295)
+            }
+        }
+    }
 }
 
 fn table_sort(b: u64, col: u64, allowed: bool) -> result needs { native } {
+    table_cycle_sort(b, col, false, allowed)
+}
+
+// A feed update targets a stable row and column, even after both axes move.
+fn table_update_number(b: u64, id: u64, col: u64, value: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         table_ready(b);
-        if col >= table_columns(b) { err(3) } else {
-            if cell(plus(table_header(b, col), 3)) == 0 { err(2) } else {
-                table_order(b, col, plus(table_direction(b, col), 1) % 3);
+        if col >= table_columns(b) || value > 4294967295 || cell(plus(b, 10)) != 0 { err(3) } else {
+            let h = table_header(b, col);
+            let pos = table_find(b, id);
+            let required = plus(24, times(12, table_digits(value)));
+            if pos == table_rows(b) || cell(plus(h, 2)) == 0 || required > cell(plus(h, 1)) { err(2) } else {
+                let field = table_field(table_at(b, pos), col);
+                let old = plus(24, times(12, table_digits(cell(field))));
+                set_cell(field, value);
+                if required > cell(plus(h, 28)) { set_cell(plus(h, 28), required) };
+                if old == cell(plus(h, 28)) && required < old {
+                    let label = plus(38, times(6, cell(plus(h, 4))));
+                    let widest = fold i in range(table_rows(b)) with w = label {
+                        let digits = table_digits(cell(table_field(table_record(b, i), col)));
+                        let size = plus(24, times(12, digits));
+                        if size > w { size } else { w }
+                    };
+                    set_cell(plus(h, 28), widest)
+                };
+                if table_direction(b, col) != 0 { table_resort(b) };
                 ok(table_cursor_id(b) & 4294967295)
             }
         }
@@ -220,15 +325,95 @@ fn table_select(b: u64, id: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         table_ready(b);
         let n = table_rows(b);
-        let pos = fold i in range(n) with found = n {
-            if table_row_id(b, i) == id { i } else { found }
-        };
+        let pos = table_find(b, id);
         if pos == n { err(2) } else { table_commit(b, pos) }
     }
 }
 
+fn table_visual_header(b: u64, pos: u64) -> u64 needs { native } {
+    table_header(b, table_column_id(b, pos))
+}
+
+// Swapping neighbors changes only their visual slots and left edges.
+fn table_swap(b: u64, left: u64) -> unit needs { native } {
+    let right = plus(left, 1);
+    let a = table_column_id(b, left);
+    let z = table_column_id(b, right);
+    let first = table_header(b, a);
+    let second = table_header(b, z);
+    set_cell(second, cell(first));
+    set_cell(first, plus(cell(second), cell(plus(second, 1))));
+    set_cell(plus(table_header(b, left), 25), z);
+    set_cell(plus(table_header(b, right), 25), a)
+}
+
+// The pair keeps its total width, so no other column can move or overflow.
+fn table_resize_pair(b: u64, pos: u64, requested: u64) -> unit needs { native } {
+    let first = table_visual_header(b, pos);
+    let second = table_visual_header(b, plus(pos, 1));
+    let total = plus(cell(plus(first, 1)), cell(plus(second, 1)));
+    let low = cell(plus(first, 28));
+    let high = minus(total, cell(plus(second, 28)));
+    let w = if requested < low { low } else { minimum(requested, high) };
+    set_cell(plus(first, 1), w);
+    set_cell(second, plus(cell(first), w));
+    set_cell(plus(second, 1), minus(total, w))
+}
+
+fn table_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        table_ready(b);
+        let grip = cell(plus(b, 10));
+        let start = equal(phase, "down");
+        let cancel = equal(phase, "cancel");
+        let end = equal(phase, "up") || cancel;
+        if start != (grip == 0) || !(start || end || equal(phase, "move")) { err(3) } else {
+            if start {
+                let top = cell(plus(b, 1));
+                let hit = fold i in range(minus(table_columns(b), 1)) with divider = 0 {
+                    let right = plus(i, 1);
+                    if distance(cell(table_visual_header(b, right)), x) <= 5 { right } else { divider }
+                };
+                if hit == 0 || y < top || y >= plus(top, 32) { err(2) } else {
+                    set_cell(plus(b, 10), hit);
+                    set_cell(plus(b, 16), x);
+                    set_cell(plus(b, 17), cell(plus(table_visual_header(b, minus(hit, 1)), 1)));
+                    ok(table_cursor_id(b) & 4294967295)
+                }
+            } else {
+                let origin = cell(plus(b, 16));
+                let w = cell(plus(b, 17));
+                let target = if cancel { w } else { minus(plus(w, x), origin) };
+                table_resize_pair(b, minus(grip, 1), target);
+                if end { set_cell(plus(b, 10), 0) };
+                ok(table_cursor_id(b) & 4294967295)
+            }
+        }
+    }
+}
+
+fn table_height(b: u64) -> u64 needs { native } {
+    plus(32, times(table_visible(b), 36))
+}
+
+fn table_wheel(b: u64, x: u64, y: u64, dy: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        table_ready(b);
+        let top = cell(plus(b, 1));
+        if cell(plus(b, 10)) != 0 { err(3) } else {
+            if x < cell(b) || x >= plus(cell(b), cell(plus(b, 5))) || y < top || y >= plus(top, table_height(b)) {
+                err(2)
+            } else {
+                let limit = minus(table_rows(b), table_visible(b));
+                set_cell(plus(b, 14), wheel_offset(plus(b, 18), table_top(b), limit, 36, dy));
+                ok(table_cursor_id(b) & 4294967295)
+            }
+        }
+    }
+}
+
 fn table_navigate(b: u64, key: bytes) -> result needs { native } {
-    let col = table_active_column(b);
+    let col = table_column_position(b, table_active_column(b));
     let last = minus(table_columns(b), 1);
     let cursor = table_cursor(b);
     let rows = table_rows(b);
@@ -239,12 +424,20 @@ fn table_navigate(b: u64, key: bytes) -> result needs { native } {
     let next = equal(key, "right");
     let first = equal(key, "home");
     let end = equal(key, "end");
-    if !(up || down || toggle || prev || next || first || end) { err(3) } else {
+    let move = equal(key, "alt+left") || equal(key, "alt+right");
+    let resize = equal(key, "ctrl+left") || equal(key, "ctrl+right");
+    if !(up || down || toggle || prev || next || first || end || move || resize) { err(3) } else {
+        if move && equal(key, "alt+left") && col > 0 { table_swap(b, minus(col, 1)) };
+        if move && equal(key, "alt+right") && col < last { table_swap(b, col) };
+        if resize && col < last {
+            let w = cell(plus(table_visual_header(b, col), 1));
+            table_resize_pair(b, col, if equal(key, "ctrl+left") { minus(w, 8) } else { plus(w, 8) })
+        };
         if toggle && rows > 0 { set_cell(plus(b, 15), cell(plus(b, 15)) ^ 1) };
-        if prev { set_cell(plus(b, 12), minus(col, 1)) };
-        if next { set_cell(plus(b, 12), minimum(plus(col, 1), last)) };
-        if first { set_cell(plus(b, 12), 0) };
-        if end { set_cell(plus(b, 12), last) };
+        if prev { set_cell(plus(b, 12), table_column_id(b, minus(col, 1))) };
+        if next { set_cell(plus(b, 12), table_column_id(b, minimum(plus(col, 1), last))) };
+        if first { set_cell(plus(b, 12), table_column_id(b, 0)) };
+        if end { set_cell(plus(b, 12), table_column_id(b, last)) };
         if (up || down) && rows > 0 {
             let page = equal(key, "pageup") || equal(key, "pagedown");
             let step = if page { table_visible(b) } else { 1 };
@@ -252,9 +445,10 @@ fn table_navigate(b: u64, key: bytes) -> result needs { native } {
                 if down { set_cell(plus(b, 15), 0) }
             } else {
                 let pos = if up { minus(cursor, step) } else { minimum(plus(cursor, step), minus(rows, 1)) };
-                table_reveal(b, pos)
+                set_cell(plus(b, 11), pos)
             }
         };
+        if !table_on_header(b) { table_reveal(b, table_cursor(b)) };
         ok(table_cursor_id(b) & 4294967295)
     }
 }
@@ -263,21 +457,22 @@ fn table_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         table_ready(b);
         let press = equal(key, "press") || equal(key, "enter");
-        if equal(key, "sort") || (press && table_on_header(b)) {
-            table_sort(b, table_active_column(b), true)
+        let multi = equal(key, "m") || equal(key, "shift+enter") || equal(key, "shift+press");
+        if cell(plus(b, 10)) != 0 {
+            if equal(key, "escape") { table_pointer(b, "cancel", 0, 0, true) } else { err(3) }
         } else {
-            if press { table_commit(b, table_cursor(b)) } else {
-                if equal(key, "escape") {
-                    set_cell(plus(b, 13), 0);
-                    ok(table_cursor_id(b) & 4294967295)
-                } else { table_navigate(b, key) }
+            if multi || equal(key, "sort") || (press && table_on_header(b)) {
+                table_cycle_sort(b, table_active_column(b), multi, true)
+            } else {
+                if press { table_commit(b, table_cursor(b)) } else {
+                    if equal(key, "escape") {
+                        set_cell(plus(b, 13), 0);
+                        ok(table_cursor_id(b) & 4294967295)
+                    } else { table_navigate(b, key) }
+                }
             }
         }
     }
-}
-
-fn table_height(b: u64) -> u64 needs { native } {
-    plus(32, times(table_visible(b), 36))
 }
 
 fn table_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
@@ -285,11 +480,11 @@ fn table_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
         table_ready(b);
         let left = cell(b);
         let top = cell(plus(b, 1));
-        if x < left || y < top || x >= plus(left, cell(plus(b, 5))) || y >= plus(top, table_height(b)) {
+        if cell(plus(b, 10)) != 0 || x < left || y < top || x >= plus(left, cell(plus(b, 5))) || y >= plus(top, table_height(b)) {
             err(2)
         } else {
             let col = fold i in range(table_columns(b)) with hit = 0 {
-                if cell(table_header(b, i)) <= x { i } else { hit }
+                if cell(table_visual_header(b, i)) <= x { table_column_id(b, i) } else { hit }
             };
             let dy = minus(y, top);
             if dy < 32 {
@@ -316,9 +511,13 @@ fn table_y(b: u64, strip: u64) -> u64 needs { native } {
     if strip == 0 { y } else { plus(y, plus(32, times(minus(strip, 1), 36))) }
 }
 
+fn table_cursor_visible(b: u64) -> bool needs { native } {
+    table_cursor(b) >= table_top(b) && table_cursor(b) < plus(table_top(b), table_visible(b))
+}
+
 fn table_focused(b: u64, strip: u64, col: u64) -> bool needs { native } {
     let active = if table_on_header(b) { 0 } else { plus(minus(table_cursor(b), table_top(b)), 1) };
-    active == strip && table_active_column(b) == col
+    active == strip && table_active_column(b) == col && (table_on_header(b) || table_cursor_visible(b))
 }
 
 fn table_draw_text(p: u64, x: u64, y: u64, scale: u64, color: u64) -> unit needs { native } {
@@ -328,13 +527,16 @@ fn table_draw_text(p: u64, x: u64, y: u64, scale: u64, color: u64) -> unit needs
     }
 }
 
-fn table_draw_header(h: u64, y: u64, dir: u64) -> unit needs { native } {
+fn table_draw_ranked_header(h: u64, y: u64, dir: u64, rank: u64) -> unit needs { native } {
     let x = cell(h);
     let right = plus(x, cell(plus(h, 1)));
     let color = if dir == 0 { dim() } else { amber() };
-    table_draw_text(plus(h, 4), plus(x, 12), plus(y, 12), 1, color);
+    table_draw_text(plus(h, 4), plus(x, if rank == 0 { 12 } else { 7 }), plus(y, 12), 1, color);
+    if rank != 0 {
+        let edge = number_right(minus(right, 17), plus(y, 12), rank, 1, color);
+    };
     if cell(plus(h, 3)) != 0 {
-        let cx = minus(right, 17);
+        let cx = minus(right, if rank == 0 { 17 } else { 11 });
         for i in range(4) {
             let span = plus(1, times(2, i));
             if dir != 2 { panel(minus(cx, i), plus(y, plus(i, 11)), span, 1, 0, color) };
@@ -342,6 +544,10 @@ fn table_draw_header(h: u64, y: u64, dir: u64) -> unit needs { native } {
         };
         if dir != 0 { panel(minus(cx, 1), plus(y, if dir == 1 { 15 } else { 11 }), 3, 6, 0, color) }
     }
+}
+
+fn table_draw_header(h: u64, y: u64, dir: u64) -> unit needs { native } {
+    table_draw_ranked_header(h, y, dir, 0)
 }
 
 fn table_paint(b: u64) -> unit needs { native } {
@@ -359,7 +565,8 @@ fn table_paint(b: u64) -> unit needs { native } {
         let height = if header { 32 } else { 36 };
         panel(x, y, w, height, 0, bg);
         if selected { panel(x, y, 3, height, 0, amber()) };
-        for col in range(table_columns(b)) {
+        for slot in range(table_columns(b)) {
+            let col = table_column_id(b, slot);
             let h = table_header(b, col);
             let left = cell(h);
             let wide = cell(plus(h, 1));
@@ -369,7 +576,13 @@ fn table_paint(b: u64) -> unit needs { native } {
                 panel(plus(left, 4), plus(y, 3), minus(wide, 8), minus(height, 6), 4, bg)
             };
             if header {
-                table_draw_header(h, y, dir)
+                if cell(plus(b, 9)) > 1 {
+                    table_draw_ranked_header(h, y, dir, table_priority(b, col))
+                } else { table_draw_header(h, y, dir) };
+                if slot > 0 {
+                    let grip = if slot == cell(plus(b, 10)) { amber() } else { rgb(105, 106, 109) };
+                    panel(minus(left, 1), plus(y, 9), 2, 14, 1, grip)
+                }
             } else {
                 let value = table_field(record, col);
                 let color = if selected || dir != 0 { amber() } else { ivory() };
@@ -377,7 +590,9 @@ fn table_paint(b: u64) -> unit needs { native } {
                     let edge = number_right(minus(plus(left, wide), 12), plus(y, 11), cell(value), 2, color);
                 } else { table_draw_text(value, plus(left, 12), plus(y, 11), 2, color) }
             }
-        }
+        };
+        let grip = cell(plus(b, 10));
+        if grip > 0 { panel(minus(cell(table_visual_header(b, grip)), 1), y, 2, height, 0, amber()) }
     }
 }
 
@@ -429,21 +644,30 @@ fn table_dump_strip(b: u64, strip: u64) -> unit needs { native, stdout } {
     };
     table_bounds(cell(b), y, cell(plus(b, 5)), h);
     write(",\"children\":[");
-    for col in range(table_columns(b)) {
+    for slot in range(table_columns(b)) {
+        let col = table_column_id(b, slot);
         let descriptor = table_header(b, col);
-        if col > 0 { write(",") };
+        if slot > 0 { write(",") };
         write("{\"key\":");
         table_dump_key(id, col);
         write(",\"columnIndex\":");
-        write(plus(col, 1));
+        write(plus(slot, 1));
+        write(",\"columnId\":");
+        write(col);
         if header {
             write(",\"role\":\"column-header\",\"name\":");
             table_dump_label(plus(descriptor, 4));
+            if plus(slot, 1) < table_columns(b) {
+                write(",\"resizable\":true,\"resizing\":");
+                write(if cell(plus(b, 10)) == plus(slot, 1) { "true" } else { "false" })
+            };
             if cell(plus(descriptor, 3)) != 0 {
                 let dir = table_direction(b, col);
                 write(",\"sortable\":true,\"sort\":");
                 if dir == 0 { write("\"none\"") } else {
-                    write(if dir == 1 { "\"ascending\"" } else { "\"descending\"" })
+                    write(if dir == 1 { "\"ascending\"" } else { "\"descending\"" });
+                    write(",\"sortPriority\":");
+                    write(table_priority(b, col))
                 }
             }
         } else {
@@ -470,8 +694,16 @@ fn table_tree(b: u64, name: bytes) -> unit needs { native, stdout } {
     write(table_columns(b));
     write(",\"selectedId\":");
     if table_selected_id(b) == 0 { write("null") } else { write(table_selected_id(b)) };
-    write(",\"activeDescendant\":");
-    table_dump_key(if table_on_header(b) { 0 } else { table_cursor_id(b) }, table_active_column(b));
+    write(",\"topRow\":");
+    write(table_top(b));
+    write(",\"cursorId\":");
+    write(table_cursor_id(b));
+    write(",\"activeColumnId\":");
+    write(table_active_column(b));
+    if table_on_header(b) || table_cursor_visible(b) {
+        write(",\"activeDescendant\":");
+        table_dump_key(if table_on_header(b) { 0 } else { table_cursor_id(b) }, table_active_column(b))
+    };
     table_bounds(cell(b), cell(plus(b, 1)), cell(plus(b, 5)), table_height(b));
     write(",\"children\":[");
     for i in range(plus(table_visible(b), 1)) {

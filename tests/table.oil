@@ -24,7 +24,7 @@ fn table_test_order(a: u64, b: u64, c: u64, d: u64, e: u64) -> unit needs { nati
     ensure(table_row_id(43000, 4) == e, "wrong last row")
 }
 
-fn table_test_sorting() -> unit needs { native } {
+fn table_test_setup() -> unit needs { native } {
     let b = 43000;
     let slots = table_size(2, 5);
     set_cell(plus(b, slots), 771);
@@ -35,7 +35,13 @@ fn table_test_sorting() -> unit needs { native } {
     table_test_item(77, "AB", 100);
     table_test_item(4, "a", 9);
     table_test_item(55, "A", 9);
-    table_test_item(29, "a-2", 2);
+    table_test_item(29, "a-2", 2)
+}
+
+fn table_test_sorting() -> unit needs { native } {
+    table_test_setup();
+    let b = 43000;
+    let slots = table_size(2, 5);
     table_ok(table_select(b, 77, true), 77);
     table_ok(table_key(b, "up", true), 101);
     table_ok(table_key(b, "sort", true), 101);
@@ -88,12 +94,17 @@ fn table_test_limits() -> unit needs { native } {
     table_number(b, 4294967295);
     table_ok(table_select(b, 4294967295, true), 4294967295);
     table_error(table_tap(b, 4, 5, true), 2);
+    table_error(table_cycle_sort(b, 0, true, true), 2);
     ensure(!table_on_header(b) && table_visible(b) == 1, "unsortable header focused");
     table_paint(b);
     table_init(b, size, 4, 5, 1, 0, 4);
     table_column(b, "EMPTY", 90, false, true);
     ensure(table_selected_id(b) == 0 && table_on_header(b) && table_visible(b) == 0, "stale table state");
     table_ok(table_key(b, "enter", true), 0);
+    table_ok(table_key(b, "alt+right", true), 0);
+    table_ok(table_wheel(b, 4, 5, 999900000000, true), 0);
+    table_error(table_pointer(b, "down", 94, 5, true), 2);
+    ensure(table_top(b) == 0 && table_priority(b, 0) == 1, "empty grid state");
     table_error(table_tap(b, 4, 37, true), 2);
     table_error(table_select(b, 0, true), 2);
     table_paint(b)
@@ -143,9 +154,138 @@ fn table_test_scene() -> unit needs { native } {
     ensure(cell(pixel_index(24, 280)) == amber() && cell(pixel_index(24, 100)) != amber(), "replay strip")
 }
 
+fn table_test_resize() -> unit needs { native } {
+    table_scene_setup();
+    let b = 41000;
+    let first = table_header(b, 0);
+    let second = table_header(b, 1);
+    table_error(table_scene_pointer("down", 192, 80, false), 1);
+    table_error(table_scene_pointer("down", 192, 100, true), 2);
+    table_error(table_scene_pointer("down", 198, 80, true), 2);
+    table_error(table_scene_pointer("up", 192, 80, true), 3);
+    table_ok(table_scene_pointer("down", 189, 68, true), 107);
+    table_error(table_scene_key("alt+right", true), 3);
+    table_error(table_scene_pointer("move", 0, 0, false), 1);
+    ensure(cell(second) == 192, "denied resize");
+    table_ok(table_scene_pointer("move", 0, 360, true), 107);
+    ensure(cell(second) == 168 && cell(plus(first, 1)) == 144, "longest destination clipped");
+    table_scene_paint();
+    ensure(cell(pixel_index(168, 120)) == amber(), "missing drag guide");
+    table_ok(table_scene_pointer("move", 496, 0, true), 107);
+    ensure(cell(second) == 202 && cell(plus(second, 1)) == 84, "train clipped");
+    table_error(table_scene_pointer("cancel", 0, 0, false), 1);
+    table_ok(table_scene_key("escape", true), 107);
+    ensure(cell(second) == 192 && table_selected_id(b) == 107, "resize rollback");
+    table_ok(table_scene_pointer("down", 189, 99, true), 107);
+    table_ok(table_scene_pointer("up", 177, 0, true), 107);
+    ensure(cell(second) == 180 && cell(table_header(b, 2)) == 286, "grip offset or pair width");
+    table_ok(table_scene_key("ctrl+left", true), 107);
+    ensure(cell(second) == 172 && table_direction(b, 3) == 1, "keyboard sizing changed sort");
+    table_ok(table_scene_tap(172, 101, true), 107);
+    ensure(table_active_column(b) == 1, "resized hit geometry")
+}
+
+fn table_test_multi() -> unit needs { native } {
+    // The two case variants of A tie on both keys.
+    table_test_setup();
+    let b = 43000;
+    table_ok(table_sort(b, 1, true), 101);
+    table_error(table_cycle_sort(b, 0, true, false), 1);
+    ensure(table_priority(b, 0) == 0, "denied secondary sort");
+    table_ok(table_cycle_sort(b, 0, true, true), 101);
+    table_test_order(29, 4, 55, 101, 77);
+    table_ok(table_cycle_sort(b, 0, true, true), 101);
+    table_test_order(29, 101, 4, 55, 77);
+    table_ok(table_cycle_sort(b, 1, true, true), 101);
+    table_test_order(77, 101, 4, 55, 29);
+    table_ok(table_cycle_sort(b, 1, true, true), 101);
+    ensure(table_priority(b, 0) == 1 && table_direction(b, 1) == 0, "primary removal");
+    table_test_order(101, 77, 29, 4, 55);
+    table_ok(table_cycle_sort(b, 0, true, true), 101);
+    table_test_order(101, 77, 4, 55, 29);
+    table_scene_setup();
+    table_ok(table_scene_tap(310, 80, true), 107);
+    table_ok(table_scene_key("right", true), 107);
+    table_ok(table_scene_key("m", true), 107);
+    table_ok(table_scene_key("shift+enter", true), 107);
+    table_ok(table_scene_key("home", true), 107);
+    table_ok(table_scene_key("m", true), 107);
+    ensure(table_priority(41000, 0) == 3 && table_row_id(41000, 3) == 202, "secondary descending");
+    table_ok(table_scene_key("end", true), 107);
+    table_ok(table_scene_key("m", true), 107);
+    ensure(table_priority(41000, 0) == 2 && table_row_id(41000, 3) == 107, "middle removal");
+    table_ok(table_scene_key("enter", true), 107);
+    ensure(table_priority(41000, 3) == 1 && table_priority(41000, 0) == 0, "exclusive sort")
+}
+
+fn table_test_wheel() -> unit needs { native } {
+    table_scene_setup();
+    let b = 41000;
+    let zero = 1000000000000;
+    table_error(table_scene_wheel(50, 140, zero, minus(zero, 32000000), 0, false), 1);
+    table_error(table_scene_wheel(23, 140, zero, minus(zero, 32000000), 0, true), 2);
+    table_ok(table_scene_wheel(24, 68, zero, minus(zero, 17500000), 0, true), 107);
+    ensure(table_top(b) == 0, "partial wheel lost");
+    table_ok(table_scene_wheel(471, 315, zero, minus(zero, 500000), 0, true), 107);
+    ensure(table_top(b) == 1 && !table_focused(b, 1, 0), "offscreen cursor impersonated first row");
+    table_ok(table_scene_wheel(50, 140, zero, minus(zero, 999000000), 0, true), 107);
+    ensure(table_top(b) == 4 && table_selected_id(b) == 107, "wheel moved selection");
+    table_ok(table_scene_wheel(50, 140, zero, plus(zero, 36000000), 0, true), 107);
+    ensure(table_top(b) == 3 && !table_cursor_visible(b), "reverse wheel");
+    table_ok(table_scene_key("right", true), 107);
+    ensure(table_top(b) == 0 && table_focused(b, 1, 1), "keyboard reveal");
+    table_ok(table_scene_wheel(50, 140, zero, minus(zero, 72000000), 0, true), 107);
+    table_ok(table_scene_tap(50, 100, true), 210)
+}
+
+fn table_test_identity() -> unit needs { native } {
+    table_scene_setup();
+    let b = 41000;
+    table_ok(table_scene_key("end", true), 107);
+    table_error(table_scene_key("alt+left", false), 1);
+    ensure(table_column_id(b, 3) == 3, "denied reorder");
+    table_ok(table_scene_key("alt+left", true), 107);
+    table_ok(table_scene_key("ctrl+right", true), 107);
+    table_ok(table_scene_key("alt+left", true), 107);
+    let due = table_header(b, 3);
+    ensure(table_column_id(b, 1) == 3 && cell(due) == 192 && cell(plus(due, 1)) == 110, "width lost on move");
+    ensure(table_focused(b, 1, 3) && table_direction(b, 3) == 1, "lost logical column");
+    table_ok(table_scene_key("right", true), 107);
+    ensure(table_active_column(b) == 1, "navigation ignored visual order");
+    table_ok(table_scene_tap(300, 104, true), 107);
+    ensure(table_active_column(b) == 3, "hit wrong column after move");
+    table_error(table_update_number(b, 107, 3, 11, false), 1);
+    table_error(table_update_number(b, 107, 0, 11, true), 2);
+    table_error(table_update_number(b, 107, 3, 4294967295, true), 2);
+    table_error(table_update_number(b, 999, 3, 11, true), 2);
+    table_error(table_scene_key("d", false), 1);
+    table_ok(table_scene_key("d", true), 107);
+    ensure(table_cursor(b) == 2 && table_selected_id(b) == 107, "delay lost cursor or selection");
+    table_ok(table_scene_key("down", true), 162);
+    table_ok(table_scene_key("d", true), 162);
+    ensure(table_cursor(b) == 2 && table_find(b, 107) == 5, "delay followed cursor instead of ID");
+    ensure(cell(table_field(table_at(b, 5), 3)) == 23, "wrong field after reorder");
+    table_ok(table_scene_tap(210, 80, true), 162);
+    ensure(table_direction(b, 3) == 2 && table_selected_id(b) == 107, "wrong moved header sorted");
+    table_ok(table_scene_key("alt+left", true), 162);
+    table_ok(table_scene_key("alt+left", true), 162);
+    ensure(table_column_id(b, 0) == 3 && cell(due) == 24 && table_focused(b, 0, 3), "header move boundary");
+    table_ok(table_update_number(b, 107, 3, 1234567, true), 162);
+    table_ok(table_scene_pointer("down", 134, 85, true), 162);
+    table_ok(table_scene_pointer("up", 0, 0, true), 162);
+    ensure(cell(plus(due, 1)) == 108, "new minimum ignored");
+    table_ok(table_update_number(b, 107, 3, 9, true), 162);
+    table_ok(table_scene_key("ctrl+left", true), 162);
+    ensure(cell(plus(due, 1)) == 100, "stale numeric minimum")
+}
+
 fn main() -> unit needs { native } {
     table_scene_setup();
     table_test_sorting();
     table_test_limits();
-    table_test_scene()
+    table_test_scene();
+    table_test_resize();
+    table_test_multi();
+    table_test_wheel();
+    table_test_identity()
 }
