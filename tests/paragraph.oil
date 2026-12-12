@@ -85,8 +85,101 @@ fn paragraph_denied(action: result, expect: u64) -> unit needs { native } {
     }
 }
 
+fn paragraph_test_justify() -> unit needs { native } {
+    let b = 42000;
+    paragraph_layout(b, "A B T LONG\nA B", 40, 1, 4, 4, 3, true);
+    paragraph_expect(b, 0, 0, 5, 0);
+    ensure(paragraph_justified(b, 0) && paragraph_line_width(b, 0) == 40, "stretch soft row");
+    ensure(paragraph_slot_x(b, 0, 2) == 17 && paragraph_slot_x(b, 0, 4) == 35, "share odd spare pixels");
+    ensure(!paragraph_justified(b, 1) && !paragraph_justified(b, 2), "hard and final rows");
+    ensure(paragraph_line_width(b, 2) == 17, "natural final row");
+    ensure(paragraph_hit(b, 9, 1) == 1 && paragraph_hit(b, 14, 1) == 2, "stretched space hit");
+    surface(44, 40, 0);
+    paragraph_paint_selection(b, 0, 0, 9, 4, 1, 7);
+    ensure(cell(pixel_index(35, 0)) == 9 && cell(pixel_index(39, 0)) == 9, "flush last glyph");
+    ensure(cell(pixel_index(34, 1)) == 7 && cell(pixel_index(5, 1)) == 0, "reverse selection includes stretched gaps");
+    paragraph_set_gap(b, 0);
+    ensure(paragraph_height(b) == 21 && paragraph_hit(b, 0, 7) == 6, "tight spacing hit");
+    paragraph_set_gap(b, 9);
+    ensure(paragraph_top(b, 2) == 32 && paragraph_height(b) == 39, "loose spacing");
+    ensure(paragraph_hit(b, 0, 7) == 0 && paragraph_hit(b, 0, 32) == 11, "updated spacing hit");
+    paragraph_align(b, 2);
+    ensure(paragraph_left(b, 0) == 11 && paragraph_hit(b, 11, 0) == 0, "remove justification");
+    paragraph_layout(b, "ABCDEFG", 22, 1, 0, 3, 3, true);
+    ensure(!paragraph_justified(b, 0) && paragraph_width(b) == 17, "unbroken word stays natural")
+}
+
+fn paragraph_test_overflow() -> unit needs { native } {
+    let b = 42000;
+    paragraph_layout_mode(b, "ABCDEFGHIJKLT  ", 53, 1, 0, 1, 3, 2, 0);
+    paragraph_expect(b, 0, 0, 3, 3);
+    ensure(paragraph_tail_start(b, 0) == 10 && paragraph_tail_length(b, 0) == 3, "trimmed middle tail");
+    ensure(paragraph_hit(b, 20, 0) == 3 && paragraph_hit(b, 34, 0) == 10, "snap dots to endpoints");
+    ensure(paragraph_hit(b, 99, 0) == 13 && paragraph_width(b) == 53, "tail end geometry");
+    surface(60, 10, 0);
+    paragraph_paint_selection(b, 0, 0, 9, 0, 13, 7);
+    ensure(cell(pixel_index(18, 1)) == 0 && cell(pixel_index(41, 1)) == 7, "skip synthetic dots");
+    ensure(cell(pixel_index(52, 0)) == 9, "draw final T");
+    paragraph_layout_mode(b, "ABCDE", 11, 1, 0, 1, 3, 2, 0);
+    paragraph_expect(b, 0, 0, 0, 2);
+    ensure(paragraph_hit(b, 99, 0) == 0 && paragraph_tail_length(b, 0) == 0, "dots alone");
+    paragraph_layout_mode(b, "A BCD E", 23, 1, 0, 2, 0, 0, 1);
+    paragraph_expect(b, 0, 0, 4, 0);
+    paragraph_expect(b, 1, 4, 3, 0);
+    ensure(!paragraph_truncated(b), "character wrapping lost bytes");
+    paragraph_layout_mode(b, "ABCDEFGH\r\nT\n", 35, 1, 0, 4, 0, 2, 2);
+    paragraph_expect(b, 0, 0, 2, 3);
+    ensure(paragraph_tail_start(b, 0) == 7 && paragraph_tail_length(b, 0) == 1, "nowrap line suffix");
+    paragraph_expect(b, 1, 10, 1, 0);
+    paragraph_expect(b, 2, 12, 0, 0);
+    ensure(paragraph_truncated(b) && !paragraph_clipped(b, 1), "horizontal clip survives final newline");
+    paragraph_layout_mode(b, "ABCDEFGH\nT", 35, 1, 0, 2, 0, 0, 2);
+    paragraph_expect(b, 0, 0, 6, 0);
+    paragraph_expect(b, 1, 9, 1, 0);
+    ensure(paragraph_truncated(b), "nowrap silent clip");
+    paragraph_layout_mode(b, "A", 1, 1, 0, 2, 0, 2, 2);
+    ensure(paragraph_hit(b, 20, 20) == 0 && paragraph_truncated(b), "empty hit")
+}
+
+fn paragraph_test_controls() -> unit needs { native } {
+    paragraph_scene_setup();
+    paragraph_denied(paragraph_scene_pointer("down", 51, 126, false), 1);
+    paragraph_denied(paragraph_scene_pointer("down", 20, 120, true), 2);
+    paragraph_denied(paragraph_scene_pointer("move", 52, 127, true), 3);
+    let grab = paragraph_scene_pointer("down", 51, 126, true);
+    let move = paragraph_scene_pointer("move", 87, 148, true);
+    paragraph_denied(paragraph_scene_pointer("up", 99, 148, false), 1);
+    paragraph_denied(paragraph_scene_key("w", true), 3);
+    ensure(cell(41205) == 1 && cell(41204) == 34, "denied release changed drag");
+    let release = paragraph_scene_pointer("up", 99, 148, true);
+    let again = paragraph_scene_pointer("down", 140, 175, true);
+    let outside = paragraph_scene_pointer("move", 900, 900, true);
+    ensure(cell(41204) == len(paragraph_note()), "drag beyond bounds");
+    let cancel = paragraph_scene_pointer("cancel", 0, 0, true);
+    ensure(cell(41203) == 0 && cell(41204) == 35 && cell(41205) == 0, "cancel restores selection");
+    let shrink = paragraph_scene_key("shift+left", true);
+    let justify = paragraph_scene_tap(310, 30, true);
+    let gap = paragraph_scene_tap(40, 348, true);
+    let wrap = paragraph_scene_tap(250, 348, true);
+    let middle = paragraph_scene_tap(420, 348, true);
+    let none = paragraph_scene_key("w", true);
+    ensure(cell(41002) == 3 && cell(41201) == 2 && paragraph_top(41004, 1) == 20, "new control taps");
+    ensure(cell(41204) == 34 && paragraph_tail_length(41004, 1) > 0, "reflow preserves selection");
+    let all = paragraph_scene_key("ctrl+a", true);
+    ensure(cell(41204) == len(paragraph_note()), "select all");
+    let clear = paragraph_scene_key("escape", true);
+    ensure(cell(41204) == 0, "clear selection");
+    for i in range(7) { let tighter = paragraph_scene_key("-", true); };
+    ensure(cell(41200) == 0, "min gap");
+    for i in range(7) { let looser = paragraph_scene_key("+", true); };
+    ensure(cell(41200) == 10, "max gap")
+}
+
 fn main() -> unit needs { native } {
     paragraph_test_lines();
+    paragraph_test_justify();
+    paragraph_test_overflow();
+    paragraph_test_controls();
     paragraph_test_paint();
     paragraph_scene_setup();
     paragraph_denied(paragraph_scene_key("left", false), 1);

@@ -1,11 +1,13 @@
 // 41000..41003: columns, line limit, alignment, ellipsis. Layout at 41004.
+// 41200..41202: gap, wrap mode, middle dots. 41203..41207: anchor,
+// focus, active drag and saved endpoints for cancellation.
 fn paragraph_note() -> bytes {
     "THE SUN SETS BEYOND THE RIDGE.\nTHE FIRST STARS APPEAR ABOVE A RIVER OF LIGHTS. A THIN CRESCENT HANGS LOW OVER THE PINES.\nAN OWL CALLS TWICE."
 }
 
 fn paragraph_reflow() -> unit needs { native } {
-    paragraph_layout(41004, paragraph_note(), paragraph_span(cell(41000), 2),
-        2, 8, cell(41001), cell(41002), cell(41003) == 1)
+    paragraph_layout_mode(41004, paragraph_note(), paragraph_span(cell(41000), 2),
+        2, cell(41200), cell(41001), cell(41002), times(cell(41003), plus(1, cell(41202))), cell(41201))
 }
 
 fn paragraph_origin() -> u64 needs { native } {
@@ -18,72 +20,157 @@ fn paragraph_scene_setup() -> unit needs { native } {
     set_cell(41001, 5);
     set_cell(41002, 0);
     set_cell(41003, 1);
+    set_cell(41200, 8);
+    for i in range(7) { set_cell(plus(41201, i), 0) };
     paragraph_reflow()
 }
 
-// Controls 0..2 set alignment, 3..4 adjust width, 5..6 adjust the
-// line limit, and 7 toggles the ellipsis.
+// Keep original tap targets 0..7. The fourth alignment is button 8.
 fn paragraph_edit(id: u64) -> result needs { native } {
-    if id <= 2 {
-        set_cell(41002, id);
-        paragraph_align(41004, id)
+    if id <= 2 || id == 8 {
+        let align = if id == 8 { 3 } else { id };
+        set_cell(41002, align);
+        paragraph_align(41004, align)
     } else {
-        if id == 7 { set_cell(41003, cell(41003) ^ 1) } else {
-            let columns = id <= 4;
-            let slot = if columns { 41000 } else { 41001 };
-            let step = if columns { 3 } else { 1 };
-            let low = if columns { 15 } else { 1 };
-            let high = if columns { 33 } else { 5 };
-            let value = cell(slot);
-            if id == 3 || id == 5 {
-                if value > low { set_cell(slot, minus(value, step)) }
-            } else {
-                if value < high { set_cell(slot, plus(value, step)) }
-            }
-        };
-        paragraph_reflow()
+        if id == 9 || id == 10 {
+            let gap = cell(41200);
+            set_cell(41200, if id == 9 { minus(gap, 2) } else { minimum(10, plus(gap, 2)) });
+            paragraph_set_gap(41004, cell(41200))
+        } else {
+            if id == 11 { set_cell(41201, plus(cell(41201), 1) % 3) };
+            if id == 12 { set_cell(41202, cell(41202) ^ 1); set_cell(41003, 1) };
+            if id == 7 { set_cell(41003, cell(41003) ^ 1) };
+            if id >= 3 && id <= 6 {
+                let columns = id <= 4;
+                let slot = if columns { 41000 } else { 41001 };
+                let step = if columns { 3 } else { 1 };
+                let low = if columns { 15 } else { 1 };
+                let high = if columns { 33 } else { 5 };
+                let value = cell(slot);
+                if id == 3 || id == 5 {
+                    if value > low { set_cell(slot, minus(value, step)) }
+                } else {
+                    if value < high { set_cell(slot, plus(value, step)) }
+                }
+            };
+            paragraph_reflow()
+        }
     };
-    ok(id & 7)
+    ok(id & 15)
+}
+
+fn paragraph_select(anchor: u64, focus: u64) -> result needs { native } {
+    set_cell(41203, anchor);
+    set_cell(41204, focus);
+    ok(focus & 255)
+}
+
+fn paragraph_control_key(key: bytes) -> result needs { native } {
+    if equal(key, "tab") || equal(key, "back") {
+        let next = plus(cell(41002), if equal(key, "tab") { 1 } else { 3 }) % 4;
+        paragraph_edit(if next == 3 { 8 } else { next })
+    } else {
+        let id = if equal(key, "left") { 3 } else { if equal(key, "right") { 4 } else {
+            if equal(key, "down") { 5 } else { if equal(key, "up") { 6 } else {
+                if equal(key, "press") || equal(key, "enter") { 7 } else {
+                    if equal(key, "-") { 9 } else { if equal(key, "+") { 10 } else {
+                        if equal(key, "w") { 11 } else { if equal(key, "m") { 12 } else { 13 } }
+                    } }
+                }
+            } }
+        } };
+        if id == 13 { err(3) } else { paragraph_edit(id) }
+    }
 }
 
 fn paragraph_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let id = if equal(key, "tab") { plus(cell(41002), 1) % 3 } else {
-            if equal(key, "back") { plus(cell(41002), 2) % 3 } else {
-                if equal(key, "left") { 3 } else {
-                    if equal(key, "right") { 4 } else {
-                        if equal(key, "down") { 5 } else {
-                            if equal(key, "up") { 6 } else {
-                                if equal(key, "press") || equal(key, "enter") { 7 } else { 8 }
-                            }
-                        }
-                    }
+        if cell(41205) != 0 { err(3) } else {
+            if equal(key, "ctrl+a") { paragraph_select(0, len(paragraph_note())) } else {
+                if equal(key, "escape") { paragraph_select(0, 0) } else {
+                    if equal(key, "shift+left") || equal(key, "shift+right") {
+                        let pos = cell(41204);
+                        paragraph_select(cell(41203), if equal(key, "shift+left") { minus(pos, 1) } else {
+                            minimum(len(paragraph_note()), plus(pos, 1))
+                        })
+                    } else { paragraph_control_key(key) }
                 }
             }
-        };
-        if id == 8 { err(3) } else { paragraph_edit(id) }
+        }
     }
 }
 
 fn paragraph_button_x(id: u64) -> u64 {
     if id < 3 { plus(336, times(id, 48)) } else {
-        if id == 7 { 352 } else {
-            plus(if id <= 4 { 24 } else { 188 }, if id == 4 || id == 6 { 100 } else { 0 })
+        if id == 8 { 288 } else {
+            if id == 7 || id == 12 { 352 } else {
+                if id == 11 { 188 } else {
+                    plus(if id <= 4 || id >= 9 { 24 } else { 188 }, if id == 4 || id == 6 || id == 10 { 100 } else { 0 })
+                }
+            }
         }
     }
 }
 
-fn paragraph_button_y(id: u64) -> u64 { if id < 3 { 16 } else { 285 } }
-fn paragraph_button_w(id: u64) -> u64 { if id == 7 { 120 } else { 40 } }
+fn paragraph_button_y(id: u64) -> u64 {
+    if id < 3 || id == 8 { 16 } else { if id > 8 { 333 } else { 285 } }
+}
+fn paragraph_button_w(id: u64) -> u64 {
+    if id == 7 || id == 12 { 120 } else { if id == 11 { 140 } else { 40 } }
+}
+fn paragraph_button_h(id: u64) -> u64 { if id > 8 { 26 } else { 40 } }
+
+fn paragraph_field(x: u64, y: u64) -> bool {
+    x >= 25 && x < 471 && y >= 111 && y < 247
+}
+
+fn paragraph_point(x: u64, y: u64) -> u64 needs { native } {
+    paragraph_hit(41004, minus(x, paragraph_origin()), minus(y, 126))
+}
+
+fn paragraph_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(phase, "down") {
+            if cell(41205) != 0 { err(3) } else {
+                if !paragraph_field(x, y) { err(2) } else {
+                    set_cell(41206, cell(41203));
+                    set_cell(41207, cell(41204));
+                    set_cell(41205, 1);
+                    let pos = paragraph_point(x, y);
+                    paragraph_select(pos, pos)
+                }
+            }
+        } else {
+            if cell(41205) == 0 { err(3) } else {
+                if equal(phase, "cancel") {
+                    set_cell(41205, 0);
+                    paragraph_select(cell(41206), cell(41207))
+                } else {
+                    if equal(phase, "up") || equal(phase, "move") {
+                        if equal(phase, "up") { set_cell(41205, 0) };
+                        paragraph_select(cell(41203), paragraph_point(x, y))
+                    } else { err(3) }
+                }
+            }
+        }
+    }
+}
 
 fn paragraph_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let id = fold i in range(8) with found = 8 {
-            let left = paragraph_button_x(i);
-            let top = paragraph_button_y(i);
-            if x >= left && x < plus(left, paragraph_button_w(i)) && y >= top && y < plus(top, 40) { i } else { found }
-        };
-        if id == 8 { err(2) } else { paragraph_edit(id) }
+        if cell(41205) != 0 { err(3) } else {
+            if paragraph_field(x, y) {
+                let pos = paragraph_point(x, y);
+                paragraph_select(pos, pos)
+            } else {
+                let id = fold i in range(13) with found = 13 {
+                    let left = paragraph_button_x(i);
+                    let top = paragraph_button_y(i);
+                    if x >= left && x < plus(left, paragraph_button_w(i)) && y >= top && y < plus(top, paragraph_button_h(i)) { i } else { found }
+                };
+                if id == 13 { err(2) } else { paragraph_edit(id) }
+            }
+        }
     }
 }
 
@@ -124,17 +211,21 @@ fn paragraph_landscape() -> unit needs { native } {
     }
 }
 
+fn paragraph_wrap_label() -> bytes needs { native } {
+    if cell(41201) == 0 { "WORD" } else { if cell(41201) == 1 { "CHAR" } else { "NONE" } }
+}
+
 fn paragraph_controls() -> unit needs { native } {
     let surface_color = rgb(35, 36, 40);
     text(24, 25, "TEXT LAYOUT", 3, ivory());
-    text(304, 32, "TAB", 1, dim());
-    for i in range(3) {
-        let x = paragraph_button_x(i);
+    text(256, 32, "TAB", 1, dim());
+    for i in range(4) {
+        let x = paragraph_button_x(if i == 3 { 8 } else { i });
         let selected = cell(41002) == i;
         panel(x, 16, 40, 40, 10, if selected { amber() } else { surface_color });
         for j in range(4) {
-            let inset = if j % 2 == 0 { 0 } else { times(i, 4) };
-            let w = if j % 2 == 0 { 20 } else { 12 };
+            let inset = if i == 3 || j % 2 == 0 { 0 } else { times(i, 4) };
+            let w = if i == 3 || j % 2 == 0 { 20 } else { 12 };
             panel(plus(plus(x, 10), inset), plus(27, times(j, 5)), w, 2, 0,
                 if selected { rgb(33, 27, 20) } else { dim() })
         }
@@ -158,15 +249,27 @@ fn paragraph_controls() -> unit needs { native } {
     text(368, 298, if on { "ON" } else { "OFF" }, 2, ivory());
     panel(417, 295, 40, 20, 10, if on { amber() } else { rgb(74, 75, 79) });
     circle(if on { 446 } else { 427 }, 305, 7, if on { rgb(27, 25, 20) } else { ivory() });
-    text(24, 341, "LEFT / RIGHT", 1, dim());
-    text(188, 341, "DOWN / UP", 1, dim());
-    text(352, 341, "PRESS", 1, dim())
+    panel(24, 333, 140, 26, 8, rgb(24, 25, 28));
+    for j in range(4) {
+        let id = plus(9, j);
+        panel(paragraph_button_x(id), 333, paragraph_button_w(id), 26, 8, surface_color)
+    };
+    text(38, 339, "-", 2, amber());
+    text(63, 342, "GAP", 1, dim());
+    letter(90, 342, plus(48, cell(41200) / 10), 1, ivory());
+    letter(96, 342, plus(48, cell(41200) % 10), 1, ivory());
+    text(106, 342, "PX", 1, dim());
+    text(138, 339, "+", 2, amber());
+    text(203, 342, "W / WRAP", 1, amber());
+    text(263, 342, paragraph_wrap_label(), 1, ivory());
+    text(367, 342, "M /", 1, amber());
+    text(397, 342, if cell(41202) == 1 { "MIDDLE" } else { "END" }, 1, ivory())
 }
 
 fn paragraph_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     paragraph_landscape();
-    paragraph_paint(41004, paragraph_origin(), 126, ivory());
+    paragraph_paint_selection(41004, paragraph_origin(), 126, ivory(), cell(41203), cell(41204), rgb(45, 96, 126));
     paragraph_controls()
 }
 
@@ -174,7 +277,13 @@ fn paragraph_label(id: u64) -> bytes {
     if id == 0 { "Align left" } else { if id == 1 { "Center" } else {
         if id == 2 { "Align right" } else { if id == 3 { "Narrower" } else {
             if id == 4 { "Wider" } else { if id == 5 { "Fewer lines" } else {
-                if id == 6 { "More lines" } else { "Ellipsis" }
+                if id == 6 { "More lines" } else { if id == 7 { "Ellipsis" } else {
+                    if id == 8 { "Justify" } else { if id == 9 { "Decrease line spacing" } else {
+                        if id == 10 { "Increase line spacing" } else {
+                            if id == 11 { "Cycle wrapping" } else { "Middle ellipsis" }
+                        }
+                    } }
+                } }
             } }
         } }
     } }
@@ -185,6 +294,13 @@ fn paragraph_scene_tree() -> unit needs { native, stdout } {
     write(cell(41000));
     write(",\"lineLimit\":");
     write(cell(41001));
+    write(",\"lineGap\":");
+    write(cell(41200));
+    write(",\"wrap\":\"");
+    write(paragraph_wrap_label());
+    write("\",\"overflow\":\"");
+    write(if cell(41003) == 0 { "clip" } else { if cell(41202) == 1 { "middle" } else { "end" } });
+    write("\"");
     write(",\"children\":[{\"role\":\"paragraph\",\"label\":\"Night log / 03\",\"text\":\"");
     // The fixed note contains only letters, spaces, periods and newlines.
     for i in range(len(paragraph_note())) {
@@ -193,6 +309,12 @@ fn paragraph_scene_tree() -> unit needs { native, stdout } {
     };
     write("\",\"truncated\":");
     write(if paragraph_truncated(41004) { "true" } else { "false" });
+    write(",\"anchor\":");
+    write(cell(41203));
+    write(",\"focus\":");
+    write(cell(41204));
+    write(",\"dragging\":");
+    write(if cell(41205) == 1 { "true" } else { "false" });
     write(",\"lines\":[");
     for i in range(paragraph_lines(41004)) {
         if i != 0 { write(",") };
@@ -202,6 +324,14 @@ fn paragraph_scene_tree() -> unit needs { native, stdout } {
         write(paragraph_length(41004, i));
         write(",\"dots\":");
         write(paragraph_dots(41004, i));
+        write(",\"tailStart\":");
+        write(paragraph_tail_start(41004, i));
+        write(",\"tailLength\":");
+        write(paragraph_tail_length(41004, i));
+        write(",\"clipped\":");
+        write(if paragraph_clipped(41004, i) { "true" } else { "false" });
+        write(",\"justified\":");
+        write(if paragraph_justified(41004, i) { "true" } else { "false" });
         write(",\"bounds\":[");
         write(plus(paragraph_origin(), paragraph_left(41004, i)));
         write(",");
@@ -211,15 +341,19 @@ fn paragraph_scene_tree() -> unit needs { native, stdout } {
         write(",14]}")
     };
     write("]}");
-    for i in range(8) {
+    for i in range(13) {
+        let radio = i < 3 || i == 8;
         write(",{\"role\":");
-        write(if i < 3 { "\"radio\"" } else { if i == 7 { "\"switch\"" } else { "\"button\"" } });
+        write(if radio { "\"radio\"" } else { if i == 7 || i == 12 { "\"switch\"" } else { "\"button\"" } });
         write(",\"label\":\"");
         write(paragraph_label(i));
         write("\"");
-        if i < 3 || i == 7 {
+        if radio || i == 7 || i == 12 {
             write(",\"checked\":");
-            write(if cell(41002) == i || (i == 7 && cell(41003) == 1) { "true" } else { "false" })
+            let checked = if radio { cell(41002) == (if i == 8 { 3 } else { i }) } else {
+                if i == 7 { cell(41003) == 1 } else { cell(41202) == 1 }
+            };
+            write(if checked { "true" } else { "false" })
         };
         write(",\"bounds\":[");
         write(paragraph_button_x(i));
@@ -227,7 +361,9 @@ fn paragraph_scene_tree() -> unit needs { native, stdout } {
         write(paragraph_button_y(i));
         write(",");
         write(paragraph_button_w(i));
-        write(",40]}")
+        write(",");
+        write(paragraph_button_h(i));
+        write("]}")
     };
     print("]}")
 }
