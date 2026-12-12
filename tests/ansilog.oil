@@ -271,10 +271,121 @@ fn ansilog_scene_checks() -> unit needs { native } {
     ensure(ansilog_following(b) && ansilog_evicted(b) == 0 && cell(48999) == 777, "visit reset or overrun")
 }
 
+fn ansilog_find_checks() -> unit needs { native } {
+    let b = 41000;
+    let q = 42000;
+    ansilog_init(b, 3, 32, 64, 1);
+    ansilog_push(b, "CA");
+    ansilog_escape(b, "[7;31mFÉ");
+    ansilog_escape(b, "[0mcafe\nCAFÉ\nother");
+    ansilog_find_init(b, q);
+    ensure(ansilog_find_slots(b) == 134 && ansilog_marks(b, q, 0) == 0, "empty query");
+    ansilog_ok(ansilog_find_edit(b, q, "cAfE", false), 3);
+    let marks = ansilog_marks(b, q, 0);
+    ensure(ansilog_top(b) == 0 && cell(42005) == 5 && cell(plus(marks, 4)) == 1, "accent byte range");
+    ensure(cell(plus(marks, 5)) == 2 && cell(plus(marks, 8)) == 2, "adjacent hits");
+    ansilog_palette(48700);
+    surface(100, 24, 0);
+    ansilog_paint_matches(48700, ansilog_line(b, 0), 0, 0, 8, marks, 1);
+    ensure(cell(pixel_index(0, 0)) == rgb(255, 191, 96) && cell(pixel_index(36, 0)) == rgb(255, 191, 96), "inverse span");
+    ensure(cell(pixel_index(48, 0)) == rgb(131, 201, 221), "second match column");
+    ansilog_find_step(b, q, false);
+    ensure(cell(42002) == 2 && cell(42004) == 5 && cell(42005) == 9, "same-line next");
+    ansilog_find_step(b, q, false);
+    ensure(ansilog_top(b) == 1 && cell(42003) == 2, "reveal next row");
+    ansilog_push(b, "\nagain");
+    ansilog_rescan(b, q, 0);
+    ensure(cell(42001) == 1 && cell(42002) == 1 && cell(42003) == 2 && ansilog_top(b) == 0, "active hit survived eviction");
+    ansilog_push(b, "\nend");
+    ansilog_rescan(b, q, 0);
+    ensure(cell(42001) == 0 && cell(42003) == 0, "active hit evicted");
+    ansilog_find_init(b, q);
+    ansilog_ok(ansilog_find_edit(b, q, "end😀", false), 0);
+    ansilog_ok(ansilog_find_edit(b, q, "", true), 1);
+    ensure(cell(q) == 3 && ansilog_following(b), "scalar deletion and tail reveal");
+    ansilog_select(b, 2, 1);
+    ansilog_ok(ansilog_clip(b, 48799, 9), 9);
+    ansilog_err(ansilog_clip(b, 48799, 8), 3);
+    ansilog_err(ansilog_clip(b, minus(plus(b, ansilog_slots(3, 32, 64)), 1), 32), 3);
+    ansilog_check_copy("again\nend")
+}
+
+fn ansilog_find_scene_checks() -> unit needs { native } {
+    ansilog_scene_setup();
+    ansilog_err(ansilog_scene_text("warn", true), 3);
+    ansilog_err(ansilog_scene_key("ctrl+c", true), 2);
+    ansilog_ok(ansilog_scene_tap(252, 28, true), 4);
+    ansilog_ok(ansilog_scene_key("w", true), 3);
+    ansilog_ok(ansilog_scene_text("ArN", true), 2);
+    ansilog_ok(ansilog_scene_key("shift+f3", true), 4);
+    ensure(cell(46802) == 2 && cell(46803) == 9, "reverse wrap");
+    ansilog_ok(ansilog_scene_tap(414, 25, true), 4);
+    ensure(cell(46802) == 1 && cell(46803) == 6, "forward wrap");
+    ansilog_ok(ansilog_scene_key("enter", true), 4);
+    ansilog_ok(ansilog_scene_tap(370, 24, true), 4);
+    ansilog_ok(ansilog_scene_tap(42, 103, true), 2);
+    ansilog_ok(ansilog_scene_key("ctrl+c", true), 28);
+    let before = ansilog_scene_hash();
+    ansilog_err(ansilog_scene_key("ctrl+f", false), 1);
+    ansilog_err(ansilog_scene_key("f3", false), 1);
+    ansilog_err(ansilog_scene_key("ctrl+c", false), 1);
+    ansilog_err(ansilog_scene_text("x", false), 1);
+    ansilog_err(ansilog_scene_tap(450, 25, false), 1);
+    ansilog_err(ansilog_scene_text("a\nb", true), 3);
+    ansilog_err(ansilog_scene_text("012345678901234567890123456789012", true), 3);
+    ansilog_err(ansilog_scene_wheel(40, 70, 0, 1000026000000, 0, false), 1);
+    ansilog_err(ansilog_scene_wheel(40, 276, 0, 1000026000000, 0, true), 2);
+    ansilog_scene_paint();
+    ensure(before == ansilog_scene_hash(), "rejected event or paint mutated search");
+    ansilog_ok(ansilog_scene_key("ctrl+f", true), 4);
+    ansilog_ok(ansilog_scene_text("rN  F", true), 1);
+    ansilog_scene_paint();
+    ensure(cell(46804) == 2 && cell(46805) == 7, "cross-style range");
+    ensure(cell(pixel_index(92, 175)) == rgb(255, 191, 96) && cell(pixel_index(140, 175)) == rgb(255, 191, 96), "tag and message");
+    ensure(cell(pixel_index(152, 175)) == cell(48717), "exclusive end");
+    ansilog_ok(ansilog_scene_tap(455, 24, true), 3);
+    ensure(cell(48719) == 0 && ansilog_selected(41000, 5), "close kept selection");
+    ansilog_ok(ansilog_scene_key("ctrl+a", true), 2);
+    match ansilog_scene_tap(360, 350, true) {
+        ok(n) { ensure(n > 250 && cell(45600) == n && cell(45622) == 10, "copy offscreen lines") }
+        err(c) { let failed = fault("copy all", c); }
+    };
+    ansilog_ok(ansilog_scene_key("escape", true), 3);
+    ansilog_err(ansilog_scene_key("copy", true), 2);
+    ansilog_ok(ansilog_scene_key("/", true), 4);
+    ansilog_ok(ansilog_scene_text("1 / 4", true), 1);
+    ansilog_ok(ansilog_scene_tap(32, 312, true), 1);
+    ensure(cell(46801) == 0 && cell(45600) > 250, "overwrite refreshed search and kept copy");
+    ansilog_scene_setup();
+    ensure(cell(45600) == 0 && cell(46800) == 0 && cell(48719) == 0, "visit cleared search and copy")
+}
+
+fn ansilog_wheel_checks() -> unit needs { native } {
+    let b = 41000;
+    let zero = 1000000000000;
+    ansilog_scene_setup();
+    ansilog_ok(ansilog_scene_wheel(20, 68, zero, plus(zero, 8000000), 0, true), 0);
+    ensure(ansilog_following(b), "partial wheel should stay at tail");
+    ansilog_ok(ansilog_scene_wheel(20, 68, zero, plus(zero, 8000000), 0, true), 0);
+    for i in range(4) { ansilog_ok(ansilog_scene_key("press", true), 1) };
+    ensure(ansilog_top(b) == 3 && !ansilog_following(b), "wheel held history");
+    ansilog_ok(ansilog_scene_wheel(473, 275, zero, minus(zero, 80000000), 0, true), 0);
+    ansilog_ok(ansilog_scene_key("press", true), 1);
+    ensure(ansilog_top(b) == 6 && ansilog_following(b), "wheel resumed follow");
+    ansilog_ok(ansilog_scene_tap(411, 23, true), 0);
+    ansilog_ok(ansilog_scene_key("press", true), 1);
+    ensure(!ansilog_following(b) && ansilog_top(b) == 6, "explicit hold at tail");
+    ansilog_ok(ansilog_scene_key("ctrl+l", true), 0);
+    ensure(ansilog_following(b) && ansilog_top(b) == 7, "resume at new tail")
+}
+
 fn main() -> unit needs { native } {
     ansilog_stream_checks();
     ansilog_style_checks();
     ansilog_history_checks();
     ansilog_render_checks();
-    ansilog_scene_checks()
+    ansilog_scene_checks();
+    ansilog_find_checks();
+    ansilog_find_scene_checks();
+    ansilog_wheel_checks()
 }

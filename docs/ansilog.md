@@ -7,23 +7,49 @@ advances the feed on its own.
 
 ```sh
 out/gallery tree ansilog press press press press up tap 230 132
-out/gallery png ansilog home press end > downlink.png
+out/gallery tree ansilog ctrl+f c A r x backspace paste RiEr
+out/gallery tree ansilog ctrl+f paste warn shift+f3 f3 shift+f3
+out/gallery tree ansilog ctrl+f paste 'Rn  f' tap 100 180 ctrl+c
+out/gallery png ansilog ctrl+f paste 'Rn  f' > downlink.png
+out/gallery tree ansilog ctrl+a ctrl+c escape press press press press
+out/gallery tree ansilog wheel 200 150 0 52 press press press press wheel 200 150 0 -90 press
 ```
 
 | Input | Effect |
 |---|---|
-| Enter, Space, `press`, Add data | Feed one packet |
+| Add data, `add` | Feed one packet, even during search |
+| Enter, Space, `press` | Feed one packet when Find is closed |
+| Ctrl+F, Find, or `/` from the log | Start an empty incremental search |
+| Type, paste, Space, Backspace | Append text or remove the last Unicode scalar |
+| Enter, F3, down chevron | Go to the next occurrence, wrapping to the first |
+| Shift+F3, up chevron | Go to the previous occurrence, wrapping to the last |
 | Up, Down, Page Up, Page Down | Scroll one line or one screen |
+| Wheel over the log | Scroll with partial motion carried between events, 26 pixels per row |
+| Tap the tail status or use Ctrl+L | Hold the current view or resume following |
 | Home, End, Follow | Jump to the first line or resume following the tail with End or Follow |
 | Tap a row | Select that line, or clear selection if already selected |
 | Ctrl+A, Select all | Select all currently retained rows |
-| Escape | Clear selection |
+| Ctrl+C, Copy | Save a plain-text snapshot of the selected rows, including offscreen rows |
+| Escape | Close Find first, otherwise clear selection. The X also closes Find on the web. |
 
 The tree includes eight visible rows with clean labels, stable keys,
 one-based stream numbers, bounds and selection state. The gutter shows
 the last four digits of each number. Scrolling up holds the first visible
 line in place as data arrives, until eviction removes it. Reaching the
 bottom re-enables following.
+
+Find searches all retained lines as you type. It shows the first hit after
+each edit. Gold marks the current occurrence and blue marks the others.
+The two spaces in `Rn  f` span the boundary from the colored WARN tag to
+FRAME. The tree reports one-based match ordinals and half-open UTF-8 byte
+ranges. Zero means no active hit. New packets refresh counts and preserve
+the active position if it survives, without scrolling back to it.
+
+Copy stores up to 1,183 bytes for this visit. The Copy button shows the
+byte count and exposes the text as `clipboard` in the tree. It omits the
+gutter and control sequences. Deselection, eviction and failed copies leave
+the snapshot intact. The scene reserves 1,024 cells for pending escapes
+to fit the clipboard and Find within the gallery's 8,000 cells.
 
 ## Embed a log
 
@@ -74,6 +100,9 @@ let copied = ansilog_plain_text(b, 48800, 200);
   Retained indices start at zero. The stream sequence is evicted count
   plus index. `ansilog_scroll_to(base, index)` clamps to the viewport.
   Read `ansilog_top`, `ansilog_bottom` and `ansilog_following` with the base.
+  `ansilog_follow(base, on)` can pause even at the tail. Give
+  `ansilog_wheel(base, slot, dy)` one cleared wheel cell and a gallery
+  wheel delta. Positive deltas move toward earlier lines.
 - `ansilog_line(base, index)` returns a ring record address. Its first cell
   holds byte length and the second indicates truncation. Reacquire after
   mutation. Each line keeps the longest complete UTF-8 prefix that fits.
@@ -94,6 +123,26 @@ let copied = ansilog_plain_text(b, 48800, 200);
   Success carries byte count. Error 2 means missing selection or invalid row
   order/index, and 3 means reversed byte range or bad destination. Errors
   leave the destination intact.
+- `ansilog_clip(base, dest, capacity)` wraps selection copy with a length
+  cell at `dest`. Reserve `1 + capacity` disjoint cells.
+
+## Embed Find
+
+Reserve `ansilog_find_slots(base)` separate cells at `q`. Call
+`ansilog_find_init(base, q)` to initialize or clear the query.
+`ansilog_find_edit(base, q, value, backspace)` optionally removes the last
+scalar, then appends the entire single-line UTF-8 edit. It returns the
+hit count or error 3 for invalid input or exceeding the per-line byte
+limit (36 in the scene). Matches are non-overlapping within a line.
+Use `ansilog_find_step(base, q, previous)` to navigate. After a batch of
+stream changes call `ansilog_rescan(base, q, 0)` to refresh the marks.
+
+The first six cells at `q` hold query byte length, hit count, active
+ordinal, stream number, start and exclusive end. The query bytes follow.
+Use `ansilog_paint_matches` with the same arguments as `ansilog_paint_line`
+plus `ansilog_marks(base, q, row)` and the active ordinal. Mark storage
+uses one cell per possible line byte. Search rescans retained text on
+edits and navigation, so it suits bounded histories.
 
 ## Color and rendering
 
@@ -116,6 +165,7 @@ line storage and its uppercase bitmap font. Unsupported glyphs use a box,
 tabs occupy one blank cell, and each Unicode scalar occupies one column.
 Copy preserves the decoded text, including hidden text. Dim ink blends
 62 percent foreground in RGB byte space. Bold and italic use bitmap
-approximations. The example has whole-row selection and caller-buffer copy.
-It omits clipboard integration, search, wrapping, rich text shaping and
-terminal cursor emulation.
+approximations. Find folds ASCII and Latin-1 case and common precomposed
+Latin-1 accents. Other scalars match exactly. Rune has broader Unicode
+folding. Selection covers whole rows and the clipboard stays internal.
+The example omits wrapping, rich text shaping and terminal cursor emulation.

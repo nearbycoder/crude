@@ -49,6 +49,11 @@ fn ansilog_scroll_to(b: u64, top: u64) -> unit needs { native } {
     set_cell(plus(b, 30), if top >= ansilog_bottom(b) { 1 } else { 0 })
 }
 
+fn ansilog_follow(b: u64, on: bool) -> unit needs { native } {
+    ansilog_scroll_to(b, if on { ansilog_bottom(b) } else { ansilog_top(b) });
+    set_cell(plus(b, 30), if on { 1 } else { 0 })
+}
+
 fn ansilog_set_overwrite_cr(b: u64, on: bool) -> unit needs { native } {
     set_cell(plus(b, 7), if on { 1 } else { 0 })
 }
@@ -419,6 +424,10 @@ fn ansilog_selected(b: u64, i: u64) -> bool needs { native } {
     i < ansilog_count(b) && cell(plus(b, 32)) <= n && n <= cell(plus(b, 33))
 }
 
+fn ansilog_has_selection(b: u64) -> bool needs { native } {
+    cell(plus(b, 33)) > ansilog_evicted(b)
+}
+
 fn ansilog_floor(line: u64, offset: u64) -> u64 needs { native } {
     fold i in range(3) with pos = minimum(offset, cell(line)) {
         if pos == cell(line) { pos } else {
@@ -468,9 +477,173 @@ fn ansilog_plain_text(b: u64, out: u64, size: u64) -> result needs { native } {
 fn ansilog_copy(b: u64, out: u64, size: u64) -> result needs { native } {
     let first = minus(cell(plus(b, 32)), plus(ansilog_evicted(b), 1));
     let last = minus(cell(plus(b, 33)), ansilog_evicted(b));
-    if last == 0 { err(2) } else {
+    if !ansilog_has_selection(b) { err(2) } else {
         ansilog_slice_lines(b, first, 0, minus(last, 1), cell(plus(b, 1)), out, size)
     }
+}
+
+// Optional find storage, disjoint from the parser and copy buffer. Header:
+// byte length, hit count, active ordinal, stream number, start, exclusive end.
+// The original query is followed by one hit ordinal per retained byte.
+fn ansilog_find_slots(b: u64) -> u64 needs { native } {
+    plus(6, times(plus(cell(b), 1), cell(plus(b, 1))))
+}
+
+fn ansilog_find_init(b: u64, q: u64) -> unit needs { native } {
+    let end = plus(q, ansilog_find_slots(b));
+    let slots = ansilog_slots(cell(b), cell(plus(b, 1)), cell(plus(b, 2)));
+    ensure(end <= 4194304 && (end <= b || q >= plus(b, slots)), "invalid ANSI find storage");
+    for i in range(6) { set_cell(plus(q, i), 0) }
+}
+
+fn ansilog_marks(b: u64, q: u64, row: u64) -> u64 needs { native } {
+    if cell(q) == 0 { 0 } else { plus(plus(q, 6), times(plus(row, 1), cell(plus(b, 1)))) }
+}
+
+// Check the whole edit before accepting any query bytes.
+fn ansilog_query_valid(s: bytes) -> bool {
+    let end = fold i in range(len(s)) with pos = 0 {
+        if i != pos { pos } else {
+            let c = byte_or(s, i, 0);
+            let n = ansilog_width(c);
+            let tail = byte_or(s, plus(i, 1), 0);
+            let valid = fold j in range(minus(n, 1)) with good = true {
+                let t = byte_or(s, plus(plus(i, 1), j), 0);
+                good && t >= 128 && t < 192
+            };
+            if !valid || !ansilog_printable(c) || (c >= 128 && c < 194) || c > 244 ||
+                (c == 224 && tail < 160) || (c == 237 && tail >= 160) ||
+                (c == 240 && tail < 144) || (c == 244 && tail >= 144) { pos } else { plus(pos, n) }
+        }
+    };
+    end == len(s)
+}
+
+// Read one UTF-8 scalar from a contiguous query or a styled line. Fold
+// ASCII and Latin-1, including common precomposed accented letters.
+fn ansilog_fold(src: u64, stride: u64) -> u64 needs { native } {
+    let lead = cell(src);
+    let c = fold i in range(minus(ansilog_width(lead), 1)) with key = lead {
+        plus(times(key, 256), cell(plus(src, times(plus(i, 1), stride))))
+    };
+    if c >= 65 && c <= 90 { plus(c, 32) } else {
+        if lead != 195 { c } else {
+            let t = c & 63;
+            let k = if t < 31 && t != 23 { plus(t, 32) } else { t };
+            // U+00E0..U+00FF. A dot keeps the original lower-case scalar.
+            let base = byte_or("aaaaaa.ceeeeiiii.nooooo..uuuuy.y", minus(k, 32), 46);
+            if k < 32 || base == 46 { plus(50048, k) } else { base }
+        }
+    }
+}
+
+fn ansilog_match_end(line: u64, start: u64, q: u64) -> u64 needs { native } {
+    let first = ansilog_at(line, start);
+    let raw = plus(q, 6);
+    if cell(q) == 0 || ansilog_fold(first, 3) != ansilog_fold(raw, 1) { start } else {
+        let tail = plus(raw, ansilog_width(cell(raw)));
+        let size = minus(plus(raw, cell(q)), tail);
+        let end = fold j in range(size) with pos = plus(start, ansilog_width(cell(first))) {
+            let src = plus(tail, j);
+            if cell(src) >= 128 && cell(src) < 192 { pos } else {
+                if pos >= cell(line) { plus(cell(line), 1) } else {
+                    let p = ansilog_at(line, pos);
+                    if ansilog_fold(p, 3) == ansilog_fold(src, 1) {
+                        plus(pos, ansilog_width(cell(p)))
+                    } else { plus(cell(line), 1) }
+                }
+            }
+        };
+        if end > cell(line) { start } else { end }
+    }
+}
+
+fn ansilog_activate(q: u64, number: u64, start: u64, end: u64) -> unit needs { native } {
+    set_cell(plus(q, 2), cell(plus(q, 1)));
+    set_cell(plus(q, 3), number);
+    set_cell(plus(q, 4), start);
+    set_cell(plus(q, 5), end)
+}
+
+// A zero target preserves a surviving stream position during append,
+// overwrite and eviction. Only explicit navigation or editing scrolls.
+fn ansilog_rescan(b: u64, q: u64, target: u64) -> unit needs { native } {
+    let number = cell(plus(q, 3));
+    let byte = cell(plus(q, 4));
+    let count = plus(q, 1);
+    for i in range(5) { set_cell(plus(count, i), 0) };
+    if cell(q) > 0 {
+        for i in range(ansilog_count(b)) {
+            let line = ansilog_line(b, i);
+            let marks = ansilog_marks(b, q, i);
+            let seq = plus(plus(ansilog_evicted(b), i), 1);
+            let stop = fold j in range(cell(line)) with next = 0 {
+                if j < next { next } else {
+                    let end = ansilog_match_end(line, j, q);
+                    if end > j {
+                        set_cell(count, plus(cell(count), 1));
+                        if cell(count) == 1 || cell(count) == target || (target == 0 && number == seq && byte == j) {
+                            ansilog_activate(q, seq, j, end)
+                        }
+                    };
+                    let after = if end == j { plus(j, ansilog_width(cell(ansilog_at(line, j)))) } else { end };
+                    for k in range(minus(after, j)) {
+                        set_cell(plus(plus(marks, j), k), if end == j { 0 } else { cell(count) })
+                    };
+                    after
+                }
+            };
+        }
+    };
+    if target > 0 && cell(count) > 0 {
+        let row = minus(cell(plus(q, 3)), plus(ansilog_evicted(b), 1));
+        let top = ansilog_top(b);
+        let rows = cell(plus(b, 29));
+        if row < top { ansilog_scroll_to(b, row) };
+        if row >= plus(top, rows) { ansilog_scroll_to(b, minus(plus(row, 1), rows)) }
+    }
+}
+
+fn ansilog_find_edit(b: u64, q: u64, value: bytes, backspace: bool) -> result needs { native } {
+    let raw = plus(q, 6);
+    let start = if !backspace { cell(q) } else {
+        fold i in range(3) with pos = minus(cell(q), 1) {
+            if pos > 0 && cell(plus(raw, pos)) >= 128 && cell(plus(raw, pos)) < 192 { minus(pos, 1) } else { pos }
+        }
+    };
+    if plus(start, len(value)) > cell(plus(b, 1)) || !ansilog_query_valid(value) { err(3) } else {
+        for i in range(len(value)) { set_cell(plus(plus(raw, start), i), byte_or(value, i, 0)) };
+        set_cell(q, plus(start, len(value)));
+        ansilog_rescan(b, q, 1);
+        ok(cell(plus(q, 1)) & 4194303)
+    }
+}
+
+fn ansilog_find_step(b: u64, q: u64, previous: bool) -> unit needs { native } {
+    let total = cell(plus(q, 1));
+    let n = cell(plus(q, 2));
+    if total > 0 {
+        let target = if previous {
+            if n == 1 { total } else { minus(n, 1) }
+        } else { if n == total { 1 } else { plus(n, 1) } };
+        ansilog_rescan(b, q, target)
+    }
+}
+
+fn ansilog_clip(b: u64, dest: u64, capacity: u64) -> result needs { native } {
+    let slots = ansilog_slots(cell(b), cell(plus(b, 1)), cell(plus(b, 2)));
+    if dest >= 4194304 || (dest >= b && dest < plus(b, slots)) { err(3) } else {
+        match ansilog_copy(b, plus(dest, 1), capacity) {
+            ok(n) { set_cell(dest, n); ok(n) }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn ansilog_wheel(b: u64, slot: u64, dy: u64) -> unit needs { native } {
+    let top = ansilog_top(b);
+    let next = wheel_offset(slot, top, ansilog_bottom(b), 26, dy);
+    if top != next { ansilog_scroll_to(b, next) }
 }
 
 // The palette is separate from the parser. Override slots 0..15 freely,
@@ -521,17 +694,19 @@ fn ansilog_glyph(x: u64, y: u64, c: u64, ink: u64, flags: u64) -> unit needs { n
     }
 }
 
-fn ansilog_paint_byte(p: u64, src: u64, x: u64, y: u64) -> unit needs { native } {
+fn ansilog_paint_mark(p: u64, src: u64, x: u64, y: u64, mark: u64) -> unit needs { native } {
     let flags = ansilog_attributes(src);
     let f = ansilog_color(p, ansilog_fg(src), cell(plus(p, 16)));
     let b = ansilog_color(p, ansilog_bg(src), cell(plus(p, 17)));
     let inverse = (flags & 32) != 0;
-    let bg = if inverse { f } else { b };
-    let fg = if inverse { b } else { f };
+    let bg = if mark == 0 { if inverse { f } else { b } } else {
+        if mark == 2 { rgb(255, 191, 96) } else { rgb(131, 201, 221) }
+    };
+    let fg = if mark != 0 { rgb(11, 16, 23) } else { if inverse { b } else { f } };
     let ink = if (flags & 2) == 0 { fg } else {
         rgb(ansilog_dim(fg / 65536, bg / 65536), ansilog_dim(fg / 256, bg / 256), ansilog_dim(fg, bg))
     };
-    if inverse || ansilog_bg(src) != 0 { panel(x, y, 12, 21, 0, bg) };
+    if mark != 0 || inverse || ansilog_bg(src) != 0 { panel(x, y, 12, 21, 0, bg) };
     let visible = (flags & 64) == 0;
     if visible {
         if cell(src) != 9 { ansilog_glyph(x, plus(y, 3), cell(src), ink, flags) };
@@ -545,13 +720,23 @@ fn ansilog_paint_byte(p: u64, src: u64, x: u64, y: u64) -> unit needs { native }
     }
 }
 
-fn ansilog_paint_line(p: u64, line: u64, x: u64, y: u64, cols: u64) -> unit needs { native } {
+fn ansilog_paint_byte(p: u64, src: u64, x: u64, y: u64) -> unit needs { native } {
+    ansilog_paint_mark(p, src, x, y, 0)
+}
+
+fn ansilog_paint_matches(p: u64, line: u64, x: u64, y: u64, cols: u64, marks: u64, active: u64) -> unit needs { native } {
     let stop = fold i in range(minimum(cell(line), times(4, minimum(cols, 2048)))) with col = 0 {
         let src = ansilog_at(line, i);
         let c = cell(src);
         if col < cols && (c < 128 || c >= 194) {
-            ansilog_paint_byte(p, src, plus(x, times(12, col)), y);
+            let hit = if marks == 0 { 0 } else { cell(plus(marks, i)) };
+            let mark = if hit == 0 { 0 } else { if hit == active { 2 } else { 1 } };
+            ansilog_paint_mark(p, src, plus(x, times(12, col)), y, mark);
             plus(col, 1)
         } else { col }
     };
+}
+
+fn ansilog_paint_line(p: u64, line: u64, x: u64, y: u64, cols: u64) -> unit needs { native } {
+    ansilog_paint_matches(p, line, x, y, cols, 0, 0)
 }

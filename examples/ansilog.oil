@@ -1,5 +1,5 @@
-// Downlink. Ring and parser at 41000, palette at 48700, sample cursor
-// at 48718. Each step feeds another fragment of the same stream.
+// Downlink. Ring/parser at 41000, clipboard at 45600, find state at 46800,
+// palette at 48700, packet cursor, find visibility and wheel at 48718..20.
 fn ansilog_packet(tag: bytes, message: bytes) -> unit needs { native } {
     ansilog_escape(41000, tag);
     ansilog_escape(41000, if cell(48718) == 4 { "[0;4;58:5:74m" } else { "[0m" });
@@ -28,38 +28,112 @@ fn ansilog_feed() -> unit needs { native } {
 }
 
 fn ansilog_scene_setup() -> unit needs { native } {
-    ansilog_init(41000, 32, 36, 4096, 8);
+    ansilog_init(41000, 32, 36, 1024, 8);
     ansilog_palette(48700);
-    set_cell(48718, 0);
+    ansilog_find_init(41000, 46800);
+    set_cell(45600, 0);
+    for i in range(3) { set_cell(plus(48718, i), 0) };
     for i in range(12) { ansilog_feed() };
     surface(496, 368, rgb(11, 16, 23))
 }
 
-fn ansilog_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+fn ansilog_scene_text(value: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let b = 41000;
-        let top = ansilog_top(b);
-        let up = equal(key, "up") || equal(key, "pageup") || equal(key, "home");
-        let down = equal(key, "down") || equal(key, "pagedown") || equal(key, "end");
-        if up || down {
-            let step = if equal(key, "up") || equal(key, "down") { 1 } else {
-                if equal(key, "home") || equal(key, "end") { ansilog_count(b) } else { 8 }
-            };
-            ansilog_scroll_to(b, if up { minus(top, step) } else { plus(top, step) });
+        if cell(48719) == 0 { err(3) } else { ansilog_find_edit(41000, 46800, value, false) }
+    }
+}
+
+fn ansilog_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x < 20 || x >= 474 || y < 68 || y >= 276 { err(2) } else {
+            ansilog_wheel(41000, 48720, dy);
+            ok(0)
+        }
+    }
+}
+
+fn ansilog_find_key(key: bytes) -> result needs { native } {
+    let prev = equal(key, "shift+f3") || equal(key, "shift+enter") || equal(key, "shift+press");
+    if prev || equal(key, "f3") || equal(key, "enter") || equal(key, "press") {
+        ansilog_find_step(41000, 46800, prev);
+        ok(4)
+    } else {
+        if equal(key, "backspace") { ansilog_find_edit(41000, 46800, "", true) } else {
+            if equal(key, "space") { ansilog_scene_text(" ", true) } else {
+                if len(key) == ansilog_width(byte_or(key, 0, 0)) { ansilog_scene_text(key, true) } else { err(3) }
+            }
+        }
+    }
+}
+
+fn ansilog_log_key(key: bytes) -> result needs { native } {
+    let b = 41000;
+    let top = ansilog_top(b);
+    let up = equal(key, "up") || equal(key, "pageup") || equal(key, "home");
+    let down = equal(key, "down") || equal(key, "pagedown") || equal(key, "end");
+    if up || down {
+        let step = if equal(key, "up") || equal(key, "down") { 1 } else {
+            if equal(key, "home") || equal(key, "end") { ansilog_count(b) } else { 8 }
+        };
+        ansilog_scroll_to(b, if up { minus(top, step) } else { plus(top, step) });
+        set_cell(48720, 0);
+        ok(0)
+    } else {
+        let feed = equal(key, "space") || equal(key, "enter") || equal(key, "press");
+        if equal(key, "ctrl+l") {
+            ansilog_follow(b, !ansilog_following(b));
+            set_cell(48720, 0);
             ok(0)
         } else {
-            if equal(key, "press") || equal(key, "space") || equal(key, "enter") {
+            if equal(key, "add") || (feed && cell(48719) == 0) {
                 ansilog_feed();
+                ansilog_rescan(b, 46800, 0);
                 ok(1)
+            } else {
+                if cell(48719) != 0 { ansilog_find_key(key) } else { err(3) }
+            }
+        }
+    }
+}
+
+fn ansilog_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        if equal(key, "ctrl+f") || (cell(48719) == 0 && equal(key, "/")) {
+            ansilog_find_init(b, 46800);
+            set_cell(48719, 1);
+            ok(4)
+        } else {
+            if equal(key, "escape") {
+                if cell(48719) != 0 {
+                    ansilog_find_init(b, 46800);
+                    set_cell(48719, 0)
+                } else { ansilog_deselect(b) };
+                ok(3)
             } else {
                 if equal(key, "ctrl+a") {
                     ansilog_select(b, 0, minus(ansilog_count(b), 1));
                     ok(2)
                 } else {
-                    if equal(key, "escape") { ansilog_deselect(b); ok(3) } else { err(3) }
+                    if equal(key, "ctrl+c") || equal(key, "cmd+c") || equal(key, "copy") {
+                        ansilog_clip(b, 45600, 1183)
+                    } else { ansilog_log_key(key) }
                 }
             }
         }
+    }
+}
+
+fn ansilog_header_tap(x: u64) -> result needs { native } {
+    if cell(48719) == 0 {
+        if x >= 232 && x < 344 { ansilog_scene_key("ctrl+f", true) } else {
+            if x >= 356 && x < 476 { ansilog_scene_key("ctrl+l", true) } else { err(2) }
+        }
+    } else {
+        if x >= 356 && x < 476 && minus(x, 356) % 42 < 36 {
+            let id = minus(x, 356) / 42;
+            ansilog_scene_key(if id == 0 { "shift+f3" } else { if id == 1 { "f3" } else { "escape" } }, true)
+        } else { err(2) }
     }
 }
 
@@ -72,10 +146,14 @@ fn ansilog_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
         } else {
             if y >= 296 && y < 334 && x >= 20 && x < 476 && minus(x, 20) % 156 < 144 {
                 let id = minus(x, 20) / 156;
-                ansilog_scene_key(if id == 0 { "press" } else {
+                ansilog_scene_key(if id == 0 { "add" } else {
                     if id == 1 { "ctrl+a" } else { "end" }
                 }, true)
-            } else { err(2) }
+            } else {
+                if y >= 12 && y < 46 { ansilog_header_tap(x) } else {
+                    if y >= 340 && y < 364 && x >= 332 && x < 476 { ansilog_scene_key("ctrl+c", true) } else { err(2) }
+                }
+            }
         }
     }
 }
@@ -87,18 +165,59 @@ fn ansilog_button(x: u64, label: bytes, primary: bool) -> unit needs { native } 
     text(minus(plus(x, 72), times(6, len(label))), 308, label, 2, if primary { cell(48700) } else { cell(48716) })
 }
 
+fn ansilog_find_bar() -> unit needs { native } {
+    let ink = cell(48716);
+    let tone = if cell(46800) > 0 && cell(46801) == 0 { cell(48701) } else { cell(48706) };
+    panel(20, 12, 328, 34, 7, cell(48717));
+    panel(28, 43, 244, 2, 1, tone);
+    let raw = 46806;
+    let count = fold i in range(cell(46800)) with n = 0 {
+        let c = cell(plus(raw, i));
+        if c < 128 || c >= 194 { plus(n, 1) } else { n }
+    };
+    let skip = minus(count, 19);
+    let end = fold i in range(cell(46800)) with col = 0 {
+        let c = cell(plus(raw, i));
+        if c < 128 || c >= 194 {
+            if col >= skip && c != 9 { letter(plus(30, times(12, minus(col, skip))), 22, c, 2, ink) };
+            plus(col, 1)
+        } else { col }
+    };
+    panel(plus(28, times(12, minus(end, skip))), 19, 2, 20, 0, tone);
+    if count == 0 { text(36, 22, "FIND", 2, cell(48708)) };
+    let left = number_right(338, 26, cell(46801), 1, tone);
+    text(minus(left, 10), 26, "/", 1, tone);
+    let first = number_right(minus(left, 15), 26, cell(46802), 1, tone);
+    for j in range(3) {
+        let x = plus(356, times(j, 42));
+        panel(x, 12, 36, 34, 7, rgb(36, 48, 64));
+        if j == 2 { text(plus(x, 12), 22, "X", 2, ink) } else {
+            for k in range(6) {
+                let y = if j == 0 { plus(25, k) } else { minus(32, k) };
+                panel(minus(plus(x, 17), k), y, 3, 3, 0, ink);
+                panel(plus(plus(x, 17), k), y, 3, 3, 0, ink)
+            }
+        }
+    }
+}
+
 fn ansilog_scene_paint() -> unit needs { native } {
     let b = 41000;
     let live = ansilog_following(b);
     let tone = if live { cell(48702) } else { cell(48703) };
     surface(496, 368, rgb(11, 16, 23));
-    for i in range(4) {
-        let h = plus(6, times(i, 6));
-        panel(plus(21, times(i, 8)), minus(41, h), 5, h, 2, cell(48706))
+    if cell(48719) != 0 { ansilog_find_bar() } else {
+        for i in range(4) {
+            let h = plus(6, times(i, 6));
+            panel(plus(21, times(i, 8)), minus(41, h), 5, h, 2, cell(48706))
+        };
+        text(64, 19, "DOWNLINK", 3, cell(48715));
+        circle(372, 29, 5, tone);
+        text(388, 23, if live { "AT TAIL" } else { "HISTORY" }, 2, tone);
+        panel(232, 12, 112, 34, 7, rgb(36, 48, 64));
+        text(244, 22, "FIND", 2, cell(48716));
+        text(302, 26, "CTRL+F", 1, cell(48706))
     };
-    text(64, 19, "DOWNLINK", 3, cell(48715));
-    circle(372, 29, 5, tone);
-    text(388, 23, if live { "AT TAIL" } else { "HISTORY" }, 2, tone);
     panel(16, 58, 464, 228, 10, cell(48717));
     panel(54, 69, 1, 206, 0, rgb(48, 62, 78));
     let top = ansilog_top(b);
@@ -112,7 +231,8 @@ fn ansilog_scene_paint() -> unit needs { native } {
         };
         let num = plus(plus(ansilog_evicted(b), i), 1);
         let start = number_right(48, plus(y, 9), num % 10000, 1, if selected { cell(48714) } else { cell(48708) });
-        ansilog_paint_line(48700, ansilog_line(b, i), 68, plus(y, 3), 32)
+        let marks = ansilog_marks(b, 46800, i);
+        ansilog_paint_matches(48700, ansilog_line(b, i), 68, plus(y, 3), 32, marks, cell(46802))
     };
     let n = ansilog_count(b);
     if n > 0 {
@@ -123,10 +243,77 @@ fn ansilog_scene_paint() -> unit needs { native } {
     ansilog_button(20, "ADD DATA", true);
     ansilog_button(176, "SELECT ALL", false);
     ansilog_button(332, "FOLLOW", false);
-    text(24, 348, "ENTER / ADD", 1, cell(48708));
-    text(138, 348, "UP DOWN / SCROLL", 1, cell(48708));
-    text(276, 348, "TAP / SELECT", 1, cell(48708));
-    text(394, 348, "ESC / CLEAR", 1, cell(48708))
+    if cell(48719) != 0 {
+        text(24, 348, "F3 / NEXT    SHIFT+F3 / PREV    ESC / CLOSE", 1, cell(48708))
+    } else {
+        text(24, 348, "WHEEL / SCROLL    TAP / SELECT    ESC / CLEAR", 1, cell(48708))
+    };
+    panel(332, 340, 144, 24, 6, cell(48717));
+    text(342, 348, "CTRL+C COPY", 1, if ansilog_has_selection(b) { cell(48706) } else { cell(48708) });
+    if cell(45600) > 0 {
+        let start = number_right(454, 348, cell(45600), 1, cell(48702));
+        text(460, 348, "B", 1, cell(48702))
+    }
+}
+
+fn ansilog_json_byte(c: u64) -> unit needs { native, stdout } {
+    if c == 34 || c == 92 { write("\\") };
+    if c == 10 { write("\\n") } else {
+        if c == 9 { write("\\t") } else { let sent = emit_byte(c); }
+    }
+}
+
+fn ansilog_tree_ranges(i: u64, size: u64) -> unit needs { native, stdout } {
+    write(",\"matches\":[");
+    if cell(46800) > 0 {
+        let marks = ansilog_marks(41000, 46800, i);
+        let printed = fold j in range(size) with any = false {
+            let p = plus(marks, j);
+            let ordinal = cell(p);
+            if ordinal == 0 { any } else {
+                if j == 0 || cell(minus(p, 1)) != ordinal {
+                    if any { write(",") };
+                    write("{\"ordinal\":");
+                    write(ordinal);
+                    write(",\"active\":");
+                    write(if ordinal == cell(46802) { "true" } else { "false" });
+                    write(",\"start\":");
+                    write(j)
+                };
+                if plus(j, 1) == size || cell(plus(p, 1)) != ordinal {
+                    write(",\"end\":");
+                    write(plus(j, 1));
+                    write("}")
+                };
+                true
+            }
+        };
+    };
+    write("]")
+}
+
+fn ansilog_find_tree() -> unit needs { native, stdout } {
+    if cell(48719) == 0 {
+        write("{\"role\":\"button\",\"label\":\"Find\",\"bounds\":[232,12,112,34]},");
+        write("{\"role\":\"button\",\"label\":\"Auto-follow\",\"bounds\":[356,12,120,34],\"pressed\":");
+        write(if ansilog_following(41000) { "true}" } else { "false}" })
+    } else {
+        write("{\"role\":\"searchbox\",\"label\":\"Find\",\"focused\":true,\"bounds\":[20,12,328,34],\"value\":\"");
+        for i in range(cell(46800)) { ansilog_json_byte(cell(plus(46806, i))) };
+        write("\",\"matches\":");
+        write(cell(46801));
+        write(",\"active\":");
+        write(cell(46802));
+        write(",\"number\":");
+        write(cell(46803));
+        write(",\"start\":");
+        write(cell(46804));
+        write(",\"end\":");
+        write(cell(46805));
+        write("},{\"role\":\"button\",\"label\":\"Previous match\",\"bounds\":[356,12,36,34]},");
+        write("{\"role\":\"button\",\"label\":\"Next match\",\"bounds\":[398,12,36,34]},");
+        write("{\"role\":\"button\",\"label\":\"Close find\",\"bounds\":[440,12,36,34]}")
+    }
 }
 
 fn ansilog_scene_tree() -> unit needs { native, stdout } {
@@ -151,17 +338,23 @@ fn ansilog_scene_tree() -> unit needs { native, stdout } {
         write(plus(seq, 1));
         write(",\"selected\":");
         write(if ansilog_selected(b, i) { "true" } else { "false" });
+        ansilog_tree_ranges(i, cell(line));
         write(",\"bounds\":[20,");
         write(plus(68, times(j, 26)));
         write(",454,26],\"label\":\"");
-        for k in range(cell(line)) {
-            let c = cell(ansilog_at(line, k));
-            if c == 34 || c == 92 { write("\\") };
-            if c == 9 { write("\\t") } else { let sent = emit_byte(c); }
-        };
+        for k in range(cell(line)) { ansilog_json_byte(cell(ansilog_at(line, k))) };
         write("\"}")
     };
     write("]},{\"role\":\"button\",\"label\":\"Add data\",\"bounds\":[20,296,144,38]},");
     write("{\"role\":\"button\",\"label\":\"Select all\",\"bounds\":[176,296,144,38]},");
-    print("{\"role\":\"button\",\"label\":\"Follow\",\"bounds\":[332,296,144,38]}]}")
+    write("{\"role\":\"button\",\"label\":\"Follow\",\"bounds\":[332,296,144,38]},");
+    write("{\"role\":\"button\",\"label\":\"Copy selection\",\"bounds\":[332,340,144,24],\"disabled\":");
+    write(if ansilog_has_selection(b) { "false" } else { "true" });
+    write(",\"bytes\":");
+    write(cell(45600));
+    write(",\"clipboard\":\"");
+    for i in range(cell(45600)) { ansilog_json_byte(cell(plus(45601, i))) };
+    write("\"},");
+    ansilog_find_tree();
+    print("]}")
 }
