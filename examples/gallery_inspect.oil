@@ -80,7 +80,9 @@ fn gallery_rpc_event(event: u64) -> result needs { native } {
                     let s = inspect_text(text, 128, false);
                     if json_kind(text) != 34 || len(s) != json_size(text) { err(32602) } else { gallery_paste(s, true) }
                 } else {
-                    if json_is(kind, "cancel") { gallery_pointer("cancel", 0, 0, true) } else {
+                    if json_is(kind, "cancel") || json_is(kind, "pointer-leave") {
+                        gallery_pointer(inspect_text(kind, 13, false), 0, 0, true)
+                    } else {
                         gallery_rpc_point(event, kind)
                     }
                 }

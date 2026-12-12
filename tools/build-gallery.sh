@@ -16,7 +16,21 @@ d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 mapfile -t scenes <examples/scenes.txt
 "$oil" build tools/registry.oil -o "$d/registry" --target "$host"
-"$d/registry" "${scenes[@]}" >"$d/dispatch.oil"
+# Optional entry points use the same declaration style as the six required
+# hooks. Register them at build time so Oil checks each call signature.
+hooks=()
+for scene in "${scenes[@]}"; do
+    mask=
+    while IFS= read -r line; do
+        case "$line" in
+            "fn ${scene}_scene_pointer("*) mask+=p ;;
+            "fn ${scene}_scene_text("*) mask+=t ;;
+            "fn ${scene}_scene_hover("*) mask+=h ;;
+        esac
+    done <"examples/$scene.oil"
+    hooks+=("$mask")
+done
+"$d/registry" "${scenes[@]}" -- "${hooks[@]}" >"$d/dispatch.oil"
 files=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil
        src/list.oil src/slider.oil src/script.oil src/x11.oil
        src/inflate.oil src/image.oil src/strip.oil src/trace.oil)
@@ -35,4 +49,7 @@ case ${3:-} in
     window-test) files+=(tests/display.oil tests/gallery_x11.oil) ;;
     *) exit 1 ;;
 esac
-"$oil" build "${files[@]}" -o "$1" --target "${2:-$host}"
+if ! "$oil" build "${files[@]}" -o "$1" --target "${2:-$host}"; then
+    "$oil" check --json "${files[@]}" >&2
+    exit 1
+fi

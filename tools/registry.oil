@@ -1,59 +1,105 @@
-// Emit static calls for a selected set of scenes. The freestanding compiler
-// resolves functions at build time and has no function pointers.
-fn registry_name(index: u64) -> unit needs { args, stdout } {
-    write(arg(index));
-    write("_scene_")
+// Emit checked static calls. Arguments are scene names and optionally
+// "--" followed by one capability string per scene (pointer, text, hover).
+fn registry_flag(index: u64, count: u64, flag: u64) -> bool needs { args } {
+    if flag == 0 { true } else {
+        let mask = arg(sat_add(sat_add(count, 1), index));
+        fold i in range(len(mask)) with found = false {
+            found || byte_or(mask, i, 0) == flag
+        }
+    }
 }
 
-fn registry_cases(name: bytes, arguments: bytes, fallback: bytes) -> unit needs { args, stdout } {
-    for i in range(argc()) {
-        write("if id == ");
-        write(i);
-        write(" { ");
-        registry_name(i);
-        write(name);
-        write(arguments);
-        print(" } else {")
+fn registry_cases(count: u64, flag: u64, name: bytes, arguments: bytes, fallback: bytes) -> unit needs { args, stdout } {
+    let branches = fold i in range(count) with emitted = 0 {
+        if !registry_flag(i, count, flag) { emitted } else {
+            write("if id == ");
+            write(i);
+            write(" { ");
+            if len(name) == 0 { write("true") } else {
+                write(arg(i));
+                write("_scene_");
+                write(name);
+                write(arguments)
+            };
+            print(" } else {");
+            sat_add(emitted, 1)
+        }
     };
     write(fallback);
-    for j in range(argc()) { write(" }") };
+    for j in range(branches) { write(" }") };
     print(" }")
 }
 
-fn main() -> unit needs { args, stdout, native } {
-    if argc() == 0 || argc() > 64 { let stopped = fault("invalid scene count", argc()); };
-    write("fn gallery_count() -> u64 { ");
-    write(argc());
-    print(" }");
-    print("fn gallery_name(id: u64) -> bytes {");
-    for i in range(argc()) {
+fn registry_validate(count: u64) -> unit needs { args, native } {
+    if count == 0 || count > 99 { let stopped = fault("invalid scene count", count); };
+    if count != argc() && argc() != sat_add(1, wrap_mul(2, count)) {
+        let stopped = fault("missing scene capabilities", count);
+    };
+    for i in range(count) {
         let slug = arg(i);
-        if len(slug) == 0 || len(slug) > 16 { let stopped = fault("invalid scene name", i); };
+        if len(slug) == 0 || len(slug) > 16 || equal(slug, "gallery") {
+            let stopped = fault("invalid scene name", i);
+        };
         for j in range(len(slug)) {
             let c = byte_or(slug, j, 0);
             if !(c >= 97 && c <= 122) && !(j > 0 && c >= 48 && c <= 57) {
                 let stopped = fault("invalid scene name", i);
             }
         };
+        for k in range(i) {
+            if equal(arg(k), slug) { let stopped = fault("duplicate scene", i); }
+        };
+        if count != argc() {
+            let mask = arg(sat_add(sat_add(count, 1), i));
+            for m in range(len(mask)) {
+                let flag = byte_or(mask, m, 0);
+                if flag != 112 && flag != 116 && flag != 104 {
+                    let stopped = fault("invalid scene capability", i);
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, stdout, native } {
+    let count = fold i in range(argc()) with n = argc() {
+        if i < n && equal(arg(i), "--") { i } else { n }
+    };
+    registry_validate(count);
+    write("fn gallery_count() -> u64 { ");
+    write(count);
+    print(" }");
+    print("fn gallery_name(id: u64) -> bytes {");
+    for i in range(count) {
         write("if id == ");
         write(i);
         write(" { \"");
-        write(slug);
+        write(arg(i));
         print("\" } else {")
     };
     write("\"\"");
-    for j in range(argc()) { write(" }") };
+    for j in range(count) { write(" }") };
     print(" }");
     print("fn gallery_setup(id: u64) -> unit needs { native } {");
-    registry_cases("setup", "()", "ensure(false, \"unknown scene\")");
+    registry_cases(count, 0, "setup", "()", "ensure(false, \"unknown scene\")");
     print("fn gallery_paint(id: u64) -> unit needs { native } {");
-    registry_cases("paint", "()", "ensure(false, \"unknown scene\")");
+    registry_cases(count, 0, "paint", "()", "ensure(false, \"unknown scene\")");
     print("fn gallery_tree(id: u64) -> unit needs { native, stdout } {");
-    registry_cases("tree", "()", "ensure(false, \"unknown scene\")");
+    registry_cases(count, 0, "tree", "()", "ensure(false, \"unknown scene\")");
     print("fn gallery_key(id: u64, key: bytes, allowed: bool) -> result needs { native } {");
-    registry_cases("key", "(key, allowed)", "err(2)");
+    registry_cases(count, 0, "key", "(key, allowed)", "err(2)");
     print("fn gallery_tap(id: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {");
-    registry_cases("tap", "(x, y, allowed)", "err(2)");
+    registry_cases(count, 0, "tap", "(x, y, allowed)", "err(2)");
     print("fn gallery_tick(id: u64, ms: u64) -> bool needs { native } {");
-    registry_cases("tick", "(ms)", "false")
+    registry_cases(count, 0, "tick", "(ms)", "false");
+    print("fn gallery_scene_pointer(id: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {");
+    registry_cases(count, 112, "pointer", "(phase, x, y, allowed)", "err(2)");
+    print("fn gallery_scene_text(id: u64, value: bytes, allowed: bool) -> result needs { native } {");
+    registry_cases(count, 116, "text", "(value, allowed)", "err(3)");
+    print("fn gallery_has_text(id: u64) -> bool {");
+    registry_cases(count, 116, "", "", "false");
+    print("fn gallery_scene_hover(id: u64, x: u64, y: u64, inside: bool) -> bool needs { native } {");
+    registry_cases(count, 104, "hover", "(x, y, inside)", "false");
+    print("fn gallery_has_hover(id: u64) -> bool {");
+    registry_cases(count, 104, "", "", "false")
 }

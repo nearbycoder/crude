@@ -220,7 +220,7 @@ fn x_replace_pixmap() -> unit needs { native, local } {
     x_pixmap()
 }
 
-fn x_window_limits(title: bytes, min_width: u64, min_height: u64, max_width: u64, max_height: u64) -> unit needs { native, local } {
+fn x_window_events(title: bytes, min_width: u64, min_height: u64, max_width: u64, max_height: u64, hover: bool) -> unit needs { native, local } {
     ensure(width() <= max_width && height() <= max_height, "window larger than requested maximum");
     ensure(min_width <= width() && min_height <= height(), "window smaller than requested minimum");
     ensure(len(title) <= 220 && width() > 0 && height() > 0, "invalid window");
@@ -236,7 +236,8 @@ fn x_window_limits(title: bytes, min_width: u64, min_height: u64, max_width: u64
     x_put16(22, 1);
     x_put32(28, 2050);
     x_put32(32, cell(65536));
-    x_put32(36, 1 | 4 | 8 | 256 | 32768 | 131072 | 2097152);
+    let motion = if hover { 32 | 64 } else { 256 };
+    x_put32(36, 1 | 4 | 8 | motion | 32768 | 131072 | 2097152);
     x_send();
     x_property(39, 31, 8, len(title));
     x_string(24, title);
@@ -261,6 +262,10 @@ fn x_window_limits(title: bytes, min_width: u64, min_height: u64, max_width: u64
     x_begin(8, 0, 8);
     x_put32(4, cell(42));
     x_send()
+}
+
+fn x_window_limits(title: bytes, min_width: u64, min_height: u64, max_width: u64, max_height: u64) -> unit needs { native, local } {
+    x_window_events(title, min_width, min_height, max_width, max_height, false)
 }
 
 fn x_window(title: bytes, min_width: u64, min_height: u64) -> unit needs { native, local } {

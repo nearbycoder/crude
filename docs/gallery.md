@@ -138,6 +138,24 @@ whole viewport and keep model state intact. Input returns an Oil result.
 A tick reports whether the frame needs repainting. The tree writes one
 JSON object followed by a newline.
 
+The manifest accepts 1–99 unique names, each up to 16 lowercase ASCII
+letters and digits, starting with a letter. The browser reserves `gallery`.
+The build scans the example for these optional declarations, starting
+at the left margin with the same spacing as the required hooks.
+
+```oil
+fn name_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native }
+fn name_scene_text(value: bytes, allowed: bool) -> result needs { native }
+fn name_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native }
+```
+
+Accept `down` to capture subsequent `move`, `up` or `cancel` events.
+Return `err(2)` on a missed press to allow an ordinary window tap.
+Text handles a complete paste. Hover receives uncaptured motion and
+returns whether to repaint. Use `move X Y` and `pointer-leave` to replay
+hover, including in scripts and the inspector. Leaving the embedded
+preview sets `inside` to false.
+
 Add the name to the manifest and supply independent logic tests and a
 one-line `.replay` with a key and a tap. [The suite](../tests/gallery.sh)
 checks output before and after replay, denied actions and painting. With

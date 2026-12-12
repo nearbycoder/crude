@@ -1,7 +1,7 @@
 // Gallery host data lives in 80..89. Individual examples own 41000..48999.
 // A fresh visit resets that scene. Time is relative to the latest visit.
 fn gallery_find(name: bytes) -> u64 {
-    fold i in range(gallery_count()) with found = 64 {
+    fold i in range(gallery_count()) with found = gallery_count() {
         if equal(gallery_name(i), name) { i } else { found }
     }
 }
@@ -62,7 +62,7 @@ fn gallery_time(ms: u64) -> bool needs { native } {
 fn gallery_move(next: u64) -> result needs { native } {
     let id = minimum(next, minus(gallery_count(), 1));
     if id != cell(80) { gallery_visit(id) };
-    ok(id & 63)
+    ok(id & 127)
 }
 
 fn gallery_navigate(id: u64, key: bytes) -> result needs { native } {
@@ -85,12 +85,12 @@ fn gallery_key_press(key: bytes, allowed: bool) -> result needs { native } {
         if !allowed { err(1) } else {
             if equal(key, "f1") {
                 set_cell(84, cell(84) ^ 1);
-                ok(id & 63)
+                ok(id & 127)
             } else {
                 if cell(84) == 0 { gallery_key(id, key, true) } else {
                     if equal(key, "press") || equal(key, "tab") || equal(key, "space") || equal(key, "enter") {
                         set_cell(84, 0);
-                        ok(id & 63)
+                        ok(id & 127)
                     } else { gallery_navigate(id, key) }
                 }
             }

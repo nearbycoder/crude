@@ -27,7 +27,7 @@ fn gallery_control_pointer(scene: bytes, phase: bytes, x: u64, y: u64) -> result
                     if equal(scene, "precision") {
                         if cancel { slider_cancel(true) } else { slider_pointer(local, x, y, true) }
                     } else {
-                        if equal(scene, "transition") { transition_scene_pointer(phase, x, y, true) } else { err(2) }
+                        gallery_scene_pointer(cell(80), phase, x, y, true)
                     }
                 }
             }
@@ -35,7 +35,18 @@ fn gallery_control_pointer(scene: bytes, phase: bytes, x: u64, y: u64) -> result
     }
 }
 
-fn gallery_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+// A move without a grab is hover only for a scene that implements it.
+// The sidebar and the margin around the preview count as a pointer exit.
+fn gallery_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let embedded = cell(83) == 1;
+    let left = if embedded { 272 } else { 0 };
+    let top = if embedded { 88 } else { 0 };
+    let sx = minus(x, left);
+    let sy = minus(y, top);
+    gallery_scene_hover(cell(80), sx, sy, inside && x >= left && y >= top && sx < width() && sy < height())
+}
+
+fn gallery_capture(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     let start = equal(phase, "down");
     let end = equal(phase, "up") || equal(phase, "cancel");
     if !allowed { err(1) } else {
@@ -65,8 +76,20 @@ fn gallery_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs 
     }
 }
 
+fn gallery_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let move = equal(phase, "move");
+    if cell(114) == 0 && gallery_has_hover(cell(80)) && (move || equal(phase, "pointer-leave")) {
+        if !allowed { err(1) } else {
+            let changed = gallery_hover(x, y, move);
+            ok(cell(80) & 127)
+        }
+    } else { gallery_capture(phase, x, y, allowed) }
+}
+
 fn gallery_press(key: bytes, allowed: bool) -> result needs { native } {
-    if cell(114) == 0 { gallery_key_press(key, allowed) } else {
+    if cell(114) == 0 {
+        if equal(key, "pointer-leave") { gallery_pointer(key, 0, 0, allowed) } else { gallery_key_press(key, allowed) }
+    } else {
         if equal(key, "escape") { gallery_pointer("cancel", 0, 0, allowed) } else { err(3) }
     }
 }

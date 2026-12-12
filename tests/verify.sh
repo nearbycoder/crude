@@ -133,6 +133,7 @@ if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     "$QEMU_AARCH64" "$d/arm" png tab press | cmp - "$d/toggled.png"
 fi
 echo "Verified Crude actions, layout, tree and PNG output"
+tests/registry.sh
 tests/gallery.sh
 tests/semantics.sh
 tests/grapheme.sh
