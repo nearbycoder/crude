@@ -1,0 +1,94 @@
+// Only an explicit launch argument grants snapshot writes. Keep the
+// directory under host control. Requests can supply a PNG basename only.
+fn gallery_snap_dir(path: bytes) -> unit needs { native } {
+    ensure(len(path) > 0 && len(path) <= 3968, "invalid snapshot directory");
+    for i in range(len(path)) { set_cell(plus(3910000, i), byte_or(path, i, 0)) };
+    set_cell(plus(3910000, len(path)), 47);
+    set_cell(3900010, plus(len(path), 1))
+}
+
+fn gallery_snap_path(t: u64) -> bytes needs { native } {
+    let prefix = cell(3900010);
+    if json_kind(t) != 34 || json_size(t) <= 4 || json_size(t) > 120 || prefix == 0 { "" } else {
+        let n = json_size(t);
+        let start = json_start(t);
+        let stem = minus(n, 4);
+        let valid = fold i in range(n) with clean = true {
+            let c = cell(plus(start, i));
+            set_cell(plus(plus(3910000, prefix), i), c);
+            if i >= stem {
+                clean && c == byte_or(".png", minus(i, stem), 0)
+            } else {
+                clean && (json_digit(c) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45)
+            }
+        };
+        if valid && bytes_remaining() > plus(prefix, n) { bytes_from_cells(3910000, plus(prefix, n)) } else { "" }
+    }
+}
+
+fn gallery_snap_crop(rect: u64, w: u64, h: u64) -> bool needs { native } {
+    if rect == 0 || json_kind(rect) == 110 {
+        set_cell(3900011, 0);
+        set_cell(3900012, 0);
+        set_cell(3900013, w);
+        set_cell(3900014, h);
+        true
+    } else {
+        if json_kind(rect) != 91 || json_next(rect) != plus(rect, 35) { false } else {
+            for i in range(4) {
+                set_cell(plus(3900011, i), inspect_number(plus(json_child(rect), times(i, 7)), false))
+            };
+            cell(3900013) > 0 && cell(3900014) > 0 &&
+                plus(cell(3900011), cell(3900013)) <= w && plus(cell(3900012), cell(3900014)) <= h
+        }
+    }
+}
+
+fn gallery_snap_png() -> unit needs { native, stdout } {
+    let x = cell(3900011);
+    let y = cell(3900012);
+    let w = cell(3900013);
+    let h = cell(3900014);
+    png_header(w, h);
+    for row in range(h) {
+        png_row(w, plus(row, 1) == h);
+        let at = pixel_index(x, plus(y, row));
+        for i in range(w) { png_pixel(cell(plus(at, i))) }
+    };
+    png_end()
+}
+
+// With requests <= 65536 bytes the parse ends below 2575000. The PNG
+// borrows the following space only until the response capture starts.
+fn gallery_rpc_snap(params: u64, size: u64) -> result needs { native, stdout, fs } {
+    let w = if cell(83) == 1 { 800 } else { width() };
+    let h = if cell(83) == 1 { 512 } else { height() };
+    if cell(3900010) == 0 || inspect_read_only() { err(32009) } else {
+        if size > 65536 || times(w, h) > 934464 { err(32000) } else {
+            let path = gallery_snap_path(json_field(params, "path"));
+            if len(path) == 0 || !gallery_snap_crop(json_field(params, "rect"), w, h) { err(32602) } else {
+                let stride = plus(6, times(cell(3900013), 3));
+                if plus(63, times(stride, cell(3900014))) > 1325000 { err(32000) } else {
+                    match capture_begin(2575000, 1325000) {
+                        ok(started) {
+                            let saved = packed_copy(32000000, 0, 524288);
+                            gallery_render();
+                            gallery_snap_png();
+                            let restored = packed_copy(0, 32000000, 524288);
+                            match capture_end() {
+                                ok(n) {
+                                    match file_write_new(path, 2575000, n) {
+                                        ok(written) { ok(written) }
+                                        err(code) { err(32003) }
+                                    }
+                                }
+                                err(code) { err(32003) }
+                            }
+                        }
+                        err(code) { err(32003) }
+                    }
+                }
+            }
+        }
+    }
+}

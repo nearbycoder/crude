@@ -1,0 +1,398 @@
+// Immediate input in a persistent, virtual-time gallery. Use clock.advance
+// between input requests to sample a held pointer or an animation.
+fn gallery_rpc_type(t: u64) -> result needs { native } {
+    if json_kind(t) != 34 || json_size(t) > 128 || bytes_remaining() <= times(2, json_size(t)) {
+        err(32602)
+    } else {
+        let start = json_start(t);
+        fold i in range(json_size(t)) with state = ok(0) {
+            match state {
+                ok(count) {
+                    let at = plus(start, i);
+                    let c = cell(at);
+                    if utf8_continuation(c) { state } else {
+                        if c == 0 { err(32602) } else {
+                            let n = if c < 128 { 1 } else { if c < 224 { 2 } else { if c < 240 { 3 } else { 4 } } };
+                            let key = if c == 32 { "space" } else { bytes_from_cells(at, n) };
+                            match gallery_press(key, true) {
+                                ok(accepted) { ok(plus(count, 1) & 255) }
+                                err(code) { err(32002) }
+                            }
+                        }
+                    }
+                }
+                err(reason) { state }
+            }
+        }
+    }
+}
+
+fn gallery_rpc_point(event: u64, kind: u64) -> result needs { native } {
+    let x = inspect_number(json_field(event, "x"), false);
+    let y = inspect_number(json_field(event, "y"), false);
+    if x > 9999 || y > 9999 { err(32602) } else {
+        if kind == 0 || json_is(kind, "click") || json_is(kind, "tap") {
+            gallery_point(x, y, true)
+        } else {
+            if json_is(kind, "down") || json_is(kind, "move") || json_is(kind, "up") {
+                gallery_pointer(inspect_text(kind, 4, false), x, y, true)
+            } else { err(32602) }
+        }
+    }
+}
+
+// Reject contradictory event shapes and timing modifiers before dispatch.
+// Walk only the immediate object's keys, skipping nested subtrees.
+fn gallery_rpc_fields(event: u64, kind: u64, paste: u64) -> bool needs { native } {
+    if json_kind(event) != 123 || !inspect_valid_window(event) { false } else {
+        let tap = (kind == 0 && paste == 0) || json_is(kind, "click") || json_is(kind, "tap");
+        let pointer = tap || json_is(kind, "down") || json_is(kind, "move") || json_is(kind, "up");
+        let typed = json_is(kind, "type") || json_is(kind, "paste");
+        let last = fold i in range(minus(json_next(event), json_child(event)) / 7) with pos = json_child(event) {
+            let key = plus(json_child(event), times(i, 7));
+            if key != pos { pos } else {
+                let common = json_is(key, "type") || json_is(key, "t") || json_is(key, "window") ||
+                    json_is(key, "awaitFrame") || json_is(key, "timeout") || json_is(key, "paced");
+                let valid = common || (pointer && (json_is(key, "x") || json_is(key, "y"))) ||
+                    (json_is(kind, "key") && json_is(key, "name")) ||
+                    (json_is(kind, "shortcut") && json_is(key, "chord")) ||
+                    (typed && json_is(key, "text")) || (kind == 0 && json_is(key, "paste"));
+                if valid { json_next(json_child(key)) } else { 0 }
+            }
+        };
+        last == json_next(event)
+    }
+}
+
+fn gallery_rpc_event(event: u64) -> result needs { native } {
+    let kind = json_field(event, "type");
+    let paste = json_field(event, "paste");
+    let key = json_is(kind, "key");
+    let t = json_field(event, "t");
+    if !gallery_rpc_fields(event, kind, paste) || (t != 0 && inspect_number(t, true) != 0) { err(32602) } else {
+        if json_is(kind, "type") { gallery_rpc_type(json_field(event, "text")) } else {
+            let result_value = if key || json_is(kind, "shortcut") {
+                let name = inspect_text(json_field(event, if key { "name" } else { "chord" }), 63, true);
+                if len(name) == 0 { err(32602) } else { gallery_press(name, true) }
+            } else {
+                if json_is(kind, "paste") || (kind == 0 && paste != 0) {
+                    let text = if kind == 0 { paste } else { json_field(event, "text") };
+                    let s = inspect_text(text, 128, false);
+                    if json_kind(text) != 34 || len(s) != json_size(text) { err(32602) } else { gallery_paste(s, true) }
+                } else {
+                    if json_is(kind, "cancel") { gallery_pointer("cancel", 0, 0, true) } else {
+                        gallery_rpc_point(event, kind)
+                    }
+                }
+            };
+            match result_value {
+                ok(i) { ok(1) }
+                err(code) { if code == 32602 { err(code) } else { err(32002) } }
+            }
+        }
+    }
+}
+
+// Store a snapshot of the gallery state outside the request. The model
+// lives below the first pixel. No request paints or changes external state.
+fn gallery_rpc_input(params: u64) -> result needs { native } {
+    let single = json_field(params, "event");
+    let list = json_field(params, "events");
+    let paced = json_field(params, "paced");
+    if (single != 0 && list != 0) || (list != 0 && json_kind(list) != 91) ||
+        (paced != 0 && json_kind(paced) != 102) { err(32602) } else {
+        let saved = packed_copy(32000000, 0, 524288);
+        let first = if list != 0 { json_child(list) } else { if single != 0 { single } else { params } };
+        let end = if list != 0 { json_next(list) } else { if first == 0 { 0 } else { json_next(first) } };
+        set_cell(3900008, first);
+        let status = fold i in range(minimum(4096, minus(end, first) / 7)) with state = ok(0) {
+            match state {
+                ok(n) {
+                    let cursor = cell(3900008);
+                    if cursor >= end { state } else {
+                        set_cell(3900008, json_next(cursor));
+                        match gallery_rpc_event(cursor) {
+                            ok(k) {
+                                let total = plus(n, k);
+                                if total > 4096 { err(32602) } else { ok(total & 8191) }
+                            }
+                            err(code) { err(code) }
+                        }
+                    }
+                }
+                err(reason) { state }
+            }
+        };
+        let checked = if first == 0 || first >= end { err(32602) } else {
+            match status {
+                ok(n) { if cell(3900008) != end { err(32602) } else { ok(n) } }
+                err(code) { err(code) }
+            }
+        };
+        match checked {
+            ok(count) { inspect_changed() }
+            err(failure) { let restored = packed_copy(0, 32000000, 524288); }
+        };
+        checked
+    }
+}
+
+fn gallery_rpc_action(params: u64) -> result needs { native } {
+    let revision = inspect_number(json_field(params, "revision"), false);
+    let node_id = json_field(params, "nodeId");
+    let key = json_field(params, "key");
+    let action = inspect_text(json_field(params, "action"), 24, false);
+    let id = if node_id == 0 { 0 } else { inspect_number(node_id, false) };
+    if (node_id == 0) == (key == 0) || revision > 4294967295 || len(action) == 0 ||
+        (node_id != 0 && (id == 0 || id > 4294967295)) || (key != 0 && json_kind(key) != 34) {
+        err(32602)
+    } else {
+        if revision != inspect_revision() { err(32007) } else {
+            if !equal(gallery_name(cell(80)), "semantics") || cell(84) != 0 || cell(114) != 0 { err(32008) } else {
+                let target = if key == 0 { id } else { semantics_id(41000, inspect_text(key, 63, false)) };
+                if !(equal(action, "click") || equal(action, "focus") ||
+                    equal(action, "increment") || equal(action, "decrement")) { err(32602) } else {
+                    match semantics_dispatch(41000, cell(41002), target, action, 0, true) {
+                        ok(changed) {
+                            if changed == 41 && equal(action, "click") {
+                                let reset = studio_action(41000, "volume", "set-value", 25, true);
+                            };
+                            inspect_changed();
+                            ok(changed)
+                        }
+                        err(code) { err(32008) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn gallery_rpc_clock(params: u64) -> result needs { native } {
+    let mode = json_field(params, "mode");
+    let advance = json_field(params, "advance");
+    let dt = if advance == 0 { 0 } else { inspect_number(advance, true) };
+    if (mode != 0 && !json_is(mode, "virtual")) || dt > 60000 || plus(cell(82), dt) > 86400000 {
+        err(32602)
+    } else {
+        if dt > 0 && inspect_read_only() { err(32009) } else {
+            if dt > 0 {
+                let changed = gallery_time(plus(cell(82), dt));
+                inspect_changed()
+            };
+            ok(0)
+        }
+    }
+}
+
+fn gallery_rpc_resize(params: u64) -> result needs { native } {
+    let w = inspect_number(json_field(params, "width"), false);
+    let h = inspect_number(json_field(params, "height"), false);
+    if w < 240 || w > 2048 || h < 180 || h > 2016 { err(32602) } else {
+        if cell(83) != 0 || !equal(gallery_name(cell(80)), "adaptive") { err(32008) } else {
+            adaptive_scene_resize(w, h);
+            inspect_changed();
+            ok(0)
+        }
+    }
+}
+
+fn gallery_rpc_method(method: u64, params: u64) -> result needs { native } {
+    if json_is(method, "hello") || json_is(method, "windows") || json_is(method, "tree") { ok(0) } else {
+        if json_is(method, "clock") { gallery_rpc_clock(params) } else {
+            if json_is(method, "quit") {
+                if json_kind(json_field(params, "confirm")) != 116 { err(32602) } else {
+                    set_cell(3900001, 1);
+                    ok(0)
+                }
+            } else {
+                let input = json_is(method, "input");
+                let action = json_is(method, "action");
+                let resize = json_is(method, "window.resize");
+                if !(input || action || resize) { err(32601) } else {
+                    if inspect_read_only() { err(32009) } else {
+                        if input { gallery_rpc_input(params) } else {
+                            if action { gallery_rpc_action(params) } else { gallery_rpc_resize(params) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn gallery_rpc_find(params: u64) -> result needs { native, stdout } {
+    match capture_begin(4000000, 65536) {
+        ok(begin) {
+            gallery_dump();
+            match capture_end() {
+                ok(n) {
+                    match json_parse(4000000, n, 100000, 16384) {
+                        ok(t) { inspect_query(t, params) }
+                        err(code) { err(32000) }
+                    }
+                }
+                err(code) { err(32000) }
+            }
+        }
+        err(code) { err(32000) }
+    }
+}
+
+fn gallery_rpc_apply(method: u64, params: u64, size: u64) -> result needs { native, stdout, fs } {
+    if params != 0 && json_kind(params) != 110 && json_kind(params) != 123 { err(32602) } else {
+        if !inspect_valid_window(params) { err(32001) } else {
+            if json_is(method, "find") { gallery_rpc_find(params) } else {
+                if json_is(method, "snap") { gallery_rpc_snap(params, size) } else {
+                    gallery_rpc_method(method, params)
+                }
+            }
+        }
+    }
+}
+
+fn gallery_rpc_window() -> unit needs { native, stdout } {
+    write("\"window\":\"main\",\"scene\":\"");
+    write(gallery_name(cell(80)));
+    write("\",\"width\":");
+    write(if cell(83) == 1 { 800 } else { width() });
+    write(",\"height\":");
+    write(if cell(83) == 1 { 512 } else { height() });
+    write(",\"revision\":");
+    write(inspect_revision());
+    write(",\"frame\":");
+    write(inspect_revision());
+    write(",\"timeMs\":");
+    write(cell(82))
+}
+
+fn gallery_rpc_result(method: u64, params: u64, n: u64, socket: bool) -> unit needs { native, stdout } {
+    write(",\"result\":{");
+    gallery_rpc_window();
+    let hello = json_is(method, "hello");
+    if hello {
+        write(",\"protocol\":\"rune-inspect\",\"implementation\":\"crude\",\"version\":2,\"minVersion\":1,\"transport\":\"");
+        write(if socket { "unix" } else { "stdin" });
+        write("\",\"defaultWindow\":\"main\",\"readOnly\":");
+        write(if inspect_read_only() { "true" } else { "false" });
+        write(",\"snapEnabled\":");
+        write(if cell(3900010) == 0 { "false" } else { "true" });
+        write(",\"methods\":[\"hello\",\"windows\",\"tree\",\"find\",\"snap\",\"input\",\"action\",\"clock\",\"window.resize\",\"quit\"]")
+    };
+    if hello || json_is(method, "windows") {
+        write(",\"windows\":[{\"id\":\"main\",");
+        gallery_rpc_window();
+        write("}]")
+    };
+    if json_is(method, "find") { inspect_candidates(n) };
+    if json_is(method, "snap") {
+        inspect_property(",\"path\":", json_field(params, "path"));
+        write(",\"bytes\":"); write(n);
+        write(",\"rect\":[");
+        for i in range(4) {
+            if i > 0 { write(",") };
+            write(cell(plus(3900011, i)))
+        };
+        write("]")
+    };
+    if json_is(method, "tree") {
+        write(",\"tree\":");
+        gallery_dump()
+    };
+    if json_is(method, "clock") { write(",\"mode\":\"virtual\"") };
+    if json_is(method, "input") { write(",\"events\":"); write(n) };
+    if json_is(method, "action") { write(",\"nodeId\":"); write(n) };
+    if json_is(method, "quit") { write(",\"quitting\":true") };
+    write("}}")
+}
+
+// Complete model changes and any independent captures before opening the
+// one-line response. Notifications execute but produce no response.
+fn gallery_rpc_reply(handle: u64, size: u64) -> bool needs { native, stdout, local, fs } {
+    let root = if size > 1048576 { 0 } else {
+        match json_parse(1000000, size, 2050000, 65536) {
+            ok(t) { t }
+            err(code) { 0 }
+        }
+    };
+    let id = json_field(root, "id");
+    let method = json_field(root, "method");
+    let params = json_field(root, "params");
+    let valid = inspect_valid_id(id) && json_is(json_field(root, "jsonrpc"), "2.0") && json_kind(method) == 34;
+    let status = if valid { gallery_rpc_apply(method, params, size) } else {
+        if root == 0 { if size > 1048576 { err(32000) } else { err(32700) } } else { err(32600) }
+    };
+    if valid && id == 0 { true } else {
+        match capture_begin(3600000, 262143) {
+            ok(started) {
+                match status {
+                    ok(n) {
+                        inspect_id(id);
+                        gallery_rpc_result(method, params, n, handle != 0)
+                    }
+                    err(code) { inspect_error(if inspect_valid_id(id) { id } else { 0 }, code) }
+                };
+                match capture_end() {
+                    ok(n) { inspect_send(handle, n) }
+                    err(code) { false }
+                }
+            }
+            err(code) { false }
+        }
+    }
+}
+
+fn gallery_rpc_stream(handle: u64) -> unit needs { native, stdin, stdout, local, fs } {
+    set_cell(3900003, 0);
+    set_cell(3900004, 0);
+    set_cell(3900009, 1);
+    while inspect_running() && cell(3900009) == 1 {
+        match inspect_line(handle) {
+            ok(size) {
+                if !gallery_rpc_reply(handle, size) { set_cell(3900009, 0) }
+            }
+            err(code) { set_cell(3900009, 0) }
+        }
+    };
+    if cell(114) != 0 { let cancel = gallery_pointer("cancel", 0, 0, true); inspect_changed() }
+}
+
+fn gallery_rpc_server(path: bytes) -> unit needs { native, stdin, stdout, local, fs } {
+    if equal(path, "stdin") { gallery_rpc_stream(0) } else {
+        match local_listen(path) {
+            ok(listener) {
+                while inspect_running() {
+                    match local_accept(listener) {
+                        ok(client) {
+                            gallery_rpc_stream(client);
+                            let closed = local_close(client);
+                        }
+                        err(code) { set_cell(3900001, 2) }
+                    }
+                };
+                match local_close(listener) {
+                    ok(closed) { ensure(cell(3900001) == 1, "inspect accept failed") }
+                    err(code) { let failed = fault("inspect close errno", code); }
+                }
+            }
+            err(code) { let failed = fault("inspect listen errno", code); }
+        }
+    }
+}
+
+fn gallery_inspect() -> unit needs { args, native, stdin, stdout, local, fs } {
+    let first = equal(arg(0), "--scene");
+    let scene = first || equal(arg(2), "--scene");
+    let count = if scene { 4 } else { 2 };
+    let locked = argc() == plus(count, 1) && equal(arg(count), "--inspect-read-only");
+    let files = argc() == plus(count, 2) && equal(arg(count), "--inspect-dir");
+    let path = arg(if first { 3 } else { 1 });
+    ensure(len(path) > 0 && (argc() == count || locked || files), "expected --inspect-socket PATH [--scene NAME] [--inspect-read-only | --inspect-dir DIR]");
+    gallery_begin(if scene { arg(if first { 1 } else { 3 }) } else { "gallery" });
+    set_cell(3900010, 0);
+    if files { gallery_snap_dir(arg(plus(count, 1))) };
+    set_cell(3900000, if locked { 1 } else { 0 });
+    set_cell(3900001, 0);
+    set_cell(3900002, 1);
+    gallery_rpc_server(path)
+}

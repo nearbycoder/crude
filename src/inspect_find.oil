@@ -1,0 +1,117 @@
+// The inspector does not paint. Use a portion of the free surface as
+// scratch for a parsed tree and up to 100 matching element references.
+// Call after capture of the current tree, before writing the RPC result.
+fn inspect_label(t: u64) -> u64 needs { native } {
+    let label = json_field(t, "label");
+    if label == 0 { json_field(t, "name") } else { label }
+}
+
+fn inspect_content(t: u64) -> u64 needs { native } {
+    let text = json_field(t, "text");
+    if text == 0 { json_field(t, "value") } else { text }
+}
+
+fn inspect_filter(t: u64) -> bool needs { native } {
+    if t == 0 { true } else {
+        if json_kind(t) != 34 || json_size(t) == 0 || json_size(t) > 256 { false } else {
+            fold i in range(json_size(t)) with clean = true {
+                clean && cell(plus(json_start(t), i)) != 0
+            }
+        }
+    }
+}
+
+fn inspect_fold_case(c: u64) -> u64 { if c >= 65 && c <= 90 { plus(c, 32) } else { c } }
+
+fn inspect_matches(value: u64, query: u64, substring: bool, lower: bool) -> bool needs { native } {
+    if query == 0 { true } else {
+        if json_kind(value) != 34 || json_size(value) < json_size(query) ||
+            (!substring && json_size(value) != json_size(query)) { false } else {
+            let start = json_start(value);
+            let needle = json_start(query);
+            let size = json_size(query);
+            fold i in range(plus(1, minus(json_size(value), size))) with matched = false {
+                if matched { true } else {
+                    fold j in range(size) with same = true {
+                        let a = cell(plus(plus(start, i), j));
+                        let b = cell(plus(needle, j));
+                        same && (a == b || (lower && inspect_fold_case(a) == inspect_fold_case(b)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn inspect_query(tree: u64, params: u64) -> result needs { native } {
+    let role = json_field(params, "role");
+    let key = json_field(params, "key");
+    let label = json_field(params, "label");
+    let text = json_field(params, "text");
+    let limit = json_field(params, "limit");
+    let nth = json_field(params, "nth");
+    let cap = if limit == 0 { 20 } else { inspect_number(limit, false) };
+    let index = if nth == 0 { 0 } else { inspect_number(nth, false) };
+    if (role | key | label | text) == 0 || !inspect_filter(role) || !inspect_filter(key) ||
+        !inspect_filter(label) || !inspect_filter(text) || cap == 0 || cap > 100 || index > 4294967295 ||
+        json_field(params, "within") != 0 || json_field(params, "testId") != 0 { err(32602) } else {
+        set_cell(300000, 0);
+        let count = fold i in range(minus(json_next(tree), tree) / 7) with matches = 0 {
+            let node = plus(tree, times(i, 7));
+            let tag = json_field(node, "role");
+            if tag != 0 && inspect_matches(tag, role, false, true) &&
+                inspect_matches(json_field(node, "key"), key, false, false) &&
+                inspect_matches(inspect_label(node), label, true, false) &&
+                inspect_matches(inspect_content(node), text, true, false) {
+                if matches < cap { set_cell(plus(300003, matches), node) };
+                if matches == index { set_cell(300000, node) };
+                plus(matches, 1)
+            } else { matches }
+        };
+        let ambiguous = nth == 0 && count > 1;
+        if ambiguous { set_cell(300000, 0) };
+        set_cell(300001, if ambiguous { 1 } else { 0 });
+        set_cell(300002, minimum(count, cap));
+        ok(count & 65535)
+    }
+}
+
+fn inspect_property(name: bytes, t: u64) -> unit needs { native, stdout } {
+    if t != 0 {
+        write(name);
+        let n = minus(json_end(t), json_raw(t));
+        for i in range(plus(n, 4095) / 4096) {
+            let offset = times(i, 4096);
+            let copied = write_cells(plus(json_raw(t), offset), minimum(4096, minus(n, offset)));
+        }
+    }
+}
+
+fn inspect_entry(t: u64) -> unit needs { native, stdout } {
+    if t == 0 { write("null") } else {
+        write("{");
+        inspect_property("\"role\":", json_field(t, "role"));
+        inspect_property(",\"nodeId\":", json_field(t, "id"));
+        inspect_property(",\"key\":", json_field(t, "key"));
+        inspect_property(",\"label\":", inspect_label(t));
+        let content = inspect_content(t);
+        if json_kind(content) == 34 { inspect_property(",\"text\":", content) };
+        inspect_property(",\"rect\":", json_field(t, "bounds"));
+        inspect_property(",\"focused\":", json_field(t, "focused"));
+        inspect_property(",\"inert\":", json_field(t, "inert"));
+        write("}")
+    }
+}
+
+fn inspect_candidates(total: u64) -> unit needs { native, stdout } {
+    write(",\"total\":"); write(total);
+    write(",\"ambiguous\":"); write(if cell(300001) == 1 { "true" } else { "false" });
+    write(",\"matched\":"); write(if cell(300000) != 0 { "true" } else { "false" });
+    write(",\"match\":"); inspect_entry(cell(300000));
+    write(",\"candidates\":[");
+    for i in range(cell(300002)) {
+        if i > 0 { write(",") };
+        inspect_entry(cell(plus(300003, i)))
+    };
+    write("]")
+}

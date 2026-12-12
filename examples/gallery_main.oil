@@ -4,18 +4,22 @@ fn main() -> unit needs { args, native, stdout, stdin, fs, local, clock } {
         ensure(argc() == 1 || (argc() == 2 && equal(arg(1), "--json")), "expected --list-scenes [--json]");
         gallery_list(argc() == 2)
     } else {
-        if equal(mode, "window") {
-            gallery_window_args();
-            gallery_loop();
-            x_close();
-            gallery_dump()
+        if equal(mode, "--inspect-socket") || (equal(mode, "--scene") && equal(arg(2), "--inspect-socket")) {
+            gallery_inspect()
         } else {
-            if byte_or(mode, 0, 0) == 45 {
-                gallery_output(gallery_flags())
+            if equal(mode, "window") {
+                gallery_window_args();
+                gallery_loop();
+                x_close();
+                gallery_dump()
             } else {
-                gallery_begin(arg(1));
-                gallery_args(equal(mode, "denied"));
-                gallery_output(mode)
+                if byte_or(mode, 0, 0) == 45 {
+                    gallery_output(gallery_flags())
+                } else {
+                    gallery_begin(arg(1));
+                    gallery_args(equal(mode, "denied"));
+                    gallery_output(mode)
+                }
             }
         }
     }

@@ -17,6 +17,15 @@ arm=()
 if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     tools/build-gallery.sh "$d/arm" linux-arm64
     arm=("$QEMU_AARCH64" "$d/arm")
+    if [[ -n ${OIL_ARM64:-} ]]; then
+        printf '%s\n' '#!/usr/bin/env bash' 'exec "$QEMU_AARCH64" "$OIL_ARM64" "$@"' >"$d/arm-oil"
+        chmod +x "$d/arm-oil"
+        OIL="$d/arm-oil" tools/build-gallery.sh "$d/from-arm-x64" linux-x64
+        OIL="$d/arm-oil" tools/build-gallery.sh "$d/from-arm-arm64" linux-arm64
+        cmp "$d/app" "$d/from-arm-x64"
+        cmp "$d/arm" "$d/from-arm-arm64"
+        echo "Identical x64 and ARM64 gallery executables from both Oil seeds"
+    fi
 fi
 reject() {
     local status=0
@@ -221,3 +230,12 @@ done
 "$app" --scene adaptive --size 240x180 --trace - --frames 2 | grep -Fq '"dirtyPx":[0,0,240,180]'
 "$app" --scene adaptive --size 296x368 --frames 1 --strip - | cmp - <("$app" --scene adaptive --size 296x368 --snap -)
 echo "Verified adaptive layout breakpoints, capture size and limits"
+
+json_files=(src/surface.oil src/utf8.oil src/json.oil tests/json.oil)
+"$oil" build "${json_files[@]}" -o "$d/json" --target "$host"
+"$d/json"
+if (( ${#arm[@]} )); then
+    "$oil" build "${json_files[@]}" -o "$d/json-arm" --target linux-arm64
+    "$QEMU_AARCH64" "$d/json-arm"
+fi
+python3 tests/inspector.py "$app" "${arm[@]}"

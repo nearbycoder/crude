@@ -64,6 +64,9 @@ workspace and relative clock. Returning focus with F1 preserves the scene.
 - `denied` submits the same input without permission. Ticks still run.
   `paint-tree` checks the semantic state after painting.
 
+Use the [JSON-RPC inspector](inspect.md) for a persistent model, selector
+queries, revision checks and step-by-step virtual time.
+
 See [frame strips](strip.md) to capture multiple frames in one image or
 [motion traces](trace.md) to report geometry and changed pixels as JSONL.
 Use [`--image FILE`](image.md) to import a PNG in the bitmap scene.

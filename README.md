@@ -25,7 +25,7 @@ cd crude
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil ef2a8d1](https://github.com/nearbycoder/oil/tree/ef2a8d1/bootstrap)
+Use [Oil 0b8d549](https://github.com/nearbycoder/oil/tree/0b8d549dec97914ab3a0c39ccb91df1f76f02f5e/bootstrap)
 or a compatible newer seed. See its verification and provenance notes before
 running a prebuilt compiler. Output binary paths must be new.
 
@@ -39,6 +39,7 @@ gallery, then F1 to return to the list. Headless commands run the same scenes.
 mkdir -p out
 tools/build-gallery.sh out/gallery
 out/gallery --list-scenes --json
+out/gallery --inspect-socket stdin --scene semantics < examples/inspect.jsonl
 out/gallery tree calendar right
 out/gallery tree grapheme ctrl+a paste "é🇯🇵👩🏽‍💻" shift+left
 out/gallery --scene adaptive --size 296x368 --snap out/mixer.png
@@ -65,6 +66,14 @@ mismatch for regression checks.
 The [grapheme editor](docs/grapheme.md) moves by Unicode 17 clusters.
 [North Head](docs/transition.md) lets you reverse a transition or drag
 a panel closed.
+
+## Agent inspector
+
+Use [the inspector](docs/inspect.md) over stdin or a private Unix socket
+to find a control, apply a revision-checked action and inspect the result
+without restarting the model. The [sample session](examples/inspect.jsonl)
+raises Studio volume from 25 to 30. Run it with the command above.
+Read-only mode denies edits. PNG writes require an explicit output directory.
 
 ## Input, services and views
 

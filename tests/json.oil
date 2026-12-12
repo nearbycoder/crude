@@ -1,0 +1,58 @@
+fn json_input(text: bytes) -> unit needs { native } {
+    for i in range(len(text)) { set_cell(plus(500, i), byte_or(text, i, 0)) }
+}
+
+fn json_invalid(text: bytes, capacity: u64) -> unit needs { native } {
+    json_input(text);
+    match json_parse(500, len(text), 1000, capacity) {
+        ok(t) { let bad = fault("accepted invalid JSON", len(text)); }
+        err(code) {}
+    }
+}
+
+fn main() -> unit needs { native } {
+    let fixture = " {\"x\":[true,{},-1.5e+3,[null]],\"name\":\"a\\u0301\\ud83c\\uddef雪\\t\", \"y\":false}";
+    json_input(fixture);
+    match json_parse(500, len(fixture), 1000, 32) {
+        ok(t) {
+            let list = json_field(t, "x");
+            ensure(json_kind(list) == 91 && json_kind(json_child(list)) == 116, "array");
+            ensure(json_is(json_field(t, "name"), "á🇯雪\t"), "decoded name");
+            ensure(json_kind(json_field(t, "y")) == 102, "last child");
+            ensure(json_field(t, "z") == 0 && json_field(list, "x") == 0, "missing child");
+            for i in range(len(fixture)) {
+                ensure(cell(plus(500, i)) == byte_or(fixture, i, 0), "changed source")
+            }
+        }
+        err(code) { let bad = fault("invalid fixture", code); }
+    };
+    json_invalid(fixture, 8);
+    json_invalid("", 64);
+    json_invalid("   ", 64);
+    json_invalid("1 0", 64);
+    json_invalid("[[], ]", 64);
+    json_invalid("{\"x\":1,}", 64);
+    json_invalid("{\"x\":1,\"\\u0078\":2}", 64);
+    json_invalid("{\"x\":1 \"z\":2}", 64);
+    json_invalid("{\"x\":{}", 64);
+    json_invalid("{123:1}", 64);
+    json_invalid("tru", 64);
+    json_invalid("falsee", 64);
+    json_invalid("[1e+]", 64);
+    json_invalid("[.1]", 64);
+    json_invalid("[2.]", 64);
+    json_invalid("[-]", 64);
+    json_invalid("010", 64);
+    json_invalid("\"abc\\", 64);
+    json_invalid("\"\\ud800\"", 64);
+    json_invalid("\"\\ude00\"", 64);
+    json_invalid("\"\\ud800\\u0041\"", 64);
+    json_invalid("\"\\uZ123\"", 64);
+    json_invalid("\"\\q\"", 64);
+    json_invalid("\"line\nbreak\"", 64);
+    for i in range(4096) { set_cell(i, 91); set_cell(plus(4096, i), 93) };
+    match json_parse(0, 8192, 8192, 4096) {
+        ok(root) { ensure(json_next(root) == plus(root, times(7, 4096)), "wrong depth") }
+        err(code) { let bad = fault("deep input", code); }
+    }
+}

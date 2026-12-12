@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":1,"method":"hello"}
+{"jsonrpc":"2.0","id":2,"method":"find","params":{"key":"volume"}}
+{"jsonrpc":"2.0","id":3,"method":"action","params":{"key":"volume","action":"increment","revision":1}}
+{"jsonrpc":"2.0","id":4,"method":"tree"}
+{"jsonrpc":"2.0","id":5,"method":"quit","params":{"confirm":true}}

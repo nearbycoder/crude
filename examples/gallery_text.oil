@@ -1,75 +1,19 @@
-// Decode a JSON text token into at most 128 NUL-free UTF-8 bytes.
-// 36865..37632 contain the original token, 38000..38127 its decoded
-// bytes, and 38200..38328 the absolute cell offsets of scalar boundaries.
-fn gallery_hex(at: u64, end: u64) -> u64 needs { native } {
-    script_check(plus(at, 4) <= end, "short Unicode escape at byte");
-    fold i in range(4) with value = 0 {
-        let c = cell(plus(at, i));
-        let lower = c | 32;
-        script_check(digit(c) || (lower >= 97 && lower <= 102), "invalid hex digit at byte");
-        let n = if digit(c) { minus(c, 48) } else { minus(lower, 87) };
-        plus(times(value, 16), n)
-    }
-}
-
-fn gallery_unescape(c: u64) -> u64 needs { native } {
-    if c == 34 || c == 47 || c == 92 { c } else {
-        if c == 98 { 8 } else {
-            if c == 102 { 12 } else {
-                if c == 110 { 10 } else {
-                    if c == 114 { 13 } else {
-                        if c == 116 { 9 } else { fault("bad JSON escape at byte", cell(61)) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn gallery_scalar(at: u64, end: u64) -> u64 needs { native } {
-    if cell(at) != 92 {
-        match utf8_decode(at, minus(end, at), 0) {
-            ok(scalar) { scalar }
-            err(code) { fault("bad UTF-8 in text at byte", cell(61)) }
-        }
-    } else {
-        let c = cell(plus(at, 1));
-        if c != 117 { gallery_unescape(c) } else {
-            let first = gallery_hex(plus(at, 2), end);
-            if first < 55296 || first > 56319 { first } else {
-                script_check(plus(at, 12) <= end && cell(plus(at, 6)) == 92 &&
-                    cell(plus(at, 7)) == 117, "missing low surrogate at byte");
-                let second = gallery_hex(plus(at, 8), end);
-                script_check(second >= 56320 && second <= 57343, "bad low surrogate at byte");
-                plus(65536, plus(times(minus(first, 55296), 1024), minus(second, 56320)))
-            }
-        }
-    }
-}
-
+// Keep byte offsets so a timing interval applies to one scalar, even when
+// a JSON escape or a multi-byte UTF-8 sequence represents it.
 fn gallery_decode_text() -> unit needs { native } {
-    set_cell(40500, 0);
-    set_cell(38200, 38000);
-    let end = plus(36865, cell(36864));
-    let cursor = fold i in range(cell(36864)) with next = 36865 {
-        let at = plus(36865, i);
-        if at != next { next } else {
-            let scalar = gallery_scalar(at, end);
-            let n = cell(40500);
-            let dest = cell(plus(38200, n));
-            script_check(scalar != 0, "NUL in text at byte");
-            match utf8_encode(dest, minus(38128, dest), scalar) {
-                ok(size) {
-                    set_cell(plus(38201, n), plus(dest, size));
-                    set_cell(40500, plus(n, 1));
-                    let consumed = if cell(at) != 92 { size } else {
-                        if cell(plus(at, 1)) != 117 { 2 } else { if scalar < 65536 { 6 } else { 12 } }
-                    };
-                    plus(at, consumed)
+    match json_decode(36865, cell(36864), 38000, 128) {
+        ok(size) {
+            let count = fold i in range(size) with n = 0 {
+                let at = plus(38000, i);
+                script_check(cell(at) != 0, "NUL in text at byte");
+                if utf8_continuation(cell(at)) { n } else {
+                    set_cell(plus(38200, n), at);
+                    plus(n, 1)
                 }
-                err(code) { fault("invalid scalar or text exceeds 128 bytes at byte", cell(61)) }
-            }
+            };
+            set_cell(plus(38200, count), plus(38000, size));
+            set_cell(40500, count)
         }
-    };
-    script_check(cursor == end, "incomplete text at byte")
+        err(code) { let ignored = fault("invalid or oversized text at byte", cell(61)); }
+    }
 }

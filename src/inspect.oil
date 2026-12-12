@@ -1,0 +1,162 @@
+// Newline-delimited JSON-RPC on stdin or a single private Unix stream.
+// Cells 1000000..2048575 are one request, 2050000..3557334 hold the parse,
+// 3600000..3862143 hold one complete response. 3900000..3900014 hold
+// session and framing state, 3900100..3904195 hold unread stream bytes.
+// The optional output path uses 3910000..3914095. The host reserves
+// 4000000..4065535 for a model transaction or a captured tree.
+fn inspect_read_only() -> bool needs { native } { cell(3900000) != 0 }
+fn inspect_running() -> bool needs { native } { cell(3900001) == 0 }
+fn inspect_revision() -> u64 needs { native } { cell(3900002) }
+fn inspect_changed() -> unit needs { native } { set_cell(3900002, plus(inspect_revision(), 1)) }
+
+fn inspect_read(handle: u64) -> result needs { native, stdin, local } {
+    if handle == 0 { read_cells(3900100, 4096) } else { local_read(handle, 3900100, 4096) }
+}
+
+// A long line is drained through its newline. Do not lose the following
+// request, including when it arrived in the same read. EOF terminates a
+// final unterminated line. An empty stream returns err(0).
+fn inspect_line(handle: u64) -> result needs { native, stdin, local } {
+    set_cell(3900005, 0);
+    set_cell(3900006, 0);
+    while cell(3900006) == 0 {
+        if cell(3900003) == cell(3900004) {
+            match inspect_read(handle) {
+                ok(n) {
+                    set_cell(3900003, 0);
+                    set_cell(3900004, n);
+                    if n == 0 { set_cell(3900006, 2) }
+                }
+                err(e) { set_cell(3900006, plus(2, e)) }
+            }
+        };
+        while cell(3900003) < cell(3900004) && cell(3900006) == 0 {
+            let c = cell(plus(3900100, cell(3900003)));
+            set_cell(3900003, plus(cell(3900003), 1));
+            if c == 10 { set_cell(3900006, 1) } else {
+                let n = cell(3900005);
+                if n < 1048576 { set_cell(plus(1000000, n), c) };
+                set_cell(3900005, minimum(1048577, plus(n, 1)))
+            }
+        }
+    };
+    let end = cell(3900006);
+    if end == 1 || (end == 2 && cell(3900005) > 0) { ok(cell(3900005) & 2097151) } else {
+        err(minus(end, 2) & 65535)
+    }
+}
+
+// Gallery trees may contain line breaks between elements. Compact the
+// captured response in place. JSON strings contain only escaped controls.
+fn inspect_send(handle: u64, size: u64) -> bool needs { native, stdout, local } {
+    let count = fold i in range(size) with n = 0 {
+        let c = cell(plus(3600000, i));
+        if c == 10 || c == 13 { n } else {
+            set_cell(plus(3600000, n), c);
+            plus(n, 1)
+        }
+    };
+    set_cell(plus(3600000, count), 10);
+    set_cell(3900007, 0);
+    while cell(3900007) <= count {
+        let offset = cell(3900007);
+        let start = plus(3600000, offset);
+        let chunk = minimum(4096, minus(plus(count, 1), offset));
+        let sent = if handle == 0 {
+            let done = write_cells(start, chunk);
+            chunk
+        } else {
+            match local_write(handle, start, chunk) {
+                ok(n) { n }
+                err(code) { 0 }
+            }
+        };
+        set_cell(3900007, if sent > 0 { plus(offset, sent) } else { plus(count, 2) })
+    };
+    cell(3900007) == plus(count, 1)
+}
+
+// Return one past uint32 for a missing or invalid parameter. Times take
+// seconds with up to three decimals and return integral milliseconds.
+fn inspect_number(t: u64, seconds: bool) -> u64 needs { native } {
+    if json_kind(t) != 48 || json_size(t) > 10 { 4294967296 } else {
+        let n = json_size(t);
+        let at = json_start(t);
+        let point = fold i in range(n) with pos = n {
+            if cell(plus(at, i)) == 46 { i } else { pos }
+        };
+        let fraction = minus(n, plus(point, 1));
+        let digits = fold j in range(n) with value = 0 {
+            let c = cell(plus(at, j));
+            if j == point { value } else {
+                if json_digit(c) { minimum(4294967296, plus(times(value, 10), minus(c, 48))) } else { 4294967296 }
+            }
+        };
+        if seconds {
+            let scale = if fraction == 0 { 1000 } else {
+                if fraction == 1 { 100 } else { if fraction == 2 { 10 } else { 1 } }
+            };
+            if fraction > 3 { 4294967296 } else { minimum(4294967296, times(digits, scale)) }
+        } else { if point != n { 4294967296 } else { digits } }
+    }
+}
+
+fn inspect_text(t: u64, limit: u64, lower: bool) -> bytes needs { native } {
+    if json_kind(t) != 34 || json_size(t) > limit || json_size(t) >= bytes_remaining() { "" } else {
+        let start = json_start(t);
+        let valid = fold i in range(json_size(t)) with clean = true {
+            let c = cell(plus(start, i));
+            if lower && c >= 65 && c <= 90 { set_cell(plus(start, i), plus(c, 32)) };
+            clean && c != 0
+        };
+        if valid { bytes_from_cells(start, json_size(t)) } else { "" }
+    }
+}
+
+fn inspect_id(id: u64) -> unit needs { native, stdout } {
+    write("{\"jsonrpc\":\"2.0\",\"id\":");
+    if id == 0 { write("null") } else {
+        let copied = write_cells(json_raw(id), minus(json_end(id), json_raw(id)));
+    }
+}
+
+fn inspect_message(code: u64) -> bytes {
+    if code == 32700 { "Parse error" } else {
+        if code == 32600 { "Invalid request" } else {
+            if code == 32601 { "Method not found" } else {
+                if code == 32602 { "Invalid params" } else {
+                    if code == 32001 { "Unknown window" } else {
+                        if code == 32002 { "Input rejected" } else {
+                            if code == 32007 { "Stale revision" } else {
+                                if code == 32008 { "Action rejected" } else {
+                                    if code == 32009 { "Input denied" } else {
+                                        if code == 32003 { "Capture failed" } else { "Request too large" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn inspect_error(id: u64, code: u64) -> unit needs { native, stdout } {
+    inspect_id(id);
+    write(",\"error\":{\"code\":-");
+    write(code);
+    write(",\"message\":\"");
+    write(inspect_message(code));
+    write("\"}}")
+}
+
+fn inspect_valid_id(id: u64) -> bool needs { native } {
+    let kind = json_kind(id);
+    id == 0 || ((kind == 34 || kind == 48 || kind == 110) && minus(json_end(id), json_raw(id)) <= 4096)
+}
+
+fn inspect_valid_window(params: u64) -> bool needs { native } {
+    let window = json_field(params, "window");
+    window == 0 || json_kind(window) == 110 || json_is(window, "main")
+}
