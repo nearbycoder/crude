@@ -1,0 +1,292 @@
+fn datetime_ok(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { if i != expected { let bad = fault("unexpected datetime focus", i); } }
+        err(code) { let bad = fault("rejected datetime action", code); }
+    }
+}
+
+fn datetime_error(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let bad = fault("accepted invalid datetime action", i); }
+        err(code) { ensure(code == expected, "wrong datetime rejection") }
+    }
+}
+
+fn datetime_test_key(b: u64, key: bytes, expected: u64) -> unit needs { native } {
+    datetime_ok(datetime_key(b, key, true), expected);
+    ensure(datetime_focus(b) == expected, "focus out of sync")
+}
+
+fn datetime_test_math() -> unit needs { native } {
+    ensure(datetime_days(1900, 2) == 28 && datetime_days(2000, 2) == 29 && datetime_days(2100, 2) == 28, "centuries");
+    ensure(datetime_days(0, 1) == 0 && datetime_days(9999, 13) == 0 && datetime_date(10000, 1, 1) == 0, "civil limits");
+    ensure(!datetime_valid_date(20240230) && !datetime_valid_date(20230431) && !datetime_valid_date(20231200), "days");
+    ensure(datetime_weekday(10101) == 1 && datetime_weekday(19700101) == 4 && datetime_weekday(0) == 7, "weekdays");
+    ensure(datetime_weekday(20240229) == 4 && datetime_weekday(21000301) == 1, "weekday after leap boundary");
+    ensure(datetime_add_months(20240131, 1, false) == 20240229 && datetime_add_months(21000131, 1, false) == 21000228, "Jan 31");
+    ensure(datetime_add_months(20260331, 13, true) == 20250228, "negative month offset");
+    ensure(datetime_add_years(20240229, 4, true) == 20200229 && datetime_add_years(20000229, 100, false) == 21000228, "years");
+    ensure(datetime_add_days(10101, 1, true) == 0 && datetime_add_days(99991231, 1, false) == 0, "days overflow");
+    ensure(datetime_add_days(10101, 3652058, false) == 99991231 && datetime_add_days(99991231, 3652058, true) == 10101, "era limits");
+    ensure(datetime_add_days(20240229, 18446744073709551615, false) == 0 && datetime_add_months(10101, 1, true) == 0, "large jump");
+    ensure(datetime_add_years(10101, 18446744073709551615, false) == 0 && datetime_add_days(20250229, 1, true) == 0, "bad source");
+    ensure(datetime_local(20240229, 0, 0, 0) == 20240229000000 && datetime_local(20230229, 1, 1, 1) == 0, "midnight");
+    ensure(!datetime_valid(20240229240000) && !datetime_valid(20240229236000) && !datetime_valid(20240229235960), "time range");
+    ensure(datetime_add_seconds(20240301000000, 1, true) == 20240229235959, "previous second");
+    ensure(datetime_add_seconds(20251231235959, 1, false) == 20260101000000, "new year");
+    ensure(datetime_add_seconds(99991231235959, 1, false) == 0 && datetime_add_seconds(10101000000, 1, true) == 0, "time edges");
+    let last = fold i in range(4800) with prev = 19991231 {
+        let y = plus(2000, i / 12);
+        let m = i % 12 + 1;
+        let first = datetime_date(y, m, 1);
+        ensure(datetime_add_days(prev, 1, false) == first && datetime_add_days(first, 1, true) == prev, "Gregorian cycle");
+        datetime_date(y, m, datetime_days(y, m))
+    };
+    ensure(last == 23991231, "cycle end")
+}
+
+fn datetime_test_focus(b: u64) -> unit needs { native } {
+    ensure(datetime_init(b, 20240131090745, 0, 0, true), "field");
+    ensure(!datetime_init(b, 20240131096745, 0, 0, true) && !datetime_init(b, 0, 20240230000000, 0, true), "bad reset");
+    ensure(!datetime_init(48970, 0, 0, 0, true) && !datetime_init(40999, 0, 0, 0, true), "storage bounds");
+    ensure(!datetime_format(b, 3, 24, true, 1, 1) && !datetime_format(b, 0, 13, false, 1, 1), "bad format");
+    ensure(datetime_focus(b) == 0 && datetime_count(b) == 5 && datetime_value(b) == 20240131090745, "initial state");
+    datetime_error(datetime_key(b, "up", true), 3);
+    datetime_error(datetime_select(b, 6, true), 2);
+    datetime_test_key(b, "tab", 1);
+    datetime_test_key(b, "left", 1);
+    datetime_test_key(b, "-", 2);
+    datetime_test_key(b, "up", 2);
+    ensure(datetime_committed(b) == 20240229090745, "leap clamp and hidden seconds");
+    datetime_test_key(b, "left", 1);
+    datetime_test_key(b, "up", 1);
+    ensure(datetime_committed(b) == 20250228090745, "non-leap clamp");
+    datetime_test_key(b, "back", 5);
+    datetime_test_key(b, "right", 5);
+    datetime_test_key(b, "tab", 1);
+    ensure(datetime_format(b, 1, 12, false, 0, 60), "MDY");
+    ensure(datetime_count(b) == 6 && datetime_get(b, 16) == 1 && datetime_get(b, 17) == 59, "normalized steps");
+    datetime_test_key(b, "left", 3);
+    datetime_test_key(b, "left", 2);
+    datetime_test_key(b, "/", 3);
+    datetime_test_key(b, "space", 1);
+    datetime_test_key(b, "right", 4);
+    datetime_test_key(b, ":", 5);
+    datetime_test_key(b, ":", 7);
+    ensure(datetime_format(b, 2, 24, true, 1, 1), "DMY");
+    ensure(datetime_focus(b) == 5, "removed period");
+    datetime_ok(datetime_select(b, 3, true), 3);
+    datetime_options(b, true, true);
+    datetime_test_key(b, "left", 2);
+    datetime_error(datetime_key(b, "delete", true), 3);
+    datetime_error(datetime_set(b, 2, 12, true), 3);
+    datetime_test_key(b, "left", 1);
+    datetime_test_key(b, "right", 2);
+    ensure(datetime_value(b) == 20250228090745, "read only");
+    datetime_options(b, false, false)
+}
+
+fn datetime_test_time(b: u64) -> unit needs { native } {
+    ensure(datetime_init(b, 20260415090700, 0, 0, true) && datetime_format(b, 0, 24, true, 15, 7), "time setup");
+    datetime_ok(datetime_select(b, 4, true), 4);
+    datetime_test_key(b, "1", 4);
+    ensure(datetime_digits(b) == 1 && datetime_value(b) == 20260415010700, "hour prefix");
+    datetime_test_key(b, "4", 5);
+    datetime_test_key(b, "3", 5);
+    datetime_test_key(b, "0", 6);
+    datetime_test_key(b, "4", 6);
+    datetime_test_key(b, "5", 6);
+    ensure(datetime_value(b) == 20260415143045 && datetime_digits(b) == 0, "Rune 143045");
+    ensure(datetime_committed(b) == 20260415090700, "typing committed early");
+    datetime_test_key(b, "enter", 6);
+    ensure(datetime_format(b, 0, 12, true, 15, 7) && datetime_display(b, 4) == 2, "12 hour switch");
+    datetime_ok(datetime_set(b, 5, 45, true), 5);
+    datetime_ok(datetime_select(b, 7, true), 7);
+    datetime_test_key(b, "increment", 7);
+    ensure(datetime_committed(b) == 20260415024545, "period increment");
+    datetime_error(datetime_set(b, 7, 1, true), 3);
+    datetime_error(datetime_key(b, "1", true), 3);
+    datetime_test_key(b, "P", 7);
+    datetime_test_key(b, "space", 7);
+    datetime_test_key(b, "p", 7);
+    ensure(datetime_value(b) == 20260415144545 && datetime_committed(b) == 20260415024545, "period typing");
+    datetime_test_key(b, "a", 7);
+    datetime_ok(datetime_select(b, 4, true), 4);
+    datetime_test_key(b, "0", 4);
+    ensure(datetime_display(b, 4) == 0 && datetime_get(b, 4) == 2, "deferred zero");
+    datetime_test_key(b, "0", 5);
+    ensure(datetime_get(b, 4) == 0 && datetime_display(b, 4) == 12, "midnight");
+    datetime_test_key(b, "left", 4);
+    datetime_test_key(b, "down", 4);
+    ensure(datetime_get(b, 4) == 11, "unbounded same period");
+    datetime_test_key(b, "up", 4);
+    ensure(datetime_get(b, 4) == 0, "same period 12");
+    datetime_ok(datetime_select(b, 7, true), 7);
+    datetime_test_key(b, "end", 7);
+    ensure(datetime_get(b, 4) == 12 && datetime_display(b, 4) == 12, "noon");
+    datetime_ok(datetime_set(b, 5, 7, true), 5);
+    datetime_test_key(b, "up", 5);
+    ensure(datetime_get(b, 5) == 15, "snap up");
+    datetime_ok(datetime_set(b, 5, 7, true), 5);
+    datetime_test_key(b, "down", 5);
+    ensure(datetime_get(b, 5) == 0, "snap down");
+    datetime_test_key(b, "down", 5);
+    ensure(datetime_get(b, 5) == 45, "wrap grid");
+    datetime_test_key(b, "pageup", 5);
+    ensure(datetime_get(b, 5) == 0, "wrap page grid");
+    datetime_test_key(b, "right", 6);
+    datetime_test_key(b, "pagedown", 6);
+    ensure(datetime_get(b, 6) == 40, "page rounds to 10");
+    datetime_test_key(b, "up", 6);
+    ensure(datetime_get(b, 6) == 42, "nondivisor grid");
+    datetime_ok(datetime_select(b, 4, true), 4);
+    datetime_test_key(b, "3", 5);
+    ensure(datetime_get(b, 4) == 15, "early advance");
+    datetime_test_key(b, "5", 5);
+    datetime_test_key(b, "left", 4);
+    datetime_test_key(b, "right", 5);
+    datetime_test_key(b, "2", 5);
+    ensure(datetime_get(b, 5) == 2, "stale prefix");
+    ensure(!datetime_set_value(b, 20260229000000) && datetime_digits(b) == 1, "invalid host update");
+    ensure(datetime_set_value(b, 20240229235959) && datetime_digits(b) == 0, "host replacement");
+    ensure(datetime_focus(b) == 5 && datetime_h12(b) && datetime_committed(b) == 20240229235959, "retained format");
+    datetime_ok(datetime_select(b, 1, true), 1);
+    datetime_test_key(b, "delete", 1);
+    datetime_ok(datetime_select(b, 6, true), 6);
+    datetime_test_key(b, "delete", 6);
+    datetime_test_key(b, "right", 7);
+    datetime_test_key(b, "delete", 7);
+    ensure(datetime_format(b, 0, 24, false, 1, 1), "hide period and seconds");
+    datetime_test_key(b, "down", 5);
+    ensure(datetime_value(b) == 0 && datetime_get(b, 7) == 1 && datetime_get(b, 6) == 0, "time completed first");
+    datetime_ok(datetime_set(b, 1, 2024, true), 1);
+    ensure(datetime_value(b) == 20240229235800, "date completed second")
+}
+
+fn datetime_test_bounds(b: u64) -> unit needs { native } {
+    let lo = 20240229113000;
+    let hi = 20240301150000;
+    ensure(datetime_init(b, lo, lo, hi, true) && datetime_format(b, 0, 12, true, 15, 5), "range");
+    datetime_ok(datetime_select(b, 4, true), 4);
+    datetime_test_key(b, "up", 4);
+    ensure(datetime_committed(b) == 20240229123000 && datetime_get(b, 7) == 1, "bounded noon crossing");
+    datetime_test_key(b, "down", 4);
+    datetime_test_key(b, "down", 4);
+    ensure(datetime_value(b) == lo, "clamped step");
+    datetime_test_key(b, "1", 4);
+    ensure(datetime_invalid(b) && datetime_draft(b) == 20240229013000 && datetime_value(b) == lo, "invalid draft");
+    datetime_test_key(b, "escape", 4);
+    ensure(!datetime_invalid(b) && datetime_draft(b) == lo && datetime_digits(b) == 0, "cancel bound edit");
+    datetime_ok(datetime_select(b, 2, true), 2);
+    datetime_test_key(b, "4", 3);
+    ensure(datetime_invalid(b) && datetime_value(b) == lo, "out of range month");
+    datetime_ok(datetime_select(b, 0, true), 0);
+    ensure(datetime_committed(b) == hi && datetime_draft(b) == hi && !datetime_invalid(b), "blur clamps all slots");
+    datetime_test_key(b, "tab", 1);
+    datetime_test_key(b, "0", 1);
+    datetime_test_key(b, "0", 1);
+    datetime_test_key(b, "0", 1);
+    datetime_test_key(b, "0", 2);
+    ensure(datetime_get(b, 1) == 1 && datetime_invalid(b), "zero year clamps low");
+    datetime_test_key(b, "enter", 2);
+    ensure(datetime_draft(b) == lo && datetime_value(b) == lo, "enter clamps");
+    datetime_test_key(b, "delete", 2);
+    ensure(datetime_value(b) == 0 && !datetime_invalid(b), "allow empty");
+    datetime_test_key(b, "escape", 2);
+    ensure(datetime_value(b) == lo, "undo clear");
+    datetime_test_key(b, "backspace", 2);
+    datetime_test_key(b, "enter", 2);
+    datetime_test_key(b, "up", 2);
+    ensure(datetime_committed(b) == lo, "seed empty month from bound");
+    ensure(datetime_init(b, lo, lo, 20241231235959, true), "month end seed");
+    datetime_ok(datetime_select(b, 3, true), 3);
+    datetime_test_key(b, "delete", 3);
+    datetime_test_key(b, "down", 3);
+    ensure(datetime_get(b, 3) == 31 && datetime_value(b) == 0, "Rune empty day uses bound verbatim");
+    datetime_test_key(b, "end", 3);
+    ensure(datetime_value(b) == lo, "repair day");
+    ensure(datetime_init(b, lo, lo, 20240101000000, false), "reversed bounds");
+    datetime_ok(datetime_set(b, 1, 9999, true), 1);
+    ensure(datetime_value(b) == lo, "max normalizes to min");
+    datetime_test_key(b, "delete", 1);
+    ensure(datetime_get(b, 1) == 2026 && datetime_invalid(b), "required reset");
+    datetime_test_key(b, "enter", 1);
+    ensure(datetime_value(b) == lo && !datetime_invalid(b), "required normalize");
+    ensure(datetime_init(b, 0, 0, 0, false), "empty required");
+    datetime_test_key(b, "tab", 1);
+    datetime_test_key(b, "up", 1);
+    ensure(datetime_get(b, 1) == 2027, "empty year steps from 2026");
+    datetime_test_key(b, "enter", 1);
+    ensure(datetime_display(b, 1) == 10000, "incomplete required clears");
+    ensure(datetime_init(b, 0, 0, 0, true), "optional");
+    datetime_test_key(b, "tab", 1);
+    datetime_test_key(b, "2", 1);
+    datetime_test_key(b, "enter", 1);
+    datetime_test_key(b, "9", 1);
+    datetime_test_key(b, "escape", 1);
+    ensure(datetime_display(b, 1) == 2 && datetime_value(b) == 0, "cancel restores partial snapshot")
+}
+
+fn datetime_test_scene() -> unit needs { native } {
+    let b = 41000;
+    datetime_scene_setup();
+    datetime_scene_paint();
+    ensure(width() == 496 && height() == 368 && !datetime_scene_tick(400), "frame");
+    ensure(cell(pixel_index(245, 120)) == datetime_mint() && cell(pixel_index(365, 24)) == datetime_mint(), "initial focus and format");
+    datetime_ok(datetime_scene_key("0", true), 2);
+    for i in range(datetime_cells()) { set_cell(plus(42000, i), datetime_get(b, i)) };
+    datetime_error(datetime_scene_key("h", false), 1);
+    datetime_error(datetime_scene_key("up", false), 1);
+    datetime_error(datetime_scene_key("escape", false), 1);
+    datetime_error(datetime_scene_key("2", false), 1);
+    datetime_error(datetime_scene_key("unknown", false), 1);
+    datetime_error(datetime_scene_tap(430, 32, false), 1);
+    datetime_error(datetime_scene_tap(12, 5, false), 1);
+    datetime_error(datetime_scene_tap(55, 218, false), 1);
+    datetime_error(datetime_set(b, 5, 15, false), 1);
+    datetime_error(datetime_select(b, 0, false), 1);
+    datetime_error(datetime_scene_key("unknown", true), 3);
+    datetime_error(datetime_scene_tap(472, 98, true), 2);
+    datetime_error(datetime_scene_tap(232, 151, true), 2);
+    datetime_scene_paint();
+    for i in range(datetime_cells()) {
+        ensure(cell(plus(42000, i)) == datetime_get(b, i), "denial or paint mutated state")
+    };
+    datetime_ok(datetime_scene_key("2", true), 3);
+    ensure(datetime_value(b) == 20240229140730, "prefix preserved");
+    datetime_ok(datetime_scene_key("escape", true), 3);
+    ensure(datetime_value(b) == 20240131140730, "scene cancel");
+    datetime_ok(datetime_scene_tap(24, 89, true), 1);
+    datetime_ok(datetime_scene_key("1", true), 1);
+    datetime_scene_paint();
+    ensure(cell(pixel_index(40, 100)) == datetime_warn(), "invalid focus");
+    datetime_scene_setup();
+    // tests/datetime.replay
+    datetime_ok(datetime_scene_key("up", true), 2);
+    datetime_ok(datetime_scene_tap(430, 32, true), 2);
+    datetime_ok(datetime_scene_tap(45, 214, true), 4);
+    datetime_ok(datetime_scene_key("1", true), 4);
+    datetime_ok(datetime_scene_key("4", true), 5);
+    datetime_ok(datetime_scene_key("3", true), 5);
+    datetime_ok(datetime_scene_key("0", true), 6);
+    datetime_ok(datetime_scene_key("4", true), 6);
+    datetime_ok(datetime_scene_key("5", true), 6);
+    datetime_ok(datetime_scene_key("enter", true), 6);
+    datetime_scene_paint();
+    ensure(datetime_committed(b) == 20240229143045 && !datetime_h12(b), "replay result");
+    ensure(cell(pixel_index(245, 120)) != datetime_mint() && cell(pixel_index(350, 211)) == datetime_mint(), "focus moved");
+    datetime_ok(datetime_scene_key("h", true), 6);
+    ensure(datetime_display(b, 4) == 2 && datetime_display(b, 7) == 1, "switch preserves PM");
+    datetime_scene_setup();
+    ensure(datetime_value(b) == 20240131140730 && datetime_focus(b) == 2 && datetime_digits(b) == 0, "fresh visit")
+}
+
+fn main() -> unit needs { native } {
+    datetime_test_math();
+    datetime_scene_setup();
+    datetime_test_focus(48969);
+    datetime_test_time(48969);
+    datetime_test_bounds(48969);
+    ensure(datetime_value(41000) == 20240131140730, "other model changed");
+    datetime_test_scene()
+}
