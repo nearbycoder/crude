@@ -21,7 +21,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "55658912be70",
+  "revision": "22c54d5a3fe5",
   "tours": [
    {
     "title": "Pause and resume",
@@ -123,7 +123,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "a5069e755f5b",
+  "revision": "41cc3446819f",
   "tours": [
    {
     "title": "Finish, light and zoom",
@@ -205,7 +205,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "8d9e556b3fcc",
+  "revision": "b465b2e23313",
   "tours": [
    {
     "title": "Metric",
@@ -292,7 +292,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "c7ab5b763143",
+  "revision": "f0913170ea23",
   "tours": [
    {
     "title": "Appearance",
@@ -414,7 +414,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "90506d69894a",
+  "revision": "681cd3081d0a",
   "tours": [
    {
     "title": "Channel level",
@@ -510,7 +510,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "d7761c97ca14",
+  "revision": "74fd2b4a1946",
   "tours": [
    {
     "title": "Destinations",
@@ -592,7 +592,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "9da858a5304d",
+  "revision": "fd7605bc7e48",
   "tours": [
    {
     "title": "Read and navigate",
@@ -676,7 +676,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "e18333de63a9",
+  "revision": "6484eaf2bd69",
   "tours": [
    {
     "title": "Move between columns",
@@ -772,7 +772,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "5ed443f85061",
+  "revision": "ce6369c1a2b6",
   "tours": [
    {
     "title": "Pick a day",
@@ -852,7 +852,7 @@
   "width": 992,
   "height": 736,
   "hidpi": true,
-  "revision": "3cc9dda7fb29",
+  "revision": "dbee702e6583",
   "tours": [
    {
     "title": "Liquid gold",
@@ -941,7 +941,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "86c50274ebb3",
+  "revision": "bc688bfee9d3",
   "tours": [
    {
     "title": "Bilinear",
@@ -1007,7 +1007,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "54dd59fe845f",
+  "revision": "afd86dafe39a",
   "tours": []
  },
  {
@@ -1033,7 +1033,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "dd2416f3c314",
+  "revision": "47c4d14c0e7e",
   "tours": []
  },
  {
@@ -1051,7 +1051,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "15ba621d57fb",
+  "revision": "5cd103334b83",
   "tours": [
    {
     "title": "Antialiasing",
@@ -1125,7 +1125,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "0a36321735d9",
+  "revision": "473576e952ec",
   "tours": [
    {
     "title": "Cursor zoom",
@@ -1211,7 +1211,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "767817ce20b4",
+  "revision": "56519028bed0",
   "tours": []
  },
  {
@@ -1230,7 +1230,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "510e2799af83",
+  "revision": "fd53fb028c4f",
   "tours": [
    {
     "title": "Edit stops",
@@ -1301,7 +1301,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "2a3cb71f058f",
+  "revision": "8e23a0cbfad3",
   "tours": [
    {
     "title": "Hover",
@@ -1390,7 +1390,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "6ef8477d1dd9",
+  "revision": "adfa5135253f",
   "tours": []
  },
  {
@@ -1408,7 +1408,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "202755d9d523",
+  "revision": "7d6c81adb1e9",
   "tours": [
    {
     "title": "Inclusive range",
@@ -1491,7 +1491,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "742cbbd834e4",
+  "revision": "ca935ee70a28",
   "tours": []
  },
  {
@@ -1511,7 +1511,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "7dac1d59b629",
+  "revision": "f333eef0a8fe",
   "tours": []
  },
  {
@@ -1534,7 +1534,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "c27af935fb6d",
+  "revision": "2db77d6e252f",
   "tours": []
  },
  {
@@ -1562,7 +1562,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "33bfa115dc4c",
+  "revision": "1ebab4fc10ae",
   "tours": []
  },
  {
@@ -1581,7 +1581,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "eee004d0a26c",
+  "revision": "14342009fc17",
   "tours": [
    {
     "title": "Sticky headings",
@@ -1661,7 +1661,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "0a619cc701e4",
+  "revision": "39393ac5209f",
   "tours": []
  },
  {
@@ -1680,7 +1680,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "d5d0fdad6244",
+  "revision": "3d04ea10196d",
   "tours": [
    {
     "title": "Close",
@@ -1767,7 +1767,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "6b23fd636ff8",
+  "revision": "bbf594a9c98b",
   "tours": [
    {
     "title": "Gesture history",
@@ -1863,7 +1863,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "443891f97e25",
+  "revision": "9656a35f70b3",
   "tours": [
    {
     "title": "Group toggle",
@@ -1949,7 +1949,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "455f1ade9d89",
+  "revision": "9d214fe54e94",
   "tours": [
    {
     "title": "Route links",
@@ -2044,7 +2044,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "9e234330a379",
+  "revision": "a45c023d9fdc",
   "tours": [
    {
     "title": "Soft wrap",
@@ -2134,7 +2134,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "b4bff6b940d6",
+  "revision": "cabb15478cd3",
   "tours": []
  },
  {
@@ -2162,7 +2162,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "7fa447a1edde",
+  "revision": "551f7b74cc3e",
   "tours": []
  },
  {
@@ -2184,7 +2184,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "2e771d71b259",
+  "revision": "0a8bad810e75",
   "tours": [
    {
     "title": "Alpha drag",
@@ -2277,7 +2277,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "5a6bed99de5a",
+  "revision": "d9b9622c4e29",
   "tours": [
    {
     "title": "Resize",
@@ -2357,7 +2357,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "60c98722380e",
+  "revision": "f75797a9e9b3",
   "tours": []
  },
  {
@@ -2375,7 +2375,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "e5fa883f8191",
+  "revision": "d5eaa56e9328",
   "tours": []
  },
  {
@@ -2400,7 +2400,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "bcce6f201998",
+  "revision": "b376df72bd83",
   "tours": []
  },
  {
@@ -2418,7 +2418,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "6a41e15859ab",
+  "revision": "ed3e2c845948",
   "tours": [
    {
     "title": "Paged focus",
@@ -2503,7 +2503,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "007b6355a360",
+  "revision": "710f85bae0ca",
   "tours": [
    {
     "title": "Pin",
@@ -2582,7 +2582,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "d98451bb81d0",
+  "revision": "01b8606d9140",
   "tours": []
  },
  {
@@ -2603,7 +2603,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "efde22152614",
+  "revision": "31edfd7afea6",
   "tours": []
  },
  {
@@ -2623,7 +2623,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "fe2c9541c949",
+  "revision": "66c8442cfc58",
   "tours": []
  },
  {
@@ -2642,7 +2642,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "7a419026a5a6",
+  "revision": "fc855f20ec55",
   "tours": [
    {
     "title": "Trailing collapse",
@@ -2716,7 +2716,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "8456176bdee6",
+  "revision": "196a4678212b",
   "tours": [
    {
     "title": "Restore pin",
@@ -2789,7 +2789,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "0d88fbad55b7",
+  "revision": "a7407afb3506",
   "tours": []
  },
  {
@@ -2811,7 +2811,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "76c70e0b152c",
+  "revision": "03f62aec8c61",
   "tours": [
    {
     "title": "Incremental find",
@@ -2896,7 +2896,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "69d63890d861",
+  "revision": "238eba850f52",
   "tours": []
  },
  {
@@ -2922,7 +2922,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "59a6e2885493",
+  "revision": "309bc01f69c8",
   "tours": [
    {
     "title": "Popup thumb",
@@ -3016,7 +3016,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "1b5982bcea1d",
+  "revision": "39e58463556b",
   "tours": [
    {
     "title": "Reverse drag",
@@ -3105,7 +3105,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "f6ad408acf64",
+  "revision": "7d6d887bf554",
   "tours": [
    {
     "title": "Automatic spans",
@@ -3174,7 +3174,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "db6d9ce12fa0",
+  "revision": "cb08a5b27aeb",
   "tours": [
    {
     "title": "Reversal",
@@ -3246,7 +3246,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "0d797c093f64",
+  "revision": "a18ff6f02db5",
   "tours": []
  },
  {
@@ -3267,7 +3267,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "4a60540e798d",
+  "revision": "dce72f83d4e8",
   "tours": [
    {
     "title": "Scroll rate",
@@ -3348,7 +3348,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "84ddd126c01b",
+  "revision": "326a632838a6",
   "tours": [
    {
     "title": "Anchoring",
@@ -3425,7 +3425,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "e1d40efe7f6b",
+  "revision": "4f68766b4e6e",
   "tours": []
  },
  {
@@ -3448,7 +3448,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "64d271dd1d10",
+  "revision": "6c937dff8c57",
   "tours": []
  },
  {
@@ -3468,7 +3468,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "1cde0a60de26",
+  "revision": "32f5175883c5",
   "tours": []
  },
  {
@@ -3496,7 +3496,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "2d8924280c2d",
+  "revision": "8fa4cff9cbcc",
   "tours": []
  },
  {
@@ -3517,7 +3517,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "33f76501baa9",
+  "revision": "dc33972850b3",
   "tours": []
  },
  {
@@ -3537,7 +3537,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "cbd5e114d72e",
+  "revision": "3c21633dfd35",
   "tours": [
    {
     "title": "Dash pattern",
@@ -3608,7 +3608,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "b373f3631638",
+  "revision": "df8847b18c48",
   "tours": [
    {
     "title": "Remove a chip",
@@ -3685,7 +3685,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "84e6fe260355",
+  "revision": "cfcfd484dadb",
   "tours": []
  },
  {
@@ -3712,7 +3712,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "e3922d9e8e58",
+  "revision": "6839361d9e79",
   "tours": []
  },
  {
@@ -3732,7 +3732,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "7d4007ced34b",
+  "revision": "43a1c4193eb7",
   "tours": []
  },
  {
@@ -3750,7 +3750,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "b03d951978cf",
+  "revision": "dbdc0ffde141",
   "tours": []
  },
  {
@@ -3775,7 +3775,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "0cfb65ed8910",
+  "revision": "3c1d3fecc4db",
   "tours": []
  },
  {
@@ -3799,7 +3799,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "bcf5a23eb603",
+  "revision": "f7d351918cb2",
   "tours": []
  },
  {
@@ -3820,7 +3820,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "d7c08954c7bd",
+  "revision": "85f8f598dea9",
   "tours": []
  },
  {
@@ -3840,7 +3840,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "943809196c6a",
+  "revision": "c7ad48b2d34c",
   "tours": []
  },
  {
@@ -3870,7 +3870,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "41d357c44039",
+  "revision": "6a5b0fd61936",
   "tours": [
    {
     "title": "Captured selection",
@@ -3970,7 +3970,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "dd18359c45cf",
+  "revision": "71cd036eb543",
   "tours": []
  },
  {
@@ -3989,7 +3989,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "cd04c06b2c6e",
+  "revision": "46899e292d51",
   "tours": [
    {
     "title": "Percentage shrink",
@@ -4055,7 +4055,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "6ab3d3acf7fb",
+  "revision": "1df2f791be81",
   "tours": []
  },
  {
@@ -4075,7 +4075,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "18e02ec2c005",
+  "revision": "f2b8f153058e",
   "tours": [
    {
     "title": "Justification",
@@ -4143,7 +4143,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "bb0eb24ff417",
+  "revision": "83950f1a738d",
   "tours": []
  },
  {
@@ -4162,7 +4162,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "cb30e000c157",
+  "revision": "f050a9eada1f",
   "tours": []
  },
  {
@@ -4181,7 +4181,7 @@
   "width": 496,
   "height": 368,
   "hidpi": false,
-  "revision": "e7bdda254cd9",
+  "revision": "5dd9c39b4baa",
   "tours": []
  },
  {
@@ -4198,7 +4198,7 @@
   "width": 480,
   "height": 384,
   "hidpi": false,
-  "revision": "e9f9427fce11",
+  "revision": "0592c75d4966",
   "tours": []
  },
  {
@@ -4214,7 +4214,7 @@
   "width": 744,
   "height": 480,
   "hidpi": false,
-  "revision": "a22d8813739b",
+  "revision": "74f817063a1f",
   "tours": []
  }
 ]
