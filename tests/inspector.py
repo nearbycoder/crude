@@ -194,6 +194,24 @@ def semantic_diffs():
     assert [r["result"]["full"] for r in rows[-3:]] == [False, True, False]
 
 
+def gestures():
+    wheel = dict(point("wheel", 168, 133), dy=32, cmd=True, notch=True, phase="moved")
+    pinch = {"type": "magnify", "delta": 0.25}
+    rows = replay("zoompan", input_events(key("1"), wheel, pinch), TREE,
+                  input_events(dict(wheel, x=320), key("invalid")), TREE, input_events(pinch), TREE)
+    steps = ["1", "ctrl+wheel", "168", "133", "0", "32", "magnify", "168", "133", "0.25"]
+    assert rows[1]["result"]["tree"] == tree("zoompan", *steps)
+    error(rows[2], -32002)
+    assert rows[1] == rows[3]   # failed batch restores the pointer, too
+    assert rows[5]["result"]["tree"] == tree("zoompan", *steps, *steps[-4:])
+    for bad in (pinch, dict(wheel, ctrl="true"), dict(wheel, dx=0.1234567), dict(wheel, phase="end"),
+                dict(wheel, delta=0), dict(pinch, x=160), dict(key("a"), momentum=False)):
+        error(replay("zoompan", input_events(bad))[0], -32602)
+    error(replay("zoompan", input_events(wheel), locked=True)[0], -32009)
+    rows = replay("codeedit", input_events(dict(key("Left"), ctrl=True, shift=True)), TREE)
+    assert rows[1]["result"]["tree"] == tree("codeedit", "ctrl+shift+left")
+
+
 def inputs():
     rows = replay("gallery", input_events(key("down"), key("invalid")), TREE,
                   request("input", key("down"), ident="omit"), TREE)
@@ -362,6 +380,7 @@ protocol()
 inspection()
 semantic_diffs()
 inputs()
+gestures()
 gallery_replays()
 snapshots()
 for target in TARGETS:

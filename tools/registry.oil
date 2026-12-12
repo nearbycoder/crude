@@ -1,5 +1,6 @@
 // Emit checked static calls. Arguments are scene names and optionally
-// "--" followed by one capability string per scene (pointer, text, hover).
+// "--" followed by one capability string per scene (pointer, text, hover,
+// wheel, magnify).
 fn registry_flag(index: u64, count: u64, flag: u64) -> bool needs { args } {
     if flag == 0 { true } else {
         let mask = arg(sat_add(sat_add(count, 1), index));
@@ -53,7 +54,7 @@ fn registry_validate(count: u64) -> unit needs { args, native } {
             let mask = arg(sat_add(sat_add(count, 1), i));
             for m in range(len(mask)) {
                 let flag = byte_or(mask, m, 0);
-                if flag != 112 && flag != 116 && flag != 104 {
+                if flag != 112 && flag != 116 && flag != 104 && flag != 119 && flag != 109 {
                     let stopped = fault("invalid scene capability", i);
                 }
             }
@@ -101,5 +102,11 @@ fn main() -> unit needs { args, stdout, native } {
     print("fn gallery_scene_hover(id: u64, x: u64, y: u64, inside: bool) -> bool needs { native } {");
     registry_cases(count, 104, "hover", "(x, y, inside)", "false");
     print("fn gallery_has_hover(id: u64) -> bool {");
-    registry_cases(count, 104, "", "", "false")
+    registry_cases(count, 104, "", "", "false");
+    print("fn gallery_scene_wheel(id: u64, x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {");
+    registry_cases(count, 119, "wheel", "(x, y, dx, dy, mods, allowed)", "err(2)");
+    print("fn gallery_has_wheel(id: u64) -> bool {");
+    registry_cases(count, 119, "", "", "false");
+    print("fn gallery_scene_magnify(id: u64, x: u64, y: u64, delta: u64, allowed: bool) -> result needs { native } {");
+    registry_cases(count, 109, "magnify", "(x, y, delta, allowed)", "err(2)")
 }

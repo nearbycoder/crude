@@ -243,3 +243,4 @@ if (( ${#arm[@]} )); then
 fi
 python3 tests/inspector.py "$app" "${arm[@]}"
 python3 tests/scene_input.py "$app" "${arm[@]}"
+python3 tests/gestures.py "$app" "${arm[@]}"

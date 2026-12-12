@@ -94,6 +94,11 @@ including events at that instant. Omit it to run through the final event.
 | Event | Meaning |
 |---|---|
 | `{"type":"key","name":"Right","t":0.1}` | Named key, normalized to lower case |
+| `{"type":"key","name":"Right","alt":true}` | Move a spreadsheet column. Boolean modifiers are `shift`, `ctrl`, `cmd` and `alt`. Cmd maps to Ctrl. |
+| `{"type":"wheel","x":168,"y":133,"dy":32,"ctrl":true}` | Zoom at a point in Soundings. Omit Ctrl to pan. |
+| `{"type":"magnify","delta":0.25}` | Magnify at the previous pointer position. Supply both coordinates to move the focus point. |
+| `{"type":"scroll","x":168,"y":133,"dy":-100}` | Ease out over `dur` seconds, default 0.2 |
+| `{"type":"resize","dw":-200,"dh":12}` | Smoothly resize standalone Soundcheck by a signed amount over `dur` seconds, default 0.3 |
 | `{"type":"tap","x":224,"y":300}` | Immediate primary tap, also accepts `click` or an omitted type |
 | `{"type":"type","text":"Mt Hood","every":0.05}` | UTF-8 scalars, case preserved, first at `t`, default spacing 0.035 seconds |
 | `{"type":"paste","text":"é🇯🇵"}` | Immediate text replacement, also accepts `{"paste":"é🇯🇵"}` |
@@ -101,6 +106,21 @@ including events at that instant. Omit it to run through the final event.
 | `{"type":"down","x":248,"y":144}` | Capture a control, follow with `move` and `up` at integer coordinates |
 | `{"type":"cancel"}` | Cancel the active capture |
 | `{"type":"drag","x":248,"y":144,"dx":100,"dur":0.4}` | Eased drag with signed `dx` and `dy`, default 0.3 seconds plus a 0.02 second release delay |
+
+Wheel and scroll use signed `dx` and `dy` in pixels. Positive motion moves
+content right or down. The chart, list, file tree, grid, open dialog and
+menu implement wheel input. Use `wheel X Y DX DY`, `ctrl+wheel X Y DX DY` or
+`magnify X Y DELTA` on the command line. Wheel, scroll and magnify need
+either both coordinates or a previous position on this visit. A pointer
+exit clears it. A captured drag rejects these gestures. Deltas take up to
+six decimal places and have magnitude below 10,000. The gallery validates
+wheel metadata (`precise`, `notch`, `momentum`, `time`) and wheel or magnify
+phases (`began`, `moved`, `ended`). They do not synthesize inertia.
+
+Timed scroll and resize sample a 120 Hz curve, with durations clamped to
+at least 10 ms and limited to 600 s. Resize uses the current dimensions
+as its starting point and clamps each dimension to the supported range.
+Choose a strip crop that fits every frame. Traces require constant size.
 
 An omitted `t` means zero. Use ordered, non-overlapping events. The parser
 checks all event shapes, including events after a cutoff. Only dispatched
@@ -145,7 +165,9 @@ initial to cycle matches. Backspace shortens the prefix and Escape clears
 it. Try `out/gallery tree gallery r i c h enter` to focus the rich editor.
 Enter activates the preview. F1 switches between preview and list.
 Use Ctrl+Q or the window close button to exit and print the final tree.
-The mouse wheel sends Up or Down to the current focus. The host uses the
+X11 buttons 4–7 deliver 32 pixels per notch to scenes with wheel support.
+Shift selects the horizontal axis. The sidebar and other scenes use arrow
+keys. Right-click opens the sky map menu at the pointer. The host uses the
 first two X11 keyboard levels, including Latin-1 and Unicode KeySyms.
 Editors and the spreadsheet support Shift selection. Composed dead keys, IME, the system
 clipboard and desktop shortcut registration are outside this host.
@@ -169,6 +191,8 @@ at the left margin with the same spacing as the required hooks.
 fn name_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native }
 fn name_scene_text(value: bytes, allowed: bool) -> result needs { native }
 fn name_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native }
+fn name_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native }
+fn name_scene_magnify(x: u64, y: u64, delta: u64, allowed: bool) -> result needs { native }
 ```
 
 Accept `down` to capture subsequent `move`, `up` or `cancel` events.
@@ -176,7 +200,10 @@ Return `err(2)` on a missed press to allow an ordinary window tap.
 Text handles a complete paste. Hover receives uncaptured motion and
 returns whether to repaint. Use `move X Y` and `pointer-leave` to replay
 hover, including in scripts and the inspector. Leaving the embedded
-preview sets `inside` to false.
+preview sets `inside` to false. Wheel and magnify receive local pixels
+and signed millionths biased by 1,000,000,000,000. Modifier bits are 1 for
+Shift, 4 for Ctrl or Cmd and 8 for Alt. Use `wheel_offset` with one cleared
+cell per axis to retain partial rows across wheel events.
 
 Add the name to the manifest and supply independent logic tests and a
 one-line `.replay` with a key and a tap. [The suite](../tests/gallery.sh)

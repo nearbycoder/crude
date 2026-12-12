@@ -99,8 +99,10 @@ Hosts with wheel and pinch events can call
 event arguments use signed coordinates or signed fractional deltas.
 Command means Ctrl or Cmd. Command-wheel without Alt zooms at the
 pointer. Plain wheel pans and returns false at a blocked edge unless
-the gesture is touch. The gallery window supplies arrow events for the
-wheel and has no native pinch or GPU live-offset binding.
+the gesture is touch. The gallery window sends native wheel events. Use
+`out/gallery tree zoompan 1 ctrl+wheel 168 133 0 32` or
+`out/gallery tree zoompan 1 magnify 168 133 0.25` for headless replay.
+X11 has no native pinch or GPU live-offset binding.
 
 Content must be 1..16384 pixels per axis, viewport and padding 0..16384.
 Scale limits range from 0.001× to 32× with the upper bound raised to at

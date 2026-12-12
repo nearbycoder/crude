@@ -79,7 +79,13 @@ def check(command, cases):
 
 if __name__ == "__main__":
     expected = rune_bounds(Path(sys.argv[1]))
-    check([sys.argv[2]], expected)
-    if sys.argv[3:]:
-        check(sys.argv[3:], expected)
+    if len(sys.argv) > 2:
+        check([sys.argv[2]], expected)
+        if sys.argv[3:]:
+            check(sys.argv[3:], expected)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "gallery"
+            subprocess.run(["tools/build-gallery.sh", app], check=True)
+            check([app], expected)
     print(f"Verified {len(expected)} Rune movement bounds, cancellation, non-modal focus and scrolling")

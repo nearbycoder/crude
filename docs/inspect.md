@@ -48,9 +48,9 @@ with roles participate. The query follows tree order. There is no retained
 element path, `within` or test ID lookup.
 
 Immediate input supports `key`, `shortcut`, `type`, `paste`, `tap`, `click`,
-`down`, `move`, `up`, `pointer-leave` and `cancel` with the [gallery event fields](gallery.md#input-and-output).
+`down`, `move`, `up`, `pointer-leave`, `cancel`, `wheel` and `magnify` with the [gallery event fields](gallery.md#input-and-output).
 Use a separate clock request for each elapsed interval. The offline
-`--script` mode supports timed drags and per-character intervals. For
+`--script` mode supports timed drags, scroll, resize and per-character intervals. For
 example, these two requests leave the station log halfway open in
 `--scene transition`.
 

@@ -22,7 +22,7 @@ from the reference. The gallery is also available as a fixed-size X11 window. In
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
 | Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 67 replays and inspect composed scenes |
-| Captured gestures and pointer hover | [Input tests](../tests/scene_input.py) exercise 15 drag routes, coordinate translation, cancellation, hover deadlines and name lookup |
+| Captured gestures and pointer hover | [Input tests](../tests/scene_input.py) exercise 20 drag routes, coordinate translation, cancellation, hover deadlines and name lookup |
 | Unicode 17 extended grapheme clusters and UTF-8 editing | [Conformance checks](../tests/grapheme.sh) cover all 766 official break cases and the full property map. [Gallery tests](../tests/gallery.sh) exercise typed and pasted text. |
 | Keyed forms and delayed validation | [Team settings](forms.md) rejects stale responses, restores committed values and reports errors to the accessibility tree |
 | Reversal, reduced motion and gesture dismissal | [North Head](transition.md) checks blended RGB and compares 10,001 samples with Rune’s pinned ease-in-out curve when `RUNE_EASING` is set |
@@ -44,6 +44,24 @@ and right-to-left input. Custom callbacks remain open.
 Crude's accessibility JSON is a headless inspection format. It uses
 explicit control keys or falls back to column indices. Bounds describe
 a row. The standalone semantics group supports custom value text. Native accessibility adapters remain open.
+
+## Interaction coverage
+
+Each group below adds five observable behaviors. The component guides
+include event sequences and differences from Rune.
+
+| Example | Behaviors |
+|---|---|
+| [Dialogs](dialog.md) | Move, resize, cancel, non-modal focus, pinned footer scrolling |
+| [Menus](menu.md) | Scroll, delayed hover, timed search, right-to-left keys, point opening |
+| [Toasts](toast.md) | Hover pause, held pointer pause, refresh pulse, stack motion, dismissal queue |
+| [File tree](filetree.md) | Toggle selection, anchored range, hidden selection, thumb drag, timed search |
+| [Spreadsheet](spreadsheet.md) | Column identity, header drag, keyboard reorder, vertical thumb, edge scrolling |
+| [Time picker](picker.md) | Hour format, AM/PM, digit masks, minute carry, held delete |
+| [Segments](segmented.md) | Outside release, hover, delayed hints, interruptible motion, reduced motion |
+| [Diffs](diffview.md) | Unified drag, split drag, internal copy, attached reviews, collapse and jump |
+| [Code editor](codeedit.md) | Word navigation, directional selection, word deletion, find, bracket matching |
+| [Gallery input](../tests/gestures.py) | Fractional wheel, focal zoom, timed scroll, resize, key modifiers |
 
 ## Reference checks
 
@@ -67,9 +85,9 @@ modules for the scope of each comparison.
 | Area | Sample evidence |
 |---|---|
 | [Docking](dock.md), [tabs](tabstrip.md) and [sidebar](sidebar.md) | 400 docking operations, 4,690 drop zones, 80 tab closures, 10,256 tab drag samples and 4,830 sidebar drag samples |
-| [Spreadsheets](spreadsheet.md) and [keyed views](keyed.md) | 2,000 navigation events, sort and width decisions, 20 paths and 64 focus recovery cases |
-| [Fractional ranges](rangepair.md), [number fields](numberfield.md) and [pickers](picker.md) | 28,858 range results, 1,026 number field cases, 250 picker row decisions and 320 motion samples |
-| [Rich text](richtext.md), [code editing](codeedit.md) and [diffs](diffview.md) | 30,000 text and formatting events, 1,728 edits with selection and 7,200 diff cases |
+| [Spreadsheets](spreadsheet.md) and [keyed views](keyed.md) | 2,000 navigation events, 1,000 column drops, sort and width decisions, 20 paths and 64 focus recovery cases |
+| [Fractional ranges](rangepair.md), [number fields](numberfield.md) and [pickers](picker.md) | 28,858 range results, 1,026 number field cases, 5,760 digit masks and 1,440 clock submissions |
+| [Rich text](richtext.md), [code editing](codeedit.md) and [diffs](diffview.md) | 30,000 text and formatting events, 11,763 edits, 157 queries, 77 bracket lookups and 7,200 diff cases |
 | [Swipe rows](swiperow.md), [sheets](sheet.md) and [tooltips](tooltip.md) | 30,784 swipe samples, 8,192 sheet releases, 1,200 placements and 1,200 tooltip or card state transitions |
 | [Spring motion](springs.md), [layers](fxlayer.md) and [zoom](zoompan.md) | 2,802 spring samples, CPU kernel and shadow comparisons, and 1,000 zoom geometry cases with explicit error tolerances |
 

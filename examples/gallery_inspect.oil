@@ -27,6 +27,30 @@ fn gallery_rpc_type(t: u64) -> result needs { native } {
     }
 }
 
+fn gallery_rpc_mods(event: u64) -> u64 needs { native } {
+    gallery_modifiers(json_kind(json_field(event, "ctrl")) == 116 || json_kind(json_field(event, "cmd")) == 116,
+        json_kind(json_field(event, "alt")) == 116, json_kind(json_field(event, "shift")) == 116)
+}
+
+fn gallery_rpc_delta(t: u64) -> u64 needs { native } {
+    if t == 0 { fixed_zero() } else {
+        if json_kind(t) != 48 || json_size(t) > 12 || json_size(t) >= bytes_remaining() { 2000000000001 } else {
+            gallery_delta(bytes_from_cells(json_start(t), json_size(t)))
+        }
+    }
+}
+
+fn gallery_rpc_wheel(event: u64, magnify: bool) -> result needs { native } {
+    let implicit = json_field(event, "x") == 0 && json_field(event, "y") == 0;
+    let x = if implicit { cell(121) } else { inspect_number(json_field(event, "x"), false) };
+    let y = if implicit { cell(122) } else { inspect_number(json_field(event, "y"), false) };
+    let dx = gallery_rpc_delta(json_field(event, "dx"));
+    let dy = gallery_rpc_delta(json_field(event, if magnify { "delta" } else { "dy" }));
+    if (implicit && cell(123) == 0) || x > 9999 || y > 9999 || !fixed_valid(dx) || !fixed_valid(dy) {
+        err(32602)
+    } else { gallery_wheel(magnify, x, y, dx, dy, gallery_rpc_mods(event), true) }
+}
+
 fn gallery_rpc_point(event: u64, kind: u64) -> result needs { native } {
     let x = inspect_number(json_field(event, "x"), false);
     let y = inspect_number(json_field(event, "y"), false);
@@ -41,12 +65,31 @@ fn gallery_rpc_point(event: u64, kind: u64) -> result needs { native } {
     }
 }
 
+fn gallery_rpc_gesture_field(key: u64, kind: u64) -> bool needs { native } {
+    let wheel = json_is(kind, "wheel");
+    let pinch = json_is(kind, "magnify");
+    let value = json_child(key);
+    let modifier = json_is(key, "ctrl") || json_is(key, "cmd") || json_is(key, "alt") || json_is(key, "shift");
+    if modifier || json_is(key, "precise") || json_is(key, "notch") || json_is(key, "momentum") {
+        (wheel || (modifier && json_is(kind, "key"))) && (json_kind(value) == 116 || json_kind(value) == 102)
+    } else {
+        if json_is(key, "phase") {
+            (wheel || pinch) && gallery_gesture_phase(inspect_text(value, 5, false))
+        } else {
+            (wheel && (json_is(key, "dx") || json_is(key, "dy") ||
+                (json_is(key, "time") && inspect_number(value, true) <= 86400000))) ||
+                (pinch && json_is(key, "delta"))
+        }
+    }
+}
+
 // Reject contradictory event shapes and timing modifiers before dispatch.
 // Walk only the immediate object's keys, skipping nested subtrees.
 fn gallery_rpc_fields(event: u64, kind: u64, paste: u64) -> bool needs { native } {
     if json_kind(event) != 123 || !inspect_valid_window(event) { false } else {
         let tap = (kind == 0 && paste == 0) || json_is(kind, "click") || json_is(kind, "tap");
-        let pointer = tap || json_is(kind, "down") || json_is(kind, "move") || json_is(kind, "up");
+        let pointer = tap || json_is(kind, "down") || json_is(kind, "move") || json_is(kind, "up") ||
+            json_is(kind, "wheel") || json_is(kind, "magnify");
         let typed = json_is(kind, "type") || json_is(kind, "paste");
         let last = fold i in range(minus(json_next(event), json_child(event)) / 7) with pos = json_child(event) {
             let key = plus(json_child(event), times(i, 7));
@@ -56,7 +99,8 @@ fn gallery_rpc_fields(event: u64, kind: u64, paste: u64) -> bool needs { native 
                 let valid = common || (pointer && (json_is(key, "x") || json_is(key, "y"))) ||
                     (json_is(kind, "key") && json_is(key, "name")) ||
                     (json_is(kind, "shortcut") && json_is(key, "chord")) ||
-                    (typed && json_is(key, "text")) || (kind == 0 && json_is(key, "paste"));
+                    (typed && json_is(key, "text")) || (kind == 0 && json_is(key, "paste")) ||
+                    gallery_rpc_gesture_field(key, kind);
                 if valid { json_next(json_child(key)) } else { 0 }
             }
         };
@@ -72,7 +116,8 @@ fn gallery_rpc_event(event: u64) -> result needs { native } {
     if !gallery_rpc_fields(event, kind, paste) || (t != 0 && inspect_number(t, true) != 0) { err(32602) } else {
         if json_is(kind, "type") { gallery_rpc_type(json_field(event, "text")) } else {
             let result_value = if key || json_is(kind, "shortcut") {
-                let name = inspect_text(json_field(event, if key { "name" } else { "chord" }), 63, true);
+                let base = inspect_text(json_field(event, if key { "name" } else { "chord" }), 63, true);
+                let name = gallery_modified(base, gallery_rpc_mods(event));
                 if len(name) == 0 { err(32602) } else { gallery_press(name, true) }
             } else {
                 if json_is(kind, "paste") || (kind == 0 && paste != 0) {
@@ -83,7 +128,9 @@ fn gallery_rpc_event(event: u64) -> result needs { native } {
                     if json_is(kind, "cancel") || json_is(kind, "pointer-leave") {
                         gallery_pointer(inspect_text(kind, 13, false), 0, 0, true)
                     } else {
-                        gallery_rpc_point(event, kind)
+                        if json_is(kind, "wheel") || json_is(kind, "magnify") {
+                            gallery_rpc_wheel(event, json_is(kind, "magnify"))
+                        } else { gallery_rpc_point(event, kind) }
                     }
                 }
             };

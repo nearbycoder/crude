@@ -298,6 +298,13 @@ fn dialog_tab(b: u64, back: bool) -> unit needs { native } {
     }
 }
 
+fn dialog_scroll_to(b: u64, first: u64) -> result needs { native } {
+    if !dialog_panel(b) || dialog_capture(b) != 0 { err(3) } else {
+        set_cell(plus(b, 12), minimum(first, dialog_limit(b)));
+        ok(0)
+    }
+}
+
 fn dialog_scroll_key(b: u64, key: bytes) -> result needs { native } {
     let page = equal(key, "pageup") || equal(key, "pagedown");
     let step = if page { dialog_page(b) } else { 1 };
@@ -305,15 +312,9 @@ fn dialog_scroll_key(b: u64, key: bytes) -> result needs { native } {
     if limit == 0 || !(page || equal(key, "up") || equal(key, "down") || equal(key, "home") || equal(key, "end")) {
         err(3)
     } else {
-        let next = if equal(key, "home") { 0 } else {
-            if equal(key, "end") { limit } else {
-                if equal(key, "up") || equal(key, "pageup") { minus(dialog_scroll(b), step) } else {
-                    minimum(limit, plus(dialog_scroll(b), step))
-                }
-            }
-        };
-        set_cell(plus(b, 12), next);
-        ok(0)
+        let down = equal(key, "end") || equal(key, "down") || equal(key, "pagedown");
+        let n = if equal(key, "home") || equal(key, "end") { limit } else { step };
+        dialog_scroll_to(b, if down { plus(dialog_scroll(b), n) } else { minus(dialog_scroll(b), n) })
     }
 }
 

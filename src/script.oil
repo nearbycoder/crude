@@ -1,6 +1,6 @@
 // A bounded reader for the key and pointer subset of Rune's JSON scripts.
 // The lookahead byte and offset live in 60..61. Strings use scratch cells
-// 40000..40699, then become immutable Oil bytes. Time is integer ms.
+// 40000..40999, then become immutable Oil bytes. Time is integer ms.
 fn script_check(condition: bool, message: bytes) -> unit needs { native } {
     if !condition { let ignored = fault(message, cell(61)); }
 }
@@ -125,7 +125,40 @@ fn script_field(name: bytes) -> u64 {
     field_bit(name, "key", 4) | field_bit(name, "x", 8) | field_bit(name, "y", 16) |
     field_bit(name, "t", 32) | field_bit(name, "hold", 64) | field_bit(name, "dur", 128) |
     field_bit(name, "dx", 256) | field_bit(name, "dy", 512) | field_bit(name, "text", 1024) |
-    field_bit(name, "every", 2048) | field_bit(name, "chord", 4096) | field_bit(name, "paste", 8192)
+    field_bit(name, "every", 2048) | field_bit(name, "chord", 4096) | field_bit(name, "paste", 8192) |
+    field_bit(name, "delta", 16384) | field_bit(name, "dw", 32768) | field_bit(name, "dh", 65536) |
+    field_bit(name, "ctrl", 131072) | field_bit(name, "cmd", 262144) | field_bit(name, "alt", 524288) |
+    field_bit(name, "shift", 1048576) | field_bit(name, "phase", 2097152) |
+    field_bit(name, "precise", 4194304) | field_bit(name, "notch", 8388608) |
+    field_bit(name, "momentum", 16777216) | field_bit(name, "time", 33554432)
+}
+
+fn script_boolean() -> bool needs { native, stdin } {
+    let yes = cell(60) == 116;
+    let literal = if yes { "true" } else { "false" };
+    for i in range(len(literal)) {
+        script_check(cell(60) == byte_or(literal, i, 0), "expected boolean at byte");
+        script_advance()
+    };
+    script_spaces();
+    yes
+}
+
+// Offsets can precede the type. Defer integer vs fixed-point conversion
+// until the gallery has checked the complete field set for the event.
+fn script_offset(at: u64) -> unit needs { native, stdin } {
+    set_cell(at, 0);
+    if cell(60) == 45 { token_push(at, 45); script_advance() };
+    script_check(digit(cell(60)), "expected signed offset at byte");
+    let leading = cell(60) == 48;
+    token_push(at, cell(60));
+    script_advance();
+    script_check(!leading || !digit(cell(60)), "leading zero at byte");
+    while digit(cell(60)) || cell(60) == 46 {
+        token_push(at, cell(60));
+        script_advance()
+    };
+    script_spaces()
 }
 
 fn read_fields(allow_text: bool) -> u64 needs { native, stdin } {
@@ -133,6 +166,10 @@ fn read_fields(allow_text: bool) -> u64 needs { native, stdin } {
     set_cell(40100, 0);
     set_cell(40200, 0);
     set_cell(40300, 0);
+    set_cell(40700, 0);
+    set_cell(40800, 0);
+    set_cell(40900, 0);
+    set_cell(40964, 0);
     // mask, time, x, y, hold, duration, dx, dy, sign flags
     for i in range(10) { set_cell(plus(70, i), 0) };
     set_cell(74, 80);
@@ -157,7 +194,14 @@ fn read_fields(allow_text: bool) -> u64 needs { native, stdin } {
         if field == 32 { set_cell(71, read_decimal(true)) };
         if field == 64 { set_cell(74, read_decimal(true)) };
         if field == 128 { set_cell(75, read_decimal(true)) };
-        if field == 256 || field == 512 {
+        if field == 2097152 { read_name(40900, false) };
+        if field == 33554432 { let time = read_decimal(true); };
+        if field >= 131072 && field < 33554432 && field != 2097152 {
+            if script_boolean() { set_cell(40964, cell(40964) | field) }
+        };
+        if allow_text && (field == 256 || field == 32768) { script_offset(40700) };
+        if allow_text && (field == 512 || field == 65536 || field == 16384) { script_offset(40800) };
+        if !allow_text && (field == 256 || field == 512) {
             let at = if field == 256 { 76 } else { 77 };
             if cell(60) == 45 {
                 set_cell(plus(at, 2), 1);

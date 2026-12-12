@@ -43,10 +43,12 @@ fn scene${i}_scene_tick(ms: u64) -> bool { ms == $i }
 EOF
 done
 hooks[64]=p
-hooks[98]=th
+hooks[98]=thwm
 cat >>"$d/scenes.oil" <<'EOF'
 fn scene65_scene_pointer(p: bytes, x: u64, y: u64, allowed: bool) -> result { ok(x & 255) }
 fn scene99_scene_text(s: bytes, allowed: bool) -> result { ok(len(s) & 255) }
+fn scene99_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result { ok(mods & 15) }
+fn scene99_scene_magnify(x: u64, y: u64, delta: u64, allowed: bool) -> result { ok(delta & 255) }
 fn scene99_scene_hover(x: u64, y: u64, inside: bool) -> bool { inside }
 EOF
 "$d/registry" "${scenes[@]}" -- "${hooks[@]}" >"$d/dispatch.oil"
@@ -59,6 +61,15 @@ fn main() -> unit needs { native } {
         ensure(gallery_has_text(i) == (i == 98), "text availability");
         ensure(gallery_has_hover(i) == (i == 98), "hover availability");
         ensure(gallery_scene_hover(i, 0, 0, true) == (i == 98), "hover dispatch");
+        ensure(gallery_has_wheel(i) == (i == 98), "wheel availability");
+        match gallery_scene_wheel(i, 1, 2, 3, 4, 5, true) {
+            ok(n) { ensure(i == 98 && n == 5, "wrong wheel target") }
+            err(e) { ensure(i != 98 && e == 2, "missing wheel target") }
+        };
+        match gallery_scene_magnify(i, 1, 2, 37, true) {
+            ok(n) { ensure(i == 98 && n == 37, "wrong magnify target") }
+            err(e) { ensure(i != 98 && e == 2, "missing magnify target") }
+        };
         match gallery_scene_text(i, "hello", true) {
             ok(n) { ensure(i == 98 && n == 5, "wrong text target") }
             err(e) { ensure(i != 98 && e == 3, "missing text target") }

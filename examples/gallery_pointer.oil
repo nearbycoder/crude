@@ -79,12 +79,17 @@ fn gallery_capture(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs 
 
 fn gallery_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     let move = equal(phase, "move");
-    if cell(114) == 0 && gallery_has_hover(cell(80)) && (move || equal(phase, "pointer-leave")) {
+    let leave = equal(phase, "pointer-leave");
+    let action = if cell(114) == 0 && (gallery_has_hover(cell(80)) || gallery_has_wheel(cell(80))) && (move || leave) {
         if !allowed { err(1) } else {
             let changed = gallery_hover(x, y, move);
             ok(cell(80) & 127)
         }
-    } else { gallery_capture(phase, x, y, allowed) }
+    } else { gallery_capture(phase, x, y, allowed) };
+    if leave || equal(phase, "cancel") {
+        if leave && allowed && cell(114) == 0 && gallery_has_wheel(cell(80)) { set_cell(123, 0) };
+        action
+    } else { gallery_remember(x, y, action) }
 }
 
 fn gallery_press(key: bytes, allowed: bool) -> result needs { native } {
@@ -96,7 +101,7 @@ fn gallery_press(key: bytes, allowed: bool) -> result needs { native } {
 }
 
 fn gallery_point(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    if cell(114) != 0 { err(3) } else { gallery_click(x, y, allowed) }
+    if cell(114) != 0 { err(3) } else { gallery_remember(x, y, gallery_click(x, y, allowed)) }
 }
 
 // A scripted drag is sampled at each requested frame and at its endpoint.

@@ -26,6 +26,8 @@ for scene in "${scenes[@]}"; do
             "fn ${scene}_scene_pointer("*) mask+=p ;;
             "fn ${scene}_scene_text("*) mask+=t ;;
             "fn ${scene}_scene_hover("*) mask+=h ;;
+            "fn ${scene}_scene_wheel("*) mask+=w ;;
+            "fn ${scene}_scene_magnify("*) mask+=m ;;
         esac
     done <"examples/$scene.oil"
     hooks+=("$mask")
@@ -40,7 +42,8 @@ for scene in "${scenes[@]}"; do
     if [[ $scene == grapheme ]]; then files+=(src/grapheme_data.oil); fi
     files+=("src/$scene.oil" "examples/$scene.oil")
 done
-files+=(src/json.oil "$d/dispatch.oil" examples/gallery.oil examples/gallery_pointer.oil
+files+=(src/json.oil "$d/dispatch.oil" examples/gallery.oil examples/gallery_gestures.oil
+        examples/gallery_pointer.oil
         examples/gallery_trace.oil examples/gallery_strip.oil examples/gallery_text.oil
         examples/gallery_input.oil examples/gallery_window.oil)
 case ${3:-} in

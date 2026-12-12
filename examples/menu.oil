@@ -13,6 +13,7 @@ fn menu_scene_setup() -> unit needs { native } {
     // Last physical pointer position for Shift+F10, initially the map center.
     set_cell(41700, 248);
     set_cell(41701, 196);
+    for i in range(17) { set_cell(plus(41702, i), 0) };
     menu_init(41000, menu_cells(16), "DISPLAY", 328, 18, 144, 206);
     let lines = menu_checkbox(41000, 0, "GUIDE LINES", false, true);
     let names = menu_checkbox(41000, 0, "STAR NAMES", false, true);
@@ -53,6 +54,17 @@ fn menu_atlas_more() -> result needs { native } {
         let axes = menu_checkbox(41000, 0, "CROSSHAIR", false, false);
     };
     menu_open(41000, false, true)
+}
+
+fn menu_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        let owner = menu_panel_at(b, x, y);
+        if !menu_is_open(b) || !menu_contains(b, owner, x, y) { err(2) } else {
+            let first = wheel_offset(plus(41702, owner), menu_first(b, owner), menu_limit(b, owner), 40, dy);
+            menu_scroll(b, owner, first, true)
+        }
+    }
 }
 
 fn menu_scene_key(key: bytes, allowed: bool) -> result needs { native } {

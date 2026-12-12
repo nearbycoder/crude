@@ -113,7 +113,32 @@ fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout
         test_modified_key(65364, 8);
         test_modified_key(65362, 8)
     };
+    if equal(scene, "zoompan") {
+        test_key(49);
+        test_modified_event(4, 4, 168, 133, 4);
+        test_event(4, 7, 168, 133)
+    };
+    if equal(scene, "filetree") {
+        test_modified_key(109, 4);
+        test_modified_key(65364, 1);
+        test_modified_key(32, 4)
+    };
+    if equal(scene, "menu") {
+        test_event(4, 3, 495, 367)
+    };
+    if equal(scene, "dialog") {
+        test_key(65293);
+        test_event(4, 5, 180, 170)
+    };
+    if equal(scene, "diffview") {
+        test_key(65360);
+        test_event(4, 1, 100, 100);
+        test_event(6, 0, 350, 152);
+        test_event(5, 1, 350, 152);
+        test_modified_key(99, 4)
+    };
     if equal(scene, "spreadsheet") {
+        test_modified_key(65363, 8);
         test_modified_key(65367, 4);
         test_modified_key(65362, 1);
         test_modified_key(65360, 5)
@@ -137,7 +162,15 @@ fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout
         test_modified_key(65364, 1);
         test_modified_key(47, 4);
         test_key(65367);
-        test_modified_key(65360, 1)
+        test_modified_key(65360, 1);
+        test_modified_key(65363, 4);
+        test_modified_key(65363, 5);
+        test_modified_key(65288, 4);
+        test_modified_key(65535, 4);
+        test_modified_key(102, 4);
+        test_key(112);
+        test_key(65472);
+        test_modified_key(65472, 1)
     };
     if equal(scene, "rangepair") {
         test_event(4, 1, 123, 218);
@@ -159,7 +192,8 @@ fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
     let scene = arg(1);
     if equal(scene, "sortable") || equal(scene, "spreadsheet") || equal(scene, "sidebar") ||
         equal(scene, "richtext") || equal(scene, "codeedit") || equal(scene, "rangepair") ||
-        equal(scene, "tooltip") || equal(scene, "markdown") {
+        equal(scene, "zoompan") || equal(scene, "filetree") || equal(scene, "menu") ||
+        equal(scene, "dialog") || equal(scene, "diffview") || equal(scene, "tooltip") || equal(scene, "markdown") {
         gallery_open(arg(0), true, scene);
         gallery_input_test(scene)
     } else { gallery_existing_windows() }

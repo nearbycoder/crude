@@ -83,6 +83,26 @@ fn zoompan_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result 
     }
 }
 
+// Wheel and pinch positions are relative to the chart, excluding its chrome.
+fn zoompan_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x < 24 || y < 56 || x >= 472 || y >= 276 { err(2) } else {
+            let moved = zoompan_wheel(41000, dx, dy, zoompan_pos(minus(x, 24)), zoompan_pos(minus(y, 56)),
+                (mods & 4) != 0, (mods & 8) != 0, false);
+            ok(if moved { 1 } else { 0 })
+        }
+    }
+}
+
+fn zoompan_scene_magnify(x: u64, y: u64, delta: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x < 24 || y < 56 || x >= 472 || y >= 276 { err(2) } else {
+            zoompan_magnify(41000, delta, zoompan_pos(minus(x, 24)), zoompan_pos(minus(y, 56)));
+            ok(1)
+        }
+    }
+}
+
 fn zoompan_ink() -> u64 { rgb(13, 23, 31) }
 fn zoompan_mint() -> u64 { rgb(107, 235, 207) }
 

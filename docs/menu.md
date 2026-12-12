@@ -34,7 +34,7 @@ out/gallery tree menu move 495 367 shift+f10
 - **Ctrl+R** toggles right-to-left layout. Left enters Sky Map and
   Right returns. **Shift+F10** opens at the last in-scene pointer
   position, initially the map center. The final example fits near the
-  bottom-right corner. This shortcut stands in for a secondary click.
+  bottom-right corner. Right-click also opens the menu in X11. Wheel over a panel to scroll it.
 
 ## Using the menu
 
@@ -144,5 +144,5 @@ with the child taking pointer priority. Labels must fit their width and
 contain 1–24 printable ASCII bytes excluding double quotes and
 backslashes. RTL changes geometry and controls only. There is no
 bidirectional text shaping, diagonal pointer trajectory prediction,
-pixel scrolling, native secondary-button routing or external focus
+pixel scrolling or external focus
 return target.

@@ -321,3 +321,18 @@ fn coordinate(s: bytes) -> u64 needs { native } {
         plus(times(n, 10), minus(c, 48))
     }
 }
+
+// Carry signed millionth-pixel wheel motion across samples. Each scroll
+// axis owns one zero-initialized cell. Rebase after external changes to
+// the visible offset and drop any travel beyond a boundary.
+fn wheel_offset(slot: u64, current: u64, limit: u64, pitch: u64, delta: u64) -> u64 needs { native } {
+    ensure(pitch > 0 && pitch <= 2048 && current <= limit && limit <= 4294967295, "invalid wheel range");
+    let unit = times(pitch, 1000000);
+    if unit > 0 {
+        let old = cell(slot);
+        let start = if plus(old, unit / 2) / unit == current { old } else { times(current, unit) };
+        let next = minimum(times(limit, unit), minus(plus(start, 1000000000000), delta));
+        set_cell(slot, next);
+        plus(next, unit / 2) / unit
+    } else { current }
+}

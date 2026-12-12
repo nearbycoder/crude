@@ -75,6 +75,7 @@ fn gallery_capture_before(ms: u64) -> unit needs { native } {
         let at = gallery_frame_ms(times(cell(108), cell(96)));
         if at != cell(82) { let changed = gallery_time(at); };
         if cell(117) == 1 { gallery_drag_sample(at) };
+        if cell(117) == 2 || cell(117) == 3 { gallery_gesture_sample(at) };
         gallery_render();
         if cell(94) == 1 { strip_capture(100) } else { gallery_trace_sample() };
         gallery_local()

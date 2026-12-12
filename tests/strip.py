@@ -68,6 +68,9 @@ def compare(scene, count, *, fps=60, every=1, start=0, columns=10, crop=None, sc
         index = (start * fps + 500) // 1000 + i
         ms = (index * 1000 + fps // 2) // fps
         raw = invoke(APP, *args, "--at", f"{ms / 1000:.3f}", "--rgb", "-", script=script)
+        if scene == "adaptive":
+            full_w, full_h = struct.unpack(">II", invoke(
+                APP, *args, "--at", f"{ms / 1000:.3f}", "--snap", "-", script=script)[16:24])
         assert len(raw) == 3 * full_w * full_h
         left, top = (tile % columns) * (cw + 4), (tile // columns) * (ch + 4)
         for row in range(ch):
@@ -84,6 +87,12 @@ compare("editor", 7, fps=20, crop=(24, 114, 448, 64),
                b'{"t":0.2,"type":"key","name":"Home"},{"t":0.2,"type":"type","text":"H"}]')
 compare("precision", 6, fps=10, crop=(24, 96, 448, 72),
         script=b'[{"type":"drag","x":248,"y":144,"dx":100,"dur":0.4}]')
+compare("zoompan", 6, fps=20, crop=(24, 56, 448, 220),
+        script=b'[{"type":"key","name":"1"},{"type":"scroll","x":130,"y":165,"dx":-120.75,"dy":40}]')
+compare("dialog", 9, fps=40, columns=3, crop=(56, 88, 384, 192),
+        script=b'[{"type":"key","name":"Enter"},{"type":"scroll","x":180,"y":170,"dy":-30}]')
+compare("adaptive", 7, fps=20, columns=4, crop=(0, 0, 290, 325),
+        script=b'[{"type":"resize","dw":-200,"dh":-36}]')
 compare("gallery", 3, fps=2, columns=1, crop=(272, 88, 496, 368),
         script=b'[{"type":"key","name":"Down","t":0.5},{"x":374,"y":334,"t":1}]')
 # This single image occupies more pixels than the original Oil cell space.

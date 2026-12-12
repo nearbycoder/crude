@@ -1,0 +1,131 @@
+// Gesture coordinates use window pixels. Cells 121..123 remember the last
+// accepted pointer position for events with an implicit origin. Deltas use
+// Oil fixed's signed millionths, including negative fractional wheel motion.
+fn gallery_remember(x: u64, y: u64, action: result) -> result needs { native } {
+    match action {
+        ok(n) { set_cell(121, x); set_cell(122, y); set_cell(123, 1); ok(n) }
+        err(code) { err(code) }
+    }
+}
+
+fn gallery_delta(text: bytes) -> u64 {
+    match fixed_parse(text) {
+        ok(value) { if distance(value, fixed_zero()) < 10000000000 { value } else { 2000000000001 } }
+        err(code) { 2000000000001 }
+    }
+}
+
+fn gallery_wheel(magnify: bool, x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    let left = if cell(83) == 1 { 272 } else { 0 };
+    let top = if cell(83) == 1 { 88 } else { 0 };
+    let sx = minus(x, left);
+    let sy = minus(y, top);
+    if !allowed { err(1) } else {
+        if cell(114) != 0 || !fixed_valid(dx) || !fixed_valid(dy) { err(3) } else {
+            if x < left || y < top || sx >= width() || sy >= height() { err(2) } else {
+                let action = if magnify {
+                    gallery_scene_magnify(cell(80), sx, sy, dy, true)
+                } else {
+                    gallery_scene_wheel(cell(80), sx, sy, dx, dy, mods, true)
+                };
+                gallery_remember(x, y, action)
+            }
+        }
+    }
+}
+
+// Decode offsets after checking the event type. A drag still requires
+// integer pixels and shares its magnitude/sign slots with Playback.
+fn gallery_offset(token: u64, slot: u64, whole: bool) -> unit needs { native } {
+    let value = if cell(token) == 0 { fixed_zero() } else { gallery_delta(script_token(token)) };
+    script_check(fixed_valid(value), "invalid gesture offset at byte");
+    if whole {
+        for i in range(cell(token)) {
+            script_check(cell(plus(plus(token, 1), i)) != 46, "expected integer offset at byte")
+        };
+        set_cell(slot, distance(value, fixed_zero()) / 1000000);
+        set_cell(plus(slot, 2), if value < fixed_zero() { 1 } else { 0 })
+    } else { set_cell(slot, value) }
+}
+
+fn gallery_gesture_phase(phase: bytes) -> bool {
+    equal(phase, "began") || equal(phase, "moved") || equal(phase, "ended")
+}
+
+// Use the same modifier representation for X11, script and inspector input.
+fn gallery_modifiers(ctrl: bool, alt: bool, shift: bool) -> u64 {
+    (if ctrl { 4 } else { 0 }) | (if alt { 8 } else { 0 }) | (if shift { 1 } else { 0 })
+}
+
+fn gallery_script_mods() -> u64 needs { native } {
+    let flags = cell(40964);
+    gallery_modifiers((flags & (131072 | 262144)) != 0, (flags & 524288) != 0, (flags & 1048576) != 0)
+}
+
+fn gallery_modified(name: bytes, mods: u64) -> bytes needs { native } {
+    if mods == 0 || len(name) == 0 { name } else {
+        let prefix = if (mods & 4) != 0 {
+            if (mods & 8) != 0 { "ctrl+alt+" } else { "ctrl+" }
+        } else { if (mods & 8) != 0 { "alt+" } else { "" } };
+        let shift = if (mods & 1) != 0 { "shift+" } else { "" };
+        let start = plus(len(prefix), len(shift));
+        let n = plus(start, len(name));
+        if n > 32 || n >= bytes_remaining() { "" } else {
+            if mods == 1 && equal(name, "tab") { "back" } else {
+                for i in range(len(prefix)) { set_cell(plus(63600, i), byte_or(prefix, i, 0)) };
+                for j in range(len(shift)) { set_cell(plus(plus(63600, len(prefix)), j), byte_or(shift, j, 0)) };
+                for k in range(len(name)) { set_cell(plus(plus(63600, start), k), byte_or(name, k, 0)) };
+                bytes_from_cells(63600, n)
+            }
+        }
+    }
+}
+
+// Match Rune's 120 Hz step boundaries. Sample accumulated travel instead
+// of stepping once per rendered frame, so sparse captures land identically.
+fn gallery_fraction(ms: u64, resize: bool) -> u64 needs { native } {
+    let duration = cell(75);
+    let steps = plus(times(duration, 120), 999) / 1000;
+    let elapsed = minimum(duration, minus(ms, cell(71)));
+    let step = if duration > 0 { times(elapsed, steps) / duration } else { 0 };
+    if steps > 0 {
+        if resize {
+            let f = plus(times(step, 1000000), steps / 2) / steps;
+            plus(times(times(f, f), minus(3000000, times(2, f))), 500000000000) / 1000000000000
+        } else {
+            let square = times(steps, steps);
+            let ramp = times(step, minus(times(2, steps), step));
+            if square > 0 { plus(times(1000000, ramp), square / 2) / square } else { 0 }
+        }
+    } else { 0 }
+}
+
+fn gallery_distance(delta: u64, f: u64) -> u64 {
+    let n = plus(times(distance(fixed_zero(), delta), f), 500000) / 1000000;
+    if delta < fixed_zero() { minus(fixed_zero(), n) } else { plus(fixed_zero(), n) }
+}
+
+fn gallery_dimension(start: u64, delta: u64, lo: u64, hi: u64) -> u64 {
+    let n = plus(distance(fixed_zero(), delta), 500000) / 1000000;
+    let size = if delta < fixed_zero() { minus(start, n) } else { plus(start, n) };
+    if size < lo { lo } else { minimum(hi, size) }
+}
+
+// 40965..40966 hold the initial dimensions or the last cumulative scroll.
+fn gallery_gesture_sample(ms: u64) -> unit needs { native } {
+    let resize = cell(117) == 3;
+    let f = gallery_fraction(ms, resize);
+    let a = gallery_distance(cell(76), f);
+    let b = gallery_distance(cell(77), f);
+    if resize {
+        let w = gallery_dimension(cell(40965), a, 240, 2048);
+        let h = gallery_dimension(cell(40966), b, 180, 2016);
+        if w != width() || h != height() { adaptive_scene_resize(w, h) }
+    } else {
+        let dx = minus(plus(fixed_zero(), a), cell(40965));
+        let dy = minus(plus(fixed_zero(), b), cell(40966));
+        script_ok(gallery_wheel(false, cell(72), cell(73), dx, dy, 0, true));
+        set_cell(40965, a);
+        set_cell(40966, b)
+    }
+}

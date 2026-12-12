@@ -6,6 +6,7 @@ fn filetree_change(path: bytes, added: u64, removed: u64) -> unit needs { native
 fn filetree_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(15, 19, 25));
     filetree_init(41000, 32, 8, true, true);
+    set_cell(43672, 0);
     filetree_change("src/main.oil", 18, 7);
     filetree_change("src/ui/tree/row.oil", 84, 12);
     filetree_change("src/ui/tree/model.oil", 126, 31);
@@ -31,6 +32,17 @@ fn filetree_dispatch(action: result) -> result needs { native } {
             ok(i & 1023)
         }
         err(code) { err(code) }
+    }
+}
+
+fn filetree_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        if x < 20 || x >= 481 || y < 60 || y >= 316 || filetree_dragging(b) { err(2) } else {
+            let first = wheel_offset(43672, filetree_first(b), filetree_limit(b), 32, dy);
+            set_cell(plus(b, 9), first);
+            ok(0)
+        }
     }
 }
 

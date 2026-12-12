@@ -25,6 +25,8 @@ fn spreadsheet_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(13, 19, 26));
     spreadsheet_init(41000, 3000, 2048, 256, 2, 456, 8, 60, 76, 140);
     set_cell(43330, 0);
+    set_cell(43331, 0);
+    set_cell(43332, 0);
     for i in range(spreadsheet_sort_size(2048)) { set_cell(plus(44000, i), 0) };
     let initial = spreadsheet_select(41000, 2, 3, false, true);
 }
@@ -33,6 +35,17 @@ fn spreadsheet_sort_column(c: u64) -> result needs { native } {
     let column = spreadsheet_column_id(41000, c);
     for id in range(spreadsheet_rows(41000)) { set_cell(plus(44000, id), spreadsheet_value(id, column)) };
     spreadsheet_sort(41000, c, 44000, 5000, true)
+}
+
+fn spreadsheet_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        if x < 20 || x >= 491 || y < 64 || y >= 338 || spreadsheet_capture(b) != 0 { err(2) } else {
+            let offset = wheel_offset(43331, spreadsheet_offset(b), spreadsheet_max_x(b), 1, dx);
+            let first = wheel_offset(43332, spreadsheet_top(b), spreadsheet_max_top(b), 28, dy);
+            spreadsheet_scroll(b, offset, first, true)
+        }
+    }
 }
 
 fn spreadsheet_scene_key(key: bytes, allowed: bool) -> result needs { native } {

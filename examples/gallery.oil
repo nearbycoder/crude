@@ -34,6 +34,7 @@ fn gallery_visit(id: u64) -> unit needs { native } {
     for i in range(8000) { set_cell(plus(41000, i), 0) };
     for i in range(11) { set_cell(plus(4, i), 0) };
     set_cell(80, id);
+    set_cell(123, 0);
     set_cell(81, cell(82));
     gallery_setup(id);
     let image = cell(86);

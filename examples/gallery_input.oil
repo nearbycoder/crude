@@ -15,6 +15,16 @@ fn gallery_paste(text: bytes, allowed: bool) -> result needs { native } {
     }
 }
 
+fn gallery_wheel_args(i: u64, key: bytes, allowed: bool) -> result needs { args, native } {
+    let x = coordinate(arg(plus(i, 1)));
+    let y = coordinate(arg(plus(i, 2)));
+    let magnify = equal(key, "magnify");
+    let dx = if magnify { fixed_zero() } else { gallery_delta(arg(plus(i, 3))) };
+    let dy = gallery_delta(arg(plus(i, if magnify { 3 } else { 4 })));
+    ensure(fixed_valid(dx) && fixed_valid(dy), "expected signed gesture delta");
+    gallery_wheel(magnify, x, y, dx, dy, if equal(key, "ctrl+wheel") { 4 } else { 0 }, allowed)
+}
+
 fn gallery_args(denied: bool) -> unit needs { args, native } {
     let cursor = fold i in range(argc()) with next = 2 {
         if i != next { next } else {
@@ -27,23 +37,26 @@ fn gallery_args(denied: bool) -> unit needs { args, native } {
                 let pointer = equal(key, "grab") || equal(key, "move") || equal(key, "release");
                 let set = equal(key, "set");
                 let paste = equal(key, "paste");
-                let status = if tap || pointer {
-                    let x = coordinate(arg(plus(i, 1)));
-                    let y = coordinate(arg(plus(i, 2)));
-                    if tap { gallery_point(x, y, !denied) } else {
-                        let phase = if equal(key, "grab") { "down" } else {
-                            if equal(key, "release") { "up" } else { "move" }
-                        };
-                        gallery_pointer(phase, x, y, !denied)
-                    }
-                } else {
-                    if set && equal(gallery_name(cell(80)), "precision") && cell(84) == 0 {
-                        precision_set(cell(5), arg(plus(i, 1)), !denied)
+                let wheel = equal(key, "wheel") || equal(key, "ctrl+wheel") || equal(key, "magnify");
+                let status = if wheel { gallery_wheel_args(i, key, !denied) } else {
+                    if tap || pointer {
+                        let x = coordinate(arg(plus(i, 1)));
+                        let y = coordinate(arg(plus(i, 2)));
+                        if tap { gallery_point(x, y, !denied) } else {
+                            let phase = if equal(key, "grab") { "down" } else {
+                                if equal(key, "release") { "up" } else { "move" }
+                            };
+                            gallery_pointer(phase, x, y, !denied)
+                        }
                     } else {
-                        if paste {
-                            ensure(plus(i, 1) < argc(), "paste needs text");
-                            gallery_paste(arg(plus(i, 1)), !denied)
-                        } else { gallery_press(key, !denied) }
+                        if set && equal(gallery_name(cell(80)), "precision") && cell(84) == 0 {
+                            precision_set(cell(5), arg(plus(i, 1)), !denied)
+                        } else {
+                            if paste {
+                                ensure(plus(i, 1) < argc(), "paste needs text");
+                                gallery_paste(arg(plus(i, 1)), !denied)
+                            } else { gallery_press(key, !denied) }
+                        }
                     }
                 };
                 match status {
@@ -52,7 +65,8 @@ fn gallery_args(denied: bool) -> unit needs { args, native } {
                         if !denied || code != 1 { let stopped = fault("scene action rejected at argument", i); }
                     }
                 };
-                plus(i, if tap || pointer { 3 } else { if set || paste { 2 } else { 1 } })
+                let count = if tap || pointer { 3 } else { if set || paste { 2 } else { 1 } };
+                plus(i, if wheel { if equal(key, "magnify") { 4 } else { 5 } } else { count })
             }
         }
     };
@@ -77,22 +91,73 @@ fn gallery_type(cutoff: u64) -> result needs { native } {
     }
 }
 
-fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
-    let kind = script_token(40100);
+fn gallery_gesture_event(kind: bytes, fields: u64, cutoff: u64) -> unit needs { native } {
     let at = cell(71);
-    script_check(at >= cell(62), "out-of-order event at byte");
-    set_cell(62, at);
-    let fields = minus(mask, mask & 32);
+    let resize = equal(kind, "resize");
+    let scroll = equal(kind, "scroll");
+    let magnify = equal(kind, "magnify");
+    let position = fields & 24;
+    let phase = 2097152;
+    let options = if resize { 32768 | 65536 | 128 } else {
+        if scroll { 256 | 512 | 128 } else {
+            if magnify { 16384 | phase } else {
+                256 | 512 | 131072 | 262144 | 524288 | 1048576 | phase | 4194304 | 8388608 | 16777216 | 33554432
+            }
+        }
+    };
+    script_check(position == 0 || (position == 24 && !resize), "expected both coordinates at byte");
+    script_check(minus(fields, fields & options) == plus(1, position), "unexpected gesture field at byte");
+    if (fields & phase) != 0 {
+        script_check(gallery_gesture_phase(script_token(40900)), "invalid gesture phase at byte")
+    };
+    gallery_offset(40700, 76, false);
+    gallery_offset(40800, 77, false);
+    if scroll || resize {
+        let dur = if scroll && (fields & 128) == 0 { 200 } else { cell(75) };
+        set_cell(75, if dur < 10 { 10 } else { dur });
+        set_cell(62, plus(at, cell(75)));
+        script_check(dur <= 600000 && cell(62) <= 86400000, "invalid gesture duration at byte")
+    };
+    if at <= cutoff {
+        gallery_advance(at);
+        if position == 0 && !resize {
+            script_check(cell(123) != 0, "gesture needs an initial position at byte");
+            set_cell(72, cell(121));
+            set_cell(73, cell(122))
+        };
+        if scroll || resize {
+            if resize {
+                script_check(cell(83) == 0 && equal(gallery_name(cell(80)), "adaptive") &&
+                    cell(94) != 2 && cell(114) == 0, "resize needs standalone adaptive without trace at byte")
+            };
+            set_cell(40965, if resize { width() } else { fixed_zero() });
+            set_cell(40966, if resize { height() } else { fixed_zero() });
+            set_cell(117, if resize { 3 } else { 2 });
+            let end = minimum(cutoff, cell(62));
+            gallery_advance(end);
+            gallery_gesture_sample(end);
+            set_cell(117, 0)
+        } else {
+            script_ok(gallery_wheel(magnify, cell(72), cell(73), cell(76), cell(77), gallery_script_mods(), true))
+        }
+    }
+}
+
+fn gallery_basic_event(kind: bytes, fields: u64, cutoff: u64) -> unit needs { native } {
+    let at = cell(71);
     let key = equal(kind, "key");
     let shortcut = equal(kind, "shortcut");
     let typing = equal(kind, "type");
     let paste = equal(kind, "paste") || fields == 8192;
-    let tap = equal(kind, "tap") || equal(kind, "click") || (!paste && (mask & 1) == 0);
+    let tap = equal(kind, "tap") || equal(kind, "click") || (!paste && (fields & 1) == 0);
     let drag = equal(kind, "drag");
     let pointer = equal(kind, "down") || equal(kind, "move") || equal(kind, "up");
     let end_pointer = equal(kind, "cancel") || equal(kind, "pointer-leave");
     script_check(key || typing || paste || tap || shortcut || drag || pointer || end_pointer, "unsupported scene event at byte");
-    if key { script_check(fields == 3 && cell(40200) > 0, "expected key name at byte") };
+    if key {
+        let mods = 131072 | 262144 | 524288 | 1048576;
+        script_check(minus(fields, fields & mods) == 3 && cell(40200) > 0, "expected key name at byte")
+    };
     if shortcut { script_check(fields == 4097 && cell(40600) > 0, "expected chord at byte") };
     if paste {
         script_check(fields == 1025 || fields == 8192, "expected pasted text at byte");
@@ -110,12 +175,14 @@ fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
     if end_pointer { script_check(fields == 1, "unexpected pointer fields at byte") };
     if drag {
         script_check(minus(fields, fields & 896) == 25, "expected drag and offsets at byte");
+        gallery_offset(40700, 76, true);
+        gallery_offset(40800, 77, true);
         set_cell(62, plus(at, plus(cell(75), 20)));
         script_check(cell(62) <= 86400000, "drag exceeds one day at byte")
     };
     if at <= cutoff {
         gallery_advance(at);
-        if key { script_ok(gallery_press(script_token(40200), true)) };
+        if key { script_ok(gallery_press(gallery_modified(script_token(40200), gallery_script_mods()), true)) };
         if shortcut { script_ok(gallery_press(script_token(40600), true)) };
         if typing { script_ok(gallery_type(cutoff)) };
         if paste {
@@ -133,6 +200,17 @@ fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
             set_cell(117, 0)
         }
     }
+}
+
+fn gallery_event(mask: u64, cutoff: u64) -> unit needs { native } {
+    let kind = script_token(40100);
+    let at = cell(71);
+    script_check(at >= cell(62), "out-of-order event at byte");
+    set_cell(62, at);
+    let fields = minus(mask, mask & 32);
+    if equal(kind, "wheel") || equal(kind, "magnify") || equal(kind, "scroll") || equal(kind, "resize") {
+        gallery_gesture_event(kind, fields, cutoff)
+    } else { gallery_basic_event(kind, fields, cutoff) }
 }
 
 fn gallery_flags() -> bytes needs { args, native, stdin, fs } {

@@ -9,6 +9,11 @@ TARGETS = [HOST] + ([sys.argv[2:]] if sys.argv[2:] else [])
 NAMES = Path("examples/scenes.txt").read_text().splitlines()
 # Optional setup keys, press and end coordinates in the local viewport.
 GESTURES = {
+    "dialog": (["press"], 120, 120, 140, 100),
+    "filetree": ([], 474, 100, 474, 316),
+    "diffview": ([], 100, 100, 350, 152),
+    "segmented": ([], 296, 308, 296, 308),
+    "toast": ([], 440, 288, 440, 288),
     "dock": ([], 300, 90, 320, 94),
     "spreadsheet": ([], 194, 106, 25, 158),
     "tabstrip": ([], 130, 80, 345, 90),

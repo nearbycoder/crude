@@ -12,27 +12,29 @@ fn gallery_character(symbol: u64) -> bytes needs { native } {
     }
 }
 
-// Preserve named navigation chords as well as printable shortcuts.
-// The longest modifier sequence and key fit below the scalar scratch.
+// Construct the same chords accepted by scripts and inspector input.
 fn gallery_chord(symbol: u64, ctrl: bool, alt: bool, shift: bool) -> bytes needs { native } {
-    let prefix = if ctrl {
-        if alt { "ctrl+alt+" } else { "ctrl+" }
-    } else { if alt { "alt+" } else { "" } };
-    let extra = if shift { "shift+" } else { "" };
-    let length = plus(len(prefix), len(extra));
-    let named = if symbol == 65289 { "tab" } else {
-        if symbol >= 65360 && symbol <= 65367 { x_key() } else { "" }
+    let name = if symbol >= 33 && symbol <= 126 { gallery_character(symbol) } else {
+        if symbol == 65289 { "tab" } else {
+            if symbol == 32 { "space" } else {
+                if symbol == 65288 { "backspace" } else {
+                    if symbol == 65535 { "delete" } else {
+                        if symbol >= 65360 && symbol <= 65367 { x_key() } else { "" }
+                    }
+                }
+            }
+        }
     };
-    let printable = symbol >= 33 && symbol <= 126;
-    let n = plus(length, if printable { 1 } else { len(named) });
-    if n == length || bytes_remaining() <= n { "" } else {
-        for j in range(len(prefix)) { set_cell(plus(63600, j), byte_or(prefix, j, 0)) };
-        for k in range(len(extra)) { set_cell(plus(plus(63600, len(prefix)), k), byte_or(extra, k, 0)) };
-        let start = plus(63600, length);
-        if printable { set_cell(start, symbol) } else {
-            for i in range(len(named)) { set_cell(plus(start, i), byte_or(named, i, 0)) }
-        };
-        bytes_from_cells(63600, n)
+    gallery_modified(name, gallery_modifiers(ctrl, alt, shift))
+}
+
+fn gallery_function_key(symbol: u64, shift: bool) -> bytes needs { native } {
+    if symbol == 65470 { "f1" } else {
+        if symbol == 65471 { "f2" } else {
+            if symbol == 65472 { if shift { "shift+f3" } else { "f3" } } else {
+                if (symbol == 65479 && shift) || symbol == 65383 { "shift+f10" } else { x_key() }
+            }
+        }
     }
 }
 
@@ -42,14 +44,8 @@ fn gallery_special(symbol: u64, scene: bytes, shift: bool) -> bytes needs { nati
         equal(scene, "richtext") || equal(scene, "markdown");
     if symbol == 32 && space { "space" } else {
         if symbol == 65293 && enter { "enter" } else {
-            if symbol == 65470 { "f1" } else {
-                if symbol == 65471 { "f2" } else {
-                    if symbol == 65479 && shift { "shift+f10" } else {
-                        if symbol == 65288 { "backspace" } else {
-                            if symbol == 65535 { "delete" } else { x_key() }
-                        }
-                    }
-                }
+            if symbol == 65288 { "backspace" } else {
+                if symbol == 65535 { "delete" } else { gallery_function_key(symbol, shift) }
             }
         }
     }
@@ -65,7 +61,7 @@ fn gallery_key_name() -> bytes needs { native } {
     let alt = (x_short(28) & 8) != 0;
     let scene = gallery_name(cell(80));
     let range = gallery_has_text(cell(80)) || equal(scene, "spreadsheet") ||
-        equal(scene, "nodegraph") || equal(scene, "timeline") || equal(scene, "diffview");
+        equal(scene, "nodegraph") || equal(scene, "timeline") || equal(scene, "diffview") || equal(scene, "filetree");
     let select = shift && range && cell(84) == 0 && symbol >= 65360 && symbol <= 65367;
     if ctrl || alt || select { gallery_chord(symbol, ctrl, alt, shift) } else {
         let upper = cell(plus(63256, code));
@@ -89,7 +85,7 @@ fn gallery_open(path: bytes, cookie: bool, name: bytes) -> unit needs { native, 
     } else {
         let browse = cell(83) == 1;
         x_window_events(if browse { "Crude / Gallery" } else { name }, width(), height(), width(), height(),
-            browse || gallery_has_hover(cell(80)))
+            browse || gallery_has_hover(cell(80)) || gallery_has_wheel(cell(80)))
     };
     x_present();
     gallery_local()
@@ -126,6 +122,39 @@ fn gallery_window_args(end: u64) -> unit needs { args, native, fs, stdin, local 
     gallery_open(arg(1), cookie, name)
 }
 
+// X11 buttons 4..7 are discrete notches. Keep keyboard fallback for
+// existing scenes and for the sidebar, but route chart gestures by hit.
+fn gallery_window_wheel(button: u64, x: u64, y: u64) -> bool needs { native } {
+    let mods = x_short(28) & 13;
+    let horizontal = button >= 6 || (mods & 1) != 0;
+    let forward = button == 5 || button == 7;
+    let sidebar = cell(83) != 0 && x < 272;
+    if gallery_has_wheel(cell(80)) && !sidebar {
+        let delta = if forward { minus(fixed_zero(), 32000000) } else { plus(fixed_zero(), 32000000) };
+        let dx = if horizontal { delta } else { fixed_zero() };
+        let dy = if horizontal { fixed_zero() } else { delta };
+        x_applied(gallery_wheel(false, x, y, dx, dy, mods, true))
+    } else {
+        let key = if horizontal { if forward { "right" } else { "left" } } else {
+            if forward { "down" } else { "up" }
+        };
+        if sidebar { x_applied(gallery_navigate(cell(80), key)) } else { x_applied(gallery_press(key, true)) }
+    }
+}
+
+// A context click opens the menu at the same local point as Shift+F10.
+fn gallery_context(x: u64, y: u64) -> bool needs { native } {
+    let left = if cell(83) == 1 { 272 } else { 0 };
+    let top = if cell(83) == 1 { 88 } else { 0 };
+    if !equal(gallery_name(cell(80)), "menu") || x < left || y < top ||
+        minus(x, left) >= width() || minus(y, top) >= height() { false } else {
+        let moved = gallery_hover(x, y, true);
+        set_cell(84, 0);
+        set_cell(118, 0);
+        x_applied(gallery_remember(x, y, gallery_press("shift+f10", true)))
+    }
+}
+
 fn gallery_dispatch(event: u64) -> bool needs { native, local } {
     if event == 12 && x_short(16) == 0 {
         gallery_viewport();
@@ -155,9 +184,9 @@ fn gallery_dispatch(event: u64) -> bool needs { native, local } {
                     err(code) { x_applied(gallery_point(x, y, true)) }
                 }
             } else {
-                if event == 4 && (button == 4 || button == 5) {
-                    x_applied(gallery_press(if button == 4 { "up" } else { "down" }, true))
-                } else { false }
+                if event == 4 && button >= 4 && button <= 7 {
+                    gallery_window_wheel(button, x, y)
+                } else { event == 4 && button == 3 && gallery_context(x, y) }
             }
         }
     }
@@ -177,6 +206,11 @@ fn gallery_configure(event: u64) -> bool needs { native, local } {
 
 fn gallery_input(event: u64) -> bool needs { native, local } {
     if cell(114) == 0 && (event == 6 || event == 8 || event == 10) {
+        if gallery_has_wheel(cell(80)) {
+            if event == 6 {
+                let remembered = gallery_remember(x_coordinate(24), x_coordinate(26), ok(0));
+            } else { set_cell(123, 0) }
+        };
         gallery_has_hover(cell(80)) && gallery_hover(x_coordinate(24), x_coordinate(26), event == 6)
     } else { gallery_configure(event) }
 }

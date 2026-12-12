@@ -32,11 +32,16 @@ tools/build-gallery.sh "$d/gallery"
 "$d/gallery" tree grapheme ctrl+a é space 雪 shift+left >"$d/grapheme"
 "$d/gallery" tree forms ctrl+a J space a tab up >"$d/forms"
 "$d/gallery" rgb transition press at 300 grab 300 180 move 400 180 release 550 180 >"$d/transition"
-"$d/gallery" tree spreadsheet ctrl+end shift+up ctrl+shift+home >"$d/spreadsheet"
+"$d/gallery" tree zoompan 1 ctrl+wheel 168 133 0 32 wheel 168 133 -32 0 >"$d/zoompan"
+"$d/gallery" tree filetree ctrl+m shift+down ctrl+space >"$d/filetree"
+"$d/gallery" tree menu move 495 367 shift+f10 >"$d/menu"
+"$d/gallery" tree dialog press wheel 180 170 0 -32 >"$d/dialog"
+"$d/gallery" tree diffview home grab 100 100 move 350 152 release 350 152 ctrl+c >"$d/diffview"
+"$d/gallery" tree spreadsheet alt+right ctrl+end shift+up ctrl+shift+home >"$d/spreadsheet"
 "$d/gallery" tree sortable down alt+down alt+down alt+up >"$d/sortable"
 "$d/gallery" tree sidebar alt+down f2 ctrl+a A space p enter >"$d/sidebar"
 "$d/gallery" tree richtext shift+left ctrl+b enter q >"$d/richtext"
-"$d/gallery" tree codeedit shift+down ctrl+/ end shift+home >"$d/codeedit"
+"$d/gallery" tree codeedit shift+down ctrl+/ end shift+home ctrl+right ctrl+shift+right ctrl+backspace ctrl+delete ctrl+f p f3 shift+f3 >"$d/codeedit"
 "$d/gallery" tree markdown enter right tap 33 126 tab space >"$d/markdown"
 "$d/gallery" rgb rangepair grab 123 218 move 198 100 release 210 100 >"$d/rangepair"
 "$d/gallery" --scene adaptive --size 296x368 --rgb - --script - >"$d/adaptive" <<'JSON'
@@ -80,7 +85,7 @@ check_window() {
     tools/build-gallery.sh "$d/gallery-$target" "$target" window-test
     local gallery=(timeout 30 "$@" "$d/gallery-$target" "$socket")
     for scene in layers mixer notes drag direct grapheme forms transition adaptive \
-                 spreadsheet sortable sidebar richtext codeedit markdown rangepair; do
+                 spreadsheet sortable sidebar richtext codeedit markdown rangepair zoompan filetree menu dialog diffview; do
         "${gallery[@]}" "$scene" <"$d/hex" | cmp - "$d/$scene"
     done
     # Hover time is wall-clock dependent. Check the targets independently
