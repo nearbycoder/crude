@@ -76,8 +76,16 @@ fresh destination, then set `OIL_HOME` to the extracted directory.
 
 ## Shared language limits
 
-The Linux compiler stores a full-width result in two live slots. A
-function can have 64 live slots. The Wasm generator still packs a tag
-and a 63-bit payload into one word. Keep portable result payloads in
-that range. Split large generated fixtures into functions to release
-their slots between phases, as in the [keyed view tests](../tests/keyed_reference.py).
+Linux and Wasm preserve all 64 bits of a numeric `result` payload between
+Oil functions. A local `result` uses two slots, one for the tag and one for
+the payload. Both compilers allow 64 slots per function. Wasm counts the
+peak number of slots of each type separately, including temporaries.
+Split large fixtures into functions to release slots between phases, as
+in the [keyed view tests](../tests/keyed_reference.py).
+
+The [gallery host](../site/host.oil) handles results inside Oil and
+writes a status code to cell 69 for JavaScript. If you export a function
+that passes a `result` directly to JavaScript, the default Wasm interface
+packs the tag and a 63-bit payload into one word. Use
+[`--wide-results`](https://github.com/nearbycoder/oil/blob/07b14d6ead15143dac2b9739de4f89408eaf2653/bootstrap/targets/wasm/README.md#result-abi)
+to pass the tag and full payload separately.
