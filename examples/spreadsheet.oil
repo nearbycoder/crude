@@ -1,0 +1,346 @@
+// Eight sites, 256 arrays each. Source row ids survive sorts. Values in
+// watts are generated on demand. Only sorting materializes a whole column.
+fn spreadsheet_site(id: u64) -> bytes {
+    if id % 8 < 4 {
+        if id % 8 < 2 { if id % 8 == 0 { "ALP" } else { "BAY" } } else {
+            if id % 8 == 2 { "CAY" } else { "DEL" }
+        }
+    } else {
+        if id % 8 < 6 { if id % 8 == 4 { "ELM" } else { "FOX" } } else {
+            if id % 8 == 6 { "GLN" } else { "HIL" }
+        }
+    }
+}
+
+fn spreadsheet_value(id: u64, c: u64) -> u64 {
+    if c == 0 { id % 8 } else {
+        if c == 1 { plus(id / 8, 1) } else {
+            let seed = plus(times(plus(id, 1), 311), times(plus(c, 7), 853));
+            plus(100, (times(seed, seed) / 197) % 900)
+        }
+    }
+}
+
+fn spreadsheet_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(13, 19, 26));
+    spreadsheet_init(41000, 3000, 2048, 256, 2, 456, 8, 60, 76, 140);
+    for i in range(spreadsheet_sort_size(2048)) { set_cell(plus(44000, i), 0) };
+    let initial = spreadsheet_select(41000, 2, 3, false, true);
+}
+
+fn spreadsheet_sort_column(c: u64) -> result needs { native } {
+    for id in range(spreadsheet_rows(41000)) { set_cell(plus(44000, id), spreadsheet_value(id, c)) };
+    spreadsheet_sort(41000, c, 44000, 5000, true)
+}
+
+fn spreadsheet_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        if spreadsheet_capture(b) != 0 {
+            if equal(key, "escape") { spreadsheet_restore(b, true) } else { err(3) }
+        } else {
+            if equal(key, "press") || equal(key, "enter") || equal(key, "sort") {
+                spreadsheet_sort_column(spreadsheet_col(b))
+            } else { spreadsheet_key(b, key, false, true) }
+        }
+    }
+}
+
+fn spreadsheet_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn spreadsheet_start() -> u64 needs { native } { plus(20, spreadsheet_pin(41000)) }
+fn spreadsheet_travel() -> u64 needs { native } { minus(448, spreadsheet_start()) }
+fn spreadsheet_thumb() -> u64 needs { native } {
+    let limit = spreadsheet_max_x(41000);
+    let dx = if limit > 0 { times(spreadsheet_offset(41000), spreadsheet_travel()) / limit } else { 0 };
+    plus(spreadsheet_start(), dx)
+}
+
+fn spreadsheet_handle(c: u64) -> u64 needs { native } {
+    plus(20, spreadsheet_right(41000, c))
+}
+
+fn spreadsheet_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        if spreadsheet_capture(b) != 0 { err(3) } else {
+            if y >= 318 && y < 338 && x >= spreadsheet_start() && x < 476 {
+                let travel = spreadsheet_travel();
+                let dx = minimum(minus(x, plus(spreadsheet_start(), 14)), travel);
+                let offset = if travel > 0 { times(dx, spreadsheet_max_x(b)) / travel } else { 0 };
+                spreadsheet_scroll(b, offset, spreadsheet_top(b), true)
+            } else {
+                if x < 20 || x >= 476 || y < 64 || y >= 318 { err(2) } else {
+                    let c = spreadsheet_hit(b, minus(x, 20));
+                    if y < 94 {
+                        if minus(spreadsheet_handle(c), x) <= 8 { err(2) } else { spreadsheet_sort_column(c) }
+                    } else {
+                        spreadsheet_select(b, plus(spreadsheet_top(b), minus(y, 94) / 28), c, false, true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn spreadsheet_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        let c = spreadsheet_hit(b, minimum(455, minus(x, 20)));
+        let r = plus(spreadsheet_top(b), minimum(7, minus(y, 94) / 28));
+        if equal(phase, "down") {
+            if y >= 318 && y < 338 && x >= spreadsheet_thumb() && x < plus(spreadsheet_thumb(), 28) {
+                spreadsheet_begin(b, 3, x, 0, 0, true)
+            } else {
+                if x < 20 || x >= 476 || y < 64 || y >= 318 { err(2) } else {
+                    if y >= 94 { spreadsheet_begin(b, 2, x, r, c, true) } else {
+                        if minus(spreadsheet_handle(c), x) <= 8 { spreadsheet_begin(b, 1, x, 0, c, true) } else { err(2) }
+                    }
+                }
+            }
+        } else {
+            if equal(phase, "cancel") { spreadsheet_restore(b, true) } else {
+                if equal(phase, "move") || equal(phase, "up") {
+                    spreadsheet_drag(b, x, r, c, spreadsheet_travel(), equal(phase, "up"), true)
+                } else { err(3) }
+            }
+        }
+    }
+}
+
+fn spreadsheet_mint() -> u64 { rgb(90, 229, 188) }
+fn spreadsheet_muted() -> u64 { rgb(152, 174, 191) }
+
+fn spreadsheet_digits(x: u64, y: u64, n: u64, scale: u64, color: u64) -> unit needs { native } {
+    letter(x, y, plus(48, n / 100), scale, color);
+    letter(plus(x, times(6, scale)), y, plus(48, (n / 10) % 10), scale, color);
+    letter(plus(x, times(12, scale)), y, plus(48, n % 10), scale, color)
+}
+
+fn spreadsheet_heading(c: u64, x: u64, w: u64) -> unit needs { native } {
+    let dir = spreadsheet_direction(41000, c);
+    let color = if dir != 0 { amber() } else { spreadsheet_muted() };
+    let edge = plus(x, w);
+    let grip = spreadsheet_capture(41000) == 1 && cell(41016) == c;
+    panel(x, 64, w, 30, 0, rgb(37, 50, 65));
+    if c < 2 { text(plus(x, 9), 75, if c == 0 { "SITE" } else { "UNIT" }, 1, color) } else {
+        text(plus(x, 9), 75, "H", 1, color);
+        spreadsheet_digits(plus(x, 15), 75, minus(c, 1), 1, color)
+    };
+    if dir != 0 {
+        for i in range(4) {
+            let y = if dir == 1 { plus(76, i) } else { minus(81, i) };
+            panel(minus(minus(edge, 18), i), y, plus(times(i, 2), 1), 1, 0, color)
+        }
+    };
+    panel(minus(edge, 5), 72, 2, 14, 1, if grip { amber() } else { rgb(99, 123, 141) })
+}
+
+fn spreadsheet_paint_column(c: u64) -> unit needs { native } {
+    let b = 41000;
+    let w = spreadsheet_width(b, c);
+    let x = minus(spreadsheet_handle(c), w);
+    spreadsheet_heading(c, x, w);
+    for i in range(8) {
+        let row = plus(spreadsheet_top(b), i);
+        let id = spreadsheet_id(b, row);
+        let n = spreadsheet_value(id, c);
+        let y = plus(94, times(i, 28));
+        let active = row == spreadsheet_row(b) && c == spreadsheet_col(b);
+        let stripe = if i % 2 == 0 { rgb(21, 29, 39) } else { rgb(24, 33, 44) };
+        let bg = if c < 2 { rgb(29, 40, 53) } else { stripe };
+        let fill = if spreadsheet_selected(b, row, c) { rgb(24, 79, 74) } else { bg };
+        panel(x, y, w, 28, 0, rgb(43, 56, 69));
+        panel(x, y, minus(w, 1), 27, 0, fill);
+        if active {
+            panel(x, y, w, 28, 0, spreadsheet_mint());
+            panel(plus(x, 2), plus(y, 2), minus(w, 4), 24, 0, fill)
+        };
+        let left = plus(x, minus(w, 34) / 2);
+        if c == 0 { text(left, plus(y, 7), spreadsheet_site(id), 2, spreadsheet_muted()) } else {
+            spreadsheet_digits(left, plus(y, 7), n, 2, if active { spreadsheet_mint() } else { ivory() });
+            if c >= 2 {
+                panel(left, plus(y, 23), times(34, n) / 1000, 1, 0, if n > 799 { amber() } else { rgb(64, 155, 144) })
+            }
+        }
+    }
+}
+
+fn spreadsheet_scene_paint() -> unit needs { native } {
+    let b = 41000;
+    let bg = rgb(13, 19, 26);
+    surface(496, 368, bg);
+    let ink = spreadsheet_mint();
+    for i in range(3) {
+        let h = plus(10, times(i, 8));
+        panel(plus(20, times(i, 8)), minus(44, h), 5, h, 2, ink)
+    };
+    text(54, 22, "SOLAR LOG", 3, ivory());
+    text(237, 35, "HOURLY WATTS", 1, spreadsheet_muted());
+    let first = number_right(415, 21, plus(spreadsheet_top(b), 1), 2, ink);
+    text(423, 28, "/ 2048", 1, spreadsheet_muted());
+    text(368, 43, "FIRST ROW", 1, spreadsheet_muted());
+    // Clip the scrolling pane with the frozen columns and both gutters.
+    let start = spreadsheet_first(b);
+    let end = minus(spreadsheet_limit(b), 1);
+    for j in range(plus(1, minus(end, start))) { spreadsheet_paint_column(plus(start, j)) };
+    for k in range(2) { spreadsheet_paint_column(k) };
+    panel(0, 64, 20, 254, 0, bg);
+    panel(476, 64, 20, 254, 0, bg);
+    let pin = spreadsheet_start();
+    panel(minus(pin, 1), 64, 1, 254, 0, ink);
+    panel(481, 94, 3, 224, 1, rgb(43, 56, 69));
+    panel(481, plus(94, times(208, spreadsheet_top(b)) / 2040), 3, 16, 1, spreadsheet_muted());
+    text(20, 324, "2 FROZEN", 1, ink);
+    panel(pin, 326, minus(476, pin), 4, 2, rgb(43, 56, 69));
+    panel(spreadsheet_thumb(), 324, 28, 8, 4, ink);
+    text(20, 348, "ARROWS", 1, ink);
+    text(64, 348, "MOVE", 1, spreadsheet_muted());
+    text(128, 348, "DRAG", 1, ink);
+    text(160, 348, "SELECT", 1, spreadsheet_muted());
+    text(239, 348, "ENTER", 1, ink);
+    text(277, 348, "SORT", 1, spreadsheet_muted());
+    text(350, 348, "DRAG EDGE", 1, ink);
+    text(412, 348, "RESIZE", 1, spreadsheet_muted())
+}
+
+fn spreadsheet_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { stdout } {
+    write(",\"bounds\":[");
+    write(x);
+    write(",");
+    write(y);
+    write(",");
+    write(w);
+    write(",");
+    write(h);
+    write("]")
+}
+
+fn spreadsheet_label(c: u64) -> unit needs { stdout } {
+    if c < 2 { write(if c == 0 { "Site" } else { "Unit" }) } else {
+        write("Hour ");
+        write(minus(c, 1))
+    }
+}
+
+fn spreadsheet_cell_key(r: u64, c: u64) -> unit needs { stdout } {
+    write("\"sheet-cell-");
+    write(r);
+    write("-");
+    write(c);
+    write("\"")
+}
+
+fn spreadsheet_header_tree(c: u64, x: u64, right: u64) -> unit needs { native, stdout } {
+    let dir = spreadsheet_direction(41000, c);
+    write("{\"role\":\"columnheader\",\"key\":\"sheet-col-");
+    write(c);
+    write("\",\"label\":\"");
+    spreadsheet_label(c);
+    write("\",\"sort\":\"");
+    if dir == 0 { write("none") } else { write(if dir == 1 { "ascending" } else { "descending" }) };
+    write("\",\"width\":");
+    write(spreadsheet_width(41000, c));
+    let handle = spreadsheet_handle(c);
+    let left = spreadsheet_clamp(minus(handle, 8), x, right);
+    if left < right {
+        write(",\"children\":[{\"role\":\"separator\",\"key\":\"sheet-resize-");
+        write(c);
+        write("\",\"label\":\"Resize ");
+        spreadsheet_label(c);
+        write("\"");
+        spreadsheet_bounds(left, 64, minus(right, left), 30);
+        write("}]")
+    }
+}
+
+fn spreadsheet_strip(strip: u64, start: u64, end: u64) -> unit needs { native, stdout } {
+    let b = 41000;
+    let header = strip == 0;
+    let y = if header { 64 } else { plus(94, times(minus(strip, 1), 28)) };
+    let h = if header { 30 } else { 28 };
+    let r = plus(spreadsheet_top(b), minus(strip, 1));
+    let id = spreadsheet_id(b, r);
+    write("{\"role\":\"row\",\"rowIndex\":");
+    write(if header { 1 } else { plus(r, 2) });
+    if !header {
+        write(",\"key\":\"sheet-row-");
+        write(id);
+        write("\",\"id\":");
+        write(id)
+    };
+    spreadsheet_bounds(20, y, 456, h);
+    write(",\"children\":[");
+    for i in range(plus(3, minus(end, start))) {
+        let c = if i < 2 { i } else { plus(start, minus(i, 2)) };
+        let x = plus(20, spreadsheet_left(b, c));
+        let right = minimum(476, spreadsheet_handle(c));
+        if i != 0 { write(",") };
+        if header { spreadsheet_header_tree(c, x, right) } else {
+            write("{\"role\":\"gridcell\",\"key\":");
+            spreadsheet_cell_key(r, c);
+            write(",\"value\":");
+            if c == 0 {
+                write("\"");
+                write(spreadsheet_site(id));
+                write("\"")
+            } else { write(spreadsheet_value(id, c)) };
+            write(",\"selected\":");
+            write(if spreadsheet_selected(b, r, c) { "true" } else { "false" })
+        };
+        write(",\"columnIndex\":");
+        write(plus(c, 1));
+        spreadsheet_bounds(x, y, minus(right, x), h);
+        write("}")
+    };
+    write("]}")
+}
+
+fn spreadsheet_scene_tree() -> unit needs { native, stdout } {
+    let b = 41000;
+    let start = spreadsheet_first(b);
+    let end = minus(spreadsheet_limit(b), 1);
+    let r = spreadsheet_row(b);
+    let c = spreadsheet_col(b);
+    write("{\"role\":\"grid\",\"key\":\"sheet\",\"label\":\"Solar log in watts\",\"rowCount\":2049,\"columnCount\":256,\"frozenColumns\":2");
+    spreadsheet_bounds(20, 64, 456, 254);
+    write(",\"topRow\":");
+    write(spreadsheet_top(b));
+    write(",\"scrollX\":");
+    write(spreadsheet_offset(b));
+    write(",\"capture\":");
+    write(spreadsheet_capture(b));
+    write(",\"sortColumn\":");
+    if cell(41014) == 0 { write("null") } else { write(cell(41013)) };
+    write(",\"sort\":");
+    if cell(41014) == 0 { write("\"none\"") } else {
+        write(if cell(41014) == 1 { "\"ascending\"" } else { "\"descending\"" })
+    };
+    write(",\"horizontalScroll\":{\"role\":\"scrollbar\",\"label\":\"Hours\",\"range\":[");
+    write(spreadsheet_offset(b));
+    write(",0,");
+    write(spreadsheet_max_x(b));
+    write("]");
+    spreadsheet_bounds(spreadsheet_thumb(), 324, 28, 8);
+    write("},\"activeId\":");
+    write(spreadsheet_id(b, r));
+    write(",\"active\":[");
+    write(r);
+    write(",");
+    write(c);
+    write("],\"anchor\":[");
+    write(spreadsheet_anchor_row(b));
+    write(",");
+    write(spreadsheet_anchor_col(b));
+    write("]");
+    if c < 2 || (c >= start && c <= end) {
+        write(",\"activeDescendant\":");
+        spreadsheet_cell_key(r, c)
+    };
+    write(",\"children\":[");
+    for i in range(9) {
+        if i != 0 { write(",") };
+        spreadsheet_strip(i, start, end)
+    };
+    print("]}")
+}
