@@ -1,10 +1,10 @@
-// 41000..48766 editor. Clock, blink epoch, capture and saved selection
-// (including scroll and preferred column) live at 48990..48999.
+// 41000..48766 editor. Find mode, clock, blink epoch, capture and saved selection
+// (including scroll and preferred column) live at 48989..48999.
 fn codeedit_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(19, 26, 40));
     let init = codeedit_init(41000, 512, 12, 35, 11, 4, "// Decode a radio signal\nfn main() {\n    let power = 72;\n    let band = \"FM\";\n\n    if power > 50 {\n        println!(\"On {}\", band);\n    } else {\n        println!(\"No signal\");\n    }\n}");
     let selected = codeedit_select(41000, 53, 55, true);
-    for i in range(10) { set_cell(plus(48990, i), 0) }
+    for i in range(11) { set_cell(plus(48989, i), 0) }
 }
 
 fn codeedit_scene_input(action: result) -> result needs { native } {
@@ -48,12 +48,14 @@ fn codeedit_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result
                 if cancel {
                     for i in range(5) { set_cell(plus(41004, i), cell(plus(48993, i))) };
                     set_cell(41014, cell(48998));
+                    set_cell(41020, cell(48989));
                     set_cell(48991, cell(48999));
                     set_cell(48992, 0);
                     ok(codeedit_caret(41000) & 8191)
                 } else {
                     if down {
                         for i in range(5) { set_cell(plus(48993, i), cell(plus(41004, i))) };
+                        set_cell(48989, cell(41020));
                         set_cell(48998, cell(41014));
                         set_cell(48999, cell(48991));
                         set_cell(48992, 1)
@@ -76,6 +78,7 @@ fn codeedit_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result
 fn codeedit_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if y >= 10 && y < 42 && x >= 316 && x < 480 && (x < 394 || x >= 402) {
+            if cell(48992) == 0 { set_cell(41020, 0) };
             codeedit_scene_key(if x < 394 { "ctrl+z" } else { "ctrl+y" }, true)
         } else {
             match codeedit_scene_pointer("down", x, y, true) {
@@ -84,6 +87,30 @@ fn codeedit_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } 
             }
         }
     }
+}
+
+fn codeedit_scene_find() -> unit needs { native } {
+    let b = 41000;
+    let mint = codeedit_ink(5);
+    let size = codeedit_query_length(b);
+    let shown = minimum(size, 20);
+    text(16, 342, "FIND", 1, mint);
+    panel(52, 332, 256, 28, 4, rgb(19, 26, 40));
+    if cell(41020) == 1 { panel(60, 335, times(12, shown), 22, 0, rgb(52, 86, 136)) };
+    for i in range(shown) {
+        let c = codeedit_query_byte(b, plus(minus(size, shown), i));
+        let x = plus(61, times(12, i));
+        if c > 32 { codeedit_glyph(x, 339, c, ivory()) };
+        if c == 9 || c == 10 { codeedit_glyph(x, 339, if c == 9 { 62 } else { 92 }, mint) }
+    };
+    if codeedit_scene_visible(cell(48990)) { panel(plus(60, times(12, shown)), 337, 2, 18, 0, mint) };
+    let total = codeedit_matches(b);
+    let ink = if total == 0 && size > 0 { codeedit_ink(3) } else { ivory() };
+    let current = number_right(337, 342, codeedit_active(b), 1, ink);
+    text(340, 342, "/", 1, codeedit_ink(4));
+    let count = number_right(366, 342, total, 1, ink);
+    text(377, 342, if codeedit_wrapped(b) { "WRAP" } else { "F3 NEXT" }, 1, mint);
+    text(434, 342, "ESC EXIT", 1, codeedit_ink(4))
 }
 
 fn codeedit_scene_paint() -> unit needs { native } {
@@ -102,7 +129,7 @@ fn codeedit_scene_paint() -> unit needs { native } {
         panel(x, 10, 78, 32, 7, rgb(37, 50, 70));
         text(plus(x, 15), 19, if i == 0 { "UNDO" } else { "REDO" }, 2, tone)
     };
-    codeedit_paint(41000, 0, 52, codeedit_scene_visible(cell(48990)));
+    codeedit_paint(41000, 0, 52, !codeedit_finding(41000) && codeedit_scene_visible(cell(48990)));
     let lines = codeedit_lines(41000);
     if lines > 11 {
         panel(487, 52, 3, 264, 1, rgb(43, 56, 76));
@@ -118,17 +145,19 @@ fn codeedit_scene_paint() -> unit needs { native } {
         }
     };
     panel(0, 324, 496, 44, 0, rgb(26, 36, 53));
-    let c = codeedit_caret(41000);
-    text(17, 342, "LN", 1, muted);
-    let ln = number_right(55, 342, plus(1, codeedit_line(41000, c)), 1, mint);
-    text(69, 342, "COL", 1, muted);
-    let col = number_right(112, 342, plus(1, codeedit_column(41000, c)), 1, mint);
-    text(168, 342, "TAB", 1, mint);
-    text(194, 342, "INDENT", 1, muted);
-    text(256, 342, "CTRL+/", 1, mint);
-    text(300, 342, "COMMENT", 1, muted);
-    text(368, 342, "SHIFT+ARROW", 1, mint);
-    text(442, 342, "SELECT", 1, muted)
+    if codeedit_finding(41000) { codeedit_scene_find() } else {
+        let c = codeedit_caret(41000);
+        text(17, 342, "LN", 1, muted);
+        let ln = number_right(55, 342, plus(1, codeedit_line(41000, c)), 1, mint);
+        text(69, 342, "COL", 1, muted);
+        let col = number_right(112, 342, plus(1, codeedit_column(41000, c)), 1, mint);
+        text(168, 342, "TAB", 1, mint);
+        text(194, 342, "INDENT", 1, muted);
+        text(256, 342, "CTRL+/", 1, mint);
+        text(300, 342, "COMMENT", 1, muted);
+        text(368, 342, "SHIFT+ARROW", 1, mint);
+        text(442, 342, "SELECT", 1, muted)
+    }
 }
 
 fn codeedit_scene_tree() -> unit needs { native, stdout } {
@@ -140,7 +169,9 @@ fn codeedit_scene_tree() -> unit needs { native, stdout } {
         write(if cell(plus(41010, i)) > 0 { "true" } else { "false" });
         write(",\"bounds\":["); write(plus(316, times(i, 86))); write(",10,78,32]},")
     };
-    write("{\"role\":\"textbox\",\"label\":\"radio.rs\",\"multiline\":true,\"focused\":true,\"bounds\":[0,52,480,264],\"value\":");
+    write("{\"role\":\"textbox\",\"label\":\"radio.rs\",\"multiline\":true,\"focused\":");
+    write(if codeedit_finding(41000) { "false" } else { "true" });
+    write(",\"bounds\":[0,52,480,264],\"value\":");
     codeedit_write(41000);
     write(",\"anchor\":"); write(codeedit_anchor(41000));
     write(",\"caret\":"); write(codeedit_caret(41000));
@@ -152,5 +183,13 @@ fn codeedit_scene_tree() -> unit needs { native, stdout } {
     write(",35,11],\"undo\":"); write(cell(41010));
     write(",\"redo\":"); write(cell(41011));
     write(",\"captured\":"); write(if cell(48992) == 0 { "false" } else { "true" });
+    if codeedit_finding(41000) {
+        write("},{\"role\":\"searchbox\",\"label\":\"Find\",\"focused\":true,\"bounds\":[52,332,256,28],\"value\":");
+        codeedit_write_value(41000, true);
+        write(",\"selection\":["); write(if cell(41020) == 1 { 0 } else { codeedit_query_length(41000) });
+        write(","); write(codeedit_query_length(41000)); write("],\"matches\":"); write(codeedit_matches(41000));
+        write(",\"active\":"); write(codeedit_active(41000));
+        write(",\"wrapped\":"); write(if codeedit_wrapped(41000) { "true" } else { "false" })
+    };
     print("}]}")
 }

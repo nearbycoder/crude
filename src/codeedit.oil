@@ -2,6 +2,8 @@
 // anchor, caret, top, left, desired visual column, current slot address,
 // undo, redo, depth, line count, typing, width. Then a staging slot, line starts
 // and depth + 1 circular snapshots [size, before A/C, after A/C, bytes...].
+// While finding, staging holds [count, active, wrapped, query size, mode,
+// match IDs...]. Size and mode occupy the two unused staging header cells.
 fn codeedit_cells(cap: u64, depth: u64) -> u64 {
     plus(plus(17, cap), times(plus(2, depth), plus(5, cap)))
 }
@@ -26,6 +28,22 @@ fn codeedit_byte(b: u64, i: u64) -> u64 needs { native } {
 fn codeedit_map(b: u64) -> u64 needs { native } { plus(plus(b, 21), cell(b)) }
 fn codeedit_first(b: u64) -> u64 needs { native } { plus(codeedit_map(b), plus(cell(b), 1)) }
 
+// Line offsets fit in 13 bits. Keep one ASCII query byte above each offset
+// so the last query survives source edits without shrinking the undo ring.
+fn codeedit_set_start(p: u64, offset: u64) -> unit needs { native } {
+    set_cell(p, times(cell(p) / 8192, 8192) | offset)
+}
+
+fn codeedit_finding(b: u64) -> bool needs { native } { cell(plus(b, 20)) != 0 }
+fn codeedit_query_length(b: u64) -> u64 needs { native } { cell(plus(b, 19)) }
+fn codeedit_query_byte(b: u64, i: u64) -> u64 needs { native } {
+    if i < codeedit_query_length(b) { cell(plus(codeedit_map(b), i)) / 8192 } else { 0 }
+}
+fn codeedit_set_query_byte(b: u64, i: u64, c: u64) -> unit needs { native } {
+    let p = plus(codeedit_map(b), i);
+    set_cell(p, times(c, 8192) | (cell(p) & 8191))
+}
+
 fn codeedit_stop(b: u64, x: u64) -> u64 needs { native } {
     let style = cell(plus(b, 3));
     let w = if style == 0 { 4 } else { style };
@@ -38,10 +56,10 @@ fn codeedit_advance(b: u64, x: u64, c: u64) -> u64 needs { native } {
 
 fn codeedit_index(b: u64) -> unit needs { native } {
     let m = codeedit_map(b);
-    set_cell(m, 0);
+    codeedit_set_start(m, 0);
     let lines = fold i in range(codeedit_length(b)) with n = 1 {
         if codeedit_byte(b, i) == 10 {
-            set_cell(plus(m, n), plus(i, 1));
+            codeedit_set_start(plus(m, n), plus(i, 1));
             plus(n, 1)
         } else { n }
     };
@@ -59,7 +77,7 @@ fn codeedit_index(b: u64) -> unit needs { native } {
 }
 
 fn codeedit_start(b: u64, row: u64) -> u64 needs { native } {
-    cell(plus(codeedit_map(b), minimum(row, minus(codeedit_lines(b), 1))))
+    cell(plus(codeedit_map(b), minimum(row, minus(codeedit_lines(b), 1)))) & 8191
 }
 
 fn codeedit_end(b: u64, row: u64) -> u64 needs { native } {
@@ -70,7 +88,7 @@ fn codeedit_end(b: u64, row: u64) -> u64 needs { native } {
 fn codeedit_line(b: u64, pos: u64) -> u64 needs { native } {
     let m = codeedit_map(b);
     fold i in range(codeedit_lines(b)) with row = 0 {
-        if cell(plus(m, i)) <= pos { i } else { row }
+        if (cell(plus(m, i)) & 8191) <= pos { i } else { row }
     }
 }
 
@@ -118,7 +136,7 @@ fn codeedit_place(b: u64, a: u64, c: u64) -> result needs { native } {
 fn codeedit_select(b: u64, a: u64, c: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if a > codeedit_length(b) || c > codeedit_length(b) { err(3) }
-        else { codeedit_place(b, a, c) }
+        else { set_cell(plus(b, 20), 0); codeedit_place(b, a, c) }
     }
 }
 
@@ -315,8 +333,123 @@ fn codeedit_splice(b: u64, key: bytes, value: bytes) -> result needs { native } 
     }
 }
 
+fn codeedit_matches(b: u64) -> u64 needs { native } {
+    if codeedit_finding(b) { cell(plus(b, 16)) } else { 0 }
+}
+fn codeedit_active(b: u64) -> u64 needs { native } {
+    if codeedit_finding(b) { cell(plus(b, 17)) } else { 0 }
+}
+fn codeedit_wrapped(b: u64) -> bool needs { native } {
+    codeedit_finding(b) && cell(plus(b, 18)) != 0
+}
+fn codeedit_match_id(b: u64, i: u64) -> u64 needs { native } {
+    if codeedit_finding(b) && i < codeedit_length(b) { cell(plus(plus(b, 21), i)) } else { 0 }
+}
+
+fn codeedit_fold(c: u64) -> u64 { if c >= 65 && c <= 90 { plus(c, 32) } else { c } }
+
+// Rune Fold::find's ASCII path. Label every byte (including LF and tabs)
+// so a viewport can start partway through a non-overlapping match.
+fn codeedit_search(b: u64) -> unit needs { native } {
+    let n = codeedit_length(b);
+    let size = codeedit_query_length(b);
+    let ids = plus(b, 21);
+    set_cell(plus(b, 16), 0);
+    let stop = fold i in range(n) with end = 0 {
+        if i < end { end } else {
+            if size > 0 && plus(i, size) <= n && (fold k in range(size) with same = true {
+                same && codeedit_fold(codeedit_byte(b, plus(i, k))) == codeedit_fold(codeedit_query_byte(b, k))
+            }) {
+                let id = plus(codeedit_matches(b), 1);
+                set_cell(plus(b, 16), id);
+                for j in range(size) { set_cell(plus(plus(ids, i), j), id) };
+                plus(i, size)
+            } else { set_cell(plus(ids, i), 0); end }
+        }
+    };
+}
+
+// A fresh search includes the current selection. Subsequent steps skip it.
+// Reveal the start first, then keep as much of it as fits beside the caret.
+fn codeedit_seek(b: u64, back: bool, fresh: bool) -> result needs { native } {
+    let size = codeedit_query_length(b);
+    let n = codeedit_length(b);
+    let lo = codeedit_lo(b);
+    let from = if fresh || back { lo } else { codeedit_hi(b) };
+    set_cell(plus(b, 14), 0);
+    set_cell(plus(b, 17), 0);
+    set_cell(plus(b, 18), 0);
+    if codeedit_matches(b) == 0 { ok(codeedit_caret(b) & 8191) } else {
+        let start = fold i in range(n) with found = n {
+            let id = codeedit_match_id(b, i);
+            if id == 0 || (i > 0 && id == codeedit_match_id(b, minus(i, 1))) { found } else {
+                if back {
+                    if plus(i, size) <= from || found == n || plus(found, size) > from { i } else { found }
+                } else {
+                    if found == n || (found < from && i >= from) { i } else { found }
+                }
+            }
+        };
+        let end = plus(start, size);
+        set_cell(plus(b, 17), codeedit_match_id(b, start));
+        if (back && end > from) || (!back && start < from) { set_cell(plus(b, 18), 1) };
+        let reveal = codeedit_place(b, start, start);
+        codeedit_place(b, start, end)
+    }
+}
+
+// Mode 1 selects the query for replacement. Mode 2 appends at its end.
+fn codeedit_open_find(b: u64, step: bool, back: bool) -> result needs { native } {
+    if !codeedit_finding(b) {
+        let lo = codeedit_lo(b);
+        let size = minus(codeedit_hi(b), lo);
+        if size > 0 {
+            set_cell(plus(b, 19), size);
+            for i in range(size) { codeedit_set_query_byte(b, i, codeedit_byte(b, plus(lo, i))) }
+        };
+        set_cell(plus(b, 20), 1);
+        codeedit_search(b)
+    };
+    if !step { set_cell(plus(b, 20), 1) };
+    codeedit_seek(b, back, !step)
+}
+
+fn codeedit_query_edit(b: u64, value: bytes, erase: bool) -> result needs { native } {
+    let end = if cell(plus(b, 20)) == 1 { 0 } else { codeedit_query_length(b) };
+    let start = if erase { minus(end, 1) } else { end };
+    let size = plus(start, len(value));
+    if size > cell(b) || !codeedit_valid(value) { err(3) } else {
+        for i in range(len(value)) { codeedit_set_query_byte(b, plus(start, i), byte_or(value, i, 0)) };
+        set_cell(plus(b, 19), size);
+        set_cell(plus(b, 20), 2);
+        codeedit_search(b);
+        codeedit_seek(b, false, true)
+    }
+}
+
+fn codeedit_find_key(b: u64, key: bytes) -> result needs { native } {
+    if equal(key, "escape") || equal(key, "ctrl+a") {
+        set_cell(plus(b, 20), if equal(key, "escape") { 0 } else { 1 });
+        ok(codeedit_caret(b) & 8191)
+    } else {
+        if equal(key, "press") || equal(key, "enter") || equal(key, "shift+enter") {
+            codeedit_seek(b, equal(key, "shift+enter"), false)
+        } else {
+            if equal(key, "backspace") || equal(key, "delete") {
+                codeedit_query_edit(b, "", true)
+            } else {
+                if len(key) == 1 || equal(key, "space") {
+                    codeedit_query_edit(b, if len(key) == 1 { key } else { " " }, false)
+                } else { err(3) }
+            }
+        }
+    }
+}
+
 fn codeedit_replace(b: u64, value: bytes, allowed: bool) -> result needs { native } {
-    if !allowed { err(1) } else { codeedit_splice(b, "paste", value) }
+    if !allowed { err(1) } else {
+        if codeedit_finding(b) { codeedit_query_edit(b, value, false) } else { codeedit_splice(b, "paste", value) }
+    }
 }
 
 fn codeedit_marked(b: u64, pos: u64) -> bool needs { native } {
@@ -421,35 +554,44 @@ fn codeedit_move(b: u64, key: bytes) -> result needs { native } {
     }
 }
 
-fn codeedit_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+fn codeedit_source_key(b: u64, key: bytes) -> result needs { native } {
     let tab = equal(key, "tab");
     let out = equal(key, "back") || equal(key, "shift+tab");
     let comment = equal(key, "ctrl+/");
     let redo = equal(key, "ctrl+y") || equal(key, "ctrl+shift+z");
-    if !allowed { err(1) } else {
-        if redo || equal(key, "ctrl+z") { codeedit_history(b, redo) } else {
-            if equal(key, "ctrl+a") || equal(key, "selectall") { codeedit_place(b, 0, codeedit_length(b)) } else {
-                if comment || out || (tab && codeedit_anchor(b) != codeedit_caret(b)) {
-                    codeedit_block(b, tab, comment)
+    if redo || equal(key, "ctrl+z") { codeedit_history(b, redo) } else {
+        if equal(key, "ctrl+a") || equal(key, "selectall") { codeedit_place(b, 0, codeedit_length(b)) } else {
+            if comment || out || (tab && codeedit_anchor(b) != codeedit_caret(b)) {
+                codeedit_block(b, tab, comment)
+            } else {
+                if tab || equal(key, "enter") || equal(key, "press") || equal(key, "backspace") || equal(key, "delete") ||
+                    equal(key, "ctrl+backspace") || equal(key, "ctrl+delete") {
+                    codeedit_splice(b, key, "")
                 } else {
-                    if tab || equal(key, "enter") || equal(key, "press") || equal(key, "backspace") || equal(key, "delete") ||
-                        equal(key, "ctrl+backspace") || equal(key, "ctrl+delete") {
-                        codeedit_splice(b, key, "")
-                    } else {
-                        if len(key) == 1 || equal(key, "space") {
-                            codeedit_splice(b, "type", if len(key) == 1 { key } else { " " })
-                        } else { codeedit_move(b, key) }
-                    }
+                    if len(key) == 1 || equal(key, "space") {
+                        codeedit_splice(b, "type", if len(key) == 1 { key } else { " " })
+                    } else { codeedit_move(b, key) }
                 }
             }
         }
     }
 }
 
-fn codeedit_write(b: u64) -> unit needs { native, stdout } {
+fn codeedit_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "ctrl+f") || equal(key, "f3") || equal(key, "shift+f3") {
+            codeedit_open_find(b, !equal(key, "ctrl+f"), equal(key, "shift+f3"))
+        } else {
+            if codeedit_finding(b) { codeedit_find_key(b, key) } else { codeedit_source_key(b, key) }
+        }
+    }
+}
+
+fn codeedit_write_value(b: u64, query: bool) -> unit needs { native, stdout } {
     write("\"");
-    for i in range(codeedit_length(b)) {
-        let c = codeedit_byte(b, i);
+    let n = if query { codeedit_query_length(b) } else { codeedit_length(b) };
+    for i in range(n) {
+        let c = if query { codeedit_query_byte(b, i) } else { codeedit_byte(b, i) };
         if c == 9 || c == 10 { write(if c == 9 { "\\t" } else { "\\n" }) } else {
             if c == 34 || c == 92 { let slash = emit_byte(92); };
             let sent = emit_byte(c);
@@ -457,6 +599,8 @@ fn codeedit_write(b: u64) -> unit needs { native, stdout } {
     };
     write("\"")
 }
+
+fn codeedit_write(b: u64) -> unit needs { native, stdout } { codeedit_write_value(b, false) }
 
 // Source uses a full ASCII alphabet. Supplement the shared 5x7 capitals
 // and digits with lowercase and punctuation, five column masks per glyph.
@@ -565,9 +709,13 @@ fn codeedit_paint(b: u64, x: u64, y: u64, caret: bool) -> unit needs { native } 
             let next = codeedit_advance(b, col, c);
             if next > left && col < right {
                 let px = plus(origin, times(12, minus(col, left)));
-                if i >= lo && i < hi {
+                let hit = codeedit_match_id(b, i);
+                if hit != 0 || (i >= lo && i < hi) {
                     let span = minus(minimum(next, right), if col < left { left } else { col });
-                    panel(px, py, times(span, 12), 24, 0, rgb(52, 86, 136))
+                    let bg = if hit == 0 { rgb(52, 86, 136) } else {
+                        if hit == codeedit_active(b) { rgb(129, 74, 25) } else { rgb(68, 63, 52) }
+                    };
+                    panel(px, py, times(span, 12), 24, 0, bg)
                 };
                 if c > 32 { codeedit_glyph(plus(px, 1), plus(py, 5), c, codeedit_ink(kind)) };
                 if i == codeedit_caret(b) && caret { panel(minus(px, 1), plus(py, 3), 2, 18, 0, ivory()) }

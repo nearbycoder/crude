@@ -206,6 +206,97 @@ fn codeedit_test_view() -> unit needs { native } {
     codeedit_check(b, "hi\n  // x\n\n\ty\n", 14, 0)
 }
 
+fn codeedit_test_find() -> unit needs { native } {
+    let b = 41000;
+    let s = "Foo food\n\tfoo\nFOO";
+    codeedit_ok(codeedit_init(b, 24, 3, 5, 1, 4, s));
+    codeedit_ok(codeedit_select(b, 3, 0, true));
+    codeedit_error(codeedit_key(b, "ctrl+f", false), 1);
+    ensure(!codeedit_finding(b), "denied find");
+    codeedit_press(b, "ctrl+f");
+    ensure(codeedit_matches(b) == 4 && codeedit_active(b) == 1 && !codeedit_wrapped(b), "seed find");
+    codeedit_check(b, s, 0, 3);
+    codeedit_press(b, "f3");
+    codeedit_check(b, s, 4, 7);
+    codeedit_press(b, "enter");
+    codeedit_check(b, s, 10, 13);
+    ensure(codeedit_top(b) == 1 && codeedit_left(b) == 3, "tab reveal");
+    codeedit_press(b, "press");
+    codeedit_check(b, s, 14, 17);
+    codeedit_press(b, "f3");
+    ensure(codeedit_wrapped(b) && codeedit_active(b) == 1, "wrap forward");
+    codeedit_press(b, "shift+f3");
+    ensure(codeedit_wrapped(b) && codeedit_active(b) == 4, "wrap backward");
+    codeedit_press(b, "shift+enter");
+    codeedit_check(b, s, 10, 13);
+    ensure(!codeedit_wrapped(b) && codeedit_active(b) == 3, "previous");
+    codeedit_error(codeedit_key(b, "f3", false), 1);
+    codeedit_error(codeedit_replace(b, "bad\r", true), 3);
+    codeedit_error(codeedit_replace(b, "1234567890123456789012345", true), 3);
+    ensure(codeedit_active(b) == 3 && codeedit_query_length(b) == 3, "atomic query rejection");
+    codeedit_press(b, "d");
+    codeedit_check(b, s, 7, 8);
+    codeedit_press(b, "z");
+    ensure(codeedit_matches(b) == 0 && codeedit_active(b) == 0, "no result");
+    codeedit_press(b, "backspace");
+    ensure(codeedit_matches(b) == 1, "query backspace");
+    codeedit_press(b, "ctrl+a");
+    codeedit_press(b, "delete");
+    ensure(codeedit_matches(b) == 0 && codeedit_query_length(b) == 0, "empty query");
+    codeedit_ok(codeedit_replace(b, "foo\n", true));
+    codeedit_check(b, s, 10, 14);
+    ensure(codeedit_match_id(b, 13) == 1, "LF highlight");
+    codeedit_press(b, "escape");
+    ensure(!codeedit_finding(b) && codeedit_match_id(b, 10) == 0 && cell(41010) == 0, "find without history");
+    codeedit_press(b, "delete");
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, s, 10, 14);
+    codeedit_press(b, "ctrl+home");
+    codeedit_press(b, "f3");
+    codeedit_check(b, s, 10, 14);
+    codeedit_press(b, "escape");
+    codeedit_press(b, "ctrl+y");
+    codeedit_check(b, "Foo food\n\tFOO", 10, 10);
+    codeedit_ok(codeedit_init(b, 5, 0, 2, 1, 4, "aaaaa"));
+    codeedit_press(b, "ctrl+f");
+    codeedit_ok(codeedit_replace(b, "aa", true));
+    ensure(codeedit_matches(b) == 2 && codeedit_match_id(b, 4) == 0, "nonoverlapping matches")
+}
+
+fn codeedit_test_highlights() -> unit needs { native } {
+    codeedit_scene_setup();
+    let b = 41000;
+    let arena = bytes_remaining();
+    codeedit_ok(codeedit_scene_key("ctrl+f", true));
+    codeedit_ok(codeedit_scene_text("POWER", true));
+    codeedit_scene_paint();
+    ensure(codeedit_matches(b) == 2 && codeedit_active(b) == 2, "query from selection");
+    ensure(cell(pixel_index(156, 101)) == rgb(68, 63, 52), "other match");
+    ensure(cell(pixel_index(144, 173)) == rgb(129, 74, 25), "active match");
+    codeedit_ok(codeedit_scene_pointer("down", 60, 52, true));
+    codeedit_ok(codeedit_scene_pointer("cancel", 0, 0, true));
+    ensure(codeedit_active(b) == 2, "cancel restores search");
+    codeedit_ok(codeedit_scene_key("shift+f3", true));
+    codeedit_scene_paint();
+    ensure(cell(pixel_index(156, 101)) == rgb(129, 74, 25), "previous match");
+    codeedit_ok(codeedit_scene_tap(60, 52, true));
+    ensure(!codeedit_finding(b), "tap returns to source");
+    codeedit_ok(codeedit_scene_key("ctrl+a", true));
+    codeedit_ok(codeedit_scene_text("ab\n\n\n\n\n\n\n\n\n\n\n0123456789012345678901234567890123456789ab", true));
+    codeedit_press(b, "ctrl+home");
+    codeedit_press(b, "ctrl+f");
+    codeedit_ok(codeedit_scene_text("ab", true));
+    codeedit_press(b, "f3");
+    codeedit_scene_paint();
+    ensure(codeedit_top(b) == 1 && codeedit_left(b) == 8, "match scroll");
+    ensure(cell(pixel_index(444, 293)) == rgb(129, 74, 25), "panned match");
+    codeedit_press(b, "shift+f3");
+    codeedit_scene_paint();
+    ensure(codeedit_top(b) == 0 && codeedit_left(b) == 0, "match scroll back");
+    ensure(cell(pixel_index(60, 53)) == rgb(129, 74, 25), "first match");
+    ensure(bytes_remaining() == arena, "find paint allocation")
+}
+
 fn codeedit_test_scene() -> unit needs { native } {
     codeedit_scene_setup();
     let arena = bytes_remaining();
@@ -282,6 +373,8 @@ fn main() -> unit needs { native } {
     codeedit_test_words();
     codeedit_test_history();
     codeedit_test_view();
+    codeedit_test_find();
+    codeedit_test_highlights();
     codeedit_test_scene();
     codeedit_test_pan()
 }
