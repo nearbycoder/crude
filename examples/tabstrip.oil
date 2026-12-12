@@ -1,0 +1,268 @@
+// Field tapes. The waveform and labels follow recording IDs across edits.
+// Model at 41000, last scene time at 41400. Painting needs no scratch.
+fn tabstrip_clip(id: u64) -> bytes {
+    if id == 1 { "MIX" } else {
+        if id == 2 { "RAIN" } else {
+            if id == 3 { "TIDE" } else {
+                if id == 4 { "CANYON" } else {
+                    if id == 5 { "TRAIN" } else { if id == 6 { "GROVE" } else { "DUSK" } }
+                }
+            }
+        }
+    }
+}
+
+fn tabstrip_scene_setup() -> unit needs { native } {
+    surface(496, 368, 0);
+    tabstrip_init(41000, 7, 20, 384);
+    tabstrip_configure(41000, false, true, true, 40);
+    tabstrip_add(41000, 1, "MIX", 68, 0, false, false);
+    for j in range(6) {
+        let id = plus(2, j);
+        let label = tabstrip_clip(id);
+        let pitch = if id == 4 { 124 } else { plus(48, times(12, len(label))) };
+        tabstrip_add(41000, id, label, pitch, 1, false, true)
+    };
+    let initial = tabstrip_select(41000, 2, true);
+    set_cell(41400, 0)
+}
+
+fn tabstrip_scene_tick(ms: u64) -> bool needs { native } {
+    let dt = minus(ms, cell(41400));
+    set_cell(41400, ms);
+    tabstrip_scroll_drag(41000, dt)
+}
+
+fn tabstrip_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "escape") && tabstrip_phase(41000) == 0 {
+            let dismissed = tabstrip_take_tear(41000);
+            ok(0)
+        } else { tabstrip_key(41000, key, true) }
+    }
+}
+
+fn tabstrip_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if y < 68 || y >= 112 { err(2) } else {
+            if x >= 408 && x < 476 { tabstrip_scroll(41000, x < 442, true) } else {
+                tabstrip_tap(41000, x, true)
+            }
+        }
+    }
+}
+
+fn tabstrip_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(phase, "down") && (y < 68 || y >= 112) { err(2) } else {
+            tabstrip_pointer(41000, phase, x, y, true)
+        }
+    }
+}
+
+fn tabstrip_mint() -> u64 { rgb(105, 231, 192) }
+
+fn tabstrip_x(i: u64) -> u64 needs { native } {
+    plus(20, minimum(384, minus(tabstrip_edge(41000, i), tabstrip_offset(41000))))
+}
+
+fn tabstrip_draw_tab(i: u64) -> unit needs { native } {
+    let id = tabstrip_id(41000, i);
+    let selected = tabstrip_selected(41000) == id;
+    let focused = tabstrip_focus(41000) == id && tabstrip_on_close(41000);
+    let left = tabstrip_x(i);
+    let right = tabstrip_x(plus(i, 1));
+    let w = minus(right, left);
+    let ink = if selected { tabstrip_mint() } else { ivory() };
+    let body = if tabstrip_dragged(41000) == i { rgb(88, 65, 41) } else {
+        if selected { rgb(28, 63, 58) } else { rgb(36, 40, 48) }
+    };
+    if w > 2 {
+        panel(left, 68, minus(w, 2), 44, 6, body);
+        if selected { panel(left, 109, minus(w, 2), 3, 1, ink) };
+        let offset = tabstrip_offset(41000);
+        let start = tabstrip_edge(41000, i);
+        let label = tabstrip_label(41000, i);
+        let pad = if id == 1 { 16 } else { 11 };
+        for j in range(cell(label)) {
+            let pos = plus(plus(start, pad), times(j, 12));
+            if pos >= offset && minus(pos, offset) <= 374 {
+                letter(plus(20, minus(pos, offset)), 83, cell(plus(label, plus(j, 1))), 2, ink)
+            }
+        };
+        if tabstrip_close_visible(41000, i) {
+            if focused { panel(minus(right, 26), 79, 22, 22, 5, amber()) };
+            let tone = if focused { body } else { dim() };
+            for k in range(9) {
+                panel(minus(right, minus(20, k)), 85 + k, 2, 2, 0, tone);
+                panel(minus(right, minus(20, k)), 93 - k, 2, 2, 0, tone)
+            }
+        };
+        if tabstrip_target(41000) == i {
+            let x = if i > tabstrip_dragged(41000) { minus(right, 3) } else { left };
+            panel(x, 65, 3, 50, 1, amber())
+        }
+    }
+}
+
+fn tabstrip_wave(id: u64) -> unit needs { native } {
+    let mint = tabstrip_mint();
+    panel(20, 130, 456, 178, 12, rgb(25, 31, 37));
+    text(38, 148, tabstrip_clip(id), 3, ivory());
+    text(384, 155, "TAKE", 2, dim());
+    let number = number_right(457, 155, id, 2, mint);
+    for j in range(15) {
+        let x = 38 + j * 30;
+        panel(x, 185, 1, 82, 0, rgb(42, 53, 59));
+        panel(x, 270, 1, if j % 7 == 0 { 7 } else { 3 }, 0, dim())
+    };
+    let cue = plus(24, times(id, 13) % 56);
+    let seed = fold k in range(105) with state = plus(306, times(73, id)) {
+        let next = times(state, 48271) % 2147483647;
+        let envelope = minus(38, times(2, distance(16, plus(k, times(id, 5)) % 33)));
+        let amp = plus(2, times(envelope, plus(24, next % 76)) / 100);
+        panel(38 + k * 4, minus(226, amp), 3, plus(1, times(amp, 2)), 1,
+            if k < cue { mint } else { rgb(87, 136, 137) });
+        next
+    };
+    let marker = plus(37, times(cue, 4));
+    panel(marker, 184, 2, 85, 0, amber());
+    panel(minus(marker, 3), 182, 8, 5, 1, amber());
+    text(38, 284, "0.0 S", 1, dim());
+    text(233, 284, "5.0 S", 1, dim());
+    text(425, 284, "10.0 S", 1, dim())
+}
+
+fn tabstrip_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(13, 17, 22));
+    for k in range(5) {
+        let h = minus(byte_or("49673", k, 48), 48);
+        panel(22 + k * 5, minus(35, h), 3, times(h, 2), 1, tabstrip_mint())
+    };
+    text(60, 25, "FIELD TAPES", 3, ivory());
+    text(423, 33, "OPEN", 1, dim());
+    let count = number_right(475, 29, tabstrip_count(41000), 2, tabstrip_mint());
+    for i in range(tabstrip_count(41000)) { tabstrip_draw_tab(i) };
+    for j in range(2) {
+        let x = 408 + j * 34;
+        let enabled = if j == 0 { tabstrip_offset(41000) > 0 } else { tabstrip_offset(41000) < tabstrip_limit(41000) };
+        panel(x, 68, 33, 44, 6, rgb(36, 40, 48));
+        for row in range(13) {
+            let delta = distance(6, row);
+            panel(plus(x, if j == 0 { plus(11, delta) } else { minus(18, delta) }),
+                83 + row, 3, 2, 0, if enabled { ivory() } else { rgb(82, 88, 94) })
+        }
+    };
+    tabstrip_wave(tabstrip_selected(41000));
+    let tear = tabstrip_tear(41000);
+    if tabstrip_phase(41000) >= 2 {
+        text(20, 334, if tabstrip_phase(41000) == 3 { "RELEASE TO REQUEST TEAR OUT" } else { "RELEASE TO DROP" }, 2, amber());
+        text(402, 338, "ESC / CANCEL", 1, dim())
+    } else {
+        if tear != 0 {
+            text(20, 334, "TEAR OUT REQUEST", 2, amber());
+            text(230, 334, tabstrip_clip(tear), 2, ivory());
+            text(395, 338, "ESC / DISMISS", 1, dim())
+        } else {
+            text(20, 336, "ARROWS / SELECT", 1, dim());
+            text(159, 336, "DRAG OR ALT H L / MOVE", 1, tabstrip_mint());
+            text(379, 336, "DELETE / CLOSE", 1, dim())
+        }
+    }
+}
+
+fn tabstrip_bool(v: bool) -> unit needs { stdout } {
+    write(if v { "true" } else { "false" })
+}
+
+fn tabstrip_bounds(x: u64, w: u64) -> unit needs { stdout } {
+    write(",\"bounds\":[");
+    write(x);
+    write(",68,");
+    write(w);
+    write(",44]")
+}
+
+fn tabstrip_dump_tab(i: u64) -> unit needs { native, stdout } {
+    let id = tabstrip_id(41000, i);
+    let selected = tabstrip_selected(41000) == id;
+    let focus = tabstrip_focus(41000) == id;
+    let left = tabstrip_x(i);
+    let right = tabstrip_x(plus(i, 1));
+    write("{\"role\":\"tab\",\"key\":\"tape-");
+    write(id);
+    write("\",\"id\":");
+    write(id);
+    write(",\"name\":\"");
+    write(tabstrip_clip(id));
+    write("\",\"position\":");
+    write(plus(i, 1));
+    write(",\"setSize\":");
+    write(tabstrip_count(41000));
+    write(",\"selected\":");
+    tabstrip_bool(selected);
+    write(",\"focused\":");
+    tabstrip_bool(focus && !tabstrip_on_close(41000));
+    write(",\"pinned\":");
+    tabstrip_bool(id == 1);
+    write(",\"dragging\":");
+    tabstrip_bool(tabstrip_dragged(41000) == i);
+    write(",\"dropTarget\":");
+    tabstrip_bool(tabstrip_target(41000) == i);
+    write(",\"offscreen\":");
+    tabstrip_bool(right == left);
+    tabstrip_bounds(left, minus(right, left));
+    write(",\"controls\":[\"wave\"],\"actions\":");
+    write(if selected { "[\"press\",\"focus\"]" } else { "[\"press\"]" });
+    if tabstrip_closable(41000, i) {
+        let w = if tabstrip_close_visible(41000, i) { 26 } else { 0 };
+        write(",\"children\":[{\"role\":\"button\",\"key\":\"close-");
+        write(id);
+        write("\",\"name\":\"Close ");
+        write(tabstrip_clip(id));
+        write("\",\"actions\":[\"press\",\"focus\"],\"focused\":");
+        tabstrip_bool(focus && tabstrip_on_close(41000));
+        tabstrip_bounds(minus(right, w), w);
+        write("}]")
+    };
+    write("}")
+}
+
+fn tabstrip_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Field tapes\",\"tearOut\":");
+    let tear = tabstrip_tear(41000);
+    if tear == 0 { write("null") } else {
+        write("{\"id\":");
+        write(tear);
+        write(",\"x\":");
+        write(tabstrip_tear_along(41000));
+        write(",\"y\":");
+        write(tabstrip_tear_cross(41000));
+        write("}")
+    };
+    write(",\"children\":[{\"role\":\"tab-list\",\"key\":\"tapes-tablist\",\"name\":\"Open tapes\",\"orientation\":\"horizontal\",\"offset\":");
+    write(tabstrip_offset(41000));
+    write(",\"maxOffset\":");
+    write(tabstrip_limit(41000));
+    tabstrip_bounds(20, 384);
+    write(",\"children\":[");
+    for i in range(tabstrip_count(41000)) {
+        if i > 0 { write(",") };
+        tabstrip_dump_tab(i)
+    };
+    write("]}");
+    for j in range(2) {
+        write(",{\"role\":\"button\",\"name\":");
+        write(if j == 0 { "\"Earlier tapes\"" } else { "\"Later tapes\"" });
+        write(",\"disabled\":");
+        tabstrip_bool(tabstrip_offset(41000) == if j == 0 { 0 } else { tabstrip_limit(41000) });
+        tabstrip_bounds(408 + j * 34, 34);
+        write("}")
+    };
+    let id = tabstrip_selected(41000);
+    write(",{\"role\":\"tabpanel\",\"key\":\"wave\",\"labelledBy\":[\"tape-");
+    write(id);
+    write("\"],\"bounds\":[20,130,456,178],\"name\":\"");
+    write(tabstrip_clip(id));
+    print(" waveform\"}]}")
+}

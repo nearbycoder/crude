@@ -1,0 +1,461 @@
+// Caller-owned header: capacity, count, selected ID, focused ID, close focus,
+// origin, extent, scroll, manual, no-wrap, close stops, cross limit.
+// Gesture: phase, from, target, down along/cross/scroll, current along/cross,
+// swallowed click, pending tear ID/along/cross, fractional scroll remainder.
+// The order vector holds record addresses. Closed slots return to its tail.
+fn tabstrip_slots(cap: u64) -> u64 {
+    if cap > 0 && cap <= 128 { plus(25, times(cap, 38)) } else { 0 }
+}
+
+fn tabstrip_init(b: u64, cap: u64, origin: u64, extent: u64) -> unit needs { native } {
+    let size = tabstrip_slots(cap);
+    ensure(size > 0 && b >= 41000 && plus(b, size) <= 49000, "invalid strip storage");
+    ensure(extent >= 1 && plus(origin, extent) <= 65535, "invalid strip viewport");
+    for i in range(size) { set_cell(plus(b, i), 0) };
+    set_cell(b, cap);
+    set_cell(plus(b, 5), origin);
+    set_cell(plus(b, 6), extent);
+    set_cell(plus(b, 11), 18446744073709551615);
+    let order = plus(b, 25);
+    for j in range(cap) { set_cell(plus(order, j), plus(plus(order, cap), times(j, 37))) }
+}
+
+fn tabstrip_count(b: u64) -> u64 needs { native } {
+    ensure(b >= 41000 && b < 49000, "invalid strip base");
+    let size = tabstrip_slots(cell(b));
+    let n = cell(plus(b, 1));
+    ensure(size > 0 && plus(b, size) <= 49000 && n <= cell(b), "invalid strip");
+    n
+}
+
+fn tabstrip_selected(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn tabstrip_focus(b: u64) -> u64 needs { native } { cell(plus(b, 3)) }
+fn tabstrip_on_close(b: u64) -> bool needs { native } { cell(plus(b, 4)) != 0 }
+fn tabstrip_offset(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
+fn tabstrip_phase(b: u64) -> u64 needs { native } { cell(plus(b, 12)) }
+fn tabstrip_tear(b: u64) -> u64 needs { native } { cell(plus(b, 21)) }
+
+fn tabstrip_configure(b: u64, manual: bool, wrap: bool, stops: bool, cross: u64) -> unit needs { native } {
+    let n = tabstrip_count(b);
+    ensure(tabstrip_phase(b) == 0, "strip busy");
+    set_cell(plus(b, 8), if manual { 1 } else { 0 });
+    set_cell(plus(b, 9), if wrap { 0 } else { 1 });
+    set_cell(plus(b, 10), if stops { 1 } else { 0 });
+    set_cell(plus(b, 11), cross);
+    if !stops && tabstrip_on_close(b) {
+        set_cell(plus(b, 3), tabstrip_selected(b));
+        set_cell(plus(b, 4), 0)
+    }
+}
+
+// Record: ID, pitch, partition (0 pinned), disabled/closable bits, label.
+fn tabstrip_item(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i < tabstrip_count(b), "invalid strip index");
+    cell(plus(plus(b, 25), i))
+}
+
+fn tabstrip_id(b: u64, i: u64) -> u64 needs { native } { cell(tabstrip_item(b, i)) }
+fn tabstrip_pitch(b: u64, i: u64) -> u64 needs { native } { cell(plus(tabstrip_item(b, i), 1)) }
+fn tabstrip_lane(b: u64, i: u64) -> u64 needs { native } { cell(plus(tabstrip_item(b, i), 2)) }
+fn tabstrip_disabled(b: u64, i: u64) -> bool needs { native } { cell(plus(tabstrip_item(b, i), 3)) & 1 != 0 }
+fn tabstrip_closable(b: u64, i: u64) -> bool needs { native } { cell(plus(tabstrip_item(b, i), 3)) & 2 != 0 }
+
+// Address of the byte count followed by that many character cells.
+fn tabstrip_label(b: u64, i: u64) -> u64 needs { native } { plus(tabstrip_item(b, i), 4) }
+
+fn tabstrip_index(b: u64, id: u64) -> u64 needs { native } {
+    let n = tabstrip_count(b);
+    fold i in range(n) with found = n { if tabstrip_id(b, i) == id { i } else { found } }
+}
+
+fn tabstrip_edge(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i <= tabstrip_count(b), "invalid strip edge");
+    fold j in range(i) with start = 0 { plus(start, tabstrip_pitch(b, j)) }
+}
+
+fn tabstrip_limit(b: u64) -> u64 needs { native } {
+    minus(tabstrip_edge(b, tabstrip_count(b)), cell(plus(b, 6)))
+}
+
+fn tabstrip_reveal(b: u64, i: u64) -> unit needs { native } {
+    ensure(tabstrip_phase(b) == 0, "strip busy");
+    let start = tabstrip_edge(b, i);
+    let end = plus(start, tabstrip_pitch(b, i));
+    let extent = cell(plus(b, 6));
+    let offset = tabstrip_offset(b);
+    let desired = if end > plus(offset, extent) { minus(end, extent) } else { offset };
+    set_cell(plus(b, 7), minimum(start, desired))
+}
+
+fn tabstrip_add(b: u64, id: u64, label: bytes, pitch: u64, lane: u64, disabled: bool, closable: bool) -> unit needs { native } {
+    let n = tabstrip_count(b);
+    ensure(n < cell(b) && tabstrip_phase(b) == 0, "strip full or busy");
+    ensure(id > 0 && id <= 4294967295 && tabstrip_index(b, id) == n, "invalid strip ID");
+    ensure(lane != 0 || n == 0 || tabstrip_lane(b, minus(n, 1)) == 0, "pins must lead");
+    ensure(pitch > 0 && pitch <= cell(plus(b, 6)) && (!closable || pitch > 26), "invalid strip pitch");
+    ensure(len(label) > 0 && len(label) <= 32, "invalid strip label");
+    set_cell(plus(b, 1), plus(n, 1));
+    let p = tabstrip_item(b, n);
+    set_cell(p, id);
+    set_cell(plus(p, 1), pitch);
+    set_cell(plus(p, 2), lane);
+    set_cell(plus(p, 3), (if disabled { 1 } else { 0 }) | (if closable { 2 } else { 0 }));
+    set_cell(plus(p, 4), len(label));
+    for j in range(len(label)) {
+        let c = byte_or(label, j, 0);
+        ensure(c >= 32 && c <= 126 && c != 34 && c != 92, "invalid strip character");
+        set_cell(plus(p, plus(5, j)), c)
+    };
+    if !disabled && tabstrip_selected(b) == 0 {
+        set_cell(plus(b, 2), id);
+        set_cell(plus(b, 3), id);
+        tabstrip_reveal(b, n)
+    }
+}
+
+fn tabstrip_check(b: u64, id: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if tabstrip_phase(b) != 0 { err(3) } else {
+            let i = tabstrip_index(b, id);
+            if i == tabstrip_count(b) { err(2) } else {
+                if tabstrip_disabled(b, i) { err(1) } else { ok(i & 127) }
+            }
+        }
+    }
+}
+
+fn tabstrip_visit(b: u64, i: u64, close: bool, activate: bool) -> result needs { native } {
+    let id = tabstrip_id(b, i);
+    if activate { set_cell(plus(b, 2), id) };
+    set_cell(plus(b, 3), id);
+    set_cell(plus(b, 4), if close { 1 } else { 0 });
+    tabstrip_reveal(b, i);
+    ok(id & 4294967295)
+}
+
+fn tabstrip_select(b: u64, id: u64, allowed: bool) -> result needs { native } {
+    match tabstrip_check(b, id, allowed) {
+        ok(i) { tabstrip_visit(b, i, false, true) }
+        err(code) { err(code) }
+    }
+}
+
+fn tabstrip_rotate(b: u64, from: u64, to: u64) -> unit needs { native } {
+    let saved = tabstrip_item(b, from);
+    let order = plus(b, 25);
+    for j in range(distance(from, to)) {
+        let slot = plus(order, if from < to { plus(from, j) } else { minus(from, j) });
+        set_cell(slot, cell(if from < to { plus(slot, 1) } else { minus(slot, 1) }))
+    };
+    set_cell(plus(order, to), saved)
+}
+
+fn tabstrip_close(b: u64, id: u64, allowed: bool) -> result needs { native } {
+    match tabstrip_check(b, id, allowed) {
+        ok(i) {
+            if !tabstrip_closable(b, i) { err(1) } else {
+                let n = minus(tabstrip_count(b), 1);
+                tabstrip_rotate(b, i, n);
+                set_cell(plus(b, 1), n);
+                if id == tabstrip_selected(b) {
+                    // Last enabled on the left until the first enabled on the right.
+                    let next = fold j in range(n) with best = n {
+                        if (best == n || best < i) && !tabstrip_disabled(b, j) { j } else { best }
+                    };
+                    set_cell(plus(b, 2), if next == n { 0 } else { tabstrip_id(b, next) })
+                };
+                set_cell(plus(b, 3), tabstrip_selected(b));
+                set_cell(plus(b, 4), 0);
+                set_cell(plus(b, 7), minimum(tabstrip_limit(b), tabstrip_offset(b)));
+                if tabstrip_selected(b) != 0 { tabstrip_reveal(b, tabstrip_index(b, tabstrip_selected(b))) };
+                ok(id & 4294967295)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Leading pins and contiguous runs of the same lane form the partitions.
+fn tabstrip_boundary(b: u64, from: u64, back: bool) -> u64 needs { native } {
+    let n = tabstrip_count(b);
+    let lane = tabstrip_lane(b, from);
+    let hops = if back { from } else { minus(n, plus(from, 1)) };
+    fold k in range(hops) with dest = from {
+        let i = if back { minus(from, plus(k, 1)) } else { plus(from, plus(k, 1)) };
+        if distance(i, dest) == 1 && tabstrip_lane(b, i) == lane { i } else { dest }
+    }
+}
+
+// Include midpoint ties and round odd half-pitches up on the pixel grid.
+fn tabstrip_travel(b: u64, from: u64, back: bool, travel: u64) -> u64 needs { native } {
+    let limit = tabstrip_boundary(b, from, back);
+    let origin = tabstrip_edge(b, if back { from } else { plus(from, 1) });
+    fold k in range(distance(from, limit)) with dest = from {
+        let i = if back { minus(from, plus(k, 1)) } else { plus(from, plus(k, 1)) };
+        if distance(i, dest) != 1 { dest } else {
+            let edge = tabstrip_edge(b, if back { plus(i, 1) } else { i });
+            let threshold = plus(distance(origin, edge), plus(tabstrip_pitch(b, i), 1) / 2);
+            if travel >= threshold { i } else { dest }
+        }
+    }
+}
+
+fn tabstrip_reorder(b: u64, id: u64, to: u64, allowed: bool) -> result needs { native } {
+    match tabstrip_check(b, id, allowed) {
+        ok(i) {
+            if to == i { ok(0) } else {
+                if to >= tabstrip_count(b) { err(2) } else {
+                    let edge = tabstrip_boundary(b, i, to < i);
+                    if distance(i, edge) < distance(i, to) { err(1) } else {
+                        tabstrip_rotate(b, i, to);
+                        tabstrip_visit(b, to, false, true)
+                    }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Half-open hit bounds, with the trailing 26 pixels reserved for close.
+fn tabstrip_hit(b: u64, along: u64) -> u64 needs { native } {
+    let n = tabstrip_count(b);
+    let origin = cell(plus(b, 5));
+    if along < origin || along >= plus(origin, cell(plus(b, 6))) { n } else {
+        let pos = plus(minus(along, origin), tabstrip_offset(b));
+        fold i in range(n) with found = n {
+            if found == n && pos < tabstrip_edge(b, plus(i, 1)) { i } else { found }
+        }
+    }
+}
+
+// A clipped close button must never leave an invisible destructive target.
+fn tabstrip_close_visible(b: u64, i: u64) -> bool needs { native } {
+    let end = minus(tabstrip_edge(b, plus(i, 1)), tabstrip_offset(b));
+    tabstrip_closable(b, i) && end >= 26 && end <= cell(plus(b, 6))
+}
+
+fn tabstrip_close_hit(b: u64, i: u64, along: u64) -> bool needs { native } {
+    let pos = plus(minus(along, cell(plus(b, 5))), tabstrip_offset(b));
+    tabstrip_close_visible(b, i) && plus(pos, 26) >= tabstrip_edge(b, plus(i, 1))
+}
+
+fn tabstrip_tap(b: u64, along: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = tabstrip_hit(b, along);
+        if i == tabstrip_count(b) { err(2) } else {
+            let id = tabstrip_id(b, i);
+            if tabstrip_close_hit(b, i, along) { tabstrip_close(b, id, true) } else { tabstrip_select(b, id, true) }
+        }
+    }
+}
+
+fn tabstrip_down(b: u64, along: u64, cross: u64) -> result needs { native } {
+    let i = tabstrip_hit(b, along);
+    if i == tabstrip_count(b) || tabstrip_disabled(b, i) || tabstrip_close_hit(b, i, along) { err(2) } else {
+        set_cell(plus(b, 12), 1);
+        set_cell(plus(b, 13), i);
+        set_cell(plus(b, 14), i);
+        set_cell(plus(b, 15), along);
+        set_cell(plus(b, 16), cross);
+        set_cell(plus(b, 17), tabstrip_offset(b));
+        set_cell(plus(b, 20), 0);
+        set_cell(plus(b, 24), 0);
+        ok(0)
+    }
+}
+
+// Drag coordinates include scroll since down. Phase 3 is outside the lane.
+// An active drag stays active when it returns inside the four-pixel slop.
+fn tabstrip_update(b: u64, along: u64, cross: u64) -> unit needs { native } {
+    let start = plus(cell(plus(b, 15)), cell(plus(b, 17)));
+    let pos = plus(along, tabstrip_offset(b));
+    let back = pos < start;
+    let dx = distance(pos, start);
+    let dy = distance(cross, cell(plus(b, 16)));
+    if tabstrip_phase(b) >= 2 || dx >= 4 || dy >= 4 || plus(times(dx, dx), times(dy, dy)) >= 16 {
+        let from = cell(plus(b, 13));
+        let to = tabstrip_travel(b, from, back, dx);
+        let bound = tabstrip_boundary(b, from, back);
+        let span = if back {
+            minus(tabstrip_edge(b, plus(from, 1)), tabstrip_edge(b, bound))
+        } else { minus(tabstrip_edge(b, plus(bound, 1)), tabstrip_edge(b, from)) };
+        let inside = dx <= span && dy <= cell(plus(b, 11));
+        set_cell(plus(b, 12), if inside { 2 } else { 3 });
+        set_cell(plus(b, 14), to);
+        set_cell(plus(b, 18), along);
+        set_cell(plus(b, 19), cross)
+    }
+}
+
+fn tabstrip_take_swallow(b: u64) -> bool needs { native } {
+    let pending = cell(plus(b, 20)) != 0;
+    set_cell(plus(b, 20), 0);
+    pending
+}
+
+fn tabstrip_finish(b: u64, cancel: bool, along: u64, cross: u64) -> result needs { native } {
+    let phase = tabstrip_phase(b);
+    let from = cell(plus(b, 13));
+    let id = tabstrip_id(b, from);
+    let to = cell(plus(b, 14));
+    set_cell(plus(b, 12), 0);
+    if phase >= 2 { set_cell(plus(b, 20), 1) };
+    if cancel || phase == 3 {
+        set_cell(plus(b, 7), cell(plus(b, 17)));
+        if !cancel {
+            set_cell(plus(b, 21), id);
+            set_cell(plus(b, 22), along);
+            set_cell(plus(b, 23), cross)
+        };
+        ok(0)
+    } else {
+        if phase == 1 {
+            if tabstrip_hit(b, along) == from && !tabstrip_close_hit(b, from, along) {
+                tabstrip_select(b, id, true)
+            } else { ok(0) }
+        } else {
+            if from == to { ok(0) } else { tabstrip_reorder(b, id, to, true) }
+        }
+    }
+}
+
+fn tabstrip_pointer(b: u64, phase: bytes, along: u64, cross: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let down = equal(phase, "down");
+        let up = equal(phase, "up");
+        let cancel = equal(phase, "cancel");
+        if down != (tabstrip_phase(b) == 0) || !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+            if down { tabstrip_down(b, along, cross) } else {
+                if !cancel { tabstrip_update(b, along, cross) };
+                if up || cancel { tabstrip_finish(b, cancel, along, cross) } else { ok(0) }
+            }
+        }
+    }
+}
+
+// Rune edge speed curve in whole pixels/sec. Retain subpixel milliseconds
+// between ticks. The caller supplies elapsed time, capped at 50 ms here.
+fn tabstrip_scroll_drag(b: u64, dt: u64) -> bool needs { native } {
+    let x = cell(plus(b, 18));
+    let left = cell(plus(b, 5));
+    let extent = cell(plus(b, 6));
+    let zone = minimum(48, times(extent, 2) / 5);
+    let back = x < plus(left, extent / 2);
+    let gap = if back { minus(x, left) } else { minus(plus(left, extent), x) };
+    if tabstrip_phase(b) != 2 || gap >= zone || dt == 0 { false } else {
+        let depth = minus(zone, gap);
+        let square = times(zone, zone);
+        let speed = if square == 0 { 0 } else { plus(60, times(540, times(depth, depth)) / square) };
+        let amount = plus(times(speed, minimum(50, dt)), cell(plus(b, 24)));
+        set_cell(plus(b, 24), amount % 1000);
+        let old = tabstrip_offset(b);
+        let next = if back { minus(old, amount / 1000) } else { minimum(tabstrip_limit(b), plus(old, amount / 1000)) };
+        set_cell(plus(b, 7), next);
+        tabstrip_update(b, x, cell(plus(b, 19)));
+        next != old
+    }
+}
+
+fn tabstrip_roam(b: u64, back: bool, edge: bool) -> result needs { native } {
+    let n = tabstrip_count(b);
+    let active = if tabstrip_on_close(b) { tabstrip_selected(b) } else { tabstrip_focus(b) };
+    let current = tabstrip_index(b, active);
+    let start = if edge { 0 } else { if back { minus(n, current) } else { plus(current, 1) } };
+    let dest = fold j in range(n) with best = n {
+        let raw = plus(start, j);
+        let step = if raw >= n { minus(raw, n) } else { raw };
+        let i = if back { minus(n, plus(1, step)) } else { step };
+        if best == n && (raw < n || cell(plus(b, 9)) == 0) && !tabstrip_disabled(b, i) { i } else { best }
+    };
+    if dest == n { ok(0) } else { tabstrip_visit(b, dest, false, cell(plus(b, 8)) == 0) }
+}
+
+// Sequential focus order interleaves the selected trigger with close stops.
+fn tabstrip_tab(b: u64, back: bool) -> result needs { native } {
+    let size = times(tabstrip_count(b), 2);
+    let current = plus(times(tabstrip_index(b, tabstrip_focus(b)), 2), if tabstrip_on_close(b) { 1 } else { 0 });
+    let stop = fold j in range(size) with best = size {
+        let raw = if back { minus(plus(size, current), plus(j, 1)) } else { plus(current, plus(j, 1)) };
+        let pos = if raw >= size { minus(raw, size) } else { raw };
+        let i = pos / 2;
+        let enabled = if pos & 1 == 0 { tabstrip_id(b, i) == tabstrip_selected(b) } else {
+            cell(plus(b, 10)) != 0 && tabstrip_closable(b, i) && !tabstrip_disabled(b, i)
+        };
+        if best == size && enabled { pos } else { best }
+    };
+    tabstrip_visit(b, stop / 2, stop & 1 != 0, false)
+}
+
+fn tabstrip_arrows(b: u64, key: bytes) -> result needs { native } {
+    let prev = equal(key, "alt+left") || equal(key, "alt+h");
+    let next = equal(key, "alt+right") || equal(key, "alt+l");
+    if prev || next {
+        let active = if tabstrip_on_close(b) { tabstrip_selected(b) } else { tabstrip_focus(b) };
+        let i = tabstrip_index(b, active);
+        let to = if prev { minus(i, 1) } else { minimum(plus(i, 1), minus(tabstrip_count(b), 1)) };
+        if i == to || tabstrip_lane(b, i) != tabstrip_lane(b, to) { ok(0) } else {
+            tabstrip_reorder(b, active, to, true)
+        }
+    } else {
+        let edge = equal(key, "home") || equal(key, "end");
+        if edge || equal(key, "left") || equal(key, "right") {
+            tabstrip_roam(b, equal(key, "left") || equal(key, "end"), edge)
+        } else { err(3) }
+    }
+}
+
+fn tabstrip_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if tabstrip_phase(b) != 0 {
+            if equal(key, "escape") { tabstrip_pointer(b, "cancel", 0, 0, true) } else { err(3) }
+        } else {
+            let id = tabstrip_focus(b);
+            let press = equal(key, "enter") || equal(key, "space") || equal(key, "press");
+            if id == 0 { err(2) } else {
+                if equal(key, "tab") || equal(key, "back") { tabstrip_tab(b, equal(key, "back")) } else {
+                    if (press && tabstrip_on_close(b)) || equal(key, "delete") || equal(key, "ctrl+w") {
+                        tabstrip_close(b, id, true)
+                    } else {
+                        if press { tabstrip_select(b, id, true) } else { tabstrip_arrows(b, key) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn tabstrip_dragged(b: u64) -> u64 needs { native } {
+    if tabstrip_phase(b) >= 2 { cell(plus(b, 13)) } else { tabstrip_count(b) }
+}
+
+fn tabstrip_target(b: u64) -> u64 needs { native } {
+    if tabstrip_phase(b) == 2 { cell(plus(b, 14)) } else { tabstrip_count(b) }
+}
+
+fn tabstrip_tear_along(b: u64) -> u64 needs { native } { cell(plus(b, 22)) }
+fn tabstrip_tear_cross(b: u64) -> u64 needs { native } { cell(plus(b, 23)) }
+
+fn tabstrip_take_tear(b: u64) -> u64 needs { native } {
+    let id = tabstrip_tear(b);
+    set_cell(plus(b, 21), 0);
+    id
+}
+
+// Reveal the first clipped neighbour in either direction without selection.
+fn tabstrip_scroll(b: u64, back: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if tabstrip_phase(b) != 0 { err(3) } else {
+            let n = tabstrip_count(b);
+            let x = tabstrip_offset(b);
+            let next = fold i in range(n) with found = n {
+                let clipped = if back { tabstrip_edge(b, i) < x } else {
+                    found == n && tabstrip_edge(b, plus(i, 1)) > plus(x, cell(plus(b, 6)))
+                };
+                if clipped { i } else { found }
+            };
+            if next < n { tabstrip_reveal(b, next) };
+            ok(0)
+        }
+    }
+}
