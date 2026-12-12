@@ -1,0 +1,122 @@
+// A single product, three finishes, nine units per finish. Twelve cells:
+// finish, pending quantity, three bag lines, page, shipping, last receipt
+// (count and total), unit price, express fee, selected bag line.
+// Pages 0..3 are product, bag, review and local confirmation.
+fn store_init(b: u64, price: u64, express: u64) -> unit needs { native } {
+    ensure(b >= 41000 && b <= 48988 && price > 0 && price <= 1000000 && express <= 1000000, "invalid store");
+    for i in range(12) { set_cell(plus(b, i), 0) };
+    set_cell(plus(b, 1), 1);
+    set_cell(plus(b, 9), price);
+    set_cell(plus(b, 10), express)
+}
+
+fn store_units(b: u64, f: u64) -> u64 needs { native } {
+    if f < 3 { cell(plus(plus(b, 2), f)) } else { 0 }
+}
+
+fn store_count(b: u64) -> u64 needs { native } {
+    fold f in range(3) with n = 0 { plus(n, store_units(b, f)) }
+}
+
+fn store_subtotal(b: u64) -> u64 needs { native } {
+    times(store_count(b), cell(plus(b, 9)))
+}
+
+fn store_total(b: u64) -> u64 needs { native } {
+    plus(store_subtotal(b), times(cell(plus(b, 6)), cell(plus(b, 10))))
+}
+
+fn store_room(b: u64) -> u64 needs { native } {
+    minus(9, store_units(b, cell(b)))
+}
+
+fn store_sync(b: u64) -> unit needs { native } {
+    let n = cell(plus(b, 1));
+    set_cell(plus(b, 1), minimum(store_room(b), if n == 0 { 1 } else { n }));
+    if store_count(b) == 0 { set_cell(plus(b, 6), 0) };
+    if store_units(b, cell(plus(b, 11))) == 0 {
+        let first = fold f in range(3) with best = 3 {
+            if store_units(b, f) > 0 { minimum(f, best) } else { best }
+        };
+        set_cell(plus(b, 11), first % 3)
+    }
+}
+
+fn store_pick(b: u64, f: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if f >= 3 || cell(plus(b, 5)) != 0 { err(2) } else {
+            set_cell(b, f);
+            store_sync(b);
+            ok(f & 511)
+        }
+    }
+}
+
+// Assign an absolute quantity. Zero deletes the line in the bag.
+fn store_quantity(b: u64, f: u64, n: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let page = cell(plus(b, 5));
+        let pending = page == 0 && f == cell(b) && n > 0 && n <= store_room(b);
+        let edit = page == 1 && store_units(b, f) > 0 && n <= 9;
+        if !pending && !edit { err(2) } else {
+            if pending { set_cell(plus(b, 1), n) } else {
+                set_cell(plus(plus(b, 2), f), n);
+                set_cell(plus(b, 11), f);
+                store_sync(b)
+            };
+            ok(n & 511)
+        }
+    }
+}
+
+fn store_add(b: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = cell(plus(b, 1));
+        let f = cell(b);
+        if cell(plus(b, 5)) != 0 || n == 0 || n > store_room(b) { err(2) } else {
+            set_cell(plus(plus(b, 2), f), plus(store_units(b, f), n));
+            set_cell(plus(b, 11), f);
+            set_cell(plus(b, 5), 1);
+            set_cell(plus(b, 1), 1);
+            store_sync(b);
+            ok(n & 511)
+        }
+    }
+}
+
+fn store_page(b: u64, page: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let current = cell(plus(b, 5));
+        let review = page == 2 && current == 1 && store_count(b) > 0;
+        if page > 1 && !review { err(2) } else {
+            set_cell(plus(b, 5), page);
+            ok(page & 511)
+        }
+    }
+}
+
+fn store_delivery(b: u64, express: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(plus(b, 5)) != 2 || express > 1 { err(2) } else {
+            set_cell(plus(b, 6), express);
+            ok(express & 511)
+        }
+    }
+}
+
+fn store_confirm(b: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let count = store_count(b);
+        if cell(plus(b, 5)) != 2 || count == 0 { err(2) } else {
+            set_cell(plus(b, 7), count);
+            set_cell(plus(b, 8), store_total(b));
+            // Keep the reviewed finish visible even if the original pick was removed.
+            set_cell(b, cell(plus(b, 11)));
+            set_cell(plus(b, 1), 1);
+            for i in range(3) { set_cell(plus(plus(b, 2), i), 0) };
+            set_cell(plus(b, 5), 3);
+            store_sync(b);
+            ok(count & 511)
+        }
+    }
+}

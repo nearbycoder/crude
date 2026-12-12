@@ -1,0 +1,144 @@
+fn store_test_ok(event: result) -> unit needs { native } {
+    match event {
+        ok(i) { }
+        err(code) { let failure = fault("store action rejected", code); }
+    }
+}
+
+fn store_test_error(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { let failure = fault("unexpected store action", i); }
+        err(code) { ensure(code == expected, "wrong store error") }
+    }
+}
+
+fn store_test_key(key: bytes) -> unit needs { native } {
+    store_test_ok(store_scene_key(key, true))
+}
+
+fn store_test_tap(x: u64, y: u64) -> unit needs { native } {
+    store_test_ok(store_scene_tap(x, y, true))
+}
+
+fn store_test_model() -> unit needs { native } {
+    let b = 48988;
+    store_init(b, 23, 9);
+    store_test_error(store_add(b, false), 1);
+    store_test_error(store_pick(b, 1, false), 1);
+    store_test_error(store_quantity(b, 0, 2, false), 1);
+    store_test_error(store_page(b, 1, false), 1);
+    store_test_error(store_quantity(b, 0, 0, true), 2);
+    store_test_error(store_quantity(b, 0, 10, true), 2);
+    store_test_error(store_pick(b, 3, true), 2);
+    store_test_error(store_confirm(b, true), 2);
+    store_test_error(store_page(b, 2, true), 2);
+    store_test_ok(store_page(b, 1, true));
+    store_test_error(store_page(b, 2, true), 2);
+    for f in range(3) {
+        store_test_ok(store_page(b, 0, true));
+        store_test_ok(store_pick(b, f, true));
+        store_test_ok(store_quantity(b, f, 9, true));
+        store_test_ok(store_add(b, true));
+        store_test_error(store_quantity(b, f, 10, true), 2);
+        store_test_ok(store_page(b, 0, true));
+        store_test_error(store_add(b, true), 2);
+        ensure(store_units(b, f) == 9 && store_room(b) == 0, "finish limit")
+    };
+    ensure(store_count(b) == 27 && store_subtotal(b) == 621, "full bag");
+    store_test_ok(store_page(b, 1, true));
+    store_test_ok(store_page(b, 2, true));
+    store_test_error(store_pick(b, 0, true), 2);
+    store_test_error(store_quantity(b, 0, 0, true), 2);
+    store_test_error(store_delivery(b, 1, false), 1);
+    store_test_error(store_delivery(b, 2, true), 2);
+    ensure(store_total(b) == 621, "free delivery");
+    store_test_ok(store_delivery(b, 1, true));
+    store_test_error(store_confirm(b, false), 1);
+    ensure(store_total(b) == 630, "express delivery");
+    store_test_ok(store_confirm(b, true));
+    store_test_error(store_confirm(b, true), 2);
+    ensure(store_count(b) == 0 && store_total(b) == 0 && cell(48996) == 630, "receipt")
+}
+
+fn store_test_display() -> unit needs { native } {
+    for i in range(16) { set_cell(plus(41000, i), 999) };
+    store_scene_setup();
+    ensure(width() == 992 && height() == 736 && !store_scene_tick(2000), "fixed scene");
+    ensure(cell(41000) == 0 && cell(41001) == 1 && cell(41012) == 1 && cell(41015) == 23, "reset");
+    store_test_error(store_scene_tap(645, 376, false), 1);
+    store_test_error(store_scene_key("enter", false), 1);
+    store_test_error(store_scene_key("tab", false), 1);
+    store_test_error(store_scene_tap(0, 0, true), 2);
+    store_test_error(store_scene_key("?", true), 2);
+    ensure(cell(41000) == 0 && store_count(41000) == 0 && cell(41015) == 23, "denial");
+    store_test_key("left");
+    ensure(cell(41000) == 2, "wrap to oat");
+    store_test_tap(647, 376);
+    store_test_key("tab");
+    store_test_key("space");
+    store_test_tap(457, 680);
+    ensure(cell(41000) == 1 && cell(41012) == 0 && cell(41013) == 1, "finish and light");
+    store_test_key("escape");
+    store_test_key("back");
+    ensure(cell(41015) == 10, "back traversal");
+    store_test_key("press");
+    ensure(cell(41014) == 2, "shipping");
+    store_test_tap(930, 546);
+    ensure(cell(41014) == 1 && store_info_y() == 631, "disclosure moved");
+    store_test_error(store_scene_tap(930, 610, true), 2);
+    store_test_tap(931, 660);
+    ensure(cell(41014) == 2, "moved row hit");
+    store_scene_paint();
+    let sample = cell(pixel_index(259, 296));
+    store_test_key("right");
+    store_scene_paint();
+    ensure(sample != cell(pixel_index(259, 296)) && cell(41000) == 2 && cell(41014) == 2, "new enamel")
+}
+
+fn store_test_order() -> unit needs { native } {
+    store_scene_setup();
+    store_test_error(store_scene_key("down", true), 2);
+    for i in range(8) { store_test_key("up") };
+    store_test_error(store_scene_tap(667, 461, true), 2);
+    store_test_tap(811, 458);
+    store_test_key("escape");
+    ensure(store_room(41000) == 0 && cell(41001) == 0, "at cap");
+    store_test_key("enter");
+    ensure(cell(41005) == 1 && store_count(41000) == 9, "full finish opens bag");
+    store_test_key("down");
+    store_test_key("b");
+    store_test_key("right");
+    store_test_tap(668, 462);
+    store_test_key("enter");
+    store_test_key("b");
+    store_test_key("enter");
+    ensure(store_units(41000, 1) == 3 && store_subtotal(41000) == 2035, "merged bag");
+    store_test_tap(746, 289);
+    ensure(store_units(41000, 0) == 9 && store_units(41000, 1) == 3, "line targeting");
+    for j in range(3) { store_test_tap(665, 389) };
+    ensure(store_count(41000) == 9 && store_units(41000, 1) == 0, "delete line");
+    store_test_tap(820, 652);
+    store_test_tap(791, 462);
+    ensure(cell(41005) == 2 && store_total(41000) == 1683, "review");
+    store_test_key("escape");
+    store_test_key("down");
+    store_test_key("enter");
+    ensure(store_total(41000) == 1498, "revised total");
+    store_test_key("left");
+    store_test_key("right");
+    store_test_tap(757, 646);
+    ensure(store_preview_finish() == 0, "receipt retains the reviewed finish");
+    ensure(cell(41005) == 3 && cell(41007) == 8 && cell(41008) == 1498, "demo confirmation");
+    store_test_key("enter");
+    ensure(cell(41005) == 0 && store_count(41000) == 0 && cell(41001) == 1, "shop again");
+    store_test_tap(899, 40);
+    ensure(cell(41005) == 1 && store_bounds(18) == 0, "empty bag");
+    store_test_key("enter");
+    ensure(cell(41005) == 0 && cell(48996) == 630, "independent stores")
+}
+
+fn main() -> unit needs { native } {
+    store_test_model();
+    store_test_display();
+    store_test_order()
+}

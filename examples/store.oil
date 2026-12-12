@@ -1,0 +1,767 @@
+// Forma lighting. The studio is sampled in product coordinates so the
+// detail view resolves the lacquer again at twice the scale.
+fn store_sq(v: u64) -> u64 { times(v, v) }
+
+fn store_fall(x: u64, y: u64, dx: u64, dy: u64) -> u64 {
+    minus(255, plus(if dx > 0 { store_sq(x) / dx } else { 0 }, if dy > 0 { store_sq(y) / dy } else { 0 }))
+}
+
+fn store_swatch(f: u64) -> u64 {
+    if f == 0 { rgb(195, 67, 36) } else {
+        if f == 1 { rgb(77, 91, 68) } else { rgb(226, 201, 157) }
+    }
+}
+
+fn store_enamel(f: u64, light: u64) -> u64 {
+    let dark = if f == 0 { rgb(65, 12, 6) } else {
+        if f == 1 { rgb(13, 25, 22) } else { rgb(111, 76, 43) }
+    };
+    let bright = if f == 0 { rgb(255, 128, 77) } else {
+        if f == 1 { rgb(167, 175, 134) } else { rgb(255, 248, 223) }
+    };
+    if light < 128 {
+        hd_blend(store_swatch(f), dark, times(2, light))
+    } else { hd_blend(bright, store_swatch(f), minimum(255, times(2, minus(light, 128)))) }
+}
+
+fn store_studio(x: u64, y: u64, on: bool) -> u64 {
+    let dx = distance(x, 256);
+    let beam = plus(times(2, x), y);
+    let shade = plus(plus(x / 5, minus(400, y) / 7), minimum(68, minus(beam, 900) / 3));
+    let wall = hd_blend(rgb(169, 147, 124), rgb(247, 237, 218), shade);
+    let pool = if on { store_fall(dx, times(2, distance(y, 515)), 340, 530) / 2 } else { 0 };
+    let floor = hd_blend(rgb(255, 223, 148), wall, pool);
+    let cast = store_fall(distance(x, 444), times(4, distance(y, 578)), 220, 74);
+    let soft = store_fall(distance(x, 284), times(5, distance(y, 591)), 90, 95);
+    let contact = store_fall(dx, times(6, distance(y, 594)), 53, 36);
+    hd_blend(rgb(55, 29, 14), floor, minimum(235, plus(plus(cast / 3, soft / 3), contact)))
+}
+
+// 0..380 across the hemispherical shade. Diffuse key light from the
+// upper left, softbox reflection and two narrower rolled-edge highlights.
+fn store_shade(u: u64, v: u64, d: u64, f: u64) -> u64 {
+    let z = fold i in range(6) with root = 190 {
+        if root == 0 { 0 } else { minimum(root, plus(root, d / root) / 2) }
+    };
+    let light = minus(plus(plus(144, times(v, 3) / 5), z / 3), times(u, 11) / 20);
+    let edge = minus(44, z);
+    let lacquer = store_enamel(f, plus(light, times(edge, 3) / 2));
+    let curve = store_sq(distance(u, 165)) / 185;
+    let dy = distance(plus(v, curve), 163);
+    let glow = store_fall(distance(u, 95), times(2, dy), 31, 11);
+    let glint = store_fall(distance(u, 93), times(5, dy), 13, 5);
+    let strip = store_fall(times(3, distance(z, 61)), distance(v, 57), 6, 36);
+    let spec = plus(plus(glow / 4, glint / 5), if u < 160 { strip / 6 } else { 0 });
+    hd_blend(rgb(255, 244, 211), lacquer, spec)
+}
+
+fn store_brass(v: u64) -> u64 {
+    let gleam = minus(255, times(6, distance(v, 67)));
+    let gold = hd_blend(rgb(221, 165, 78), rgb(76, 40, 16), distance(v, 189));
+    hd_blend(rgb(255, 241, 185), gold, gleam)
+}
+
+fn store_stem(x: u64, y: u64, f: u64, on: bool, bg: u64) -> u64 {
+    let dx = times(2, distance(x, 512));
+    let t = minus(y, 800);
+    let r = plus(15104, plus(times(store_sq(t), 128) / 1720, times(store_sq(t), t) / 2110));
+    let radius = minimum(390, r / 128);
+    let u = if radius > 0 { times(minus(plus(radius, times(2, x)), 1024), 128) / radius } else { 0 };
+    let bevel = plus(times(y, 128), times(store_sq(dx), 128) / 5060);
+    let bottom = bevel / 128;
+    let edge = minus(plus(minimum(49920, r), 128), times(dx, 128));
+    let coverage = minimum(255, minimum(edge, minus(155520, bevel)));
+    let roll = minus(29, times(3, distance(1198, bottom)));
+    let cast = minus(968, y) / 2;
+    let light = plus(minus(198, times(u, 7) / 10), minus(u, 208));
+    let finish = store_enamel(f, minus(plus(light, roll), plus(cast, minus(t, 292) / 4)));
+    let gloss = minus(90, times(3, distance(u, 61)));
+    let shine = hd_blend(rgb(255, 223, 174), finish, plus(plus(gloss, minus(41, times(7, distance(u, 67)))), minus(46, times(3, distance(u, 247)))));
+    let bounced = if on { hd_blend(rgb(255, 168, 61), shine, minus(158, minus(y, 764))) } else { shine };
+    let foot = hd_blend(store_enamel(f, 36), bounced, minimum(255, minus(bevel, 154112)));
+    let metal = hd_blend(store_brass(u), foot, minimum(255, minus(101760, bevel)));
+    hd_blend(metal, bg, coverage)
+}
+
+fn store_lamp(x: u64, y: u64, f: u64, on: bool) -> u64 {
+    let dx = distance(x, 512);
+    let v = minus(730, y);
+    let norm = plus(store_sq(dx), store_sq(v));
+    let lip = plus(times(y, 128), store_sq(dx) / 125);
+    let d = minus(145160, norm);
+    if lip < 94848 && d >= 1520 {
+        store_shade(minus(x, 132) / 2, v / 2, d / 4, f)
+    } else {
+        let bg = store_studio(x / 2, y / 2, on);
+        let liner = minimum(255, minus(times(128, minus(787, y)), times(128, store_sq(dx)) / 2600));
+        let bulb = if on {
+            hd_blend(rgb(255, 255, 238), rgb(255, 163, 62), minimum(255, minus(320, dx)))
+        } else { hd_blend(rgb(179, 139, 95), rgb(52, 22, 8), minus(188, dx / 2)) };
+        let glow = if y >= 733 { hd_blend(bulb, bg, liner) } else { bg };
+        let inner = if y >= 738 && y < 1216 && dx <= 196 {
+            store_stem(x, y, f, on, glow)
+        } else { glow };
+        let highlight = minus(121, distance(95168, lip) / 2);
+        let edge = store_enamel(f, plus(minus(94, dx / 5), highlight));
+        let rim = if lip < 95104 {
+            hd_blend(store_shade(minus(x, 132) / 2, v / 2, d / 4, f), edge, minimum(255, minus(95104, lip)))
+        } else { edge };
+        hd_blend(rim, inner, minimum(minimum(255, d / 6), minus(96128, lip)))
+    }
+}
+
+fn store_art(f: u64, on: bool, zoom: bool) -> unit needs { native } {
+    for j in range(656) {
+        let y = plus(j, 80);
+        for x in range(512) {
+            let u = if zoom { plus(x, 256) } else { times(2, x) };
+            let v = if zoom { plus(y, 350) } else { times(2, y) };
+            let c = store_lamp(u, v, f, on);
+            let seed = times(plus(plus(x, times(y, 512)), 57), 2654435761);
+            let noise = (seed ^ (seed / 65536)) % 11;
+            pixel(x, y, hd_blend(if noise < 5 { 0 } else { 16777215 }, c, distance(noise, 5)))
+        }
+    };
+    let x = if zoom { 442 } else { 349 };
+    let y = if zoom { 423 } else { 387 };
+    let step = if zoom { 10 } else { 5 };
+    hd_line(x, y, x, plus(y, times(step, 17)), if zoom { 2 } else { 1 }, rgb(92, 55, 20));
+    for bead in range(18) {
+        let top = plus(y, times(bead, step));
+        hd_circle(x, top, times(2, step) / 5, rgb(117, 69, 25));
+        hd_circle(minus(x, step / 5), minus(top, step / 5), step / 5, rgb(250, 211, 143))
+    };
+    let end = plus(y, times(step, 17));
+    hd_panel(minus(x, step), end, times(step, 2), times(step, 4), step / 2, rgb(112, 63, 21));
+    hd_panel(minus(x, minus(step, 1)), end, step, minus(times(step, 4), 2), step / 3, rgb(230, 172, 80));
+    hd_line(minus(x, step / 3), plus(end, 2), minus(x, step / 3), plus(end, times(step, 3)), step / 4, rgb(255, 237, 169))
+}
+
+// 41012..15 store light, zoom, open disclosure and keyboard focus.
+fn store_paper() -> u64 { rgb(252, 249, 242) }
+fn store_ink() -> u64 { rgb(38, 35, 29) }
+fn store_gray() -> u64 { rgb(101, 94, 82) }
+fn store_rule() -> u64 { rgb(218, 211, 198) }
+fn store_name(f: u64) -> bytes {
+    if f == 0 { "Persimmon" } else { if f == 1 { "Olive" } else { "Oat" } }
+}
+
+fn store_scene_setup() -> unit needs { native } {
+    surface(992, 736, store_paper());
+    store_init(41000, 185, 18);
+    set_cell(41012, 1);
+    set_cell(41013, 0);
+    set_cell(41014, 0);
+    set_cell(41015, 23)
+}
+
+fn store_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn store_row(f: u64) -> u64 needs { native } {
+    fold i in range(f) with row = 0 {
+        if store_units(41000, i) == 0 { row } else { plus(row, 1) }
+    }
+}
+
+fn store_info_y() -> u64 needs { native } { if cell(41014) == 1 { 631 } else { 574 } }
+
+// One geometry map for hit testing, keyboard traversal and semantics.
+fn store_box(x: u64, y: u64, w: u64, h: u64) -> u64 {
+    plus(x, times(1024, plus(y, times(1024, plus(w, times(1024, h))))))
+}
+fn store_x(box: u64) -> u64 { box % 1024 }
+fn store_y(box: u64) -> u64 { (box / 1024) % 1024 }
+fn store_w(box: u64) -> u64 { (box / 1048576) % 1024 }
+fn store_h(box: u64) -> u64 { box / 1073741824 }
+
+fn store_product_box(i: u64) -> u64 needs { native } {
+    if i <= 5 { store_box(plus(558, times(minus(i, 3), 62)), 349, 54, 54) } else {
+        if i <= 7 { store_box(if i == 6 { 562 } else { 646 }, 434, 44, 58) } else {
+            if i == 8 { store_box(704, 434, 240, 58) } else {
+                if i == 9 || i == 10 { store_box(562, if i == 9 { 518 } else { store_info_y() }, 382, 56) } else { 0 }
+            }
+        }
+    }
+}
+
+fn store_bag_box(i: u64) -> u64 needs { native } {
+    let f = minus(i, 12) / 2;
+    if i < 18 && store_units(41000, f) > 0 {
+        store_box(if i % 2 == 0 { 649 } else { 725 }, plus(270, times(103, store_row(f))), 38, 36)
+    } else {
+        if i == 18 && store_count(41000) > 0 { store_box(562, 621, 382, 58) } else { 0 }
+    }
+}
+
+// IDs 0..2 stay in the header or studio, 3..10 belong to the product,
+// 11 goes back, 12..18 edit the bag, 19..22 handle review and receipt.
+// 23 means no focus. Invisible controls have a zero rectangle.
+fn store_bounds(i: u64) -> u64 needs { native } {
+    let page = cell(41005);
+    if i < 3 {
+        if i == 2 { store_box(830, 14, 126, 52) } else {
+            if i == 0 { store_box(32, 657, 133, 46) } else { store_box(434, 657, 46, 46) }
+        }
+    } else {
+        if page == 0 { store_product_box(i) } else {
+            if i < 12 { if i == 11 && page != 3 { store_box(562, 109, 210, 42) } else { 0 } } else {
+                if page == 1 { store_bag_box(i) } else {
+                    if page == 2 && (i == 19 || i == 20) {
+                        store_box(562, plus(386, times(52, minus(i, 19))), 382, 49)
+                    } else {
+                        if plus(19, page) == i { store_box(562, 621, 382, 58) } else { 0 }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn store_enabled(i: u64) -> bool needs { native } {
+    if i == 6 { cell(41001) > 1 } else {
+        if i == 7 { cell(41001) < store_room(41000) } else {
+            i < 12 || i >= 18 || i % 2 == 0 || store_units(41000, minus(i, 12) / 2) < 9
+        }
+    }
+}
+
+fn store_step(f: u64, up: bool) -> result needs { native } {
+    let n = if cell(41005) == 0 { cell(41001) } else { store_units(41000, f) };
+    store_quantity(41000, f, if up { plus(n, 1) } else { minus(n, 1) }, true)
+}
+
+fn store_checkout(i: u64) -> result needs { native } {
+    if i == 11 || i == 22 { store_page(41000, if cell(41005) == 2 { 1 } else { 0 }, true) } else {
+        if i < 18 { store_step(minus(i, 12) / 2, i % 2 == 1) } else {
+            if i == 18 { store_page(41000, 2, true) } else {
+                if i == 21 { store_confirm(41000, true) } else { store_delivery(41000, minus(i, 19), true) }
+            }
+        }
+    }
+}
+
+fn store_activate(i: u64) -> result needs { native } {
+    if i < 3 {
+        if i == 2 { store_page(41000, if cell(41005) == 1 { 0 } else { 1 }, true) } else {
+            let target = plus(41012, i);
+            set_cell(target, cell(target) ^ 1);
+            ok(i & 511)
+        }
+    } else {
+        if i >= 11 { store_checkout(i) } else {
+            if i < 8 {
+                if i < 6 { store_pick(41000, minus(i, 3), true) } else { store_step(cell(41000), i == 7) }
+            } else {
+                if i == 8 {
+                    if store_room(41000) == 0 { store_page(41000, 1, true) } else { store_add(41000, true) }
+                } else {
+                    let k = minus(i, 8);
+                    set_cell(41014, if cell(41014) == k { 0 } else { k });
+                    ok(i & 511)
+                }
+            }
+        }
+    }
+}
+
+fn store_invoke(i: u64, focused: bool) -> result needs { native } {
+    if i >= 23 || store_bounds(i) == 0 || !store_enabled(i) { err(2) } else {
+        let action = store_activate(i);
+        set_cell(41015, if focused && store_bounds(i) > 0 && store_enabled(i) { i } else { 23 });
+        action
+    }
+}
+
+fn store_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let target = fold i in range(23) with found = 23 {
+            let box = store_bounds(i);
+            let a = store_x(box);
+            let b = store_y(box);
+            if x >= a && y >= b && x < plus(a, store_w(box)) && y < plus(b, store_h(box)) { i } else { found }
+        };
+        store_invoke(target, false)
+    }
+}
+
+fn store_primary() -> u64 needs { native } {
+    let page = cell(41005);
+    if page == 0 { 8 } else {
+        if page == 1 { if store_count(41000) == 0 { 11 } else { 18 } } else { plus(19, page) }
+    }
+}
+
+fn store_shortcut(key: bytes) -> u64 needs { native } {
+    let page = cell(41005);
+    let right = equal(key, "right");
+    let up = equal(key, "up") || equal(key, "+");
+    if right || equal(key, "left") {
+        if page == 2 { plus(19, cell(41006) ^ 1) } else {
+            if page == 0 { plus(3, plus(cell(41000), if right { 1 } else { 2 }) % 3) } else { 23 }
+        }
+    } else {
+        if up || equal(key, "down") || equal(key, "-") {
+            let f = if cell(41015) >= 12 && cell(41015) < 18 { minus(cell(41015), 12) / 2 } else { cell(41011) };
+            plus(if page == 0 { 6 } else { plus(12, times(2, f)) }, if up { 1 } else { 0 })
+        } else {
+            if equal(key, "escape") {
+                if page == 3 { 22 } else { if page == 0 && cell(41013) == 1 { 1 } else { 11 } }
+            } else {
+                if equal(key, "l") || equal(key, "z") { if equal(key, "l") { 0 } else { 1 } } else {
+                    if equal(key, "b") { 2 } else {
+                        if equal(key, "d") { 9 } else { if equal(key, "s") { 10 } else { 23 } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn store_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let focus = cell(41015);
+        let back = equal(key, "back");
+        if back || equal(key, "tab") {
+            let start = if focus == 23 { if back { 0 } else { 22 } } else { focus };
+            let next = fold j in range(23) with found = 23 {
+                let i = plus(start, if back { minus(22, j) } else { plus(j, 1) }) % 23;
+                if found == 23 && store_bounds(i) != 0 && store_enabled(i) { i } else { found }
+            };
+            set_cell(41015, next);
+            ok(next & 511)
+        } else {
+            if equal(key, "press") || equal(key, "enter") || equal(key, "space") {
+                store_invoke(if focus == 23 { store_primary() } else { focus }, focus != 23)
+            } else { store_invoke(store_shortcut(key), false) }
+        }
+    }
+}
+
+// All prices in this catalogue are whole dollars.
+fn store_number_width(digit: u64, size: u64) -> u64 {
+    let a = if digit == 0 { "0" } else { if digit == 1 { "1" } else { if digit == 2 { "2" } else { if digit == 3 { "3" } else { "4" } } } };
+    let b = if digit == 5 { "5" } else { if digit == 6 { "6" } else { if digit == 7 { "7" } else { if digit == 8 { "8" } else { "9" } } } };
+    hd_measure(if digit < 5 { a } else { b }, size, true)
+}
+
+fn store_money(x: u64, y: u64, n: u64, size: u64) -> unit needs { native } {
+    let span = fold j in range(4) with w = 0 {
+        let unit = if j == 0 { 1 } else { if j == 1 { 10 } else { if j == 2 { 100 } else { 1000 } } };
+        let digit = if unit > 0 { (n / unit) % 10 } else { 0 };
+        if unit > n { w } else { plus(w, store_number_width(digit, size)) }
+    };
+    let left = minus(x, span);
+    hd_text(minus(left, hd_measure("$", size, true)), y, "$", size, true, store_ink());
+    hd_number(left, y, n, size, true, store_ink())
+}
+
+fn store_sign(x: u64, y: u64, r: u64, add: bool, ink: u64) -> unit needs { native } {
+    hd_line(minus(x, r), y, plus(x, r), y, 2, ink);
+    if add { hd_line(x, minus(y, r), x, plus(y, r), 2, ink) }
+}
+
+fn store_rays(x: u64, y: u64, ink: u64) -> unit needs { native } {
+    for i in range(4) {
+        let a = if i < 2 { minus(x, 7) } else { plus(x, 7) };
+        let b = if i % 2 == 0 { minus(y, 7) } else { plus(y, 7) };
+        hd_line(a, b, if i < 2 { minus(x, 9) } else { plus(x, 9) },
+            if i % 2 == 0 { minus(y, 9) } else { plus(y, 9) }, 2, ink)
+    };
+    hd_line(minus(x, 12), y, minus(x, 10), y, 2, ink);
+    hd_line(plus(x, 12), y, plus(x, 10), y, 2, ink);
+    hd_line(x, minus(y, 12), x, minus(y, 10), 2, ink);
+    hd_line(x, plus(y, 12), x, plus(y, 10), 2, ink)
+}
+
+fn store_header() -> unit needs { native } {
+    let ink = store_ink();
+    let paper = store_paper();
+    // A fan of twelve rounded petals.
+    for k in range(4) {
+        let a = k < 2;
+        let b = k % 2 == 0;
+        hd_line(if a { 47 } else { 51 }, if b { 34 } else { 46 },
+                if a { 45 } else { 53 }, if b { 25 } else { 55 }, 6, ink);
+        hd_line(if a { 43 } else { 55 }, if b { 38 } else { 42 },
+                if a { 34 } else { 64 }, if b { 36 } else { 44 }, 6, ink);
+        hd_line(if a { 44 } else { 54 }, if b { 35 } else { 45 },
+                if a { 38 } else { 60 }, if b { 29 } else { 51 }, 6, ink)
+    };
+    hd_circle(49, 40, 5, paper);
+    hd_text(78, 21, "Forma", 36, true, ink);
+    hd_panel(850, 26, 12, 15, 6, ink);
+    hd_panel(852, 28, 8, 11, 4, paper);
+    hd_panel(844, 34, 24, 20, 3, ink);
+    hd_panel(846, 36, 20, 16, 1, paper);
+    hd_text(879, 29, "Bag", 21, true, ink);
+    hd_circle(939, 40, 15, ink);
+    let n = store_count(41000);
+    hd_number(minus(939, hd_measure(if n > 9 { "00" } else { "0" }, 17, true) / 2), 31, n, 17, true, paper);
+    panel(0, 79, 992, 1, 0, store_rule())
+}
+
+fn store_art_controls() -> unit needs { native } {
+    let ink = store_ink();
+    let paper = store_paper();
+    let on = cell(41012) == 1;
+    hd_panel(32, 657, 133, 46, 23, paper);
+    store_rays(58, 680, ink);
+    hd_circle(58, 680, 6, ink);
+    if !on { hd_circle(58, 680, 4, paper) };
+    hd_text(80, 671, if on { "Light on" } else { "Light off" }, 18, true, ink);
+    hd_circle(457, 680, 23, paper);
+    hd_circle(455, 678, 10, ink);
+    hd_circle(455, 678, 8, paper);
+    hd_line(462, 685, 468, 691, 3, ink);
+    store_sign(455, 678, 4, cell(41013) == 0, ink)
+}
+
+fn store_arrow(x: u64, y: u64, right: bool, ink: u64) -> unit needs { native } {
+    let tip = if right { plus(x, 10) } else { minus(x, 10) };
+    let tail = if right { plus(x, 2) } else { minus(x, 2) };
+    hd_line(minus(x, 10), y, plus(x, 10), y, 2, ink);
+    hd_line(tip, y, tail, minus(y, 8), 2, ink);
+    hd_line(tip, y, tail, plus(y, 8), 2, ink)
+}
+
+fn store_cta(i: u64, label: bytes) -> unit needs { native } {
+    let box = store_bounds(i);
+    let x = store_x(box);
+    let y = store_y(box);
+    hd_panel(x, y, store_w(box), 58, 8, store_ink());
+    hd_text(plus(x, 24), plus(y, 18), label, 21, true, store_paper());
+    store_arrow(909, plus(y, 29), true, store_paper())
+}
+
+fn store_stepper(i: u64, n: u64) -> unit needs { native } {
+    let box = store_bounds(i);
+    let x = store_x(box);
+    let y = store_y(box);
+    let h = store_h(box);
+    let w = if i == 6 { 128 } else { 114 };
+    let cy = plus(y, h / 2);
+    let cx = plus(x, w / 2);
+    hd_panel(x, y, w, h, 8, rgb(178, 171, 156));
+    hd_panel(plus(x, 1), plus(y, 1), minus(w, 2), minus(h, 2), 7, store_paper());
+    for k in range(2) {
+        let target = plus(i, k);
+        let left = store_x(store_bounds(target));
+        let ink = if store_enabled(target) { store_ink() } else { rgb(185, 178, 161) };
+        let sx = plus(left, store_w(box) / 2);
+        if i != 6 && n == 1 && k == 0 {
+            hd_line(minus(sx, 7), minus(cy, 5), plus(sx, 7), minus(cy, 5), 2, ink);
+            hd_line(minus(sx, 2), minus(cy, 8), plus(sx, 2), minus(cy, 8), 2, ink);
+            hd_panel(minus(sx, 5), minus(cy, 3), 11, 11, 2, ink);
+            hd_panel(minus(sx, 3), minus(cy, 3), 7, 9, 1, store_paper())
+        } else { store_sign(sx, cy, 7, k == 1, ink) }
+    };
+    hd_number(minus(cx, store_number_width(n, 21) / 2), minus(cy, 11), n, 21, true, store_ink())
+}
+
+fn store_info_line(i: u64, first: bool) -> bytes {
+    if i == 9 {
+        if first { "32 cm wide, 36 cm tall. Lacquered steel," } else { "brass pull chain and a 2700 K LED bulb." }
+    } else {
+        if first { "Free standard delivery in 4-6 business days." } else { "Return within 30 days in original packaging." }
+    }
+}
+
+fn store_info(i: u64, label: bytes) -> unit needs { native } {
+    let top = store_y(store_bounds(i));
+    let open = cell(41014) == minus(i, 8);
+    panel(562, top, 382, 1, 0, store_rule());
+    hd_text(562, plus(top, 18), label, 20, true, store_ink());
+    store_sign(931, plus(top, 28), 8, !open, store_ink());
+    if open {
+        hd_text(562, plus(top, 53), store_info_line(i, true), 17, false, store_gray());
+        hd_text(562, plus(top, 76), store_info_line(i, false), 17, false, store_gray())
+    }
+}
+
+fn store_product() -> unit needs { native } {
+    let f = cell(41000);
+    let ink = store_ink();
+    let accent = rgb(156, 59, 32);
+    panel(562, 131, 29, 2, 0, accent);
+    hd_text(602, 123, "TABLE LIGHTING", 16, true, accent);
+    hd_text(559, 153, "Mori Lamp", 53, true, ink);
+    store_money(944, 172, cell(41009), 29);
+    hd_text(562, 224, "A spun steel shade casts a warm pool", 21, false, store_gray());
+    hd_text(562, 252, "of light for reading or winding down.", 21, false, store_gray());
+    hd_text(562, 310, "Finish", 21, true, ink);
+    hd_text(635, 310, store_name(f), 21, false, store_gray());
+    let in_bag = store_units(41000, f);
+    if in_bag == 0 {
+        hd_circle(867, 320, 4, store_swatch(1));
+        hd_text(880, 312, "In stock", 17, false, store_swatch(1))
+    } else {
+        hd_number(881, 312, in_bag, 17, true, ink);
+        hd_text(894, 312, "in bag", 17, false, store_gray())
+    };
+    for k in range(3) {
+        let x = plus(585, times(62, k));
+        if k == f {
+            hd_circle(x, 376, 26, ink);
+            hd_circle(x, 376, 24, store_paper())
+        };
+        hd_circle(x, 376, 20, store_swatch(k))
+    };
+    store_stepper(6, cell(41001));
+    store_cta(8, if store_room(41000) == 0 { "View bag" } else { "Add to bag" });
+    store_info(9, "Details & dimensions");
+    store_info(10, "Delivery & returns");
+    panel(562, if cell(41014) == 0 { 630 } else { 687 }, 382, 1, 0, store_rule())
+}
+
+fn store_back_label() -> bytes needs { native } {
+    if cell(41005) == 2 { "Back to bag" } else { "Back to product" }
+}
+
+fn store_mini(y: u64, f: u64) -> unit needs { native } {
+    for row in range(78) {
+        for col in range(70) {
+            let x = plus(57, times(col, 13));
+            let top = plus(270, times(row, 13));
+            pixel(plus(562, col), plus(y, row), store_lamp(x, top, f, true))
+        }
+    }
+}
+
+fn store_bag() -> unit needs { native } {
+    let ink = store_ink();
+    hd_text(560, 163, "Your bag", 43, true, ink);
+    if store_count(41000) == 0 {
+        hd_text(562, 235, "Your bag is empty.", 23, true, ink);
+        hd_text(562, 272, "Choose a finish to get started.", 20, false, store_gray())
+    } else {
+        for f in range(3) {
+            let n = store_units(41000, f);
+            if n > 0 {
+                let y = plus(228, times(103, store_row(f)));
+                store_mini(y, f);
+                hd_text(649, plus(y, 3), "Mori", 20, true, ink);
+                hd_text(702, plus(y, 3), store_name(f), 20, false, store_gray());
+                store_money(944, plus(y, 3), times(n, cell(41009)), 20);
+                store_stepper(plus(12, times(2, f)), n);
+                panel(562, plus(y, 90), 382, 1, 0, store_rule())
+            }
+        };
+        hd_text(562, 556, "Subtotal", 25, true, ink);
+        store_money(944, 556, store_subtotal(41000), 25);
+        store_cta(18, "Review order")
+    }
+}
+
+fn store_service(k: u64) -> bytes {
+    if k == 0 { "Standard (4-6 days)" } else { "Express (1-2 days)" }
+}
+
+fn store_review() -> unit needs { native } {
+    let ink = store_ink();
+    hd_text(560, 163, "Review order", 43, true, ink);
+    for f in range(3) {
+        let n = store_units(41000, f);
+        if n > 0 {
+            let y = plus(225, times(34, store_row(f)));
+            hd_circle(572, plus(y, 10), 9, store_swatch(f));
+            hd_number(596, y, n, 20, true, ink);
+            hd_text(615, y, "x  Mori", 20, false, ink);
+            hd_text(688, y, store_name(f), 20, false, store_gray());
+            store_money(944, y, times(n, cell(41009)), 20)
+        }
+    };
+    panel(562, 335, 382, 1, 0, store_rule());
+    hd_text(562, 351, "Delivery", 22, true, ink);
+    for k in range(2) {
+        let y = plus(386, times(52, k));
+        let selected = cell(41006) == k;
+        hd_panel(562, y, 382, 49, 7, if selected { ink } else { store_rule() });
+        hd_panel(564, plus(y, 2), 378, 45, 5, store_paper());
+        hd_circle(585, plus(y, 24), 10, if selected { ink } else { store_rule() });
+        hd_circle(585, plus(y, 24), 8, store_paper());
+        if selected { hd_circle(585, plus(y, 24), 5, ink) };
+        hd_text(609, plus(y, 14), store_service(k), 19, false, ink);
+        hd_text(884, plus(y, 14), if k == 0 { "Free" } else { "$18" }, 19, true, ink)
+    };
+    hd_text(562, 515, "Total", 26, true, ink);
+    store_money(944, 515, store_total(41000), 26);
+    hd_text(562, 561, "This demo won't charge you or ship items.", 18, false, store_gray());
+    store_cta(21, "Place demo order")
+}
+
+fn store_receipt() -> unit needs { native } {
+    let ink = store_ink();
+    hd_circle(595, 244, 33, store_swatch(1));
+    hd_line(581, 245, 591, 255, 4, store_paper());
+    hd_line(591, 255, 610, 233, 4, store_paper());
+    hd_text(560, 308, "Order complete", 42, true, ink);
+    hd_text(562, 375, "Mori Lamp", 23, true, ink);
+    hd_text(562, 410, "Quantity", 20, false, store_gray());
+    hd_number(minus(944, hd_measure(if cell(41007) >= 10 { "00" } else { "0" }, 20, true)), 410, cell(41007), 20, true, ink);
+    panel(562, 458, 382, 1, 0, store_rule());
+    hd_text(562, 484, "Demo total", 24, true, ink);
+    store_money(944, 484, cell(41008), 24);
+    hd_text(562, 541, "No payment was taken.", 19, false, store_gray());
+    store_cta(22, "Continue shopping")
+}
+
+fn store_focus(box: u64) -> unit needs { native } {
+    let x = minus(store_x(box), 3);
+    let y = minus(store_y(box), 3);
+    let right = plus(x, plus(6, store_w(box)));
+    let bottom = plus(y, plus(6, store_h(box)));
+    let ring = rgb(143, 56, 25);
+    hd_line(x, y, right, y, 2, ring);
+    hd_line(right, y, right, bottom, 2, ring);
+    hd_line(right, bottom, x, bottom, 2, ring);
+    hd_line(x, bottom, x, y, 2, ring)
+}
+
+fn store_preview_finish() -> u64 needs { native } {
+    let page = cell(41005);
+    if (page == 1 || page == 2) && store_count(41000) > 0 { cell(41011) } else { cell(41000) }
+}
+
+fn store_scene_paint() -> unit needs { native } {
+    surface(992, 736, store_paper());
+    let page = cell(41005);
+    let finish = store_preview_finish();
+    store_art(finish, cell(41012) == 1, cell(41013) == 1);
+    store_art_controls();
+    store_header();
+    if page == 0 { store_product() } else {
+        if page != 3 {
+            store_arrow(573, 130, false, store_ink());
+            hd_text(599, 120, store_back_label(), 19, true, store_ink())
+        };
+        if page == 1 { store_bag() } else {
+            if page == 2 { store_review() } else { store_receipt() }
+        }
+    };
+    if cell(41015) < 23 { store_focus(store_bounds(cell(41015))) }
+}
+
+fn store_bool(v: bool) -> unit needs { stdout } {
+    write(if v { "true" } else { "false" })
+}
+
+fn store_line_label(i: u64) -> unit needs { native, stdout } {
+    let f = minus(i, 12) / 2;
+    if i % 2 == 1 { write("Increase ") } else {
+        write(if store_units(41000, f) > 1 { "Decrease " } else { "Remove " })
+    };
+    write(store_name(f))
+}
+
+fn store_control_label(i: u64) -> unit needs { native, stdout } {
+    if i == 0 { write("Light") };
+    if i == 1 { write("Zoom") };
+    if i == 2 { write(if cell(41005) == 1 { "Close bag" } else { "Open bag" }) };
+    if i >= 3 && i <= 5 { write(store_name(minus(i, 3))) };
+    if i == 6 { write("Decrease quantity") };
+    if i == 7 { write("Increase quantity") };
+    if i == 8 { write(if store_room(41000) == 0 { "View bag" } else { "Add to bag" }) };
+    if i == 9 { write("Details & dimensions") };
+    if i == 10 { write("Delivery & returns") };
+    if i == 11 { write(store_back_label()) };
+    if i >= 12 && i < 18 { store_line_label(i) };
+    if i == 18 { write("Review order") };
+    if i == 19 || i == 20 { write(store_service(minus(i, 19))) };
+    if i == 21 { write("Place demo order") };
+    if i == 22 { write("Continue shopping") }
+}
+
+fn store_control_tree(i: u64, box: u64) -> unit needs { native, stdout } {
+    let finish = i >= 3 && i <= 5;
+    let shipping = i == 19 || i == 20;
+    let role = if i < 2 { "switch" } else { if finish || shipping { "radio" } else { "button" } };
+    write("{\"role\":\"");
+    write(role);
+    write("\",\"label\":\"");
+    store_control_label(i);
+    write("\",\"bounds\":[");
+    write(store_x(box));
+    write(",");
+    write(store_y(box));
+    write(",");
+    write(store_w(box));
+    write(",");
+    write(store_h(box));
+    write("],\"disabled\":");
+    store_bool(!store_enabled(i));
+    write(",\"focused\":");
+    store_bool(i == cell(41015));
+    if i < 2 || finish || shipping {
+        write(",\"checked\":");
+        store_bool(if i < 2 { cell(plus(41012, i)) == 1 } else {
+            if finish { cell(41000) == minus(i, 3) } else { cell(41006) == minus(i, 19) }
+        })
+    };
+    if i == 9 || i == 10 {
+        write(",\"expanded\":");
+        let open = cell(41014) == minus(i, 8);
+        store_bool(open);
+        if open {
+            write(",\"description\":\"");
+            write(store_info_line(i, true));
+            write(" ");
+            write(store_info_line(i, false));
+            write("\"")
+        }
+    };
+    write("}")
+}
+
+fn store_scene_tree() -> unit needs { native, stdout } {
+    let page = cell(41005);
+    write("{\"role\":\"group\",\"label\":\"Forma Mori Lamp\",\"bounds\":[0,0,992,736],\"page\":\"");
+    write(if page == 0 { "product" } else { if page == 1 { "bag" } else { if page == 2 { "review" } else { "confirmation" } } });
+    write("\",\"unitPrice\":");
+    write(cell(41009));
+    write(",\"currency\":\"USD\",\"finish\":\"");
+    write(store_name(cell(41000)));
+    write("\",\"preview\":\"");
+    write(store_name(store_preview_finish()));
+    write("\",\"quantity\":");
+    write(cell(41001));
+    write(",\"available\":");
+    write(store_room(41000));
+    write(",\"bagCount\":");
+    write(store_count(41000));
+    write(",\"items\":[");
+    for f in range(3) {
+        let n = store_units(41000, f);
+        if n > 0 {
+            if store_row(f) > 0 { write(",") };
+            write("{\"finish\":\"");
+            write(store_name(f));
+            write("\",\"quantity\":");
+            write(n);
+            write(",\"subtotal\":");
+            write(times(cell(41009), n));
+            write("}")
+        }
+    };
+    write("],\"subtotal\":");
+    write(store_subtotal(41000));
+    write(",\"delivery\":");
+    write(times(cell(41010), cell(41006)));
+    write(",\"total\":");
+    write(store_total(41000));
+    if page == 3 {
+        write(",\"receipt\":{\"count\":");
+        write(cell(41007));
+        write(",\"total\":");
+        write(cell(41008));
+        write("}")
+    };
+    write(",\"children\":[");
+    for i in range(23) {
+        let box = store_bounds(i);
+        if box > 0 {
+            if i > 0 { write(",") };
+            store_control_tree(i, box)
+        }
+    };
+    print("]}")
+}
