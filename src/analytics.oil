@@ -1,0 +1,152 @@
+// Daily counts from Jan 1 through Apr 30, 2026. Four decimal digits per
+// observation, split into two 60-day blocks. The first block supplies
+// comparison history even for the widest selection in the second block.
+fn analytics_block(metric: u64, recent: bool) -> bytes {
+    if metric == 0 {
+        if recent {
+            "224328434601406825832936373449294817351127763581462740892421269841835530494933283533502863885159462636733288428149925575335742313961485159485359411344135781716262175358574768158326761855314875545169986455724489529257733765817265845079489127"
+        } else {
+            "182624212159324534772963384533852167279818242150170230494017385250144397315435782250247232803028277034444257366537542675363227922140288337984581361238994383355420362429272742693595326245254983419849653255312831263991521061704304375424823494"
+        }
+    } else {
+        if metric == 1 {
+            if recent {
+                "035403030490039104050284050606790431039004410408034606050519030403810620082904310363042207610694050604730298041207490688046705940458045004600530046604340777067406880759086706601087089708360675081608870832103109101028132408811001084812771122"
+            } else {
+                "050002920306043103530332048104940295034302700288018002420543043604560693050403220369032602790424027303460346039205960370051003770322038504590388052805000401035804300277025104150393049904770432067604110436027104430328057205110630055403900353"
+            }
+        } else {
+            if recent {
+                "009901760273015101940128026903420332023801370184022802870094011202960361030502390198033603300358017601950186028402590338012901200090009202110155011201330122016501520134020901640173027601710098017302230206024402480220024502020242018702050297"
+            } else {
+                "008601770119015801610118016702060086012600970119009002010178019002610174013601460145010102040133016502090204025702260150013301440100015102710309013402350305020300780165014603090243021403180191027802380136016101830149026904020236020401130247"
+            }
+        }
+    }
+}
+
+fn analytics_count(metric: u64, day: u64) -> u64 {
+    let block = analytics_block(metric, day >= 60);
+    let offset = times(day % 60, 4);
+    fold i in range(4) with count = 0 {
+        plus(times(count, 10), minus(byte_or(block, plus(offset, i), 48), 48))
+    }
+}
+
+fn analytics_total(metric: u64, first: u64, n: u64) -> u64 {
+    fold i in range(n) with sum = 0 { plus(sum, analytics_count(metric, plus(first, i))) }
+}
+
+// Magnitude of relative change in tenths of a percent.
+fn analytics_change(now: u64, prior: u64) -> u64 {
+    if prior == 0 { 0 } else { plus(times(distance(now, prior), 1000), prior / 2) / prior }
+}
+
+fn analytics_days(i: u64) -> u64 {
+    if i == 0 { 7 } else { if i == 1 { 14 } else { if i == 2 { 30 } else { 60 } } }
+}
+
+// Inclusive day indexes. Selection, comparison flag, pinned and hover days,
+// capture kind, press day, original first, last and pin. Zero hides a cursor.
+fn analytics_init(b: u64) -> unit needs { native } {
+    ensure(b >= 41000 && b <= 48989, "analytics workspace");
+    for i in range(11) { set_cell(plus(b, i), 0) };
+    set_cell(plus(b, 1), 90);
+    set_cell(plus(b, 2), 119);
+    set_cell(plus(b, 3), 1)
+}
+
+fn analytics_first(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn analytics_last(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn analytics_length(b: u64) -> u64 needs { native } { minus(plus(analytics_last(b), 1), analytics_first(b)) }
+fn analytics_compare(b: u64) -> bool needs { native } { cell(plus(b, 3)) != 0 }
+fn analytics_cursor(b: u64) -> u64 needs { native } {
+    if cell(plus(b, 4)) != 0 { cell(plus(b, 4)) } else { cell(plus(b, 5)) }
+}
+
+fn analytics_period(b: u64) -> u64 needs { native } {
+    fold i in range(4) with preset = 4 {
+        if analytics_last(b) == 119 && analytics_length(b) == analytics_days(i) { i } else { preset }
+    }
+}
+
+fn analytics_range(b: u64, lo: u64, hi: u64) -> unit needs { native } {
+    ensure(lo >= 60 && hi <= 119 && plus(lo, 2) <= hi, "invalid analytics range");
+    set_cell(plus(b, 1), lo);
+    set_cell(plus(b, 2), hi);
+    set_cell(plus(b, 4), 0);
+    set_cell(plus(b, 5), 0)
+}
+
+fn analytics_clamp(day: u64, lo: u64, hi: u64) -> u64 {
+    if day < lo { lo } else { minimum(day, hi) }
+}
+
+fn analytics_edit(b: u64, handle: u64, day: u64) -> unit needs { native } {
+    let lo = analytics_first(b);
+    let hi = analytics_last(b);
+    if handle == 1 { analytics_range(b, analytics_clamp(day, 60, minus(hi, 2)), hi) }
+    else { analytics_range(b, lo, analytics_clamp(day, plus(lo, 2), 119)) }
+}
+
+fn analytics_pin(b: u64, day: u64) -> unit needs { native } {
+    set_cell(plus(b, 4), day);
+    set_cell(plus(b, 5), 0)
+}
+
+// Handle presses capture the boundary. Pressing within the window pans it
+// from the original press position, so reversing at a clamp loses no days.
+fn analytics_drag(b: u64, day: u64, cancel: bool, end: bool) -> unit needs { native } {
+    let kind = cell(plus(b, 6));
+    let lo = cell(plus(b, 8));
+    let hi = cell(plus(b, 9));
+    if cancel {
+        analytics_range(b, lo, hi);
+        analytics_pin(b, cell(plus(b, 10)))
+    } else {
+        if kind == 3 {
+            let span = minus(hi, lo);
+            let start = analytics_clamp(minus(plus(day, lo), cell(plus(b, 7))), 60, minus(119, span));
+            analytics_range(b, start, plus(start, span))
+        } else {
+            if kind == 4 { analytics_pin(b, day) } else { analytics_edit(b, kind, day) }
+        }
+    };
+    if cancel || end { set_cell(plus(b, 6), 0) }
+}
+
+fn analytics_begin(b: u64, kind: u64, day: u64) -> unit needs { native } {
+    set_cell(plus(b, 6), kind);
+    set_cell(plus(b, 7), day);
+    for i in range(2) { set_cell(plus(plus(b, 8), i), cell(plus(plus(b, 1), i))) };
+    set_cell(plus(b, 10), cell(plus(b, 4)));
+    analytics_drag(b, day, false, false)
+}
+
+// Tangent control point for a shape-preserving cubic Bezier segment.
+// Horizontal at extrema, otherwise use one third of the centered slope,
+// bounded to keep both controls ordered within the sample interval.
+fn analytics_control(a: u64, b: u64, c: u64) -> u64 {
+    let delta = minimum(distance(a, c) / 6, minimum(distance(a, b), distance(b, c)) / 2);
+    if a < b && b < c { plus(b, delta) } else {
+        if a > b && b > c { minus(b, delta) } else { b }
+    }
+}
+
+// Interpolate a position x in [0,w] in 1/256 count units.
+fn analytics_curve(m: u64, start: u64, n: u64, x: u64, w: u64) -> u64 {
+    if w == 0 { 0 } else {
+        let pos = times(x, minus(n, 1));
+        let i = minimum(pos / w, minus(n, 2));
+        let day = plus(start, i);
+        let t = times(minus(pos, times(i, w)), 4096) / w;
+        let u = minus(4096, t);
+        let a = times(256, analytics_count(m, day));
+        let d = times(256, analytics_count(m, plus(day, 1)));
+        let b = analytics_control(if i == 0 { a } else { times(256, analytics_count(m, minus(day, 1))) }, a, d);
+        let c = analytics_control(if plus(i, 2) == n { d } else { times(256, analytics_count(m, plus(day, 2))) }, d, a);
+        let p = times(times(u, u), plus(times(a, u), times(3, times(b, t))));
+        let q = times(times(t, t), plus(times(d, t), times(3, times(c, u))));
+        plus(p, q) / 68719476736
+    }
+}

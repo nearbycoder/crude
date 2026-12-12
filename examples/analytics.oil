@@ -1,0 +1,658 @@
+// Streaming overview. Day zero is Jan 1, 2026.
+fn analytics_bg() -> u64 { rgb(10, 14, 23) }
+fn analytics_panel() -> u64 { rgb(18, 24, 37) }
+fn analytics_border() -> u64 { rgb(41, 50, 69) }
+fn analytics_white() -> u64 { rgb(244, 247, 255) }
+fn analytics_soft() -> u64 { rgb(165, 179, 202) }
+fn analytics_blue() -> u64 { rgb(79, 132, 255) }
+fn analytics_cyan() -> u64 { rgb(54, 218, 220) }
+
+fn analytics_scene_setup() -> unit needs { native } {
+    surface(992, 736, analytics_bg());
+    analytics_init(41000);
+    // Press x, biased grip offset and moved flag.
+    for i in range(3) { set_cell(plus(41011, i), 0) }
+}
+
+fn analytics_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn analytics_preset(i: u64) -> result needs { native } {
+    analytics_range(41000, minus(120, analytics_days(i)), 119);
+    ok(1)
+}
+
+fn analytics_inspect_key(key: bytes) -> result needs { native } {
+    let lo = analytics_first(41000);
+    let hi = analytics_last(41000);
+    let d = analytics_cursor(41000);
+    if equal(key, "left") || equal(key, "right") || equal(key, "home") || equal(key, "end") {
+        let back = equal(key, "left");
+        let step = if back { minus(d, 1) } else { plus(d, 1) };
+        analytics_pin(41000, if equal(key, "home") || (d == 0 && !back && !equal(key, "end")) { lo }
+            else { if equal(key, "end") || d == 0 { hi } else { analytics_clamp(step, lo, hi) } });
+        ok(3)
+    } else {
+        let start = equal(key, "a") || equal(key, "d");
+        if start || equal(key, "j") || equal(key, "l") {
+            let edge = if start { lo } else { hi };
+            analytics_edit(41000, if start { 1 } else { 2 },
+                if equal(key, "a") || equal(key, "j") { minus(edge, 1) } else { plus(edge, 1) });
+            ok(4)
+        } else { err(3) }
+    }
+}
+
+fn analytics_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "escape") {
+            if cell(41006) != 0 { analytics_drag(41000, 0, true, false) }
+            else { analytics_pin(41000, 0) };
+            ok(3)
+        } else {
+            if cell(41006) != 0 { err(3) } else {
+                if equal(key, "up") || equal(key, "down") {
+                    set_cell(41000, plus(cell(41000), if equal(key, "down") { 1 } else { 2 }) % 3);
+                    ok(0)
+                } else {
+                    let k = byte_or(key, 0, 0);
+                    if len(key) == 1 && k >= 49 && k <= 52 { analytics_preset(minus(k, 49)) } else {
+                        if equal(key, "c") || equal(key, "press") || equal(key, "space") {
+                            set_cell(41003, cell(41003) ^ 1);
+                            ok(2)
+                        } else { analytics_inspect_key(key) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn analytics_in_plot(x: u64, y: u64) -> bool { x >= 110 && x <= 918 && y >= 328 && y <= 552 }
+fn analytics_in_brush(x: u64, y: u64) -> bool { x >= 54 && x <= 938 && y >= 608 && y < 668 }
+
+fn analytics_day(x: u64, brush: bool) -> u64 needs { native } {
+    let lo = if brush { 60 } else { cell(41001) };
+    let span = minus(if brush { 119 } else { cell(41002) }, lo);
+    let start = if brush { 66 } else { 110 };
+    let w = if brush { 860 } else { 808 };
+    if w == 0 { lo } else { plus(lo, plus(times(minimum(w, minus(x, start)), span), w / 2) / w) }
+}
+
+fn analytics_x(day: u64, brush: bool) -> u64 needs { native } {
+    let lo = if brush { 60 } else { cell(41001) };
+    let span = minus(if brush { 119 } else { cell(41002) }, lo);
+    if span == 0 { 0 } else {
+        plus(if brush { 66 } else { 110 },
+            plus(times(minus(day, lo), if brush { 860 } else { 808 }), span / 2) / span)
+    }
+}
+
+fn analytics_brush_tap(day: u64) -> unit needs { native } {
+    let start = distance(cell(41001), day) <= distance(cell(41002), day);
+    analytics_edit(41000, if start { 1 } else { 2 }, day)
+}
+
+fn analytics_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(41006) != 0 { err(3) } else {
+            let dx = minus(x, 32);
+            if x >= 32 && x < 960 && dx % 314 < 300 && y >= 98 && y < 226 {
+                set_cell(41000, dx / 314);
+                ok(0)
+            } else {
+                if x >= 640 && x < 960 && y >= 28 && y < 76 { analytics_preset(minus(x, 640) / 80) }
+                else {
+                    if x >= 756 && x < 936 && y >= 260 && y < 306 { analytics_scene_key("c", true) }
+                    else {
+                        if analytics_in_plot(x, y) {
+                            let day = analytics_day(x, false);
+                            analytics_pin(41000, if cell(41004) == day { 0 } else { day });
+                            ok(3)
+                        } else {
+                            if analytics_in_brush(x, y) {
+                                analytics_brush_tap(analytics_day(x, true));
+                                ok(4)
+                            } else { err(2) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn analytics_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let old = cell(41005);
+    let show = inside && cell(41004) == 0 && cell(41006) == 0 && analytics_in_plot(x, y);
+    set_cell(41005, if show { analytics_day(x, false) } else { 0 });
+    old != cell(41005)
+}
+
+fn analytics_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let kind = cell(41006);
+        if equal(phase, "down") && kind == 0 {
+            if analytics_in_plot(x, y) {
+                set_cell(41011, x);
+                set_cell(41012, 12);
+                set_cell(41013, 0);
+                analytics_begin(41000, 4, analytics_day(x, false));
+                ok(3)
+            } else {
+                if !analytics_in_brush(x, y) { err(2) } else {
+                    let day = analytics_day(x, true);
+                    let handle = if x <= plus(analytics_x(cell(41001), true), 11) { 1 } else {
+                        if plus(x, 11) >= analytics_x(cell(41002), true) { 2 } else { 3 }
+                    };
+                    let grip = if handle == 3 { x } else { analytics_x(cell(plus(41000, handle)), true) };
+                    let grab = distance(grip, x) <= 11;
+                    set_cell(41011, x);
+                    set_cell(41012, if grab { minus(plus(grip, 12), x) } else { 12 });
+                    set_cell(41013, 0);
+                    analytics_begin(41000, handle, if grab { analytics_day(grip, true) } else { day });
+                    ok(4)
+                }
+            }
+        } else {
+            let cancel = equal(phase, "cancel");
+            let end = equal(phase, "up");
+            if kind == 0 || !(cancel || end || equal(phase, "move")) { err(3) } else {
+                let day = analytics_day(minus(plus(x, cell(41012)), 12), kind != 4);
+                if distance(x, cell(41011)) > 3 { set_cell(41013, 1) };
+                analytics_drag(41000, day, cancel, end);
+                if end && cell(41013) == 0 {
+                    if kind == 3 { analytics_brush_tap(day) };
+                    if kind == 4 && day == cell(41010) { analytics_pin(41000, 0) }
+                };
+                ok(if kind == 4 { 3 } else { 4 })
+            }
+        }
+    }
+}
+
+fn analytics_name(m: u64) -> bytes {
+    if m == 0 { "Streams" } else { if m == 1 { "Saves" } else { "Shares" } }
+}
+
+fn analytics_label(i: u64) -> bytes {
+    if i == 0 { "7D" } else { if i == 1 { "14D" } else { if i == 2 { "30D" } else { "60D" } } }
+}
+
+fn analytics_digit(n: u64) -> bytes {
+    if n < 5 {
+        if n == 0 { "0" } else { if n == 1 { "1" } else { if n == 2 { "2" } else { if n == 3 { "3" } else { "4" } } } }
+    } else {
+        if n == 5 { "5" } else { if n == 6 { "6" } else { if n == 7 { "7" } else { if n == 8 { "8" } else { "9" } } } }
+    }
+}
+
+// Measure and draw grouped values without allocating number strings.
+fn analytics_num(x: u64, y: u64, n: u64, size: u64, bold: bool, ink: u64, paint: bool) -> u64 needs { native } {
+    fold i in range(6) with pen = x {
+        let div = if i == 0 { 100000 } else { if i == 1 { 10000 } else { if i == 2 { 1000 } else {
+            if i == 3 { 100 } else { if i == 4 { 10 } else { 1 } }
+        } } };
+        if div == 0 || (n < div && i < 5) { pen } else {
+            let s = analytics_digit((n / div) % 10);
+            if paint { hd_text(pen, y, s, size, bold, ink) };
+            let edge = plus(pen, hd_measure(s, size, bold));
+            if i == 2 {
+                if paint { hd_text(edge, y, ",", size, bold, ink) };
+                plus(edge, hd_measure(",", size, bold))
+            } else { edge }
+        }
+    }
+}
+
+fn analytics_month(d: u64) -> bytes {
+    if d < 31 { "Jan " } else { if d < 59 { "Feb " } else { if d < 90 { "Mar " } else { "Apr " } } }
+}
+
+fn analytics_dom(d: u64) -> u64 {
+    minus(plus(d, 1), if d < 31 { 0 } else { if d < 59 { 31 } else { if d < 90 { 59 } else { 90 } } })
+}
+
+fn analytics_date(x: u64, y: u64, d: u64, ink: u64) -> u64 needs { native } {
+    let name = analytics_month(d);
+    hd_text(x, y, name, 17, false, ink);
+    analytics_num(plus(x, hd_measure(name, 17, false)), y, analytics_dom(d), 17, false, ink, true)
+}
+
+fn analytics_peak(m: u64, lo: u64, n: u64) -> u64 {
+    fold i in range(n) with peak = 0 {
+        let count = analytics_count(m, plus(lo, i));
+        if count > peak { count } else { peak }
+    }
+}
+
+fn analytics_ceiling() -> u64 needs { native } {
+    let n = analytics_length(41000);
+    let before = if analytics_compare(41000) { n } else { 0 };
+    let peak = analytics_peak(cell(41000), minus(cell(41001), before), plus(n, before));
+    let unit_size = if peak > 2000 { 2000 } else { if peak > 500 { 400 } else { 100 } };
+    if unit_size == 0 { peak } else { times(unit_size, plus(peak, minus(unit_size, 1)) / unit_size) }
+}
+
+fn analytics_mix(x: u64, y: u64, ink: u64, alpha: u64) -> unit needs { native } {
+    let i = pixel_index(x, y);
+    set_cell(i, hd_blend(ink, cell(i), minimum(255, alpha)))
+}
+
+// Stroke by sweeping a circular nib over quarter-pixel samples. Cache the
+// nib profile at 41100 and the sampled y coordinates at 41200..44640.
+// Each column gets an inner and outer span for one pixel of edge coverage.
+fn analytics_nib(radius: u64, base: u64) -> unit needs { native } {
+    for i in range(plus(radius, 1)) {
+        let square = times(4096, minus(times(radius, radius), times(i, i)));
+        let root = fold k in range(6) with a = times(radius, 64) {
+            if a == 0 { 0 } else { plus(a, square / a) / 2 }
+        };
+        set_cell(plus(base, i), if i == radius { 0 } else { root })
+    }
+}
+
+fn analytics_span(at: u64, last: u64, radius: u64, base: u64) -> u64 needs { native } {
+    fold j in range(plus(radius, 1)) with span = 999999 {
+        let left = cell(plus(41200, minus(at, j)));
+        let right = cell(plus(41200, minimum(last, plus(at, j))));
+        let dy = cell(plus(base, j));
+        let top = minimum(span % 1000000, minus(minimum(left, right), dy));
+        let low = plus(if left > right { left } else { right }, dy);
+        plus(top, times(1000000, if low > span / 1000000 { low } else { span / 1000000 }))
+    }
+}
+
+fn analytics_ramp(value: u64, width: u64) -> u64 {
+    if width == 0 { 255 } else { minimum(255, times(value, 255) / width) }
+}
+
+fn analytics_trace(x: u64, at: u64, last: u64, radius: u64, ink: u64) -> unit needs { native } {
+    let outer = analytics_span(at, last, plus(radius, 2), 41100);
+    let inner = analytics_span(at, last, minus(radius, 2), 41120);
+    let top = outer % 1000000;
+    let low = outer / 1000000;
+    for i in range(plus(1, minus(low / 256, top / 256))) {
+        let y = plus(top / 256, i);
+        let a = analytics_ramp(minus(times(y, 256), top), minus(inner % 1000000, top));
+        let b = analytics_ramp(minus(low, times(y, 256)), minus(low, inner / 1000000));
+        analytics_mix(x, y, ink, minimum(a, b))
+    }
+}
+
+// Pass zero fills the main area. Pass one strokes its upper boundary.
+// Pass two draws a miniature chart with both layers together. Pass three
+// also highlights the selected interval in the brush overview.
+fn analytics_series(m: u64, first: u64, n: u64, x: u64, bottom: u64, w: u64, h: u64,
+    ceiling: u64, ink: u64, radius: u64, opacity: u64, pass: u64) -> unit needs { native } {
+    if ceiling > 0 {
+        if pass != 1 {
+            if h > 0 {
+                for i in range(plus(w, 1)) {
+                    let value = analytics_curve(m, first, n, i, w);
+                    let height256 = times(h, value) / ceiling;
+                    for j in range(height256 / 256) {
+                        let alpha = times(opacity, plus(j, 1)) / h;
+                        analytics_mix(plus(x, i), minus(bottom, j), ink, alpha)
+                    }
+                }
+            }
+        };
+        if pass != 0 {
+            let last = times(w, 4);
+            analytics_nib(plus(radius, 2), 41100);
+            analytics_nib(minus(radius, 2), 41120);
+            for k in range(plus(last, 1)) {
+                let value = analytics_curve(m, first, n, k, last);
+                set_cell(plus(41200, k), minus(times(bottom, 256), times(h, value) / ceiling))
+            };
+            let lo = analytics_x(cell(41001), true);
+            let hi = analytics_x(cell(41002), true);
+            for col in range(plus(w, 1)) {
+                let px = plus(x, col);
+                let selected = pass == 3 && px >= lo && px <= hi;
+                analytics_trace(px, times(col, 4), last, radius, if selected { rgb(166, 206, 255) } else { ink })
+            }
+        }
+    }
+}
+
+fn analytics_icon(x: u64, y: u64, m: u64, ink: u64, bg: u64) -> unit needs { native } {
+    if m == 0 {
+        hd_circle(x, y, 11, ink);
+        hd_circle(x, y, 9, bg);
+        for i in range(8) {
+            let cx = plus(minus(x, 3), i);
+            let dy = minus(4, i / 2);
+            hd_line(cx, minus(y, dy), cx, plus(y, dy), 2, ink)
+        }
+    } else {
+        let l = minus(x, 7);
+        let r = plus(x, 7);
+        let top = minus(y, 9);
+        let low = plus(y, 9);
+        if m == 1 {
+            hd_line(l, top, r, top, 2, ink);
+            hd_line(l, top, l, low, 2, ink);
+            hd_line(r, top, r, low, 2, ink);
+            hd_line(l, low, x, plus(y, 4), 2, ink);
+            hd_line(r, low, x, plus(y, 4), 2, ink)
+        } else {
+            hd_line(l, y, r, top, 2, ink);
+            hd_line(l, y, r, low, 2, ink);
+            hd_circle(l, y, 4, ink);
+            hd_circle(r, top, 4, ink);
+            hd_circle(r, low, 4, ink)
+        }
+    }
+}
+
+fn analytics_delta(x: u64, y: u64, now: u64, prior: u64) -> unit needs { native } {
+    let up = now >= prior;
+    let ink = if up { rgb(73, 225, 176) } else { rgb(255, 134, 143) };
+    let tint = if up { rgb(18, 53, 55) } else { rgb(58, 34, 47) };
+    let v = analytics_change(now, prior);
+    let whole = analytics_num(0, 0, v / 10, 17, true, ink, false);
+    let width = plus(35, plus(whole, plus(hd_measure(".%", 17, true), hd_measure(analytics_digit(v % 10), 17, true))));
+    let l = minus(x, width);
+    hd_panel(l, y, width, 29, 9, tint);
+    let ax = plus(l, 18);
+    let ay = plus(y, if up { 10 } else { 19 });
+    let by = plus(y, if up { 19 } else { 10 });
+    hd_line(minus(ax, 9), by, ax, ay, 2, ink);
+    hd_line(minus(ax, 7), ay, ax, ay, 2, ink);
+    hd_line(ax, ay, ax, if up { plus(ay, 7) } else { minus(ay, 7) }, 2, ink);
+    let top = plus(y, 6);
+    let edge = analytics_num(plus(l, 25), top, v / 10, 17, true, ink, true);
+    hd_text(edge, top, ".", 17, true, ink);
+    let point = plus(edge, hd_measure(".", 17, true));
+    let end = analytics_num(point, top, v % 10, 17, true, ink, true);
+    hd_text(end, top, "%", 17, true, ink)
+}
+
+fn analytics_card(m: u64) -> unit needs { native } {
+    let x = plus(32, times(m, 314));
+    let active = cell(41000) == m;
+    let bg = if active { rgb(21, 36, 65) } else { analytics_panel() };
+    let color = if m == 0 { analytics_blue() } else { if m == 1 { analytics_cyan() } else { rgb(177, 150, 255) } };
+    let n = analytics_length(41000);
+    let lo = cell(41001);
+    let total = analytics_total(m, lo, n);
+    let inset = if active { 2 } else { 1 };
+    hd_panel(x, 98, 300, 128, 18, if active { analytics_blue() } else { analytics_border() });
+    hd_panel(plus(x, inset), plus(98, inset), minus(300, times(inset, 2)), minus(128, times(inset, 2)), minus(18, inset), bg);
+    analytics_icon(plus(x, 33), 132, m, color, bg);
+    hd_text(plus(x, 55), 122, analytics_name(m), 20, false, if active { analytics_white() } else { rgb(201, 211, 230) });
+    analytics_delta(plus(x, 280), 117, total, analytics_total(m, minus(lo, n), n));
+    let edge = analytics_num(plus(x, 20), 161, total, 38, true, analytics_white(), true);
+    analytics_series(m, lo, n, plus(x, 173), 207, 106, 48, analytics_peak(m, lo, n), color, 4, 78, 2)
+}
+
+fn analytics_header() -> unit needs { native } {
+    for i in range(5) {
+        let x = plus(36, times(i, 9));
+        let span = if i == 0 { 5 } else { if i == 1 { 13 } else { if i == 2 { 20 } else { if i == 3 { 10 } else { 4 } } } };
+        hd_line(x, minus(52, span), x, plus(52, span), 6, hd_blend(analytics_cyan(), analytics_blue(), times(i, 58)))
+    };
+    hd_text(91, 33, "Streaming overview", 37, true, analytics_white());
+    hd_panel(640, 28, 320, 48, 14, analytics_border());
+    hd_panel(641, 29, 318, 46, 13, analytics_panel());
+    for i in range(4) {
+        let x = plus(640, times(i, 80));
+        let active = analytics_period(41000) == i;
+        if active { hd_panel(plus(x, 4), 32, 72, 40, 10, rgb(50, 103, 235)) };
+        let s = analytics_label(i);
+        hd_text(minus(plus(x, 40), hd_measure(s, 18, active) / 2), 43, s, 18, active,
+            if active { analytics_white() } else { analytics_soft() })
+    };
+    for m in range(3) { analytics_card(m) }
+}
+
+fn analytics_caption() -> unit needs { native } {
+    let m = cell(41000);
+    let title = if m == 0 { "Daily streams" } else { if m == 1 { "Daily saves" } else { "Daily shares" } };
+    hd_text(58, 270, title, 25, true, analytics_white());
+    let bar = plus(79, hd_measure(title, 25, true));
+    panel(bar, 273, 1, 22, 0, rgb(60, 71, 92));
+    let edge = analytics_date(plus(bar, 20), 275, cell(41001), analytics_soft());
+    hd_line(plus(edge, 7), 284, plus(edge, 17), 284, 1, analytics_soft());
+    let end = analytics_date(plus(edge, 24), 275, cell(41002), analytics_soft());
+    hd_text(end, 275, ", 2026", 17, false, analytics_soft());
+    hd_circle(644, 284, 5, analytics_blue());
+    hd_text(658, 275, "Current", 18, false, analytics_white());
+    let on = analytics_compare(41000);
+    hd_circle(773, 284, 5, if on { analytics_cyan() } else { analytics_soft() });
+    hd_text(787, 275, "Previous", 18, false, if on { analytics_white() } else { analytics_soft() });
+    hd_panel(882, 271, 48, 26, 13, if on { rgb(53, 111, 248) } else { rgb(60, 71, 92) });
+    hd_circle(if on { 917 } else { 895 }, 284, 10, analytics_white())
+}
+
+fn analytics_axes(ceiling: u64) -> unit needs { native } {
+    let muted = rgb(152, 167, 195);
+    for i in range(5) {
+        let y = minus(552, times(i, 56));
+        let v = times(ceiling / 4, i);
+        let width = analytics_num(0, 0, v, 16, false, muted, false);
+        let end = analytics_num(minus(94, width), minus(y, 8), v, 16, false, muted, true);
+        if i == 0 { panel(110, y, 809, 1, 0, rgb(55, 65, 86)) }
+        else {
+            for j in range(81) { panel(plus(110, times(10, j)), y, 5, 1, 0, rgb(46, 56, 75)) }
+        }
+    };
+    let span = minus(cell(41002), cell(41001));
+    let ticks = minimum(span, 6);
+    if ticks > 0 {
+        for i in range(plus(ticks, 1)) {
+            let day = plus(cell(41001), plus(times(i, span), ticks / 2) / ticks);
+            let w = plus(hd_measure(analytics_month(day), 17, false),
+                analytics_num(0, 0, analytics_dom(day), 17, false, muted, false));
+            let end = analytics_date(minus(analytics_x(day, false), w / 2), 567, day, muted);
+        }
+    }
+}
+
+fn analytics_brush() -> unit needs { native } {
+    let m = cell(41000);
+    let lo = analytics_x(cell(41001), true);
+    let hi = analytics_x(cell(41002), true);
+    let ink = analytics_blue();
+    hd_panel(58, 610, 876, 56, 9, rgb(25, 34, 52));
+    analytics_series(m, 60, 60, 66, 661, 860, 46, analytics_peak(m, 60, 60), rgb(104, 129, 175), 3, 84, 3);
+    for j in range(56) {
+        let y = plus(610, j);
+        for i in range(minus(hi, lo)) {
+            analytics_mix(plus(lo, i), y, rgb(46, 107, 248), 66)
+        }
+    };
+    for i in range(2) {
+        let x = if i == 0 { lo } else { hi };
+        panel(lo, plus(610, times(i, 54)), minus(hi, lo), 2, 0, ink);
+        hd_panel(minus(x, 9), 609, 18, 58, 7, if cell(41006) == plus(i, 1) { analytics_cyan() } else { ink });
+        for j in range(2) {
+            let gx = plus(minus(x, 2), times(4, j));
+            hd_line(gx, 631, gx, 645, 2, analytics_white())
+        }
+    };
+    let end = analytics_date(58, 677, 60, analytics_soft());
+    let right = analytics_date(884, 677, 119, analytics_soft());
+    let n = analytics_length(41000);
+    let size = analytics_num(0, 0, n, 17, true, 0, false);
+    let start = minus(496, plus(plus(size, 5), hd_measure("days", 17, false)) / 2);
+    let edge = analytics_num(start, 676, n, 17, true, analytics_white(), true);
+    hd_text(plus(edge, 5), 676, "days", 17, false, analytics_soft())
+}
+
+fn analytics_point_y(m: u64, day: u64, ceiling: u64) -> u64 {
+    if ceiling == 0 { 552 } else { minus(552, plus(times(224, analytics_count(m, day)), ceiling / 2) / ceiling) }
+}
+
+fn analytics_marker(x: u64, y: u64, ink: u64) -> unit needs { native } {
+    hd_circle(x, y, 7, analytics_white());
+    hd_circle(x, y, 5, ink)
+}
+
+fn analytics_tooltip(d: u64, ceiling: u64) -> unit needs { native } {
+    let m = cell(41000);
+    let x = analytics_x(d, false);
+    let y = analytics_point_y(m, d, ceiling);
+    let compare = analytics_compare(41000);
+    let prior = minus(d, analytics_length(41000));
+    let cross = rgb(136, 162, 205);
+    for i in range(28) { panel(x, plus(328, times(8, i)), 1, 5, 0, cross) };
+    for i in range(minus(x, 110) / 8) { panel(plus(110, times(i, 8)), y, 4, 1, 0, cross) };
+    if compare { analytics_marker(x, analytics_point_y(m, prior, ceiling), analytics_cyan()) };
+    analytics_marker(x, y, analytics_blue());
+    let l = if x < 706 { plus(x, 19) } else { minus(x, 207) };
+    let h = if compare { 87 } else { 54 };
+    let top = analytics_clamp(minus(y, h / 2), 321, minus(548, h));
+    hd_panel(l, plus(top, 4), 188, h, 14, rgb(13, 19, 33));
+    hd_panel(l, top, 188, h, 14, rgb(83, 104, 143));
+    hd_panel(plus(l, 1), plus(top, 1), 186, minus(h, 2), 13, rgb(29, 40, 61));
+    for i in range(if compare { 2 } else { 1 }) {
+        let row = plus(plus(top, 18), times(33, i));
+        let day = if i == 0 { d } else { prior };
+        let count = analytics_count(m, day);
+        hd_circle(plus(l, 19), plus(row, 9), 5, if i == 0 { analytics_blue() } else { analytics_cyan() });
+        let edge = analytics_date(plus(l, 33), row, day, rgb(209, 220, 239));
+        let w = analytics_num(0, 0, count, 19, true, 0, false);
+        let end = analytics_num(minus(plus(l, 171), w), minus(row, 1), count, 19, true, analytics_white(), true);
+    }
+}
+
+fn analytics_scene_paint() -> unit needs { native } {
+    surface(992, 736, analytics_bg());
+    analytics_header();
+    hd_panel(32, 246, 928, 464, 20, analytics_border());
+    hd_panel(33, 247, 926, 462, 19, analytics_panel());
+    analytics_caption();
+    let ceiling = analytics_ceiling();
+    analytics_axes(ceiling);
+    let m = cell(41000);
+    let n = analytics_length(41000);
+    let lo = cell(41001);
+    for pass in range(2) {
+        if analytics_compare(41000) {
+            analytics_series(m, minus(lo, n), n, 110, 552, 808, 224, ceiling, analytics_cyan(), 6, 104, pass)
+        };
+        analytics_series(m, lo, n, 110, 552, 808, 224, ceiling, analytics_blue(), 8, 166, pass)
+    };
+    let d = analytics_cursor(41000);
+    if d != 0 { analytics_tooltip(d, ceiling) };
+    analytics_brush()
+}
+
+fn analytics_json_flag(on: bool) -> unit needs { stdout } {
+    write(if on { "true" } else { "false" })
+}
+
+fn analytics_json_date(day: u64) -> unit needs { stdout } {
+    write("\"2026-");
+    write(if day < 31 { "01-" } else { if day < 59 { "02-" } else { if day < 90 { "03-" } else { "04-" } } });
+    if analytics_dom(day) < 10 { write("0") };
+    write(analytics_dom(day));
+    write("\"")
+}
+
+fn analytics_json_point(m: u64, day: u64) -> unit needs { stdout } {
+    write("{\"date\":");
+    analytics_json_date(day);
+    write(",\"value\":");
+    write(analytics_count(m, day));
+    write("}")
+}
+
+fn analytics_scene_tree() -> unit needs { native, stdout } {
+    let lo = cell(41001);
+    let hi = cell(41002);
+    let n = analytics_length(41000);
+    let m = cell(41000);
+    let compare = analytics_compare(41000);
+    let cursor = analytics_cursor(41000);
+    write("{\"role\":\"group\",\"label\":\"Streaming overview\",\"bounds\":[0,0,992,736],\"start\":");
+    analytics_json_date(lo);
+    write(",\"end\":");
+    analytics_json_date(hi);
+    write(",\"days\":");
+    write(n);
+    write(",\"children\":[{\"role\":\"radiogroup\",\"label\":\"Period\",\"children\":[");
+    for i in range(4) {
+        if i > 0 { write(",") };
+        write("{\"role\":\"radio\",\"label\":\"");
+        write(analytics_days(i));
+        write(" days\",\"bounds\":[");
+        write(plus(640, times(i, 80)));
+        write(",28,80,48],\"checked\":");
+        analytics_json_flag(i == analytics_period(41000));
+        write("}")
+    };
+    write("]},{\"role\":\"radiogroup\",\"label\":\"Metric\",\"children\":[");
+    for j in range(3) {
+        if j > 0 { write(",") };
+        let now = analytics_total(j, lo, n);
+        let prior = analytics_total(j, minus(lo, n), n);
+        write("{\"role\":\"radio\",\"label\":\"");
+        write(analytics_name(j));
+        write("\",\"bounds\":[");
+        write(plus(32, times(j, 314)));
+        write(",98,300,128],\"checked\":");
+        analytics_json_flag(j == m);
+        write(",\"total\":");
+        write(now);
+        write(",\"previous\":");
+        write(prior);
+        write(",\"changeTenthsPercent\":");
+        let v = analytics_change(now, prior);
+        if now < prior && v > 0 { write("-") };
+        write(v);
+        write("}")
+    };
+    write("]},{\"role\":\"switch\",\"label\":\"Previous period\",\"bounds\":[756,260,180,46],\"checked\":");
+    analytics_json_flag(compare);
+    write("},{\"role\":\"group\",\"label\":\"");
+    write(analytics_name(m));
+    write("\",\"bounds\":[110,328,809,225],\"ceiling\":");
+    write(analytics_ceiling());
+    write(",\"pinned\":");
+    analytics_json_flag(cell(41004) != 0);
+    if cursor != 0 {
+        write(",\"tooltip\":{\"role\":\"tooltip\",\"x\":");
+        write(analytics_x(cursor, false));
+        write(",\"current\":");
+        analytics_json_point(m, cursor);
+        if compare {
+            write(",\"previous\":");
+            analytics_json_point(m, minus(cursor, n))
+        };
+        write("}")
+    };
+    write(",\"samples\":[");
+    for k in range(n) {
+        if k > 0 { write(",") };
+        write("{\"current\":");
+        analytics_json_point(m, plus(lo, k));
+        if compare {
+            write(",\"previous\":");
+            analytics_json_point(m, plus(minus(lo, n), k))
+        };
+        write("}")
+    };
+    write("]},{\"role\":\"group\",\"label\":\"Date range\",\"bounds\":[54,608,884,60],\"children\":[");
+    for handle in range(2) {
+        let start = handle == 0;
+        let value = if start { lo } else { hi };
+        if !start { write(",") };
+        write("{\"role\":\"slider\",\"label\":\"");
+        write(if start { "Start" } else { "End" });
+        write("\",\"min\":");
+        write(if start { 60 } else { plus(lo, 2) });
+        write(",\"max\":");
+        write(if start { minus(hi, 2) } else { 119 });
+        write(",\"step\":1,\"value\":");
+        write(value);
+        write(",\"date\":");
+        analytics_json_date(value);
+        write(",\"bounds\":[");
+        write(minus(analytics_x(value, true), 11));
+        write(",608,23,60]}")
+    };
+    print("]}]}")
+}

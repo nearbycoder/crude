@@ -1,0 +1,126 @@
+fn analytics_expect(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(code) { ensure(code == expected, "wrong analytics action") }
+        err(code) { let ignored = fault("unexpected analytics rejection", code); }
+    }
+}
+
+fn analytics_reject(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(code) { let ignored = fault("unexpected analytics action", code); }
+        err(code) { ensure(code == expected, "wrong rejection") }
+    }
+}
+
+fn analytics_test_data() -> unit needs { native } {
+    ensure(analytics_total(0, 90, 30) == 190728 && analytics_total(0, 60, 30) == 120990, "April streams");
+    ensure(analytics_change(190728, 120990) == 576 && analytics_change(5398, 7105) == 240, "rounded changes");
+    ensure(analytics_dom(58) == 28 && analytics_dom(59) == 1 && analytics_dom(119) == 30, "calendar");
+    for m in range(3) {
+        ensure(len(analytics_block(m, false)) == 240 && len(analytics_block(m, true)) == 240, "missing samples");
+        for d in range(119) {
+            let a = times(analytics_count(m, d), 256);
+            let b = times(analytics_count(m, plus(d, 1)), 256);
+            ensure(a > 0 && b > 0, "empty observation");
+            for i in range(17) {
+                let v = analytics_curve(m, 0, 120, plus(times(d, 16), i), 1904);
+                ensure(v >= minimum(a, b) && (v <= a || v <= b), "overshooting spline");
+                if i == 0 { ensure(v == a, "curve start") };
+                if i == 16 { ensure(v == b, "curve end") }
+            }
+        }
+    }
+}
+
+fn analytics_test_controls() -> unit needs { native } {
+    analytics_reject(analytics_scene_key("down", false), 1);
+    analytics_reject(analytics_scene_tap(668, 53, false), 1);
+    analytics_reject(analytics_scene_pointer("down", 503, 640, false), 1);
+    analytics_reject(analytics_scene_tap(336, 108, true), 2);
+    analytics_reject(analytics_scene_pointer("down", 800, 120, true), 2);
+    analytics_reject(analytics_scene_key("x", true), 3);
+    ensure(cell(41000) == 0 && cell(41006) == 0 && analytics_period(41000) == 2, "denied state");
+    analytics_expect(analytics_scene_tap(450, 139, true), 0);
+    ensure(cell(41000) == 1 && analytics_ceiling() == 1600, "saves");
+    analytics_expect(analytics_scene_key("down", true), 0);
+    ensure(cell(41000) == 2 && analytics_ceiling() == 400, "shares");
+    analytics_expect(analytics_scene_key("down", true), 0);
+    ensure(cell(41000) == 0, "wrap metrics");
+    for i in range(4) {
+        analytics_expect(analytics_scene_tap(plus(663, times(i, 80)), 55, true), 1);
+        ensure(analytics_period(41000) == i && analytics_length(41000) == analytics_days(i), "period");
+        for j in range(analytics_days(i)) {
+            let d = plus(cell(41001), j);
+            ensure(analytics_day(analytics_x(d, false), false) == d, "plot positions");
+            ensure(analytics_day(analytics_x(d, true), true) == d, "brush positions")
+        }
+    };
+    analytics_expect(analytics_scene_key("3", true), 1);
+    analytics_expect(analytics_scene_tap(911, 285, true), 2);
+    ensure(!analytics_compare(41000), "comparison hidden");
+    analytics_expect(analytics_scene_key("c", true), 2);
+    ensure(analytics_compare(41000), "comparison restored")
+}
+
+fn analytics_test_cursor() -> unit needs { native } {
+    ensure(analytics_scene_hover(110, 351, true) && analytics_cursor(41000) == 90, "hover first");
+    ensure(!analytics_scene_hover(111, 410, true), "hover same day");
+    ensure(analytics_scene_hover(0, 0, false) && analytics_cursor(41000) == 0, "leave");
+    analytics_expect(analytics_scene_tap(654, 435, true), 3);
+    ensure(analytics_cursor(41000) == 110 && !analytics_scene_hover(918, 500, true), "pin");
+    analytics_expect(analytics_scene_pointer("down", 918, 455, true), 3);
+    analytics_expect(analytics_scene_pointer("move", 0, 0, true), 3);
+    ensure(analytics_cursor(41000) == 90, "captured plot");
+    analytics_expect(analytics_scene_pointer("cancel", 0, 0, true), 3);
+    ensure(analytics_cursor(41000) == 110, "restore pin");
+    analytics_expect(analytics_scene_key("left", true), 3);
+    ensure(analytics_cursor(41000) == 109, "inspect previous day");
+    analytics_expect(analytics_scene_key("end", true), 3);
+    analytics_expect(analytics_scene_key("right", true), 3);
+    ensure(analytics_cursor(41000) == 119, "inspect last");
+    analytics_expect(analytics_scene_tap(918, 375, true), 3);
+    ensure(analytics_cursor(41000) == 0, "unpin")
+}
+
+fn analytics_test_brush() -> unit needs { native } {
+    analytics_expect(analytics_scene_pointer("down", 513, 638, true), 4);
+    analytics_expect(analytics_scene_pointer("up", 513, 638, true), 4);
+    ensure(cell(41001) == 90, "grip offset");
+    analytics_expect(analytics_scene_pointer("down", 503, 638, true), 4);
+    analytics_reject(analytics_scene_pointer("move", 0, 300, false), 1);
+    analytics_reject(analytics_scene_key("2", true), 3);
+    ensure(cell(41001) == 90 && cell(41006) == 1, "denied drag");
+    analytics_expect(analytics_scene_pointer("move", 999, 999, true), 4);
+    ensure(analytics_length(41000) == 3, "minimum range");
+    analytics_expect(analytics_scene_key("escape", true), 3);
+    ensure(analytics_period(41000) == 2 && cell(41006) == 0, "cancel range");
+    analytics_expect(analytics_scene_pointer("down", 700, 638, true), 4);
+    analytics_expect(analytics_scene_pointer("move", 0, 0, true), 4);
+    ensure(cell(41001) == 60 && cell(41002) == 89, "pan to start");
+    analytics_expect(analytics_scene_pointer("up", 554, 701, true), 4);
+    ensure(cell(41001) == 80 && cell(41002) == 109, "pan ten days");
+    analytics_expect(analytics_scene_pointer("down", 780, 635, true), 4);
+    analytics_expect(analytics_scene_pointer("up", 0, 0, true), 4);
+    ensure(cell(41002) == 82 && analytics_period(41000) == 4, "right handle limit");
+    analytics_expect(analytics_scene_key("a", true), 4);
+    analytics_expect(analytics_scene_key("l", true), 4);
+    ensure(cell(41001) == 79 && cell(41002) == 83, "keyboard range");
+    analytics_expect(analytics_scene_tap(66, 637, true), 4);
+    ensure(cell(41001) == 60 && cell(41002) == 83, "tap start")
+}
+
+fn main() -> unit needs { native } {
+    analytics_test_data();
+    for i in range(14) { set_cell(plus(41000, i), 1234) };
+    analytics_scene_setup();
+    ensure(width() == 992 && height() == 736 && !analytics_scene_tick(99), "surface and clock");
+    analytics_test_controls();
+    analytics_test_cursor();
+    analytics_test_brush();
+    analytics_expect(analytics_scene_key("home", true), 3);
+    analytics_scene_paint();
+    ensure(analytics_cursor(41000) == 60 && cell(41002) == 83 && cell(41006) == 0, "paint changed state");
+    ensure(cell(pixel_index(110, analytics_point_y(0, 60, analytics_ceiling()))) == analytics_blue(), "cursor point");
+    analytics_scene_setup();
+    ensure(analytics_cursor(41000) == 0 && analytics_period(41000) == 2, "revisited scene")
+}
