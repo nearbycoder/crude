@@ -1,0 +1,582 @@
+// Caller-owned header: capacity, count, cursor, mode, allow-empty, axis,
+// RTL, no-wrap, no-return, disabled, x/y/w/h, content width, scroll from
+// the logical start, icons-only, capture, hover. Items hold disabled, selected, icon,
+// label, badge, description, shortcut and controls. Index 512 means none.
+fn segmented_cells(n: u64) -> u64 needs { native } {
+    ensure(n <= 62, "segmented capacity");
+    plus(19, times(n, 128))
+}
+
+fn segmented_flag(on: bool) -> u64 { if on { 1 } else { 0 } }
+fn segmented_count(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn segmented_cursor(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn segmented_mode(b: u64) -> u64 needs { native } { cell(plus(b, 3)) }
+fn segmented_offset(b: u64) -> u64 needs { native } { cell(plus(b, 15)) }
+fn segmented_vertical(b: u64) -> bool needs { native } { cell(plus(b, 5)) == 1 }
+fn segmented_rtl(b: u64) -> bool needs { native } { cell(plus(b, 6)) != 0 }
+fn segmented_tabs(b: u64) -> bool needs { native } {
+    let m = segmented_mode(b);
+    m == 1 || m == 2
+}
+
+fn segmented_init(b: u64, n: u64, mode: bytes, allow_empty: bool) -> unit needs { native } {
+    ensure(b >= 41000 && plus(b, segmented_cells(n)) <= 49000, "segmented storage");
+    let m = if equal(mode, "radio") { 0 } else {
+        if equal(mode, "tabs") { 1 } else {
+            if equal(mode, "manual") { 2 } else {
+                if equal(mode, "toggle") { 3 } else { ensure(equal(mode, "multi"), "segmented mode"); 4 }
+            }
+        }
+    };
+    for j in range(segmented_cells(n)) { set_cell(plus(b, j), 0) };
+    set_cell(b, n);
+    set_cell(plus(b, 2), 512);
+    set_cell(plus(b, 3), m);
+    set_cell(plus(b, 4), segmented_flag(allow_empty))
+}
+
+fn segmented_options(b: u64, axis: bytes, rtl: bool, wrap: bool, enter: bool, icons_only: bool) -> unit needs { native } {
+    let vertical = equal(axis, "vertical");
+    let both = equal(axis, "both");
+    ensure(vertical || both || equal(axis, "horizontal"), "segmented axis");
+    set_cell(plus(b, 5), if both { 2 } else { segmented_flag(vertical) });
+    set_cell(plus(b, 6), segmented_flag(rtl));
+    set_cell(plus(b, 7), segmented_flag(!wrap));
+    set_cell(plus(b, 8), segmented_flag(!enter));
+    set_cell(plus(b, 16), segmented_flag(icons_only))
+}
+
+fn segmented_item(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i < segmented_count(b), "segmented index");
+    plus(b, segmented_cells(i))
+}
+
+fn segmented_disabled(b: u64, i: u64) -> bool needs { native } {
+    cell(segmented_item(b, i)) != 0 || cell(plus(b, 9)) != 0
+}
+
+fn segmented_checked(b: u64, i: u64) -> bool needs { native } {
+    cell(plus(segmented_item(b, i), 1)) != 0
+}
+
+fn segmented_selected(b: u64) -> u64 needs { native } {
+    fold i in range(segmented_count(b)) with index = 512 {
+        if index == 512 && segmented_checked(b, i) { i } else { index }
+    }
+}
+
+fn segmented_store(at: u64, s: bytes, limit: u64) -> unit needs { native } {
+    ensure(len(s) <= limit, "segmented text length");
+    set_cell(at, len(s));
+    for j in range(len(s)) {
+        let c = byte_or(s, j, 0);
+        ensure(c >= 32 && c < 127, "segmented text");
+        set_cell(plus(at, plus(j, 1)), c)
+    }
+}
+
+fn segmented_nibble(c: u64) -> u64 needs { native } {
+    ensure((c >= 48 && c <= 57) || (c >= 97 && c <= 102), "segmented icon hex");
+    hex_value(c)
+}
+
+// Icon rows are pairs of lowercase hex digits, low bit at the left.
+fn segmented_add(b: u64, label: bytes, icon: bytes, badge: bytes, selected: bool, disabled: bool) -> unit needs { native } {
+    let i = segmented_count(b);
+    ensure(i < cell(b) && len(label) > 0, "segmented item");
+    ensure(!selected || segmented_mode(b) == 4 || segmented_selected(b) == 512, "multiple selections");
+    set_cell(plus(b, 1), plus(i, 1));
+    let at = segmented_item(b, i);
+    set_cell(at, segmented_flag(disabled));
+    set_cell(plus(at, 1), segmented_flag(selected));
+    if len(icon) != 0 {
+        ensure(len(icon) == 14, "segmented icon size");
+        set_cell(plus(at, 2), 1);
+        for r in range(7) {
+            let j = times(r, 2);
+            let row = plus(times(16, segmented_nibble(byte_or(icon, j, 0))), segmented_nibble(byte_or(icon, plus(j, 1), 0)));
+            ensure(row < 128, "segmented icon width");
+            set_cell(plus(at, plus(3, r)), row)
+        }
+    };
+    segmented_store(plus(at, 10), label, 24);
+    segmented_store(plus(at, 35), badge, 5)
+}
+
+fn segmented_meta(b: u64, i: u64, description: bytes, shortcut: bytes, controls: bytes) -> unit needs { native } {
+    let at = segmented_item(b, i);
+    segmented_store(plus(at, 41), description, 48);
+    segmented_store(plus(at, 90), shortcut, 12);
+    segmented_store(plus(at, 103), controls, 24)
+}
+
+fn segmented_chars(b: u64, at: u64) -> u64 needs { native } {
+    if cell(plus(b, 16)) != 0 && cell(plus(at, 2)) != 0 { 0 } else { cell(plus(at, 10)) }
+}
+
+// Width of icon, gap, text, gap and badge before outer padding.
+fn segmented_ink(b: u64, at: u64) -> u64 needs { native } {
+    let n = segmented_chars(b, at);
+    let icon = if cell(plus(at, 2)) == 0 { 0 } else { if n == 0 { 14 } else { 20 } };
+    let badge = cell(plus(at, 35));
+    plus(plus(icon, minus(times(n, 12), 2)), if badge == 0 { 0 } else { plus(17, times(6, badge)) })
+}
+
+// Logical coordinates before projection.
+fn segmented_limit(b: u64) -> u64 needs { native } {
+    minus(cell(plus(b, 14)), cell(plus(b, 12)))
+}
+
+fn segmented_edge(b: u64, i: u64) -> u64 needs { native } {
+    let n = segmented_count(b);
+    let span = cell(plus(b, if segmented_vertical(b) { 13 } else { 14 }));
+    if n > 0 { times(span, i) / n } else { 0 }
+}
+
+fn segmented_reveal(b: u64, i: u64) -> unit needs { native } {
+    let w = cell(plus(b, 12));
+    let lo = segmented_edge(b, i);
+    let hi = segmented_edge(b, plus(i, 1));
+    let off = segmented_offset(b);
+    let size = minus(hi, lo);
+    let margin = minimum(28, minus(w, size) / 2);
+    let target = if size > w {
+        if lo == 0 { 0 } else { if hi == cell(plus(b, 14)) { hi } else { plus(lo, minus(size, w) / 2) } }
+    } else {
+        let first = minus(plus(hi, margin), w);
+        if off < first { first } else { minimum(off, minus(lo, margin)) }
+    };
+    set_cell(plus(b, 15), minimum(target, segmented_limit(b)))
+}
+
+fn segmented_entry(b: u64) -> u64 needs { native } {
+    fold i in range(segmented_count(b)) with best = 512 {
+        if segmented_disabled(b, i) { best } else {
+            if best == 512 || (!segmented_checked(b, best) && segmented_checked(b, i)) { i } else { best }
+        }
+    }
+}
+
+fn segmented_reset_pointer(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 17), 512);
+    set_cell(plus(b, 18), 512)
+}
+
+fn segmented_focus(b: u64, i: u64) -> unit needs { native } {
+    segmented_reset_pointer(b);
+    set_cell(plus(b, 2), i);
+    if i != 512 { segmented_reveal(b, i) }
+}
+
+fn segmented_group_disabled(b: u64, disabled: bool) -> unit needs { native } {
+    set_cell(plus(b, 9), segmented_flag(disabled));
+    segmented_focus(b, segmented_entry(b))
+}
+
+fn segmented_set_disabled(b: u64, i: u64, disabled: bool) -> unit needs { native } {
+    segmented_reset_pointer(b);
+    set_cell(segmented_item(b, i), segmented_flag(disabled));
+    if segmented_cursor(b) == i || segmented_cursor(b) == 512 { segmented_focus(b, segmented_entry(b)) }
+}
+
+// Pitch 0 fills the row, 1 fits the widest item, otherwise fixed pixels.
+// Vertical groups divide the height equally and never scroll.
+fn segmented_layout(b: u64, x: u64, y: u64, w: u64, h: u64, pitch: u64) -> unit needs { native } {
+    let n = segmented_count(b);
+    ensure(w >= 24 && h >= 24 && plus(x, w) <= width() && plus(y, h) <= height(), "segmented bounds");
+    ensure(pitch <= 2048 && (!segmented_vertical(b) || h >= times(24, n)), "segmented size");
+    let size = if pitch == 1 {
+        fold i in range(n) with widest = 24 {
+            let at = segmented_item(b, i);
+            let need = if segmented_chars(b, at) == 0 && cell(plus(at, 35)) == 0 { h } else { plus(20, segmented_ink(b, at)) };
+            if need > widest { need } else { widest }
+        }
+    } else { pitch };
+    let span = if pitch == 0 || segmented_vertical(b) || n == 0 { w } else { times(n, size) };
+    ensure(span >= times(24, n) || segmented_vertical(b), "segmented pitch");
+    ensure(span <= w || w >= 80, "segmented overflow too narrow");
+    set_cell(plus(b, 10), x);
+    set_cell(plus(b, 11), y);
+    set_cell(plus(b, 12), minimum(w, span));
+    set_cell(plus(b, 13), h);
+    set_cell(plus(b, 14), span);
+    set_cell(plus(b, 15), 0);
+    segmented_focus(b, segmented_entry(b))
+}
+
+fn segmented_next_selected(current: u64, i: u64, allow_empty: bool) -> u64 {
+    if allow_empty && current == i { 512 } else { i }
+}
+
+fn segmented_activate(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= segmented_count(b) { err(2) } else {
+            if segmented_disabled(b, i) { err(1) } else {
+                if segmented_mode(b) == 4 {
+                    let slot = plus(segmented_item(b, i), 1);
+                    set_cell(slot, cell(slot) ^ 1)
+                } else {
+                    let target = segmented_next_selected(segmented_selected(b), i, cell(plus(b, 4)) != 0);
+                    for j in range(segmented_count(b)) {
+                        set_cell(plus(segmented_item(b, j), 1), segmented_flag(j == target))
+                    }
+                };
+                segmented_focus(b, i);
+                ok(i & 63)
+            }
+        }
+    }
+}
+
+// Search in travel order. Page keys prefer an enabled item beyond the
+// target, then scan back toward the current one. Only arrows wrap.
+fn segmented_seek(b: u64, back: bool, edge: bool, page: bool) -> u64 needs { native } {
+    let n = segmented_count(b);
+    let end = minus(n, 1);
+    let cur = segmented_cursor(b);
+    let start = if back { minus(end, cur) } else { cur };
+    let target = if edge { 0 } else { if page { minimum(end, plus(start, 10)) } else { plus(start, 1) } };
+    let wrap = cell(plus(b, 7)) == 0;
+    fold j in range(n) with found = 512 {
+        let raw = plus(target, j);
+        let k = if raw < n { raw } else {
+            if page { minus(minus(target, 1), minus(raw, n)) } else { if wrap { minus(raw, n) } else { start } }
+        };
+        let i = if back { minus(end, k) } else { k };
+        if found == 512 && !segmented_disabled(b, i) { i } else { found }
+    }
+}
+
+fn segmented_navigate(b: u64, key: bytes) -> result needs { native } {
+    let left = equal(key, "left");
+    let right = equal(key, "right");
+    let up = equal(key, "up");
+    let down = equal(key, "down");
+    let edge = equal(key, "home") || equal(key, "end");
+    let page = segmented_tabs(b) && (equal(key, "pageup") || equal(key, "pagedown"));
+    let axis = cell(plus(b, 5));
+    if !left && !right && !up && !down && !edge && !page { err(3) } else {
+        if ((left || right) && axis == 1) || ((up || down) && axis == 0) {
+            ok(segmented_cursor(b) & 63)
+        } else {
+            let back = (if segmented_rtl(b) { right } else { left }) || up || equal(key, "end") || equal(key, "pageup");
+            let i = segmented_seek(b, back, edge, page);
+            if segmented_mode(b) <= 1 { segmented_activate(b, i, true) } else {
+                segmented_focus(b, i);
+                ok(i & 63)
+            }
+        }
+    }
+}
+
+fn segmented_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 9)) != 0 { err(1) } else {
+        let i = segmented_cursor(b);
+        if i == 512 { err(2) } else {
+            if equal(key, "enter") && cell(plus(b, 8)) != 0 && !segmented_tabs(b) { ok(i & 63) } else {
+                if equal(key, "press") || equal(key, "space") || equal(key, "enter") || equal(key, " ") {
+                    segmented_activate(b, i, true)
+                } else { segmented_navigate(b, key) }
+            }
+        }
+    }
+}
+
+fn segmented_chevron(b: u64, end: bool) -> bool needs { native } {
+    let off = segmented_offset(b);
+    if end { minus(segmented_limit(b), off) > 1 } else { off > 1 }
+}
+
+fn segmented_page(b: u64, end: bool, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 9)) != 0 { err(1) } else {
+        if !segmented_chevron(b, end) { err(2) } else {
+            let w = cell(plus(b, 12));
+            let page = minus(w, minimum(w / 2, 56));
+            let off = segmented_offset(b);
+            let next = if end { minimum(plus(off, page), segmented_limit(b)) } else { minus(off, page) };
+            segmented_reset_pointer(b);
+            set_cell(plus(b, 15), next);
+            ok(512)
+        }
+    }
+}
+
+// Hit codes above 512 identify the two non-focusable paging buttons.
+fn segmented_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    let x0 = cell(plus(b, 10));
+    let y0 = cell(plus(b, 11));
+    let w = cell(plus(b, 12));
+    if x < x0 || x >= plus(x0, w) || y < y0 || y >= plus(y0, cell(plus(b, 13))) { 512 } else {
+        let dx = if segmented_rtl(b) { minus(minus(plus(x0, w), 1), x) } else { minus(x, x0) };
+        let end = dx >= minus(w, 28);
+        if (end || dx < 28) && segmented_chevron(b, end) { if end { 514 } else { 513 } } else {
+            let p = if segmented_vertical(b) { minus(y, y0) } else { plus(dx, segmented_offset(b)) };
+            fold j in range(segmented_count(b)) with hit = 512 {
+                if segmented_edge(b, j) <= p { j } else { hit }
+            }
+        }
+    }
+}
+
+fn segmented_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 9)) != 0 { err(1) } else {
+        let hit = segmented_hit(b, x, y);
+        let capture = cell(plus(b, 17));
+        let busy = capture != 512;
+        let grab = equal(phase, "grab");
+        let release = equal(phase, "release");
+        if equal(phase, "move") {
+            set_cell(plus(b, 18), if busy && capture != hit { 512 } else { hit });
+            ok(512)
+        } else {
+            if busy && (equal(phase, "cancel") || (release && hit != capture)) {
+                segmented_reset_pointer(b);
+                ok(512)
+            } else {
+                if !((busy && release) || (!busy && (equal(phase, "tap") || grab))) { err(3) } else {
+                    if grab {
+                        if hit == 512 { err(2) } else {
+                            if hit < 512 && segmented_disabled(b, hit) { err(1) } else {
+                                set_cell(plus(b, 17), hit);
+                                set_cell(plus(b, 18), hit);
+                                ok(512)
+                            }
+                        }
+                    } else {
+                        if hit > 512 { segmented_page(b, hit == 514, true) } else { segmented_activate(b, hit, true) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn segmented_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    segmented_pointer(b, "tap", x, y, allowed)
+}
+
+// Mirror item order and project both edges before painting.
+fn segmented_left(b: u64, i: u64) -> u64 needs { native } {
+    if segmented_vertical(b) { 0 } else {
+        if segmented_rtl(b) { minus(cell(plus(b, 14)), segmented_edge(b, plus(i, 1))) } else { segmented_edge(b, i) }
+    }
+}
+
+fn segmented_x(b: u64, x: u64) -> u64 needs { native } {
+    let off = segmented_offset(b);
+    let start = if segmented_rtl(b) { minus(segmented_limit(b), off) } else { off };
+    plus(cell(plus(b, 10)), minimum(cell(plus(b, 12)), minus(x, start)))
+}
+
+fn segmented_bound(b: u64, i: u64, axis: u64) -> u64 needs { native } {
+    ensure(i < segmented_count(b) && axis < 4, "segmented bounds index");
+    let lo = segmented_edge(b, i);
+    let size = minus(segmented_edge(b, plus(i, 1)), lo);
+    if segmented_vertical(b) {
+        if axis == 1 { plus(cell(plus(b, 11)), lo) } else {
+            if axis == 3 { size } else { cell(plus(b, plus(10, axis))) }
+        }
+    } else {
+        let left = segmented_left(b, i);
+        let x = segmented_x(b, left);
+        if axis == 0 { x } else {
+            if axis == 2 { minus(segmented_x(b, plus(left, size)), x) } else { cell(plus(b, plus(10, axis))) }
+        }
+    }
+}
+
+fn segmented_box(b: u64, x: u64, y: u64, w: u64, h: u64, r: u64, ink: u64) -> unit needs { native } {
+    let left = segmented_x(b, x);
+    panel(left, y, minus(segmented_x(b, plus(x, w)), left), h, r, ink)
+}
+
+fn segmented_letter(b: u64, x: u64, y: u64, c: u64, s: u64, ink: u64) -> unit needs { native } {
+    let left = segmented_x(b, x);
+    let w = times(5, s);
+    let visible = minus(segmented_x(b, plus(x, w)), left);
+    if visible == w { letter(left, y, c, s, ink) } else {
+        if visible != 0 {
+            let data = glyph(if c >= 97 && c <= 122 { minus(c, 32) } else { c });
+            for col in range(5) {
+                let k = times(col, 2);
+                let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+                let rest = fold row in range(7) with bits = mask {
+                    if bits & 1 != 0 { segmented_box(b, plus(x, times(col, s)), plus(y, times(row, s)), s, s, 0, ink) };
+                    bits / 2
+                };
+            }
+        }
+    }
+}
+
+fn segmented_content(b: u64, at: u64, x: u64, cy: u64, w: u64, ink: u64, bg: u64) -> unit needs { native } {
+    let icon = cell(plus(at, 2)) != 0;
+    let n = segmented_chars(b, at);
+    let gap = if icon { if n == 0 { 14 } else { 20 } } else { 0 };
+    let count = cell(plus(at, 35));
+    let badge = if count == 0 { 0 } else { plus(17, times(count, 6)) };
+    let room = minus(w, plus(gap, 10));
+    let trail = if room >= plus(badge, minimum(6, times(n, 6))) { badge } else { 0 };
+    let space = minus(room, trail);
+    let scale = if times(n, 12) <= space { 2 } else { 1 };
+    let chars = minimum(n, space / 6);
+    let label = times(minus(times(chars, 6), 1), scale);
+    let left = plus(x, minus(w, plus(plus(gap, label), trail)) / 2);
+    if icon {
+        for r in range(7) {
+            let rest = fold j in range(7) with bits = cell(plus(at, plus(3, r))) {
+                if bits & 1 != 0 {
+                    segmented_box(b, plus(left, times(j, 2)), plus(minus(cy, 7), times(r, 2)), 2, 2, 0, ink)
+                };
+                bits / 2
+            };
+        }
+    };
+    let tx = plus(left, gap);
+    for j in range(chars) {
+        let c = if chars < n && plus(j, 1) == chars { 46 } else { cell(plus(at, plus(j, 11))) };
+        segmented_letter(b, plus(tx, times(j, times(6, scale))), minus(cy, times(7, scale) / 2), c, scale, ink)
+    };
+    if trail != 0 {
+        let bx = plus(plus(tx, label), 6);
+        segmented_box(b, bx, minus(cy, 8), minus(trail, 6), 16, 8, ink);
+        for j in range(count) {
+            segmented_letter(b, plus(bx, times(plus(j, 1), 6)), minus(cy, 3), cell(plus(at, plus(36, j))), 1, bg)
+        }
+    }
+}
+
+fn segmented_mint() -> u64 { rgb(127, 229, 194) }
+fn segmented_track() -> u64 { rgb(32, 39, 51) }
+
+fn segmented_paint(b: u64, focused: bool) -> unit needs { native } {
+    let x = cell(plus(b, 10));
+    let y = cell(plus(b, 11));
+    let w = cell(plus(b, 12));
+    let h = cell(plus(b, 13));
+    panel(x, y, w, h, 10, segmented_track());
+    for i in range(segmented_count(b)) {
+        if segmented_bound(b, i, 2) != 0 {
+            let top = segmented_bound(b, i, 1);
+            let height = segmented_bound(b, i, 3);
+            let left = segmented_left(b, i);
+            let size = if segmented_vertical(b) { w } else { minus(segmented_edge(b, plus(i, 1)), segmented_edge(b, i)) };
+            let disabled = segmented_disabled(b, i);
+            let selected = segmented_checked(b, i);
+            let ring = focused && i == segmented_cursor(b);
+            let hover = !disabled && cell(plus(b, 18)) == i;
+            let bg = if selected { if disabled { dim() } else { segmented_mint() } } else {
+                if hover { rgb(57, 68, 84) } else { segmented_track() }
+            };
+            let ink = if selected { rgb(16, 32, 38) } else { if disabled { rgb(112, 123, 138) } else { rgb(211, 220, 228) } };
+            if ring { segmented_box(b, plus(left, 1), plus(top, 1), minus(size, 2), minus(height, 2), 9, ivory()) };
+            if ring || selected || hover {
+                if ring { segmented_box(b, plus(left, 3), plus(top, 3), minus(size, 6), minus(height, 6), 7, segmented_track()) };
+                let pad = if ring { 5 } else { 3 };
+                segmented_box(b, plus(left, pad), plus(top, pad), minus(size, times(2, pad)), minus(height, times(2, pad)), 6, bg)
+            };
+            segmented_content(b, segmented_item(b, i), left, plus(top, height / 2), size, ink, bg)
+        }
+    };
+    for k in range(2) {
+        let end = k == 1;
+        if segmented_chevron(b, end) {
+            let right = end != segmented_rtl(b);
+            let bx = if right { minus(plus(x, w), 28) } else { x };
+            panel(bx, y, 28, h, 0, segmented_track());
+            panel(plus(bx, if right { 0 } else { 27 }), y, 1, h, 0, rgb(82, 96, 112));
+            for j in range(13) {
+                let dx = distance(j, 6);
+                let px = if right { minus(16, dx) } else { plus(10, dx) };
+                panel(plus(bx, px), plus(minus(plus(y, h / 2), 6), j), 3, 1, 0, ivory())
+            }
+        }
+    }
+}
+
+fn segmented_quote(c: u64) -> unit needs { native, stdout } {
+    if c == 34 || c == 92 { write("\\") };
+    let sent = emit_byte(c);
+}
+
+fn segmented_string(at: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for j in range(cell(at)) { segmented_quote(cell(plus(at, plus(j, 1)))) };
+    write("\"")
+}
+
+fn segmented_bool(value: bool) -> unit needs { stdout } {
+    write(if value { "true" } else { "false" })
+}
+
+fn segmented_tree(b: u64, label: bytes, focused: bool) -> unit needs { native, stdout } {
+    let tabs = segmented_tabs(b);
+    let radio = segmented_mode(b) == 0;
+    let stop = if focused { segmented_cursor(b) } else { segmented_entry(b) };
+    let n = segmented_count(b);
+    write("{\"role\":\"");
+    write(if tabs { "tab-list" } else { if radio { "radio-group" } else { "group" } });
+    write("\",\"key\":\"segmented-");
+    write(b);
+    write("\",\"label\":\"");
+    for j in range(len(label)) {
+        let c = byte_or(label, j, 0);
+        ensure(c >= 32 && c < 127, "segmented group label");
+        segmented_quote(c)
+    };
+    write("\",\"setSize\":");
+    write(n);
+    if tabs || segmented_vertical(b) {
+        write(",\"orientation\":");
+        write(if segmented_vertical(b) { "\"vertical\"" } else { "\"horizontal\"" })
+    };
+    if tabs {
+        write(",\"activation\":");
+        write(if segmented_mode(b) == 2 { "\"manual\"" } else { "\"automatic\"" })
+    };
+    write(",\"disabled\":");
+    segmented_bool(cell(plus(b, 9)) != 0);
+    write(",\"allowEmpty\":");
+    segmented_bool(segmented_mode(b) == 4 || cell(plus(b, 4)) != 0);
+    write(",\"offset\":");
+    write(segmented_offset(b));
+    write(",\"bounds\":[");
+    for k in range(4) {
+        if k != 0 { write(",") };
+        write(cell(plus(b, plus(10, k))))
+    };
+    write("],\"children\":[");
+    for i in range(n) {
+        let at = segmented_item(b, i);
+        if i != 0 { write(",") };
+        write("{\"role\":\"");
+        write(if tabs { "tab" } else { if radio { "radio-button" } else { "button" } });
+        write("\",\"key\":\"segmented-");
+        write(b);
+        write("-item-");
+        write(i);
+        write("\",\"label\":");
+        segmented_string(plus(at, 10));
+        write(",\"position\":");
+        write(plus(i, 1));
+        if cell(plus(at, 35)) > 0 { write(",\"badge\":"); segmented_string(plus(at, 35)) };
+        if cell(plus(at, 41)) > 0 { write(",\"description\":"); segmented_string(plus(at, 41)) };
+        if cell(plus(at, 90)) > 0 { write(",\"shortcut\":"); segmented_string(plus(at, 90)) };
+        if cell(plus(at, 103)) > 0 { write(",\"controls\":["); segmented_string(plus(at, 103)); write("]") };
+        write(if tabs { ",\"selected\":" } else { if radio { ",\"checked\":" } else { ",\"pressed\":" } });
+        segmented_bool(segmented_checked(b, i));
+        write(",\"disabled\":");
+        segmented_bool(segmented_disabled(b, i));
+        write(",\"focused\":");
+        segmented_bool(focused && stop == i);
+        write(",\"tabIndex\":");
+        write(if stop == i { "0" } else { "-1" });
+        write(",\"bounds\":[");
+        for k in range(4) {
+            if k > 0 { write(",") };
+            write(segmented_bound(b, i, k))
+        };
+        write("]}")
+    };
+    write("]}")
+}

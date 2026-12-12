@@ -1,0 +1,133 @@
+// Postcards. Three independent strips and one scene-local focus index.
+fn segmented_strip(row: u64) -> u64 { plus(41000, times(row, 800)) }
+
+fn segmented_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(14, 18, 25));
+    set_cell(43400, 0);
+    segmented_init(41000, 6, "tabs", false);
+    segmented_add(41000, "Coast", "", "12", true, false);
+    segmented_add(41000, "Alpine", "", "8", false, false);
+    segmented_add(41000, "Mesa", "", "0", false, true);
+    segmented_add(41000, "Fjord", "", "4", false, false);
+    segmented_add(41000, "Dunes", "", "6", false, false);
+    segmented_add(41000, "Isles", "", "10", false, false);
+    for i in range(6) { segmented_meta(41000, i, if i == 2 { "No photos" } else { "" }, "", "photo") };
+    segmented_layout(41000, 24, 56, 448, 44, 136);
+    segmented_init(41800, 3, "radio", false);
+    segmented_add(41800, "Day", "49221c5d1c2249", "", false, false);
+    segmented_add(41800, "Dusk", "0822001c227f3e", "", true, false);
+    segmented_add(41800, "Night", "0c06030347261c", "", false, false);
+    segmented_layout(41800, 116, 242, 356, 40, 0);
+    segmented_init(42600, 3, "toggle", true);
+    segmented_add(42600, "Rain", "1c3e7f00120924", "", false, false);
+    segmented_add(42600, "Snow", "082a1c7f1c2a08", "", false, false);
+    segmented_add(42600, "Grid", "7f49497f49497f", "", false, false);
+    segmented_layout(42600, 116, 290, 356, 40, 0)
+}
+
+fn segmented_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let row = cell(43400);
+        if equal(key, "tab") || equal(key, "back") {
+            let next = plus(row, if equal(key, "tab") { 1 } else { 2 }) % 3;
+            let b = segmented_strip(next);
+            set_cell(43400, next);
+            segmented_focus(b, segmented_entry(b));
+            ok(segmented_cursor(b) & 63)
+        } else { segmented_key(segmented_strip(row), key, true) }
+    }
+}
+
+fn segmented_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let row = if y < 242 { 0 } else { if y < 290 { 1 } else { 2 } };
+    let action = segmented_tap(segmented_strip(row), x, y, allowed);
+    match action {
+        ok(i) { if i != 512 { set_cell(43400, row) } }
+        err(code) {}
+    };
+    action
+}
+
+fn segmented_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn segmented_tone(t: u64, day: u64, dusk: u64, night: u64) -> u64 {
+    if t == 0 { day } else { if t == 1 { dusk } else { night } }
+}
+
+fn segmented_photo() -> unit needs { native } {
+    let album = segmented_selected(41000);
+    let t = segmented_selected(41800);
+    let effect = segmented_selected(42600);
+    let shift = times(album, 67);
+    let sky = segmented_tone(t, rgb(125, 210, 227), rgb(250, 144, 112), rgb(55, 65, 114));
+    let mist = segmented_tone(t, rgb(202, 239, 228), rgb(255, 190, 124), rgb(98, 104, 155));
+    let rock = segmented_tone(t, rgb(65, 133, 151), rgb(153, 83, 99), rgb(45, 52, 90));
+    let near = segmented_tone(t, rgb(34, 85, 104), rgb(73, 54, 80), rgb(22, 33, 62));
+    let sea = segmented_tone(t, rgb(61, 172, 182), rgb(200, 103, 102), rgb(51, 72, 113));
+    let sun = plus(107, plus(shift, 190) % 280);
+    panel(24, 112, 448, 118, 0, sky);
+    panel(24, 151, 448, 34, 0, mist);
+    if t == 2 {
+        for k in range(45) { pixel(plus(26, times(k, 91) % 442), plus(115, times(k, 19) % 35), ivory()) }
+    };
+    circle(sun, if t == 1 { 159 } else { 142 }, 21, ivory());
+    for i in range(448) {
+        let x = plus(24, i);
+        let p = plus(i, shift);
+        let far = plus(distance(p % 128, 64) / 3, distance(p % 39, 20) / 3);
+        let front = plus(distance(plus(i, times(shift, 2)) % 296, 148) / 4, distance(p % 64, 32) / 3);
+        panel(x, plus(141, far), 1, minus(44, far), 0, rock);
+        panel(x, plus(137, front), 1, minus(48, front), 0, near)
+    };
+    panel(24, 185, 448, 45, 0, sea);
+    for j in range(65) {
+        panel(plus(27, plus(times(j, 107), shift) % 417), plus(187, times(j, 23) % 41), plus(3, j % 22), 1, 0, rock)
+    };
+    for k in range(11) {
+        let r = minus(22, times(k, 2));
+        panel(plus(minus(sun, r), times(k, 7) % 9), plus(185, times(k, 4)), times(r, 2), 2, 0, if k < 4 { ivory() } else { mist })
+    };
+    if effect < 2 {
+        for j in range(87) {
+            let x = plus(27, times(j, 173) % 440);
+            let y = plus(114, times(times(j, j), 17) % 109);
+            if effect == 1 { circle(x, y, j % 2, ivory()) } else {
+                for k in range(5) { pixel(minus(x, k / 2), plus(y, k), ivory()) }
+            }
+        }
+    };
+    if effect == 2 {
+        for i in range(2) {
+            panel(plus(173, times(i, 149)), 112, 1, 118, 0, ivory());
+            panel(24, plus(151, times(i, 39)), 448, 1, 0, ivory())
+        }
+    }
+}
+
+fn segmented_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(14, 18, 25));
+    text(24, 20, "POSTCARDS", 3, ivory());
+    text(348, 26, "ALBUM", 1, dim());
+    text(400, 22, "0", 2, segmented_mint());
+    letter(412, 22, plus(49, segmented_selected(41000)), 2, segmented_mint());
+    text(438, 22, "/06", 2, dim());
+    segmented_photo();
+    text(24, 255, "LIGHT", 2, ivory());
+    text(24, 303, "FILTER", 2, ivory());
+    for row in range(3) { segmented_paint(segmented_strip(row), cell(43400) == row) };
+    text(24, 346, "TAB  ROW", 1, dim());
+    text(163, 346, "LEFT / RIGHT  MOVE", 1, dim());
+    text(340, 346, "SPACE  TOGGLE FILTER", 1, segmented_mint())
+}
+
+fn segmented_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Postcards\",\"children\":[");
+    segmented_tree(41000, "Album", cell(43400) == 0);
+    write(",{\"role\":\"tabpanel\",\"key\":\"photo\",\"labelledBy\":[\"segmented-41000-item-");
+    write(segmented_selected(41000));
+    write("\"],\"bounds\":[24,112,448,118]},");
+    segmented_tree(41800, "Light", cell(43400) == 1);
+    write(",");
+    segmented_tree(42600, "Filter", cell(43400) == 2);
+    print("]}")
+}

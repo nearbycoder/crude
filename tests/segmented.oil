@@ -1,0 +1,260 @@
+fn segmented_ok(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { ensure(i == expected, "unexpected segmented result") }
+        err(code) { let stopped = fault("rejected segmented input", code); }
+    }
+}
+
+fn segmented_err(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let stopped = fault("accepted segmented input", i); }
+        err(code) { ensure(code == expected, "unexpected segmented error") }
+    }
+}
+
+fn segmented_test_choices(b: u64, mode: bytes, allow_empty: bool) -> unit needs { native } {
+    segmented_init(b, 3, mode, allow_empty);
+    segmented_add(b, "Day", "", "", true, false);
+    segmented_add(b, "Week", "", "", false, true);
+    segmented_add(b, "Month", "", "", false, false);
+    segmented_meta(b, 0, "", "F2", "chart");
+    segmented_meta(b, 2, "Last 30 days", "", "");
+    segmented_layout(b, 20, 10, 301, 36, 0)
+}
+
+// Derived from rune-headless segmented_tests.rs and the styled Range fixture.
+fn segmented_test_radio(b: u64) -> unit needs { native } {
+    for k in range(2) {
+        ensure(segmented_next_selected(512, 1, k == 1) == 1, "initial selection");
+        ensure(segmented_next_selected(1, 2, k == 1) == 2, "change choice");
+        ensure(segmented_next_selected(1, 1, k == 1) == (if k == 1 { 512 } else { 1 }), "optional deselect")
+    };
+    segmented_test_choices(b, "radio", false);
+    segmented_ok(segmented_key(b, "down", true), 0);
+    segmented_ok(segmented_key(b, "right", true), 2);
+    ensure(segmented_selected(b) == 2, "automatic radio");
+    segmented_ok(segmented_key(b, "right", true), 0);
+    segmented_ok(segmented_key(b, "end", true), 2);
+    segmented_ok(segmented_key(b, "home", true), 0);
+    segmented_ok(segmented_key(b, "enter", true), 0);
+    segmented_err(segmented_key(b, "pageup", true), 3);
+    segmented_err(segmented_activate(b, 3, true), 2);
+    segmented_err(segmented_activate(b, 2, false), 1);
+    segmented_err(segmented_tap(b, 120, 10, true), 1);
+    segmented_err(segmented_tap(b, 321, 10, true), 2);
+    segmented_err(segmented_tap(b, 20, 46, true), 2);
+    segmented_err(segmented_tap(b, 19, 10, true), 2);
+    ensure(segmented_selected(b) == 0 && segmented_cursor(b) == 0, "rejection moved radio");
+    segmented_ok(segmented_tap(b, 320, 45, true), 2);
+    segmented_set_disabled(b, 2, true);
+    ensure(segmented_selected(b) == 2 && segmented_cursor(b) == 0, "disabled checked");
+    segmented_set_disabled(b, 0, true);
+    segmented_err(segmented_key(b, "right", true), 2);
+    segmented_set_disabled(b, 2, false);
+    segmented_set_disabled(b, 0, false);
+    segmented_options(b, "both", true, true, true, false);
+    segmented_layout(b, 20, 10, 301, 36, 0);
+    segmented_ok(segmented_tap(b, 320, 10, true), 0);
+    segmented_ok(segmented_key(b, "left", true), 2);
+    segmented_ok(segmented_key(b, "right", true), 0);
+    segmented_ok(segmented_key(b, "down", true), 2);
+    segmented_ok(segmented_key(b, "up", true), 0);
+    ensure(segmented_bound(b, 0, 0) == 221 && segmented_bound(b, 2, 2) == 101, "RTL fractional edges")
+}
+
+fn segmented_test_modes(b: u64) -> unit needs { native } {
+    segmented_test_choices(b, "tabs", false);
+    segmented_ok(segmented_key(b, "right", true), 2);
+    ensure(segmented_selected(b) == 2, "automatic tabs");
+    segmented_init(b, 14, "tabs", false);
+    for i in range(14) { segmented_add(b, "P", "", "", i == 0, i == 1 || i == 10) };
+    segmented_layout(b, 0, 0, 400, 28, 0);
+    segmented_ok(segmented_key(b, "pagedown", true), 11);
+    segmented_ok(segmented_key(b, "pageup", true), 0);
+    segmented_test_choices(b, "manual", false);
+    segmented_options(b, "vertical", false, false, true, false);
+    segmented_layout(b, 10, 20, 180, 121, 0);
+    segmented_ok(segmented_key(b, "up", true), 0);
+    segmented_ok(segmented_key(b, "right", true), 0);
+    segmented_ok(segmented_key(b, "down", true), 2);
+    segmented_ok(segmented_key(b, "down", true), 2);
+    ensure(segmented_cursor(b) == 2 && segmented_selected(b) == 0, "manual tabs rove without selecting");
+    segmented_ok(segmented_key(b, "enter", true), 2);
+    ensure(segmented_selected(b) == 2, "manual activation");
+    segmented_ok(segmented_tap(b, 189, 59, true), 0);
+    segmented_err(segmented_tap(b, 189, 60, true), 1);
+    segmented_ok(segmented_tap(b, 10, 140, true), 2);
+    segmented_test_choices(b, "toggle", true);
+    segmented_ok(segmented_key(b, "right", true), 2);
+    ensure(segmented_selected(b) == 0, "toggle roving");
+    segmented_ok(segmented_key(b, "enter", true), 2);
+    segmented_ok(segmented_key(b, "space", true), 2);
+    ensure(segmented_selected(b) == 512 && segmented_cursor(b) == 2 && segmented_entry(b) == 0, "nullable toggle");
+    segmented_init(b, 3, "multi", false);
+    segmented_options(b, "horizontal", false, true, false, false);
+    segmented_add(b, "Bold", "", "", true, false);
+    segmented_add(b, "Italic", "", "", false, false);
+    segmented_add(b, "Underline", "", "", true, false);
+    segmented_layout(b, 20, 10, 360, 36, 0);
+    segmented_ok(segmented_key(b, "right", true), 1);
+    segmented_ok(segmented_key(b, "enter", true), 1);
+    ensure(!segmented_checked(b, 1), "Return opt-out");
+    segmented_ok(segmented_key(b, " ", true), 1);
+    segmented_ok(segmented_tap(b, 21, 12, true), 0);
+    segmented_group_disabled(b, true);
+    segmented_err(segmented_tap(b, 24, 14, true), 1);
+    segmented_err(segmented_key(b, "space", true), 1);
+    ensure(segmented_cursor(b) == 512 && !segmented_checked(b, 0) && segmented_checked(b, 1) && segmented_checked(b, 2), "multi group state");
+    segmented_group_disabled(b, false);
+    ensure(segmented_cursor(b) == 1, "first checked entry")
+}
+
+// ScrollOverflow's 300-point viewport over ten equal 100-point children.
+fn segmented_test_overflow(b: u64) -> unit needs { native } {
+    segmented_init(b, 10, "tabs", false);
+    for i in range(10) { segmented_add(b, "Part", "", "", false, false) };
+    segmented_layout(b, 20, 15, 300, 28, 100);
+    ensure(segmented_selected(b) == 512 && segmented_cursor(b) == 0, "initial exact None");
+    ensure(!segmented_chevron(b, false) && segmented_chevron(b, true), "start");
+    segmented_ok(segmented_tap(b, 34, 20, true), 0);
+    segmented_err(segmented_page(b, true, false), 1);
+    segmented_err(segmented_tap(b, 292, 15, false), 1);
+    ensure(segmented_offset(b) == 0, "denied page");
+    segmented_ok(segmented_tap(b, 292, 15, true), 512);
+    ensure(segmented_offset(b) == 244 && segmented_selected(b) == 0 && segmented_cursor(b) == 0, "page blocked click-through");
+    ensure(segmented_chevron(b, false) && segmented_chevron(b, true), "middle");
+    segmented_ok(segmented_page(b, true, true), 512);
+    ensure(segmented_offset(b) == 488, "double page");
+    segmented_ok(segmented_tap(b, 319, 42, true), 512);
+    ensure(segmented_offset(b) == 700 && !segmented_chevron(b, true), "clamped end");
+    segmented_ok(segmented_tap(b, 319, 42, true), 9);
+    segmented_ok(segmented_key(b, "right", true), 0);
+    ensure(segmented_offset(b) == 0, "wrapped reveal");
+    segmented_ok(segmented_key(b, "left", true), 9);
+    ensure(segmented_offset(b) == 700, "last reveal");
+    segmented_ok(segmented_key(b, "pageup", true), 0);
+    segmented_ok(segmented_key(b, "pagedown", true), 9);
+    segmented_options(b, "horizontal", true, true, true, false);
+    segmented_layout(b, 20, 15, 300, 28, 100);
+    segmented_ok(segmented_tap(b, 319, 15, true), 512);
+    ensure(segmented_offset(b) == 456, "mirrored chevron");
+    segmented_ok(segmented_key(b, "home", true), 0);
+    segmented_ok(segmented_key(b, "left", true), 1);
+    ensure(segmented_selected(b) == 1, "RTL left advances");
+    segmented_ok(segmented_tap(b, 20, 15, true), 512);
+    segmented_ok(segmented_tap(b, 220, 15, true), 3);
+    segmented_options(b, "horizontal", false, true, true, false);
+    segmented_ok(segmented_activate(b, 0, true), 0);
+    segmented_layout(b, 0, 0, 80, 28, 100);
+    ensure(segmented_offset(b) == 0, "oversized first item");
+    segmented_ok(segmented_page(b, true, true), 512);
+    ensure(segmented_offset(b) == 40, "half viewport floor");
+    segmented_layout(b, 1, 2, 299, 28, 30);
+    ensure(!segmented_chevron(b, false) && !segmented_chevron(b, true), "one pixel threshold");
+    segmented_ok(segmented_tap(b, 299, 20, true), 9);
+    segmented_layout(b, 1, 2, 298, 28, 30);
+    ensure(segmented_chevron(b, false) && !segmented_chevron(b, true), "two pixels past start")
+}
+
+fn segmented_test_pointer(b: u64) -> unit needs { native } {
+    segmented_test_choices(b, "radio", false);
+    segmented_ok(segmented_pointer(b, "move", 280, 30, true), 512);
+    segmented_paint(b, true);
+    let hover = cell(pixel_index(270, 15));
+    segmented_ok(segmented_pointer(b, "grab", 280, 30, true), 512);
+    segmented_err(segmented_pointer(b, "release", 280, 30, false), 1);
+    segmented_err(segmented_pointer(b, "cancel", 280, 30, false), 1);
+    segmented_err(segmented_tap(b, 280, 30, true), 3);
+    segmented_ok(segmented_pointer(b, "move", 0, 0, true), 512);
+    segmented_paint(b, true);
+    ensure(cell(pixel_index(270, 15)) != hover && segmented_selected(b) == 0, "leave and defer activation");
+    segmented_ok(segmented_pointer(b, "release", 90, 30, true), 512);
+    ensure(segmented_selected(b) == 0, "release on different item");
+    segmented_ok(segmented_pointer(b, "grab", 280, 30, true), 512);
+    segmented_ok(segmented_pointer(b, "cancel", 0, 0, true), 512);
+    segmented_err(segmented_pointer(b, "release", 280, 30, true), 3);
+    segmented_ok(segmented_pointer(b, "grab", 280, 30, true), 512);
+    segmented_ok(segmented_pointer(b, "release", 240, 30, true), 2);
+    ensure(segmented_selected(b) == 2, "release on same segment")
+}
+
+fn segmented_test_geometry() -> unit needs { native } {
+    let b = minus(49000, segmented_cells(2));
+    surface(496, 368, 0);
+    segmented_init(b, 0, "tabs", false);
+    segmented_layout(b, 0, 0, 100, 28, 1);
+    segmented_err(segmented_key(b, "right", true), 2);
+    segmented_err(segmented_tap(b, 4, 4, true), 2);
+    segmented_init(b, 2, "tabs", false);
+    segmented_options(b, "horizontal", false, true, true, true);
+    segmented_add(b, "List", "00770077007700", "", true, false);
+    segmented_add(b, "Grid", "7f49497f49497f", "", false, false);
+    segmented_meta(b, 1, "Help", "F3", "123456789012345678901234");
+    ensure(cell(48999) == 52, "last storage cell");
+    segmented_layout(b, 0, 0, 180, 28, 1);
+    ensure(segmented_bound(b, 1, 0) == 28 && segmented_bound(b, 1, 2) == 28, "compact square");
+    segmented_layout(b, 0, 0, 180, 28, 27);
+    segmented_paint(b, false);
+    ensure(segmented_bound(b, 1, 0) == 27 && cell(pixel_index(54, 12)) == 0, "explicit compact width");
+    ensure(cell(pixel_index(33, 7)) == rgb(211, 220, 228), "grid icon pixel");
+    segmented_init(b, 2, "tabs", false);
+    segmented_options(b, "horizontal", false, true, true, true);
+    segmented_add(b, "Preview", "7f49497f49497f", "3", false, false);
+    segmented_add(b, "Fallback", "", "", false, false);
+    segmented_layout(b, 10, 60, 228, 32, 1);
+    ensure(segmented_bound(b, 0, 2) == 114 && segmented_bound(b, 1, 2) == 114, "widest fallback wins");
+    segmented_paint(b, false);
+    ensure(cell(pixel_index(134, 69)) == rgb(211, 220, 228), "missing icon draws fallback text");
+    ensure(cell(pixel_index(78, 69)) == rgb(211, 220, 228), "badge background");
+    segmented_layout(b, 10, 104, 91, 28, 1);
+    segmented_ok(segmented_key(b, "end", true), 1);
+    segmented_paint(b, true);
+    for j in range(28) {
+        ensure(cell(pixel_index(9, plus(j, 104))) == 0 && cell(pixel_index(101, plus(j, 104))) == 0, "viewport spill")
+    }
+}
+
+fn segmented_test_scene() -> unit needs { native } {
+    segmented_scene_setup();
+    ensure(!segmented_scene_tick(250) && width() == 496 && height() == 368, "scene geometry");
+    for i in range(2401) { set_cell(plus(44000, i), cell(plus(41000, i))) };
+    segmented_err(segmented_scene_key("right", false), 1);
+    segmented_err(segmented_scene_key("tab", false), 1);
+    segmented_err(segmented_scene_key("bogus", false), 1);
+    segmented_err(segmented_scene_tap(460, 60, false), 1);
+    segmented_err(segmented_scene_tap(296, 308, false), 1);
+    segmented_err(segmented_scene_tap(900, 800, false), 1);
+    segmented_err(segmented_scene_key("bogus", true), 3);
+    segmented_err(segmented_scene_tap(347, 72, true), 1);
+    segmented_err(segmented_scene_tap(90, 220, true), 2);
+    segmented_scene_paint();
+    for i in range(2401) { ensure(cell(plus(44000, i)) == cell(plus(41000, i)), "denial or paint changed model") };
+    ensure(cell(pixel_index(60, 57)) == ivory() && cell(pixel_index(60, 63)) == segmented_mint(), "focus and indicator");
+    let sky = cell(pixel_index(200, 114));
+    segmented_ok(segmented_scene_key("right", true), 1);
+    segmented_ok(segmented_scene_key("right", true), 3);
+    ensure(segmented_offset(41000) == 124 && segmented_bound(41000, 3, 0) == 308, "focus revealed beside chevron");
+    segmented_ok(segmented_scene_key("tab", true), 1);
+    segmented_ok(segmented_scene_key("right", true), 2);
+    segmented_ok(segmented_scene_tap(296, 308, true), 1);
+    segmented_scene_paint();
+    ensure(segmented_selected(41000) == 3 && segmented_selected(41800) == 2 && segmented_selected(42600) == 1, "replay choices");
+    ensure(cell(pixel_index(200, 114)) != sky && cell(pixel_index(260, 291)) == ivory(), "night and filter ring");
+    segmented_ok(segmented_scene_key("press", true), 1);
+    ensure(segmented_selected(42600) == 512, "filter clears");
+    segmented_ok(segmented_scene_key("back", true), 2);
+    segmented_ok(segmented_scene_tap(459, 60, true), 512);
+    ensure(cell(43400) == 1 && segmented_offset(41000) == 368, "chevron did not take focus");
+    segmented_scene_setup();
+    for i in range(2401) { ensure(cell(plus(44000, i)) == cell(plus(41000, i)), "stale revisit") }
+}
+
+fn main() -> unit needs { native } {
+    surface(496, 368, 0);
+    segmented_test_radio(41000);
+    segmented_test_modes(42000);
+    segmented_test_overflow(43000);
+    segmented_test_pointer(45000);
+    segmented_test_geometry();
+    segmented_test_scene()
+}
