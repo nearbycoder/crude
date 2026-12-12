@@ -14,6 +14,12 @@ fn split_name(i: u64) -> bytes {
     if i == 0 { "DUNE" } else { if i == 1 { "PINE" } else { "COVE" } }
 }
 
+fn split_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if equal(phase, "cancel") { split_key(split_demo(), "escape", allowed) } else {
+        split_pointer(split_demo(), control_phase(phase), x, y, allowed)
+    }
+}
+
 fn split_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let b = split_demo();

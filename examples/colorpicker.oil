@@ -11,6 +11,12 @@ fn colorpicker_scene_setup() -> unit needs { native } {
     colorpicker_swatch(41000, rgb(252, 118, 180))
 }
 
+fn colorpicker_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if equal(phase, "cancel") { colorpicker_key(41000, "escape", allowed) } else {
+        colorpicker_pointer(41000, control_phase(phase), x, y, allowed)
+    }
+}
+
 fn colorpicker_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     colorpicker_key(41000, key, allowed)
 }

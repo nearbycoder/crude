@@ -10,6 +10,12 @@ fn precision_scene_setup() -> unit needs { native } {
     control_key(2, "pan")
 }
 
+fn precision_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if equal(phase, "cancel") { slider_cancel(allowed) } else {
+        slider_pointer(control_phase(phase), x, y, allowed)
+    }
+}
+
 fn precision_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else { slider_key(key, true) }
 }

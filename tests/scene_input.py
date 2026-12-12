@@ -9,6 +9,7 @@ TARGETS = [HOST] + ([sys.argv[2:]] if sys.argv[2:] else [])
 NAMES = Path("examples/scenes.txt").read_text().splitlines()
 # Optional setup keys, press and end coordinates in the local viewport.
 GESTURES = {
+    "material": ([], 225, 312, 408, 312),
     "dialog": (["press"], 120, 120, 140, 100),
     "filetree": ([], 474, 100, 474, 316),
     "diffview": ([], 100, 100, 350, 152),
@@ -108,7 +109,7 @@ def jump():
         assert [n["label"] for n in sidebar["children"] if n["selected"]] == [name]
     for target in TARGETS:
         last = run(target, "tree", "gallery", "end")
-        assert run(target, "tree", "gallery", *NAMES[-1].upper(), "at", 1000) == last
+        assert run(target, "tree", "gallery", *NAMES[-1].upper(), "at", 1000) == run(target, "tree", "gallery", "end", "at", 1000)
         assert run(target, "tree", "gallery", *NAMES[-1], "escape") == last
         assert run(target, "tree", "gallery", "s", "s")["children"][0]["query"] == "s"
         assert run(target, "denied", "gallery", *NAMES[-1]) == run(target, "tree", "gallery")

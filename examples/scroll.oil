@@ -17,6 +17,12 @@ fn scroll_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool
     }
 }
 
+fn scroll_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if equal(phase, "cancel") { scroll_key(41000, "escape", allowed) } else {
+        scroll_pointer(41000, control_phase(phase), x, y, allowed)
+    }
+}
+
 fn scroll_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     scroll_key(41000, key, allowed)
 }

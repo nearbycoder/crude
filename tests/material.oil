@@ -1,0 +1,46 @@
+fn main() -> unit needs { native } {
+    material_scene_setup();
+    ensure(material_wave(512) == 0 && material_wave(0) == 255, "wave endpoints");
+    ensure(material_wave(71) == material_wave(1095), "wave loop");
+    let denied = material_scene_tap(125, 268, false);
+    let denied_key = material_scene_key("right", false);
+    let denied_drag = material_scene_pointer("down", 280, 314, false);
+    ensure(cell(41000) == 0 && cell(41001) == 12 && cell(41005) == 0, "denied changes");
+    let down = material_scene_pointer("down", 280, 314, true);
+    let moved = material_scene_pointer("move", 500, 999, true);
+    ensure(cell(41001) == 30, "clamp");
+    let cancel = material_scene_pointer("cancel", 0, 0, true);
+    ensure(cell(41001) == 12 && cell(41005) == 0, "restore");
+    ensure(material_scene_tick(400) && cell(41004) == 400, "advance");
+    let pause = material_scene_key("press", true);
+    ensure(!material_scene_tick(560) && cell(41004) == 400, "pause");
+    let play = material_scene_key("press", true);
+    ensure(material_scene_tick(600) && cell(41004) == 440, "resume");
+    for style in range(12) {
+        if style == 6 {
+            let swap = material_scene_tap(342, 25, true);
+            let shape = material_scene_key("s", true);
+        };
+        let choose = material_scene_tap(plus(32, times(style % 6, 76)), 266, true);
+        ensure(cell(41000) == style, "finish selection");
+        material_render(true);
+        for y in range(158) {
+            for x in range(412) {
+                let packed = cell(pixel_index(plus(x, 42), plus(y, 69)));
+                if packed >= 16777216 {
+                    let index = material_index((packed / 65536) & 255, (packed / 256) & 255,
+                                               packed & 255, 55, 12, style);
+                    ensure(index < 256 && packed < 33554432, "encoded material");
+                    set_cell(plus(500000, plus(times(y, 412), x)), material_ramp(style, index))
+                } else { set_cell(plus(500000, plus(times(y, 412), x)), packed) }
+            }
+        };
+        material_scene_paint();
+        for row in range(158) {
+            for col in range(412) {
+                ensure(cell(pixel_index(plus(col, 42), plus(row, 69))) ==
+                    cell(plus(500000, plus(times(row, 412), col))), "material reconstruction")
+            }
+        }
+    }
+}

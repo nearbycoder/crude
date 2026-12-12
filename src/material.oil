@@ -1,0 +1,184 @@
+// A material maps a local point, bevel and 10-bit phase to a slot in a
+// 256-colour light ramp. The browser can instead resolve that slot in a
+// fragment shader. All intermediates fit unsigned 32-bit shader arithmetic.
+fn material_wave(angle: u64) -> u64 {
+    let q = distance(angle % 1024, 512);
+    let v = minimum(q, minus(512, q));
+    let curve = times(v, v) / 512;
+    if q < 256 { curve } else { minus(255, minimum(curve, 127)) }
+}
+
+fn material_distance(x: u64, y: u64, cx: u64, cy: u64) -> u64 {
+    let dx = distance(x, cx);
+    let dy = distance(y, cy);
+    plus(times(dx, dx), times(dy, dy))
+}
+
+// Four moving lights. Inverse squared falloff merges nearby blobs.
+// A repeated cell boundary uses the closest of four jittered sites.
+fn material_field(x: u64, y: u64, phase: u64, lava: bool) -> u64 {
+    let sum = fold i in range(4) with value = if lava { 0 } else { 65535 } {
+        let t = plus(phase, times(i, 273));
+        let u = material_wave(t);
+        let v = material_wave(plus(t, plus(180, times(i, 113))));
+        let d = if lava {
+            material_distance(x, y, u, plus(12, v / 2))
+        } else {
+            let cx = plus(times(48, i % 2), plus(12, u / 10));
+            let cy = plus(times(48, i / 2), plus(12, v / 10));
+            let dx = distance(x % 96, cx);
+            let dy = distance(y % 96, cy);
+            material_distance(minimum(dx, minus(96, dx)), minimum(dy, minus(96, dy)), 0, 0)
+        };
+        if lava {
+            let denom = plus(d, 100);
+            plus(value, if denom > 0 { 180000 / denom } else { 0 })
+        } else { minimum(value, d) }
+    };
+    if lava { minimum(255, minus(sum, 65)) } else { minimum(255, sum / 5) }
+}
+
+fn material_pattern(x: u64, y: u64, phase: u64, field: u64, style: u64) -> u64 {
+    if style == 6 {
+        let seed = (times(x, 131) ^ times(y, 233)) % 251;
+        let grain = (times(seed, seed) % 79);
+        minimum(255, plus(times(material_wave(field), 3) / 4, grain))
+    } else {
+        if style == 7 {
+            let threshold = plus(times((x % 4) ^ (y % 4), 64), times(y % 4, 16));
+            if threshold < material_wave(field) { 233 } else { 18 }
+        } else {
+            if style == 9 {
+                let swell = material_wave(plus(times(x, 7), phase));
+                let wave = plus(plus(times(y, 7), swell / 2), phase);
+                if wave % 192 < 12 { 250 } else { times(wave % 192, 5) / 6 }
+            } else {
+                if style == 10 {
+                    let r = material_distance(x, y, 122, 79);
+                    let twist = plus(phase, r / 10);
+                    let across = plus(times(x, material_wave(twist)), times(y, material_wave(plus(twist, 256))));
+                    material_wave(plus(across / 36, phase))
+                } else { material_field(x, y, phase, style == 11) }
+            }
+        }
+    }
+}
+
+fn material_finish(x: u64, y: u64, field: u64, style: u64) -> u64 {
+    if style == 3 { material_wave(field) } else {
+        if style == 4 {
+            let u = distance(x % 10, 5);
+            let v = distance(y % 10, 5);
+            if times(plus(times(u, u), times(v, v)), 9) < material_wave(field) { 235 } else { 20 }
+        } else {
+            if style == 5 {
+                material_wave(plus(field, times(x % 13, 21)))
+            } else { material_wave(plus(times(field, 2), 350)) }
+        }
+    }
+}
+
+fn material_index(x: u64, y: u64, bevel: u64, phase: u64, flow: u64, style: u64) -> u64 {
+    let a = material_wave(plus(plus(times(x, 5), times(y, 3)), phase));
+    let b = material_wave(plus(plus(times(y, 6), times(a, 2)), minus(1024, phase)));
+    let ripple = times(plus(a, times(b, 2)), flow) / 20;
+    let field = plus(plus(times(y, 3), times(x, 2)), plus(ripple, bevel));
+    if style >= 6 { material_pattern(x, y, phase, field, style) } else {
+        if style == 2 {
+            let specular = minus(250, times(distance(y, 19), 20));
+            minimum(255, plus(minus(151, minimum(120, bevel)), plus(specular / 2, b / 9)))
+        } else { material_finish(x, y, field, style) }
+    }
+}
+
+fn material_channel(a: u64, b: u64, t: u64) -> u64 {
+    plus(plus(times(a, minus(256, t)), times(b, t)), 128) / 256
+}
+
+fn material_mix(a: u64, b: u64, t: u64) -> u64 {
+    rgb(material_channel(a / 65536, b / 65536, t),
+        material_channel((a / 256) & 255, (b / 256) & 255, t),
+        material_channel(a & 255, b & 255, t))
+}
+
+fn material_ramp(style: u64, i: u64) -> u64 {
+    let black = rgb(14, 17, 26);
+    let silver = rgb(150, 165, 191);
+    let pearl = rgb(253, 254, 255);
+    let gold = style == 1;
+    let dark = if gold { rgb(47, 22, 8) } else { black };
+    let mid = if gold { rgb(227, 145, 47) } else { silver };
+    let white = if gold { rgb(255, 250, 201) } else { pearl };
+    if style >= 2 {
+        let fire = style == 6 || style == 11;
+        let orchid = style == 8 || style == 10;
+        let water = style == 9 || style == 2;
+        let start = if fire { rgb(39, 15, 62) } else {
+            if style == 3 { rgb(101, 52, 232) } else { if water { rgb(19, 20, 65) } else { rgb(3, 28, 42) } }
+        };
+        let end = if style == 3 || fire { rgb(255, 218, 116) } else {
+            if orchid { rgb(255, 165, 211) } else { rgb(202, 255, 240) }
+        };
+        let center = if style == 3 || fire { rgb(254, 79, 104) } else {
+            if orchid { rgb(99, 53, 226) } else { if water { rgb(45, 104, 229) } else { rgb(13, 162, 185) } }
+        };
+        if i < 128 { material_mix(start, center, times(i, 2)) } else {
+            material_mix(center, end, times(minus(i, 128), 2))
+        }
+    } else {
+        if i < 60 { material_mix(dark, mid, times(i, 4)) } else {
+            if i < 100 { material_mix(mid, white, times(minus(i, 60), 6)) } else {
+                if i < 115 { white } else {
+                    if i < 127 { material_mix(white, dark, times(minus(i, 115), 23)) } else {
+                        if i < 148 { dark } else {
+                            if i < 220 { material_mix(dark, mid, times(minus(i, 148), 256) / 72) } else {
+                                material_mix(mid, white, times(minus(i, 220), 7))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Local UV and bevel are bytes. A high flag distinguishes material
+// coverage from ordinary 24-bit UI pixels in the GPU staging surface.
+fn material_sample(ramp: u64, u: u64, v: u64, edge: u64, phase: u64, flow: u64, style: u64, gpu: bool) -> u64 needs { native } {
+    if gpu { plus(16777216, rgb(u, v, edge)) } else {
+        cell(plus(ramp, material_index(u, v, edge, phase, flow, style)))
+    }
+}
+
+fn material_card(ramp: u64, left: u64, top: u64, phase: u64, flow: u64, style: u64, gpu: bool) -> unit needs { native } {
+    ensure(phase < 1024 && flow <= 30 && style < 12, "invalid material");
+    for y in range(158) {
+        for x in range(412) {
+            let dx = outside(x, 412, 16);
+            let dy = outside(y, 158, 16);
+            let edge = plus(times(dx, dx), times(dy, dy));
+            if edge < 256 {
+                pixel(plus(left, x), plus(top, y), material_sample(ramp, times(x, 3) / 5, y, edge, phase, flow, style, gpu))
+            }
+        }
+    }
+}
+
+fn material_bar(ramp: u64, left: u64, top: u64, band: u64, phase: u64, flow: u64,
+                style: u64, gpu: bool) -> unit needs { native } {
+    ensure(band <= 2 && phase < 1024 && flow <= 30 && style < 12, "invalid material");
+    for y in range(158) {
+        let dy = outside(y, 158, 28);
+        for x in range(78) {
+            let dx = outside(x, 78, 28);
+            let d = plus(times(dx, dx), times(dy, dy));
+            if d <= 784 {
+                let u = plus(x, times(band, 86));
+                let bend = times(distance(x, 39), distance(x, 39)) / 32;
+                let edge = plus(bend, times(d, d) / 3072);
+                let color = material_sample(ramp, u, y, edge, phase, flow, style, gpu);
+                pixel(plus(left, plus(x, minus(157, y) / 3)), plus(top, y), color)
+            }
+        }
+    }
+}

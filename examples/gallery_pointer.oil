@@ -1,40 +1,6 @@
 // Translate host pointer phases to the reusable controls' input methods.
 // The captured scene owns all motion and releases, even outside its bounds.
 // 114 tracks the capture and 115..116 hold the original press coordinates.
-fn gallery_control_pointer(scene: bytes, phase: bytes, x: u64, y: u64) -> result needs { native } {
-    let cancel = equal(phase, "cancel");
-    let local = if equal(phase, "down") { "grab" } else {
-        if equal(phase, "up") { "release" } else { phase }
-    };
-    if equal(scene, "button") {
-        button_dispatch(button_pointer(41000, local, x, y, true), true)
-    } else {
-        if equal(scene, "split") {
-            if cancel { split_key(split_demo(), "escape", true) } else {
-                split_pointer(split_demo(), local, x, y, true)
-            }
-        } else {
-            if equal(scene, "scroll") {
-                if cancel { scroll_key(41000, "escape", true) } else {
-                    scroll_pointer(41000, local, x, y, true)
-                }
-            } else {
-                if equal(scene, "colorpicker") {
-                    if cancel { colorpicker_key(41000, "escape", true) } else {
-                        colorpicker_pointer(41000, local, x, y, true)
-                    }
-                } else {
-                    if equal(scene, "precision") {
-                        if cancel { slider_cancel(true) } else { slider_pointer(local, x, y, true) }
-                    } else {
-                        gallery_scene_pointer(cell(80), phase, x, y, true)
-                    }
-                }
-            }
-        }
-    }
-}
-
 // A move without a grab is hover only for a scene that implements it.
 // The sidebar and the margin around the preview count as a pointer exit.
 fn gallery_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
@@ -56,7 +22,7 @@ fn gallery_capture(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs 
                 let sx = if embedded { minus(x, 272) } else { x };
                 let sy = if embedded { minus(y, 88) } else { y };
                 let scene = gallery_name(cell(80));
-                match gallery_control_pointer(scene, phase, sx, sy) {
+                match gallery_scene_pointer(cell(80), phase, sx, sy, true) {
                     ok(index) {
                         if start {
                             set_cell(118, 0);

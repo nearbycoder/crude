@@ -336,3 +336,10 @@ fn wheel_offset(slot: u64, current: u64, limit: u64, pitch: u64, delta: u64) -> 
         plus(next, unit / 2) / unit
     } else { current }
 }
+
+// Bridge host pointer phases to the original control vocabulary.
+fn control_phase(phase: bytes) -> bytes {
+    if equal(phase, "down") { "grab" } else {
+        if equal(phase, "up") { "release" } else { phase }
+    }
+}

@@ -53,6 +53,10 @@ fn button_dispatch(event: result, allowed: bool) -> result needs { native } {
     }
 }
 
+fn button_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    button_dispatch(button_pointer(41000, control_phase(phase), x, y, allowed), allowed)
+}
+
 fn button_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     button_dispatch(button_key(41000, key, allowed), allowed)
 }
