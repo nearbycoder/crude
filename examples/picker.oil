@@ -1,0 +1,323 @@
+// Two clock wheels (41000..41163), HH:MM draft (41200..41207),
+// clock, pad focus, saved pad focus and pointer travel (41210..41213).
+fn picker_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(18, 20, 34));
+    picker_init(41000, 2);
+    picker_configure(41000, 0, 24, 7, true, 44, 5);
+    picker_configure(41000, 1, 60, 30, true, 44, 5);
+    picker_pad_init(41200, 4, 0, false, false);
+    set_cell(41210, 0);
+    set_cell(41211, 512);
+    set_cell(41212, 512);
+    set_cell(41213, 0)
+}
+
+fn picker_digit(k: u64) -> u64 { if k == 10 { 0 } else { plus(k, 1) } }
+fn picker_available(k: u64) -> bool needs { native } {
+    if k == 12 { cell(41200) == 4 } else {
+        if k == 9 || k == 11 { cell(41200) > 0 } else { picker_time_digit(41200, picker_digit(k)) }
+    }
+}
+
+fn picker_tab(back: bool) -> result needs { native } {
+    let f = if cell(41211) == 512 { picker_focus(41000) } else { plus(2, cell(41211)) };
+    let next = fold j in range(15) with found = 512 {
+        let i = picker_shift(plus(f, 15), plus(j, 1), !back) % 15;
+        if found == 512 && (i < 2 || picker_available(minus(i, 2))) { i } else { found }
+    };
+    if next < 2 { set_cell(41001, next) };
+    set_cell(41211, if next < 2 { 512 } else { minus(next, 2) });
+    ok(512)
+}
+
+fn picker_grid(key: bytes) -> result needs { native } {
+    let k = cell(41211);
+    let up = equal(key, "up");
+    let vertical = up || equal(key, "down");
+    let forward = equal(key, "right") || equal(key, "down");
+    if !(vertical || forward || equal(key, "left")) { err(3) } else {
+        let next = fold j in range(4) with found = 512 {
+            let n = plus(j, 1);
+            let a = picker_shift(plus(16, k), times(n, if vertical { 3 } else { 1 }), forward);
+            let i = minus(a, 16);
+            if found != 512 || a < 16 || i >= 15 || (!vertical && i / 3 != k / 3) { found } else {
+                if picker_available(i) { i } else {
+                    if vertical {
+                        fold c in range(3) with hit = 512 {
+                            let pos = plus(times(i / 3, 3), c);
+                            if hit == 512 && picker_available(pos) { pos } else { hit }
+                        }
+                    } else { 512 }
+                }
+            }
+        };
+        if next != 512 { set_cell(41211, next) };
+        ok(512)
+    }
+}
+
+fn picker_edit(key: bytes) -> result needs { native } {
+    match picker_time_key(41000, 41200, key, true) {
+        ok(outcome) {
+            if outcome == 4 { set_cell(41211, 512) };
+            if outcome == 2 && cell(41211) != 512 { set_cell(41211, 12) };
+            if cell(41211) != 512 && !picker_available(cell(41211)) {
+                let moved = picker_tab(false);
+            };
+            ok(outcome)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn picker_label(k: u64) -> bytes {
+    if k < 3 { if k == 0 { "1" } else { if k == 1 { "2" } else { "3" } } } else {
+        if k < 6 { if k == 3 { "4" } else { if k == 4 { "5" } else { "6" } } } else {
+            if k < 9 { if k == 6 { "7" } else { if k == 7 { "8" } else { "9" } } } else {
+                if k == 9 { "Clear" } else { if k == 10 { "0" } else { if k == 11 { "Delete" } else { "Done" } } }
+            }
+        }
+    }
+}
+
+fn picker_press(k: u64) -> result needs { native } {
+    if !picker_available(k) { err(1) } else {
+        if k == 9 { picker_edit("delete") } else {
+            if k == 11 { picker_edit("backspace") } else {
+                if k == 12 { picker_edit("enter") } else {
+                    // Dispatch by digit through the same checked time editor.
+                    picker_edit(picker_label(k))
+                }
+            }
+        }
+    }
+}
+
+fn picker_wheel_hit(x: u64, y: u64) -> u64 {
+    if y >= 100 && y < 320 && x >= 20 && x < 244 { minus(x, 20) / 112 } else { 512 }
+}
+
+fn picker_choose(i: u64, y: u64) -> result needs { native } {
+    let p = picker_column(41000, i);
+    let x = picker_shift(picker_offset(p), times(distance(y, 210), 1000000) / 44, y > 210);
+    set_cell(41001, i);
+    set_cell(41211, 512);
+    picker_set(p, x, false, cell(41210), true)
+}
+
+fn picker_kx(k: u64) -> u64 { plus(268, times(k % 3, 72)) }
+fn picker_ky(k: u64) -> u64 { plus(84, times(k / 3, 49)) }
+fn picker_kw(k: u64) -> u64 { if k == 12 { 208 } else { 64 } }
+
+fn picker_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = picker_wheel_hit(x, y);
+        if picker_capture(41000) != 512 { err(3) } else {
+            if i < 2 { picker_choose(i, y) } else {
+                let k = fold j in range(13) with hit = 512 {
+                    if x >= picker_kx(j) && x < plus(picker_kx(j), picker_kw(j)) &&
+                        y >= picker_ky(j) && y < plus(picker_ky(j), 40) { j } else { hit }
+                };
+                if k == 512 { err(2) } else { picker_press(k) }
+            }
+        }
+    }
+}
+
+fn picker_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = picker_capture(41000);
+        if equal(phase, "down") {
+            match picker_begin(41000, picker_wheel_hit(x, y), y, cell(41210), true) {
+                ok(col) {
+                    set_cell(41212, cell(41211));
+                    set_cell(41211, 512);
+                    set_cell(41213, 0);
+                    ok(col)
+                }
+                err(code) { err(code) }
+            }
+        } else {
+            if i == 512 { err(3) } else {
+                let p = picker_column(41000, i);
+                let tap = cell(41213) == 0 && y == picker_get(p, 10) && equal(phase, "up");
+                if tap {
+                    let reset = picker_drag(41000, "cancel", 0, 0, false, true);
+                    if picker_wheel_hit(x, y) == i { picker_choose(i, y) } else {
+                        set_cell(41211, cell(41212));
+                        ok(512)
+                    }
+                } else {
+                    if equal(phase, "cancel") { set_cell(41211, cell(41212)) };
+                    if equal(phase, "move") && y != picker_get(p, 10) { set_cell(41213, 1) };
+                    picker_drag(41000, phase, y, cell(41210), true, true)
+                }
+            }
+        }
+    }
+}
+
+fn picker_scene_tick(ms: u64) -> bool needs { native } {
+    if ms <= cell(41210) { false } else {
+        set_cell(41210, ms);
+        let a = picker_motion(picker_column(41000, 0), ms);
+        let b = picker_motion(picker_column(41000, 1), ms);
+        a || b
+    }
+}
+
+fn picker_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let k = cell(41211);
+        let enter = equal(key, "enter");
+        if picker_capture(41000) != 512 {
+            if equal(key, "escape") { picker_scene_pointer("cancel", 0, 0, true) } else { err(3) }
+        } else {
+            if equal(key, "tab") || equal(key, "back") { picker_tab(equal(key, "back")) } else {
+                if len(key) == 1 || equal(key, "backspace") || equal(key, "delete") ||
+                    equal(key, "escape") || (enter && k == 512 && cell(41200) == 4) { picker_edit(key) } else {
+                    if enter || equal(key, "press") || equal(key, "space") {
+                        if k != 512 { picker_press(k) } else { picker_tab(false) }
+                    } else {
+                        if k != 512 { picker_grid(key) } else { picker_key(41000, key, true) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn picker_gold() -> u64 { rgb(255, 196, 102) }
+fn picker_muted() -> u64 { rgb(167, 172, 201) }
+
+fn picker_paint_column(i: u64) -> unit needs { native } {
+    let p = picker_column(41000, i);
+    let cx = plus(76, times(i, 112));
+    let focused = cell(41211) == 512 && picker_focus(41000) == i;
+    let accent = if focused { picker_gold() } else { picker_muted() };
+    text(minus(cx, if i == 0 { 14 } else { 20 }), 85, if i == 0 { "HOURS" } else { "MINUTES" }, 1, accent);
+    let moving = picker_phase(p) != 0 || picker_offset(p) != picker_row(picker_selected(p));
+    if focused {
+        panel(minus(cx, 50), 188, 100, 44, 10, picker_gold());
+        if moving {
+            panel(minus(cx, 48), 188, 96, 44, 9, rgb(35, 36, 56))
+        }
+    };
+    let pos = picker_offset(p);
+    for j in range(cell(p)) {
+        let row = picker_near(p, pos, j);
+        let dy = plus(times(distance(row, pos), 44), 500000) / 1000000;
+        if dy <= 103 {
+            let y = picker_shift(210, dy, row > pos);
+            let scale = if dy < 22 { 4 } else { if dy <= 60 { 3 } else { 2 } };
+            let tone = if dy <= 22 {
+                if focused { if moving { picker_gold() } else { rgb(26, 24, 41) } } else { ivory() }
+            } else {
+                if dy <= 60 { picker_muted() } else { rgb(109, 115, 147) }
+            };
+            let top = minus(y, times(7, scale) / 2);
+            letter(minus(cx, times(6, scale)), top, plus(48, j / 10), scale, tone);
+            letter(plus(cx, scale), top, plus(48, j % 10), scale, tone)
+        }
+    }
+}
+
+fn picker_scene_paint() -> unit needs { native } {
+    let bg = rgb(18, 20, 34);
+    surface(496, 368, bg);
+    circle(43, 41, 15, picker_gold());
+    panel(22, 42, 42, 19, 0, bg);
+    panel(22, 44, 42, 3, 1, rgb(255, 139, 99));
+    panel(30, 50, 26, 3, 1, rgb(237, 112, 108));
+    text(80, 29, "WAKE UP", 3, ivory());
+    text(237, 36, if cell(41200) > 0 { "ENTRY" } else { "ALARM" }, 2, picker_muted());
+    for j in range(4) {
+        let n = picker_selected(picker_column(41000, j / 2));
+        let c = if cell(41200) > 0 { picker_pad_byte(41200, j) } else {
+            plus(48, if j % 2 == 0 { n / 10 } else { n % 10 })
+        };
+        letter(plus(330, times(30, plus(j, j / 2))), 22, c, 5, picker_gold())
+    };
+    letter(390, 22, 58, 5, picker_gold());
+    panel(20, 74, 224, 246, 17, rgb(27, 30, 49));
+    panel(26, 188, 212, 44, 10, rgb(54, 58, 86));
+    circle(132, 203, 2, ivory());
+    circle(132, 217, 2, ivory());
+    picker_paint_column(0);
+    picker_paint_column(1);
+    for k in range(13) {
+        let x = picker_kx(k);
+        let y = picker_ky(k);
+        let w = picker_kw(k);
+        let active = picker_available(k);
+        let done = k == 12;
+        let label = picker_label(k);
+        let scale = if k == 9 || k == 11 { 1 } else { 2 };
+        if cell(41211) == k {
+            panel(minus(x, 4), minus(y, 4), plus(w, 8), 48, 12, picker_gold());
+            panel(minus(x, 2), minus(y, 2), plus(w, 4), 44, 10, bg)
+        };
+        let fill = if !active { rgb(31, 34, 52) } else { if done { picker_gold() } else { rgb(64, 69, 101) } };
+        panel(x, y, w, 40, 8, fill);
+        let ink = if !active { rgb(113, 119, 148) } else { if done { bg } else { ivory() } };
+        text(plus(x, minus(w, times(scale, minus(times(6, len(label)), 1))) / 2),
+            plus(y, minus(40, times(scale, 7)) / 2), label, scale, ink)
+    };
+    text(22, 342, "DRAG WHEELS OR USE ARROWS", 1, picker_muted());
+    text(268, 342, "TYPE HH:MM / ENTER TO SET", 1, picker_gold())
+}
+
+fn picker_bool(v: bool) -> unit needs { stdout } { write(if v { "true" } else { "false" }) }
+
+fn picker_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Wake up\",\"children\":[");
+    for i in range(2) {
+        let p = picker_column(41000, i);
+        let v = picker_selected(p);
+        write("{\"role\":\"spinbutton\",\"key\":\"alarm-");
+        write(if i == 0 { "hour\",\"label\":\"Hour" } else { "minute\",\"label\":\"Minute" });
+        write("\",\"value\":\"");
+        write(v / 10);
+        write(v % 10);
+        write("\",\"range\":[");
+        write(v);
+        write(",0,");
+        write(minus(cell(p), 1));
+        write(",1],\"target\":");
+        write(picker_target(p));
+        write(",\"phase\":\"");
+        write(if picker_phase(p) == 0 { "idle" } else { if picker_phase(p) == 1 { "dragging" } else { "settling" } });
+        write("\",\"focused\":");
+        picker_bool(cell(41211) == 512 && picker_focus(41000) == i);
+        write(",\"actions\":[\"increment\",\"decrement\",\"setValue\"],\"bounds\":[");
+        write(plus(20, times(112, i)));
+        write(",100,112,220]},")
+    };
+    write("{\"role\":\"group\",\"key\":\"pad\",\"label\":\"24 hour keypad\",\"value\":\"");
+    for j in range(4) {
+        if j == 2 { write(":") };
+        let sent = emit_byte(if j < cell(41200) { picker_pad_byte(41200, j) } else { 95 });
+    };
+    write("\",\"children\":[");
+    for k in range(13) {
+        if k > 0 { write(",") };
+        write("{\"role\":\"button\",\"key\":\"pad-");
+        write(if k == 9 { "clear" } else { if k == 11 { "backspace" } else {
+            if k == 12 { "action" } else { picker_label(k) }
+        } });
+        write("\",\"label\":\"");
+        write(picker_label(k));
+        write("\",\"focused\":");
+        picker_bool(cell(41211) == k);
+        write(",\"disabled\":");
+        picker_bool(!picker_available(k));
+        write(",\"bounds\":[");
+        write(picker_kx(k));
+        write(",");
+        write(picker_ky(k));
+        write(",");
+        write(picker_kw(k));
+        write(",40]}")
+    };
+    print("]}]}")
+}
