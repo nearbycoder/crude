@@ -1,0 +1,216 @@
+// Six original tracks. IDs stay fixed when their queue positions change.
+fn library_title(id: u64) -> bytes {
+    if id == 0 { "Afterglow" } else { if id == 1 { "Tidal Bloom" } else {
+        if id == 2 { "Soft Focus" } else { if id == 3 { "Night Drive" } else {
+            if id == 4 { "Stillwater" } else { "Sunroom" }
+        } }
+    } }
+}
+
+fn library_artist(id: u64) -> bytes {
+    if id == 0 { "Nova Vale" } else { if id == 1 { "Maren Sol" } else {
+        if id == 2 { "Theo June" } else { if id == 3 { "East Arcade" } else {
+            if id == 4 { "Luma Field" } else { "Nico Wells" }
+        } }
+    } }
+}
+
+fn library_duration(id: u64) -> u64 {
+    if id == 0 { 224000 } else { if id == 1 { 275000 } else {
+        if id == 2 { 198000 } else { if id == 3 { 247000 } else {
+            if id == 4 { 310000 } else { 231000 }
+        } }
+    } }
+}
+
+// Offset 0 row, 1 elapsed ms, 2 playing, 3 clock, 4 repeat all,
+// 5 shuffle, 6 shuffle seed, 7 captured position + 1, 8..13 order,
+// 14..19 hearts indexed by track ID, 20..25 saved order before
+// shuffle, 26..27 dragged row and destination + 1.
+fn library_init(b: u64) -> unit needs { native } {
+    ensure(b >= 41000 && b <= 48972, "library outside workspace");
+    for i in range(28) { set_cell(plus(b, i), 0) };
+    for j in range(6) { set_cell(plus(b, plus(8, j)), j) };
+    set_cell(plus(b, 1), 86000);
+    set_cell(plus(b, 2), 1);
+    set_cell(plus(b, 6), 41);
+    set_cell(plus(b, 14), 1);
+    set_cell(plus(b, 17), 1)
+}
+
+fn library_track(b: u64, row: u64) -> u64 needs { native } {
+    cell(plus(b, plus(8, row)))
+}
+
+fn library_current(b: u64) -> u64 needs { native } { library_track(b, cell(b)) }
+
+fn library_length(b: u64) -> u64 needs { native } {
+    library_duration(library_current(b))
+}
+
+fn library_saved(b: u64, id: u64) -> bool needs { native } {
+    cell(plus(b, plus(14, id))) != 0
+}
+
+fn library_play(b: u64, row: u64) -> unit needs { native } {
+    set_cell(b, row);
+    set_cell(plus(b, 1), 0);
+    set_cell(plus(b, 2), 1)
+}
+
+// Shuffle the other five songs with a reproducible Fisher-Yates draw.
+// Turning it off restores manual order without interrupting the track.
+fn library_shuffle(b: u64) -> unit needs { native } {
+    let id = library_current(b);
+    let order = plus(b, 8);
+    let seed = plus(b, 6);
+    for i in range(6) {
+        let saved = plus(b, plus(20, i));
+        if cell(plus(b, 5)) == 0 { set_cell(saved, cell(plus(order, i))) };
+        set_cell(plus(order, i), if cell(plus(b, 5)) == 0 { i } else { cell(saved) })
+    };
+    set_cell(plus(b, 5), 1 ^ cell(plus(b, 5)));
+    if cell(plus(b, 5)) == 0 {
+        for k in range(6) { if library_track(b, k) == id { set_cell(b, k) } }
+    } else {
+        set_cell(b, 0);
+        set_cell(plus(order, id), 0);
+        set_cell(order, id);
+        for j in range(4) {
+            let n = minus(5, j);
+            set_cell(seed, plus(times(cell(seed), 48271), 1) % 2147483647);
+            let from = plus(order, n);
+            let pick = plus(plus(order, 1), if n > 0 { cell(seed) % n } else { 0 });
+            let swap = cell(pick);
+            set_cell(pick, cell(from));
+            set_cell(from, swap)
+        }
+    }
+}
+
+// Map a preview slot back to the original order until the drop commits.
+fn library_source(row: u64, from: u64, to: u64) -> u64 {
+    if row == to { from } else {
+        if row >= from && row < to { plus(row, 1) } else {
+            if row > to && row <= from { minus(row, 1) } else { row }
+        }
+    }
+}
+
+fn library_move(b: u64, from: u64, to: u64) -> unit needs { native } {
+    if from != to {
+        let id = library_current(b);
+        set_cell(plus(b, 5), 0);
+        for i in range(6) {
+            let song = library_track(b, library_source(i, from, to));
+            set_cell(plus(plus(b, 20), i), song);
+            if song == id { set_cell(b, i) }
+        };
+        for j in range(6) {
+            set_cell(plus(plus(b, 8), j), cell(plus(plus(b, 20), j)))
+        }
+    }
+}
+
+fn library_reorder(b: u64, phase: bytes, row: u64, allowed: bool) -> result needs { native } {
+    let down = equal(phase, "down");
+    let up = equal(phase, "up");
+    let cancel = equal(phase, "cancel");
+    let start = plus(b, 26);
+    let target = plus(b, 27);
+    if !allowed { err(1) } else {
+        if row >= 6 || cell(plus(b, 7)) != 0 || down != (cell(start) == 0) ||
+                !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+            if down { set_cell(start, plus(row, 1)) };
+            if up {
+                let from = minus(cell(start), 1);
+                if from == row { library_play(b, row) } else { library_move(b, from, row) }
+            };
+            if up || cancel {
+                set_cell(start, 0);
+                set_cell(target, 0)
+            } else { set_cell(target, plus(row, 1)) };
+            ok(18)
+        }
+    }
+}
+
+// Actions 0..5 play a row, 6..11 toggle its heart, 12..16 are
+// shuffle, previous, play/pause, next and repeat. 17 seeks in ms,
+// 18..19 move the current song earlier or later.
+fn library_action(b: u64, action: u64, value: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if action > 19 || cell(plus(b, 7)) != 0 || cell(plus(b, 26)) != 0 { err(3) } else {
+            let pos = plus(b, 1);
+            let playing = plus(b, 2);
+            if action < 6 { library_play(b, action) };
+            if action >= 6 && action < 12 {
+                let target = plus(plus(b, 14), library_track(b, minus(action, 6)));
+                set_cell(target, 1 ^ cell(target))
+            };
+            if action == 12 { library_shuffle(b) };
+            if action == 13 { library_play(b, plus(cell(b), 5) % 6) };
+            if action == 14 {
+                if cell(playing) == 0 && cell(pos) == library_length(b) {
+                    library_play(b, plus(cell(b), 1) % 6)
+                } else { set_cell(playing, 1 ^ cell(playing)) }
+            };
+            if action == 15 { library_play(b, plus(cell(b), 1) % 6) };
+            if action == 16 { set_cell(plus(b, 4), 1 ^ cell(plus(b, 4))) };
+            if action == 17 { set_cell(pos, minimum(library_length(b), value)) };
+            if action == 18 { library_move(b, cell(b), minus(cell(b), 1)) };
+            if action == 19 { library_move(b, cell(b), minimum(plus(cell(b), 1), 5)) };
+            ok(action & 31)
+        }
+    }
+}
+
+fn library_scrub(b: u64, phase: bytes, value: u64, allowed: bool) -> result needs { native } {
+    let capture = plus(b, 7);
+    let pos = plus(b, 1);
+    let down = equal(phase, "down");
+    let end = equal(phase, "up");
+    let cancel = equal(phase, "cancel");
+    if !allowed { err(1) } else {
+        if cell(plus(b, 26)) != 0 || down != (cell(capture) == 0) || !(down || end || cancel || equal(phase, "move")) {
+            err(3)
+        } else {
+            if down { set_cell(capture, plus(cell(pos), 1)) };
+            set_cell(pos, if cancel { minus(cell(capture), 1) } else { minimum(value, library_length(b)) });
+            if cancel || end { set_cell(capture, 0) };
+            ok(17)
+        }
+    }
+}
+
+fn library_tick(b: u64, ms: u64) -> bool needs { native } {
+    let clock = plus(b, 3);
+    let delta = minus(ms, cell(clock));
+    if delta == 0 { false } else {
+        set_cell(clock, ms);
+        let playing = plus(b, 2);
+        if cell(playing) == 0 || cell(plus(b, 7)) != 0 { false } else {
+            let total = fold i in range(6) with sum = 0 { plus(sum, library_duration(i)) };
+            let pos = plus(b, 1);
+            let before = cell(pos);
+            let row = cell(b);
+            let repeat = cell(plus(b, 4)) != 0;
+            // At most six transitions remain after skipping full cycles.
+            let elapsed = if total > 0 { delta % total } else { 0 };
+            set_cell(pos, plus(before, if repeat { elapsed } else { delta }));
+            for j in range(6) {
+                let length = library_length(b);
+                if cell(playing) != 0 && cell(pos) >= length {
+                    if cell(b) == 5 && !repeat {
+                        set_cell(pos, length);
+                        set_cell(playing, 0)
+                    } else {
+                        set_cell(pos, minus(cell(pos), length));
+                        set_cell(b, plus(cell(b), 1) % 6)
+                    }
+                }
+            };
+            row != cell(b) || before / 200 != cell(pos) / 200 || cell(playing) == 0
+        }
+    }
+}

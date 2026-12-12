@@ -1,0 +1,124 @@
+fn library_expect(action: result, want: u64) -> unit needs { native } {
+    match action {
+        ok(id) { ensure(id == want, "unexpected library action") }
+        err(code) { let ignored = fault("library rejected action", code); }
+    }
+}
+
+fn library_reject(action: result, want: u64) -> unit needs { native } {
+    match action {
+        ok(id) { let ignored = fault("library accepted action", id); }
+        err(code) { ensure(code == want, "wrong library error") }
+    }
+}
+
+fn library_test_transport() -> unit needs { native } {
+    library_scene_setup();
+    ensure(width() == 992 && height() == 736, "physical surface");
+    library_expect(library_scene_tap(244, 662, true), 14);
+    ensure(!library_scene_tick(30000) && cell(41001) == 86000, "pause freezes position");
+    library_expect(library_scene_key("space", true), 14);
+    ensure(library_scene_tick(32000) && cell(41001) == 88000, "resume without paused time");
+    ensure(library_scene_tick(168050) && cell(41000) == 1 && cell(41001) == 50, "carry remainder");
+    library_expect(library_scene_tap(158, 662, true), 13);
+    library_expect(library_scene_key("up", true), 13);
+    ensure(cell(41000) == 5, "previous wraps");
+    library_expect(library_scene_tap(330, 662, true), 15);
+    ensure(cell(41000) == 0 && cell(41001) == 0, "next wraps");
+    ensure(library_scene_tick(2000000) && cell(41000) == 5 && cell(41001) == 231000 &&
+           cell(41002) == 0, "stop at queue end");
+    library_expect(library_scene_key("press", true), 14);
+    ensure(cell(41000) == 0 && cell(41001) == 0 && cell(41002) == 1, "restart");
+    library_expect(library_scene_key("6", true), 5);
+    library_expect(library_scene_tap(416, 662, true), 16);
+    ensure(library_scene_tick(5201500) && cell(41000) == 0 && cell(41001) == 500, "repeat two cycles and last track");
+    library_expect(library_scene_key("r", true), 16);
+    ensure(cell(41004) == 0, "disable repeat")
+}
+
+fn library_test_seek() -> unit needs { native } {
+    library_scene_setup();
+    library_expect(library_scene_tap(244, 563, true), 17);
+    ensure(cell(41001) == 112000, "halfway");
+    library_expect(library_scene_key("right", true), 17);
+    ensure(cell(41001) == 122000, "relative seek");
+    library_expect(library_scene_pointer("down", 44, 563, true), 17);
+    ensure(!library_scene_tick(3000) && cell(41001) == 0, "suspend during drag");
+    library_reject(library_scene_key("down", true), 3);
+    library_expect(library_scene_pointer("move", 999, 0, true), 17);
+    ensure(cell(41001) == 224000, "clamp");
+    library_reject(library_scene_pointer("up", 0, 563, false), 1);
+    ensure(cell(41007) == 122001 && cell(41001) == 224000, "denied release");
+    library_expect(library_scene_pointer("cancel", 0, 0, true), 17);
+    ensure(cell(41007) == 0 && cell(41001) == 122000, "cancel restores position");
+    library_expect(library_scene_pointer("down", 34, 563, true), 17);
+    library_expect(library_scene_pointer("up", 344, 0, true), 17);
+    ensure(library_scene_tick(4000) && cell(41001) == 169000, "release and advance");
+    library_expect(library_scene_key("home", true), 17);
+    library_expect(library_scene_key("left", true), 17);
+    ensure(cell(41001) == 0, "clamp left")
+}
+
+fn library_test_queue() -> unit needs { native } {
+    library_scene_setup();
+    library_expect(library_scene_tap(911, 255, true), 7);
+    ensure(library_saved(41000, 1) && cell(41000) == 0, "favorite without playing");
+    library_expect(library_scene_tap(632, 255, true), 1);
+    ensure(library_current(41000) == 1 && library_length(41000) == 275000 && cell(41001) == 0, "choose song");
+    library_expect(library_scene_tap(424, 496, true), 7);
+    ensure(!library_saved(41000, 1), "remove favorite");
+    library_expect(library_scene_key("f", true), 7);
+    library_expect(library_scene_key("right", true), 17);
+    library_expect(library_scene_pointer("down", 630, 443, true), 18);
+    library_expect(library_scene_pointer("move", 630, 161, true), 18);
+    ensure(library_preview(0) == 3 && library_track(41000, 0) == 0, "preview only");
+    library_reject(library_scene_pointer("up", 630, 161, false), 1);
+    library_expect(library_scene_pointer("cancel", 0, 0, true), 18);
+    ensure(library_preview(0) == 0 && cell(41026) == 0, "cancel reorder");
+    library_expect(library_scene_pointer("down", 630, 443, true), 18);
+    library_expect(library_scene_pointer("up", 630, 161, true), 18);
+    ensure(cell(41000) == 2 && library_track(41000, 0) == 3 && library_current(41000) == 1, "insert before current");
+    library_expect(library_scene_key("pagedown", true), 19);
+    ensure(cell(41000) == 3 && library_current(41000) == 1, "move down");
+    library_expect(library_scene_key("pageup", true), 18);
+    library_expect(library_scene_tap(72, 662, true), 12);
+    ensure(cell(41000) == 0 && cell(41005) == 1 && library_current(41000) == 1 &&
+           library_saved(41000, 1) && cell(41001) == 10000, "shuffle preserves song and time");
+    for i in range(6) {
+        let count = fold j in range(6) with found = 0 {
+            plus(found, if library_track(41000, j) == i { 1 } else { 0 })
+        };
+        ensure(count == 1, "shuffle permutation")
+    };
+    library_expect(library_scene_key("s", true), 12);
+    ensure(cell(41000) == 2 && library_track(41000, 0) == 3 && cell(41001) == 10000, "restore manual order");
+    library_expect(library_scene_pointer("down", 610, 255, true), 18);
+    library_expect(library_scene_pointer("up", 610, 255, true), 18);
+    ensure(library_current(41000) == 0 && cell(41001) == 0, "stationary release plays")
+}
+
+fn main() -> unit needs { native } {
+    library_test_transport();
+    library_test_seek();
+    library_test_queue();
+    for i in range(28) { set_cell(plus(41000, i), 999) };
+    library_scene_setup();
+    for j in range(28) { set_cell(plus(42000, j), cell(plus(41000, j))) };
+    library_reject(library_scene_key("s", false), 1);
+    library_reject(library_scene_tap(630, 443, false), 1);
+    library_reject(library_scene_pointer("down", 220, 560, false), 1);
+    library_reject(library_scene_tap(502, 206, true), 2);
+    library_reject(library_scene_pointer("down", 911, 161, true), 2);
+    library_reject(library_scene_pointer("move", 911, 161, true), 3);
+    library_reject(library_scene_key("unknown", true), 3);
+    library_scene_paint();
+    ensure(cell(pixel_index(244, 640)) == library_accent(), "playback button");
+    let sun = cell(pixel_index(265, 176));
+    ensure(sun / 65536 > 230, "sunlit jacket");
+    for k in range(28) {
+        ensure(cell(plus(41000, k)) == cell(plus(42000, k)), "denied actions and paint preserve model")
+    };
+    library_expect(library_scene_key("down", true), 15);
+    library_scene_paint();
+    ensure(cell(pixel_index(265, 176)) != sun, "change jacket")
+}

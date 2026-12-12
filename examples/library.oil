@@ -1,0 +1,591 @@
+// Afterglow. All coordinates are physical pixels.
+fn library_dark() -> u64 { rgb(18, 17, 24) }
+fn library_light() -> u64 { rgb(249, 246, 249) }
+fn library_muted() -> u64 { rgb(177, 171, 189) }
+fn library_accent() -> u64 { rgb(255, 144, 157) }
+
+fn library_scene_setup() -> unit needs { native } {
+    surface(992, 736, library_dark());
+    library_init(41000)
+}
+
+fn library_scene_tick(ms: u64) -> bool needs { native } { library_tick(41000, ms) }
+
+fn library_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    let digit = byte_or(key, 0, 0);
+    let play = equal(key, "space") || equal(key, "press") || equal(key, "enter");
+    let action = if len(key) == 1 && digit >= 49 && digit <= 54 { minus(digit, 49) } else {
+        if equal(key, "f") { plus(6, cell(41000)) } else {
+            if equal(key, "s") { 12 } else { if equal(key, "up") { 13 } else {
+                if play { 14 } else { if equal(key, "down") { 15 } else {
+                    if equal(key, "r") { 16 } else {
+                        if equal(key, "pageup") { 18 } else { if equal(key, "pagedown") { 19 } else { 20 } }
+                    }
+                } }
+            } }
+        }
+    };
+    if equal(key, "left") || equal(key, "right") || equal(key, "home") {
+        let t = if equal(key, "left") { minus(cell(41001), 10000) } else {
+            if equal(key, "right") { plus(cell(41001), 10000) } else { 0 }
+        };
+        library_action(41000, 17, t, allowed)
+    } else { library_action(41000, action, 0, allowed) }
+}
+
+fn library_rail(x: u64, y: u64) -> bool { x >= 32 && x < 456 && y >= 545 && y < 581 }
+
+fn library_seek(x: u64) -> u64 needs { native } {
+    slider_round(times(minimum(400, minus(x, 44)), library_length(41000)), 400)
+}
+
+fn library_queue_hit(x: u64, y: u64) -> bool {
+    x >= 502 && x < 940 && y >= 117 && y < 675 && minus(y, 117) % 94 < 88
+}
+
+fn library_preview(row: u64) -> u64 needs { native } {
+    if cell(41026) == 0 { row } else {
+        library_source(row, minus(cell(41026), 1), minus(cell(41027), 1))
+    }
+}
+
+fn library_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let down = equal(phase, "down");
+        if cell(41026) != 0 || (down && library_queue_hit(x, y) && x < 884) {
+            library_reorder(41000, phase, minimum(minus(y, 114) / 94, 5), true)
+        } else {
+            if down && !library_rail(x, y) { err(2) } else {
+                library_scrub(41000, phase, library_seek(x), true)
+            }
+        }
+    }
+}
+
+fn library_control(i: u64) -> u64 { plus(72, times(i, 86)) }
+fn library_top(row: u64) -> u64 { plus(117, times(row, 94)) }
+
+fn library_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let row = minus(y, 117) / 94;
+        let button = minus(x, 29) / 86;
+        let radius = if button == 2 { 38 } else { 30 };
+        if library_queue_hit(x, y) {
+            library_action(41000, if x >= 884 { plus(row, 6) } else { row }, 0, true)
+        } else {
+            if library_rail(x, y) { library_action(41000, 17, library_seek(x), true) } else {
+                if x >= 394 && x < 454 && y >= 466 && y < 526 {
+                    library_action(41000, plus(6, cell(41000)), 0, true)
+                } else {
+                    if button < 5 && distance(x, library_control(button)) <= radius && distance(y, 662) <= radius {
+                        library_action(41000, plus(12, button), 0, true)
+                    } else { err(2) }
+                }
+            }
+        }
+    }
+}
+
+// Artwork uses a 408-unit square for both the jacket and its thumbnail.
+fn library_hash(x: u64, y: u64) -> u64 {
+    let n = plus(times(x, 15823), times(y, 97387)) % 65521;
+    let m = times(plus(n, 19), plus(n, 1777)) % 65521;
+    (m ^ (m / 256)) & 255
+}
+
+fn library_noise(x: u64, seed: u64, size: u64) -> u64 {
+    if size > 0 {
+        let i = x / size;
+        let f = x % size;
+        plus(times(library_hash(i, seed), minus(size, f)), times(library_hash(plus(i, 1), seed), f)) / size
+    } else { 0 }
+}
+
+fn library_sq(x: u64) -> u64 { times(x, x) }
+
+fn library_hill(x: u64, seed: u64) -> u64 {
+    plus(plus(library_noise(x, seed, 43) / 6, library_noise(x, seed, 17) / 13),
+         plus(library_noise(x, seed, 6) / 29, library_noise(x, seed, 2) / 55))
+}
+
+fn library_mix(a: u64, b: u64, t: u64) -> u64 { hd_blend(b, a, minimum(255, t)) }
+
+// Cloud banks and sun in the upper half of the print.
+fn library_sky(x: u64, y: u64, dx: u64) -> u64 {
+    let rr = plus(library_sq(dx), library_sq(distance(y, 161)));
+    let dusk = if y < 100 {
+        library_mix(rgb(51, 35, 101), rgb(214, 85, 145), times(y, 255) / 100)
+    } else { library_mix(rgb(214, 85, 145), rgb(255, 171, 98), times(minus(y, 100), 3)) };
+    let glow = library_mix(dusk, rgb(255, 122, 83), minus(224, rr / 120));
+    let sun = library_mix(rgb(255, 252, 204), rgb(255, 170, 78), times(minus(y, 112), 2));
+    let disc = library_mix(glow, sun, times(minus(5550, rr), 2));
+    let sky = if y > 71 && y < 200 {
+        let wind = plus(times(y, 9), x / 6);
+        let haze = plus(library_noise(wind, 29, 82), library_noise(wind, 16, 15) / 2);
+        let streak = plus(haze, library_noise(plus(wind, x), 78, 56) / 3);
+        library_mix(disc, rgb(255, 186, 154), times(minus(streak, 295), 2))
+    } else { disc };
+    if y < 103 && library_hash(x, times(y, 13)) == 1 {
+        library_mix(sky, library_light(), minus(189, y))
+    } else { sky }
+}
+
+fn library_lake(x: u64, y: u64, dx: u64) -> u64 {
+    let depth = minus(y, 268);
+    let wave = library_noise(plus(x, times(y, 613)), 53, plus(3, depth / 9));
+    let ripple = plus(wave / 2, library_hash(0, y) / 2);
+    let water = library_mix(rgb(255, 125, 118), rgb(62, 35, 100), plus(times(depth, 2), dx / 2));
+    let shade = library_mix(water, rgb(68, 37, 118), plus(ripple / 3, dx / 2));
+    let ray = minus(plus(120, ripple), plus(times(dx, 4), depth / 2));
+    let light = library_mix(shade, rgb(255, 122, 76), ray);
+    let streak = plus(times(dx, 3), depth / 2);
+    library_mix(light, rgb(255, 233, 155), times(minus(ripple, plus(42, streak)), 5))
+}
+
+fn library_valley(x: u64, y: u64, far: u64, mid: u64, near: u64, shore: u64) -> u64 {
+    let dx = distance(x, 225);
+    if y >= shore {
+        library_mix(rgb(33, 22, 55), rgb(17, 15, 37), minus(y, 216))
+    } else {
+        if y >= 268 {
+            let reflection = plus(minus(dx, 68) / 10, minus(262, near) / 6);
+            if plus(minus(y, 268), library_hash(0, y) / 60) < reflection {
+                library_mix(rgb(76, 37, 94), rgb(174, 63, 111), minus(220, dx))
+            } else { library_lake(x, y, dx) }
+        } else {
+            if y >= near {
+                library_mix(rgb(62, 30, 98), rgb(190, 67, 115), minus(y, dx / 2))
+            } else {
+                if y >= mid {
+                    library_mix(rgb(96, 42, 123), rgb(245, 97, 108), minus(221, dx))
+                } else {
+                    if y >= far {
+                        library_mix(rgb(181, 67, 122), rgb(255, 146, 100), minus(238, dx))
+                    } else { library_sky(x, y, dx) }
+                }
+            }
+        }
+    }
+}
+
+// Quadratic wave with a 512-unit period.
+fn library_wave(phase: u64) -> u64 {
+    let q = distance(phase % 512, 256);
+    let v = library_sq(minimum(q, minus(256, q))) / 128;
+    if q < 128 { v } else { minus(255, v) }
+}
+
+// Cut-paper hills below a crescent.
+fn library_tide(x: u64, y: u64) -> u64 {
+    let sky = library_mix(rgb(13, 48, 67), rgb(125, 238, 209), y);
+    let moon = plus(library_sq(distance(x, 148)), library_sq(distance(y, 124)));
+    let shadow = plus(library_sq(distance(x, 173)), library_sq(distance(y, 103)));
+    let glow = library_mix(sky, rgb(255, 249, 204), minimum(times(minus(4250, moon), 2), times(minus(shadow, 3270), 2)));
+    // Evaluate each contour in twelfths of a pixel for smooth edges.
+    let row = plus(times(y, 12), 6);
+    let a = plus(2376, times(library_wave(plus(x, 40)), 3));
+    let b = plus(2616, times(library_wave(plus(x, 306)), 4));
+    let c = plus(3096, times(library_wave(plus(x, 109)), 4));
+    let d = plus(3684, times(library_wave(plus(x, 402)), 4));
+    let back = library_mix(rgb(63, 175, 162), rgb(174, 238, 184), x / 2);
+    let left = library_mix(rgb(8, 93, 124), rgb(74, 187, 164), x / 2);
+    let right = library_mix(rgb(18, 133, 137), rgb(15, 65, 94), x / 2);
+    let shore = library_mix(right, rgb(13, 48, 67), times(minus(row, d), 22));
+    let water = library_mix(left, shore, times(minus(row, c), 22));
+    let hills = library_mix(back, water, times(minus(row, b), 22));
+    library_mix(glow, hills, times(minus(row, a), 22))
+}
+
+fn library_print(id: u64, x: u64, y: u64) -> u64 {
+    let dx = distance(x, 204);
+    let dy = distance(y, 204);
+    let rr = plus(library_sq(dx), library_sq(dy));
+    if id == 1 { library_tide(x, y) } else {
+        if id == 2 {
+            // Pearlescent folded silk.
+            let f = plus(plus(x, y), library_wave(plus(times(x, 2), y)));
+            let t = library_wave(plus(plus(y, f), library_wave(plus(x, y)) / 2));
+            let tone = library_mix(rgb(75, 42, 155), rgb(194, 164, 254), t);
+            library_mix(tone, rgb(255, 225, 199), minus(times(t, 4), 760))
+        } else {
+            if id == 3 {
+                // A striped vermilion eclipse.
+                let sun = library_mix(rgb(255, 164, 82), rgb(232, 30, 56), y);
+                let dark = rgb(42, 13, 35);
+                let stripe = if y > 161 && y % 17 < minus(y, 161) / 13 { dark } else { sun };
+                library_mix(dark, stripe, minus(25200, rr))
+            } else {
+                if id == 4 {
+                    // Reflections in blue.
+                    let wave = plus(plus(times(y, 20), times(library_wave(x), 5)), times(library_wave(plus(times(y, 2), x)), 4));
+                    let t = library_wave(plus(wave / 5, x));
+                    let sea = library_mix(rgb(22, 44, 109), rgb(62, 161, 220), t);
+                    let glint = minus(255, times(distance(wave % 300, 150), 6));
+                    library_mix(sea, rgb(198, 240, 250), times(glint, t) / 255)
+                } else {
+                    // Offset cutouts on ochre stock.
+                    let paper = rgb(242, 162, 56);
+                    let hole = plus(library_sq(distance(x, 130)), library_sq(distance(y, 260)));
+                    let disc = library_mix(paper, rgb(255, 237, 190), minus(27500, rr));
+                    let ring = library_mix(disc, rgb(204, 71, 35), minus(16900, hole));
+                    library_mix(ring, rgb(50, 35, 50), times(minus(3780, rr), 2))
+                }
+            }
+        }
+    }
+}
+
+fn library_fir(cx: u64, top: u64, h: u64, ink: u64) -> unit needs { native } {
+    hd_line(cx, top, cx, plus(top, h), 2, ink);
+    for i in range(h) {
+        let y = plus(top, i);
+        let branch = times(plus(2, i / 5), plus(92, library_hash(cx, i))) / 346;
+        let fall = branch / 2;
+        hd_line(cx, y, minus(cx, branch), plus(y, fall), 1, ink);
+        let right = times(plus(2, i / 5), plus(92, library_hash(i, cx))) / 346;
+        hd_line(cx, y, plus(cx, right), plus(y, right / 2), 1, ink)
+    }
+}
+
+fn library_details(ox: u64, oy: u64, id: u64) -> unit needs { native } {
+    let stars = rgb(255, 232, 205);
+    if id < 2 {
+        for i in range(10) {
+            let x = plus(plus(ox, 31), times(library_hash(74, i), 4) / 3);
+            let y = plus(plus(oy, 17), library_hash(i, 84) / 3);
+            let r = plus(1, i % 4);
+            hd_line(minus(x, r), y, plus(x, r), y, 1, stars);
+            hd_line(x, minus(y, plus(r, 1)), x, plus(y, plus(r, 1)), 1, stars);
+            hd_circle(x, y, 1, stars)
+        }
+    };
+    if id == 0 {
+        let ink = rgb(24, 17, 44);
+        for j in range(19) {
+            let x = plus(10, times(j, 5));
+            library_fir(plus(ox, x), plus(oy, plus(228, plus(x, library_hash(j, 34) / 13))), 39, ink)
+        };
+        for k in range(14) {
+            let x = plus(11, times(k, 6));
+            library_fir(plus(ox, minus(408, x)), plus(oy, plus(225, plus(x, library_hash(60, k) / 10))), 45, ink)
+        };
+        library_fir(plus(ox, 30), plus(oy, 172), 136, ink);
+        library_fir(plus(ox, 53), plus(oy, 230), 99, ink);
+        library_fir(plus(ox, 76), plus(oy, 267), 82, ink);
+        library_fir(plus(ox, 378), plus(oy, 196), 135, ink);
+        library_fir(plus(ox, 351), plus(oy, 253), 88, ink)
+    }
+}
+
+fn library_cover(ox: u64, oy: u64, id: u64, large: bool) -> unit needs { native } {
+    let side = if large { 408 } else { 62 };
+    let radius = if large { 20 } else { 9 };
+    for i in range(side) {
+        let x = slider_round(times(i, 408), side);
+        let dx = distance(x, 225);
+        let far = minus(plus(193, library_hill(x, 5)), dx / 3);
+        let mid = minus(plus(224, library_hill(x, 7)), dx / 3);
+        let near = minus(plus(247, library_hill(x, 3) / 2), dx / 4);
+        let edge = minimum(x, minus(408, x));
+        let shore = plus(plus(251, times(edge, 4) / 5), library_hill(x, 12) / 2);
+        let u = outside(i, side, radius);
+        for j in range(side) {
+            let y = slider_round(times(j, 408), side);
+            let art = if id == 0 { library_valley(x, y, far, mid, near, shore) } else { library_print(id, x, y) };
+            let noise = library_hash(x, y);
+            let grain = if noise < 128 { 0 } else { 16777215 };
+            let color = library_mix(art, grain, distance(128, noise) / 9);
+            let v = outside(j, side, radius);
+            let mask = plus(library_sq(u), library_sq(v));
+            let at = pixel_index(plus(ox, i), plus(oy, j));
+            let alpha = if large { times(minus(420, mask), 6) } else { times(minus(90, mask), 14) };
+            if alpha >= 255 { set_cell(at, color) } else { set_cell(at, library_mix(cell(at), color, alpha)) }
+        }
+    };
+    if large { library_details(ox, oy, id) }
+}
+
+// Small glyphs sampled on a 4x4 grid, including the counters in hollow hearts.
+fn library_lobe(dx: u64, y: u64) -> bool {
+    if y <= 30 { plus(library_sq(distance(dx, 22)), library_sq(distance(y, 30))) <= 676 } else {
+        plus(times(80, dx), library_sq(minus(y, 30))) <= 3840
+    }
+}
+
+fn library_mark(x: u64, y: u64, shape: u64) -> bool {
+    let dx = distance(x, 50);
+    let dy = distance(y, 50);
+    if shape < 2 {
+        let hollow = shape == 1 && y >= 8 && library_lobe(times(dx, 5) / 4, times(minus(y, 8), 5) / 4);
+        library_lobe(dx, y) && !hollow
+    } else {
+        let across = if shape == 2 { minus(100, x) } else { x };
+        across >= 11 && plus(times(dy, 18), times(across, 10)) < 954
+    }
+}
+
+fn library_icon(cx: u64, cy: u64, size: u64, shape: u64, ink: u64) -> unit needs { native } {
+    for j in range(size) {
+        for i in range(size) {
+            let n = fold s in range(16) with count = 0 {
+                let x = slider_round(plus(times(i, 100), plus(times(s % 4, 25), 12)), size);
+                let y = slider_round(plus(times(j, 100), plus(times(s / 4, 25), 12)), size);
+                plus(count, if library_mark(x, y, shape) { 1 } else { 0 })
+            };
+            let at = pixel_index(plus(minus(cx, size / 2), i), plus(minus(cy, size / 2), j));
+            set_cell(at, library_mix(cell(at), ink, times(n, 16)))
+        }
+    }
+}
+
+fn library_heart(cx: u64, cy: u64, size: u64, id: u64) -> unit needs { native } {
+    let saved = library_saved(41000, id);
+    library_icon(cx, cy, size, if saved { 0 } else { 1 }, if saved { library_accent() } else { library_muted() })
+}
+
+fn library_arrows() -> unit needs { native } {
+    let s = if cell(41005) == 1 { library_accent() } else { library_muted() };
+    hd_line(59, 654, 64, 654, 3, s);
+    hd_line(64, 654, 77, 670, 3, s);
+    hd_line(77, 670, 85, 670, 3, s);
+    hd_line(81, 666, 85, 670, 3, s);
+    hd_line(81, 674, 85, 670, 3, s);
+    hd_line(59, 670, 64, 670, 3, s);
+    hd_line(64, 670, 67, 666, 3, s);
+    hd_line(74, 658, 77, 654, 3, s);
+    hd_line(77, 654, 85, 654, 3, s);
+    hd_line(81, 650, 85, 654, 3, s);
+    hd_line(81, 658, 85, 654, 3, s);
+    let r = if cell(41004) == 1 { library_accent() } else { library_muted() };
+    hd_line(403, 663, 403, 659, 3, r);
+    hd_line(403, 659, 404, 656, 3, r);
+    hd_line(404, 656, 407, 654, 3, r);
+    hd_line(407, 654, 423, 654, 3, r);
+    hd_line(419, 650, 423, 654, 3, r);
+    hd_line(419, 658, 423, 654, 3, r);
+    hd_line(429, 661, 429, 665, 3, r);
+    hd_line(429, 665, 428, 668, 3, r);
+    hd_line(428, 668, 425, 670, 3, r);
+    hd_line(425, 670, 409, 670, 3, r);
+    hd_line(413, 666, 409, 670, 3, r);
+    hd_line(413, 674, 409, 670, 3, r);
+    if cell(41005) == 1 { hd_circle(72, 687, 3, s) };
+    if cell(41004) == 1 { hd_circle(416, 687, 3, r) }
+}
+
+fn library_controls() -> unit needs { native } {
+    library_arrows();
+    hd_panel(147, 650, 4, 24, 2, library_light());
+    library_icon(160, 662, 24, 2, library_light());
+    library_icon(328, 662, 24, 3, library_light());
+    hd_panel(337, 650, 4, 24, 2, library_light());
+    hd_circle(244, 662, 38, library_accent());
+    if cell(41002) == 1 {
+        hd_panel(233, 648, 8, 28, 3, library_dark());
+        hd_panel(247, 648, 8, 28, 3, library_dark())
+    } else { library_icon(248, 662, 32, 3, library_dark()) }
+}
+
+fn library_digit(i: u64) -> bytes {
+    if i == 0 { "0" } else { if i == 1 { "1" } else {
+        if i == 2 { "2" } else { if i == 3 { "3" } else {
+            if i == 4 { "4" } else { if i == 5 { "5" } else {
+                if i == 6 { "6" } else { if i == 7 { "7" } else {
+                    if i == 8 { "8" } else { "9" }
+                } }
+            } }
+        } }
+    } }
+}
+
+fn library_time(x: u64, y: u64, ms: u64, right: bool, ink: u64) -> unit needs { native } {
+    let s = ms / 1000;
+    let a = library_digit(s / 60);
+    let b = library_digit(s % 60 / 10);
+    let c = library_digit(s % 10);
+    let w = hd_measure(a, 18, false);
+    let u = hd_measure(":", 18, false);
+    let v = hd_measure(b, 18, false);
+    let left = if right { minus(x, plus(plus(w, u), plus(v, hd_measure(c, 18, false)))) } else { x };
+    hd_text(left, y, a, 18, false, ink);
+    hd_text(plus(left, w), y, ":", 18, false, ink);
+    hd_text(plus(left, plus(w, u)), y, b, 18, false, ink);
+    hd_text(plus(left, plus(plus(w, u), v)), y, c, 18, false, ink)
+}
+
+// The jacket casts a soft pool of reflected color on the player.
+fn library_halo(id: u64) -> unit needs { native } {
+    let light = if id == 0 { rgb(193, 81, 139) } else {
+        if id == 1 { rgb(71, 200, 170) } else { if id == 2 { rgb(153, 109, 226) } else {
+            if id == 3 { rgb(242, 60, 77) } else {
+                if id == 4 { rgb(77, 142, 252) } else { rgb(252, 140, 58) }
+            }
+        } }
+    };
+    for y in range(532) {
+        let dy = library_sq(minus(distance(y, 212), 115));
+        for x in range(568) {
+            if x < 60 || x >= 428 || y < 56 || y >= 424 {
+                let dx = library_sq(minus(distance(x, 244), 112));
+                let strength = library_sq(minus(44000, plus(dx, dy)) / 1000) / 22;
+                set_cell(pixel_index(x, y), library_mix(library_dark(), light, strength))
+            }
+        }
+    }
+}
+
+fn library_player() -> unit needs { native } {
+    let id = library_current(41000);
+    library_halo(id);
+    library_cover(40, 36, id, true);
+    hd_text(40, 464, library_title(id), 38, true, library_light());
+    hd_text(41, 510, library_artist(id), 23, false, library_muted());
+    library_heart(424, 496, 34, id);
+    let value = slider_round(times(cell(41001), 400), library_duration(id));
+    let thumb = plus(44, value);
+    hd_panel(41, 560, 406, 6, 3, rgb(71, 65, 81));
+    hd_panel(41, 560, plus(value, 3), 6, 3, library_accent());
+    if cell(41007) != 0 { hd_circle(thumb, 563, 15, rgb(119, 62, 81)) };
+    hd_circle(thumb, 563, if cell(41007) == 0 { 8 } else { 10 }, library_accent());
+    library_time(41, 579, cell(41001), false, library_muted());
+    library_time(447, 579, library_length(41000), true, library_muted());
+    library_controls()
+}
+
+fn library_row(row: u64) -> unit needs { native } {
+    let id = library_track(41000, library_preview(row));
+    let top = library_top(row);
+    let cy = plus(top, 44);
+    let active = cell(41000) == library_preview(row);
+    let color = if active { library_accent() } else { library_light() };
+    if cell(41027) == plus(row, 1) {
+        hd_panel(499, minus(top, 3), 444, 94, 18, library_accent());
+        hd_panel(502, top, 438, 88, 15, rgb(48, 44, 58))
+    };
+    if active {
+        hd_panel(502, top, 438, 88, 15, rgb(64, 41, 55));
+        for k in range(4) {
+            let level = plus(3, times(2, plus(times(3, k), cell(41001) / 200) % 5));
+            let h = if cell(41002) == 0 { 2 } else { level };
+            hd_panel(plus(519, times(k, 5)), minus(cy, h), 3, times(2, h), 1, color)
+        }
+    } else {
+        let n = library_digit(plus(row, 1));
+        hd_text(minus(528, hd_measure(n, 18, false) / 2), minus(cy, 9), n, 18, false, library_muted())
+    };
+    library_cover(552, plus(top, 13), id, false);
+    hd_text(632, plus(top, 19), library_title(id), 22, true, color);
+    hd_text(632, plus(top, 49), library_artist(id), 18, false, library_muted());
+    library_time(867, minus(cy, 9), library_duration(id), true, library_muted());
+    library_heart(911, cy, 24, id)
+}
+
+fn library_scene_paint() -> unit needs { native } {
+    surface(992, 736, library_dark());
+    library_player();
+    hd_panel(486, 36, 470, 664, 25, rgb(34, 32, 43));
+    hd_line(515, 66, 540, 66, 3, library_accent());
+    hd_line(515, 75, 529, 75, 3, library_accent());
+    hd_line(515, 84, 529, 84, 3, library_accent());
+    library_icon(539, 80, 13, 3, library_accent());
+    hd_text(558, 59, "Play queue", 31, true, library_light());
+    hd_text(minus(925, hd_measure("6 tracks", 18, false)), 67, "6 tracks", 18, false, library_muted());
+    hd_panel(513, 103, 416, 1, 0, rgb(60, 56, 71));
+    for i in range(6) { library_row(i) }
+}
+
+fn library_bool(value: bool) -> unit needs { stdout } {
+    write(if value { "true" } else { "false" })
+}
+
+fn library_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { stdout } {
+    write(",\"bounds\":[");
+    write(x);
+    write(",");
+    write(y);
+    write(",");
+    write(w);
+    write(",");
+    write(h);
+    write("]")
+}
+
+fn library_info(id: u64) -> unit needs { native, stdout } {
+    write(",\"label\":\"");
+    write(library_title(id));
+    write("\",\"artist\":\"");
+    write(library_artist(id));
+    write("\",\"durationMs\":");
+    write(library_duration(id));
+    write(",\"favorite\":");
+    library_bool(library_saved(41000, id))
+}
+
+fn library_heart_tree(id: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native, stdout } {
+    write("{\"role\":\"button\",\"label\":\"Favorite ");
+    write(library_title(id));
+    write("\",\"pressed\":");
+    library_bool(library_saved(41000, id));
+    library_bounds(x, y, w, h);
+    write("}")
+}
+
+fn library_name(i: u64) -> bytes needs { native } {
+    if i == 0 { "Shuffle" } else { if i == 1 { "Previous track" } else {
+        if i == 2 {
+            if cell(41002) == 0 { "Play" } else { "Pause" }
+        } else { if i == 3 { "Next track" } else { "Repeat queue" } }
+    } }
+}
+
+fn library_scene_tree() -> unit needs { native, stdout } {
+    let id = library_current(41000);
+    write("{\"role\":\"group\",\"label\":\"Music player\",\"bounds\":[0,0,992,736],\"playing\":");
+    library_bool(cell(41002) != 0);
+    write(",\"children\":[{\"role\":\"img\"");
+    library_info(id);
+    library_bounds(40, 36, 408, 408);
+    write("},");
+    library_heart_tree(id, 394, 466, 60, 60);
+    write(",{\"role\":\"slider\",\"label\":\"Position in milliseconds\",\"min\":0,\"max\":");
+    write(library_duration(id));
+    write(",\"value\":");
+    write(cell(41001));
+    write(",\"captured\":");
+    library_bool(cell(41007) != 0);
+    library_bounds(32, 545, 424, 36);
+    write("}");
+    for i in range(5) {
+        write(",{\"role\":\"button\",\"label\":\"");
+        write(library_name(i));
+        write("\"");
+        if i == 0 || i == 4 {
+            write(",\"pressed\":");
+            library_bool(if i == 0 { cell(41005) != 0 } else { cell(41004) != 0 })
+        };
+        let r = if i == 2 { 38 } else { 30 };
+        let side = plus(times(2, r), 1);
+        library_bounds(minus(library_control(i), r), minus(662, r), side, side);
+        write("}")
+    };
+    write(",{\"role\":\"list\",\"label\":\"Play queue\",\"bounds\":[486,36,470,664],\"children\":[");
+    for row in range(6) {
+        let top = library_top(row);
+        let track = library_track(41000, library_preview(row));
+        if row != 0 { write(",") };
+        write("{\"role\":\"listitem\",\"selected\":");
+        library_bool(cell(41000) == library_preview(row));
+        write(",\"grabbed\":");
+        library_bool(cell(41027) == plus(row, 1));
+        library_info(track);
+        library_bounds(502, top, 438, 88);
+        write(",\"children\":[{\"role\":\"button\",\"label\":\"Play ");
+        write(library_title(track));
+        write("\"");
+        library_bounds(502, top, 382, 88);
+        write("},");
+        library_heart_tree(track, 884, top, 56, 88);
+        write("]}")
+    };
+    print("]}]}")
+}
