@@ -240,3 +240,139 @@ fn scroll_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result
         }
     }
 }
+
+// Drive a separate, one-heading-high strip. The next section pushes out
+// the pinned heading one pixel at a time without changing the row pitch.
+fn scroll_sticky_offset(b: u64, rows: u64, band: u64) -> u64 needs { native } {
+    ensure(rows > 0 && rows <= 4294967295 && band > 0 && band <= times(rows, scroll_pitch(b)), "invalid heading");
+    if rows > 0 {
+        let group = scroll_first(b, false) / rows;
+        let next = times(plus(group, 1), rows);
+        let gap = minus(times(next, scroll_pitch(b)), scroll_offset(b));
+        plus(times(group, band), if next < scroll_count(b) { minus(band, gap) } else { 0 })
+    } else { 0 }
+}
+
+fn scroll_center_offset(b: u64, i: u64) -> u64 needs { native } {
+    let inset = minus(scroll_height(b), scroll_pitch(b)) / 2;
+    minimum(scroll_limit(b), minus(times(i, scroll_pitch(b)), inset))
+}
+
+// Preserve logical focus. Conditional centering also keeps the viewport
+// still if the target already fits between the requested margins.
+fn scroll_center(b: u64, i: u64, margin: u64, unless_visible: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= scroll_count(b) { err(2) } else {
+            let top = times(i, scroll_pitch(b));
+            let y = scroll_offset(b);
+            let pad = minimum(margin, minus(scroll_height(b), scroll_pitch(b)) / 2);
+            let clear = top >= plus(y, pad) && plus(plus(top, scroll_pitch(b)), pad) <= plus(y, scroll_height(b));
+            scroll_seek(b, if unless_visible && clear { y } else { scroll_center_offset(b, i) }, true)
+        }
+    }
+}
+
+// Start-aligned snap points every N rows, plus the exact end. Ties go
+// forward. Proximity uses one third of the viewport, capped at 200 px.
+fn scroll_snap_offset(b: u64, rows: u64, proximity: bool) -> u64 needs { native } {
+    ensure(rows > 0 && rows <= 4294967295, "invalid snap interval");
+    let step = times(rows, scroll_pitch(b));
+    let y = scroll_offset(b);
+    if step > 0 {
+        let before = minus(y, y % step);
+        let after = minimum(plus(before, step), scroll_limit(b));
+        let target = if minus(y, before) < minus(after, y) { before } else { after };
+        if proximity && distance(target, y) > minimum(scroll_height(b) / 3, 200) { y } else { target }
+    } else { y }
+}
+
+// Optional five-cell motion state: clock, anchor time, origin, target,
+// mode (0 idle, 1 gliding, 2 waiting for the end of a scroll burst).
+fn scroll_motion_init(m: u64) -> unit needs { native } {
+    ensure(m >= 41000 && plus(m, 5) <= 49000, "invalid scroll motion storage");
+    for j in range(5) { set_cell(plus(m, j), 0) }
+}
+
+fn scroll_motion_mode(m: u64) -> u64 needs { native } { cell(plus(m, 4)) }
+fn scroll_stop(m: u64) -> unit needs { native } { set_cell(plus(m, 4), 0) }
+
+fn scroll_target(b: u64, m: u64) -> u64 needs { native } {
+    if scroll_motion_mode(m) == 0 { scroll_offset(b) } else { cell(plus(m, 3)) }
+}
+
+fn scroll_animate(b: u64, m: u64, offset: u64, snap: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if scroll_dragging(b) { err(3) } else {
+            let target = minimum(scroll_limit(b), offset);
+            let y = scroll_offset(b);
+            // Pre-jump long glides, leaving at most two screens of motion.
+            let span = times(scroll_height(b), 2);
+            let start = if snap || distance(y, target) <= span { y } else {
+                if y < target { minus(target, span) } else { plus(target, span) }
+            };
+            set_cell(plus(m, 1), cell(m));
+            set_cell(plus(m, 2), start);
+            set_cell(plus(m, 3), target);
+            set_cell(plus(m, 4), if start == target { 0 } else { if snap { 2 } else { 1 } });
+            scroll_seek(b, start, true)
+        }
+    }
+}
+
+fn scroll_tick(b: u64, m: u64, ms: u64) -> bool needs { native } {
+    ensure(ms >= cell(m), "scroll time must advance");
+    set_cell(m, ms);
+    let mode = scroll_motion_mode(m);
+    if mode == 0 { false } else {
+        if scroll_dragging(b) { scroll_stop(m); false } else {
+            let elapsed = minus(ms, cell(plus(m, 1)));
+            let target = scroll_target(b, m);
+            let from = cell(plus(m, 2));
+            let done = elapsed >= if mode == 2 { 120 } else { 320 };
+            let next = if done { target } else {
+                if mode == 2 { from } else {
+                    // Cubic ease-out from the anchor. Round the remaining
+                    // distance by adding half the denominator (320 cubed).
+                    let left = minus(320, elapsed);
+                    let cube = times(times(left, left), left);
+                    let gap = plus(times(distance(target, from), cube), 16384000) / 32768000;
+                    if from < target { minus(target, gap) } else { plus(target, gap) }
+                }
+            };
+            let changed = next != scroll_offset(b);
+            if done { scroll_stop(m) };
+            let moved = scroll_seek(b, next, true);
+            changed || done
+        }
+    }
+}
+
+// Edge strength ramps up over the first 15 hidden pixels. Blend only
+// the content columns, leaving headings and the scrollbar untouched.
+fn scroll_fade_strength(b: u64, bottom: bool) -> u64 needs { native } {
+    minimum(15, if bottom { minus(scroll_limit(b), scroll_offset(b)) } else { scroll_offset(b) })
+}
+
+fn scroll_fade_channel(c: u64, fill: u64, alpha: u64) -> u64 {
+    plus(times(c & 255, minus(255, alpha)), times(fill & 255, alpha)) / 255
+}
+
+fn scroll_edge_fade(b: u64, depth: u64, fill: u64) -> unit needs { native } {
+    let size = minimum(depth, scroll_height(b) / 2);
+    for edge in range(2) {
+        let strength = scroll_fade_strength(b, edge == 1);
+        if size > 0 {
+            for j in range(if strength > 0 { size } else { 0 }) {
+                let dy = if edge == 0 { j } else { minus(scroll_height(b), plus(j, 1)) };
+                let base = pixel_index(cell(b), plus(scroll_top(b), dy));
+                let alpha = times(times(17, strength), minus(size, j)) / size;
+                for x in range(scroll_width(b)) {
+                    let pos = plus(base, x);
+                    let c = cell(pos);
+                    set_cell(pos, rgb(scroll_fade_channel(c / 65536, fill / 65536, alpha),
+                        scroll_fade_channel(c / 256, fill / 256, alpha), scroll_fade_channel(c, fill, alpha)))
+                }
+            }
+        }
+    }
+}

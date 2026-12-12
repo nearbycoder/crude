@@ -145,9 +145,117 @@ fn scroll_pixels() -> unit needs { native } {
     ensure(cell(pixel_index(24, 67)) == rgb(12, 13, 15) && cell(pixel_index(24, 308)) == rgb(12, 13, 15), "scene clipping")
 }
 
+fn scroll_center_tests() -> unit needs { native } {
+    let b = 41000;
+    scroll_init(b, 10, 20, 100, 100, 20, 50);
+    scroll_ok(scroll_reveal(b, 8, true), 80);
+    scroll_ok(scroll_center(b, 8, 0, true, true), 80);
+    scroll_ok(scroll_center(b, 8, 1, true, true), 120);
+    scroll_ok(scroll_center(b, 7, 20, true, true), 120);
+    scroll_ok(scroll_center(b, 7, 20, false, true), 100);
+    scroll_ok(scroll_center(b, 0, 0, false, true), 0);
+    scroll_ok(scroll_center(b, 49, 0, false, true), 900);
+    scroll_error(scroll_center(b, 50, 0, false, true), 2);
+    scroll_error(scroll_center(b, 0, 0, false, false), 1);
+    ensure(scroll_offset(b) == 900 && scroll_focus(b) == 8, "center changed focus");
+    scroll_init(b, 10, 20, 100, 100, 20, 0);
+    scroll_error(scroll_center(b, 0, 0, false, true), 2);
+    ensure(scroll_snap_offset(b, 8, false) == 0 && scroll_sticky_offset(b, 8, 24) == 0, "empty sections")
+}
+
+fn scroll_sections() -> unit needs { native } {
+    scroll_scene_setup();
+    let b = 41000;
+    scroll_ok(scroll_scene_wheel(110, 130, 0, 999640000000, 0, true), 360);
+    ensure(scroll_offset(41011) == 0, "heading unpinned early");
+    scroll_ok(scroll_scene_wheel(110, 130, 0, 999988000000, 0, true), 372);
+    ensure(scroll_offset(41011) == 12 && scroll_end(41011, false) == 2, "heading push");
+    scroll_scene_paint();
+    ensure(cell(pixel_index(24, 53)) == rgb(24, 43, 44) && cell(pixel_index(24, 54)) == rgb(27, 42, 52), "heading seam");
+    scroll_error(scroll_scene_tap(40, 54, false), 1);
+    scroll_ok(scroll_scene_tap(40, 54, true), 372);
+    ensure(scroll_focus(b) == 8, "incoming heading tap");
+    scroll_ok(scroll_scene_key("r", true), 372);
+    scroll_ok(scroll_scene_tap(50, 326, true), 288);
+    scroll_ok(scroll_scene_key("pagedown", true), 504);
+    scroll_ok(scroll_scene_tap(144, 326, true), 288);
+    ensure(scroll_focus(b) == 8, "lost offscreen focus");
+    scroll_ok(scroll_scene_key("end", true), 47999760);
+    ensure(scroll_first(41011, false) == 124999 && scroll_end(41011, false) == 125000, "last reel")
+}
+
+fn scroll_snap_tests() -> unit needs { native } {
+    scroll_scene_setup();
+    let b = 41000;
+    scroll_ok(scroll_scene_key("pagedown", true), 216);
+    ensure(!scroll_scene_tick(200) && scroll_offset(b) == 216, "default snap");
+    scroll_error(scroll_scene_key("s", false), 1);
+    scroll_ok(scroll_scene_tap(350, 320, true), 216);
+    ensure(scroll_target(b, 41021) == 240, "snap midpoint");
+    ensure(!scroll_scene_tick(319), "early snap");
+    scroll_ok(scroll_scene_wheel(110, 130, 0, 999960000000, 0, true), 256);
+    ensure(!scroll_scene_tick(320) && !scroll_scene_tick(438), "snap timer not restarted");
+    ensure(scroll_scene_tick(439) && scroll_offset(b) == 240, "snap after burst");
+    scroll_ok(scroll_scene_key("s", true), 240);
+    ensure(!scroll_scene_tick(600) && scroll_offset(b) == 240, "proximity too wide");
+    scroll_ok(scroll_scene_wheel(110, 130, 0, 999936000000, 0, true), 304);
+    ensure(scroll_scene_tick(720) && scroll_offset(b) == 384 && scroll_focus(b) == 0, "reel proximity boundary");
+    scroll_ok(scroll_scene_key("end", true), 47999760);
+    ensure(scroll_snap_offset(b, 8, false) == 47999760, "last snap unreachable");
+    scroll_ok(scroll_scene_key("s", true), 47999760);
+    ensure(equal(scroll_scene_snap(), "FREE"), "snap cycle")
+}
+
+fn scroll_glide_tests() -> unit needs { native } {
+    scroll_scene_setup();
+    let b = 41000;
+    scroll_ok(scroll_scene_key("right", true), 0);
+    ensure(scroll_scene_tick(80) && scroll_scene_tick(160) && scroll_offset(b) == 336, "glide sample");
+    scroll_error(scroll_scene_key("escape", false), 1);
+    scroll_error(scroll_scene_tap(0, 0, true), 2);
+    scroll_error(scroll_scene_wheel(100, 100, 0, 999990000000, 0, false), 1);
+    ensure(scroll_scene_tick(320) && scroll_offset(b) == 384 && !scroll_scene_tick(400), "glide endpoint");
+    scroll_ok(scroll_scene_key("left", true), 384);
+    ensure(scroll_scene_tick(560) && scroll_offset(b) == 48, "reverse glide");
+    scroll_ok(scroll_scene_wheel(100, 100, 0, 999990000000, 0, true), 58);
+    ensure(!scroll_scene_tick(900) && scroll_offset(b) == 58, "wheel takeover");
+    scroll_ok(scroll_scene_key("right", true), 58);
+    scroll_ok(scroll_scene_key("right", true), 346);
+    ensure(scroll_target(b, 41021) == 826 && scroll_scene_tick(1060), "glide retarget");
+    scroll_ok(scroll_scene_key("escape", true), 766);
+    ensure(!scroll_scene_tick(1300), "escape resumed");
+    scroll_ok(scroll_scene_tap(260, 320, true), 480);
+    ensure(scroll_scene_tick(1620) && scroll_offset(b) == 0, "glide to focus");
+    scroll_ok(scroll_scene_key("right", true), 0);
+    scroll_ok(scroll_scene_pointer("down", 464, 73, true), 0);
+    scroll_error(scroll_scene_key("s", true), 3);
+    scroll_error(scroll_scene_wheel(100, 100, 0, 999990000000, 0, true), 3);
+    ensure(!scroll_scene_tick(2000) && equal(scroll_scene_snap(), "FREE"), "capture lost");
+    scroll_ok(scroll_scene_pointer("cancel", 0, 0, true), 0)
+}
+
+fn scroll_indicator_tests() -> unit needs { native } {
+    let b = 41000;
+    let white = rgb(255, 255, 255);
+    surface(128, 128, white);
+    scroll_init(b, 10, 20, 100, 100, 20, 50);
+    scroll_ok(scroll_seek(b, 5, true), 5);
+    scroll_edge_fade(b, 10, 0);
+    ensure(cell(pixel_index(10, 20)) == rgb(170, 170, 170), "partial strength");
+    ensure(cell(pixel_index(10, 119)) == 0 && cell(pixel_index(10, 114)) == rgb(128, 128, 128), "fade ramp");
+    ensure(cell(pixel_index(10, 109)) == white && cell(pixel_index(94, 119)) == white, "fade bounds");
+    scroll_ok(scroll_seek(b, 900, true), 900);
+    ensure(scroll_fade_strength(b, true) == 0 && scroll_fade_strength(b, false) == 15, "bottom indicator")
+}
+
 fn main() -> unit needs { native } {
     scroll_ranges();
     scroll_navigation();
     scroll_capture();
-    scroll_pixels()
+    scroll_pixels();
+    scroll_center_tests();
+    scroll_sections();
+    scroll_snap_tests();
+    scroll_glide_tests();
+    scroll_indicator_tests()
 }
