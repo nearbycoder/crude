@@ -116,8 +116,166 @@ fn toast_test_scene() -> unit needs { native } {
     ensure(toast_id(41000, 0) == 3 && toast_remaining(41000, 0) == 5000, "setup did not reset")
 }
 
+fn toast_test_hover() -> unit needs { native } {
+    toast_scene_setup();
+    ensure(toast_scene_tick(1000), "initial countdown");
+    ensure(!toast_scene_hover(151, 245, true) && !toast_scene_hover(160, 231, true), "outside peeks");
+    ensure(toast_scene_hover(160, 232, true) && toast_hovered(41000), "top peek hover");
+    ensure(toast_scene_tick(1500) && !toast_scene_tick(5000), "hover did not settle");
+    ensure(!toast_scene_hover(200, 248, true) && !toast_scene_hover(145, 104, true), "gap flicker");
+    ensure(toast_expanded(41000) && toast_remaining(41000, 0) == 4000 &&
+        toast_remaining(41000, 1) == 8000, "hover changed timers");
+    toast_accepted(toast_scene_key("press", true), 4);
+    ensure(!toast_scene_tick(9000) && toast_remaining(41000, 0) == 6000, "hover arrival");
+    ensure(toast_scene_hover(200, 280, false) && !toast_paused(41000), "window leave");
+    ensure(toast_scene_tick(9500) && toast_remaining(41000, 0) == 5500 &&
+        toast_remaining(41000, 1) == 3500, "leave deadline");
+    ensure(toast_scene_hover(144, 256, true) && toast_scene_hover(464, 256, true), "hover right edge");
+    toast_expand(41000, true);
+    let entered = toast_scene_hover(220, 280, true);
+    let left = toast_scene_hover(0, 0, false);
+    ensure(toast_expanded(41000), "leave cleared explicit expansion")
+}
+
+fn toast_test_capture() -> unit needs { native } {
+    toast_scene_setup();
+    toast_rejected(toast_scene_pointer("down", 324, 22, true), 2);
+    toast_rejected(toast_scene_pointer("down", 440, 288, false), 1);
+    toast_rejected(toast_scene_pointer("up", 440, 288, true), 3);
+    toast_accepted(toast_scene_pointer("down", 440, 288, true), 3);
+    toast_rejected(toast_scene_pointer("down", 220, 280, true), 3);
+    toast_rejected(toast_scene_pointer("cancel", 0, 0, false), 1);
+    toast_rejected(toast_scene_pointer("up", 440, 288, false), 1);
+    toast_rejected(toast_scene_pointer("invalid", 0, 0, true), 3);
+    toast_accepted(toast_scene_pointer("move", 10, 10, true), 3);
+    ensure(toast_held(41000) && toast_expanded(41000) && toast_scene_tick(6000) &&
+        toast_remaining(41000, 0) == 5000, "held outside did not pause");
+    toast_accepted(toast_scene_pointer("up", 10, 10, true), 3);
+    ensure(!toast_held(41000) && !toast_paused(41000) && toast_count(41000) == 3, "outside close");
+    ensure(toast_scene_tick(7000) && toast_remaining(41000, 0) == 4000, "outside resume");
+    toast_pause(41000, true);
+    toast_accepted(toast_scene_pointer("down", 440, 288, true), 3);
+    toast_accepted(toast_scene_pointer("cancel", 440, 288, true), 3);
+    ensure(!toast_held(41000) && !toast_expanded(41000) && toast_paused(41000) &&
+        !toast_scene_tick(9000) && cell(41603) == 0, "cancel leaked or cleared manual pause");
+    toast_accepted(toast_scene_pointer("down", 220, 280, true), 3);
+    toast_pause(41000, false);
+    ensure(toast_paused(41000), "manual resume lost capture");
+    toast_accepted(toast_scene_pointer("move", 0, 0, true), 3);
+    toast_accepted(toast_scene_pointer("up", 440, 288, true), 3);
+    ensure(toast_hovered(41000) && !toast_held(41000) && toast_count(41000) == 3, "release inside");
+    ensure(toast_scene_tick(9400) && toast_remaining(41000, 0) == 4000, "release lost hover");
+    toast_accepted(toast_scene_pointer("down", 440, 212, true), 2);
+    toast_accepted(toast_scene_pointer("up", 440, 212, true), 2);
+    ensure(cell(41601) == 2 && cell(41602) == toast_close() && cell(41603) == 1, "held close");
+    toast_accepted(toast_scene_pointer("down", 440, 288, true), 3);
+    toast_accepted(toast_dismiss(41000, 3), 3);
+    ensure(toast_paused(41000), "removal lost capture");
+    toast_accepted(toast_scene_pointer("up", 440, 288, true), 3);
+    ensure(toast_count(41000) == 1 && toast_id(41000, 0) == 1 && cell(41603) == 2, "stale close");
+    toast_accepted(toast_scene_pointer("down", 440, 288, true), 1);
+    toast_accepted(toast_dismiss(41000, 0), 0);
+    toast_accepted(toast_camera_event(), 4);
+    toast_accepted(toast_camera_event(), 5);
+    ensure(toast_paused(41000) && toast_stride(41000) == 76, "arrival during capture");
+    toast_accepted(toast_scene_pointer("cancel", 0, 0, true), 1);
+    ensure(!toast_paused(41000) && toast_count(41000) == 2, "cancel after clear")
+}
+
+fn toast_test_pulse() -> unit needs { native } {
+    toast_scene_setup();
+    ensure(toast_scene_tick(2000), "pulse setup");
+    toast_rejected(toast_scene_key("r", false), 1);
+    toast_accepted(toast_scene_key("r", true), 3);
+    ensure(toast_count(41000) == 3 && toast_remaining(41000, 0) == 5000 &&
+        toast_pulse_ms(41000) == 400 && cell(41600) == 3, "refresh did not pulse in place");
+    toast_scene_paint();
+    let bright = cell(pixel_index(180, 265));
+    toast_pause(41000, true);
+    ensure(toast_scene_tick(2200) && toast_pulse_ms(41000) == 200 &&
+        toast_remaining(41000, 0) == 5000, "pulse paused with timer");
+    toast_scene_paint();
+    ensure(cell(pixel_index(180, 265)) < bright, "pulse did not fade");
+    toast_accepted(toast_scene_key("r", true), 3);
+    ensure(toast_pulse_ms(41000) == 400 && toast_scene_tick(2600) &&
+        !toast_scene_tick(2700) && toast_pulse_ms(41000) == 0, "pulse restart or settle");
+    toast_scene_paint();
+    ensure(cell(pixel_index(180, 265)) == rgb(26, 28, 32), "pulse residue");
+    toast_accepted(toast_scene_key("r", true), 3);
+    toast_accepted(toast_camera_show(1), 4);
+    ensure(toast_pulse_ms(41000) == 0 && cell(41603) == 0, "promotion inherited pulse")
+}
+
+fn toast_test_motion() -> unit needs { native } {
+    toast_scene_setup();
+    ensure(toast_scene_hover(200, 280, true) && toast_stride(41000) == 12, "motion start");
+    ensure(toast_scene_tick(56) && toast_stride(41000) == 44 &&
+        toast_top(41000, 320, 2) == 168, "motion lift");
+    ensure(!toast_scene_tick(56) && !toast_scene_tick(50), "stale motion tick");
+    toast_scene_paint();
+    ensure(cell(pixel_index(240, 168)) == rgb(86, 88, 91), "moving card border");
+    ensure(toast_hit(41000, 144, 320, 440, 212) == 1 &&
+        !toast_close_hit(41000, 144, 320, 440, 235, 1), "moving hit targets");
+    ensure(toast_scene_hover(0, 0, false) && toast_stride(41000) == 44 &&
+        toast_scene_tick(112) && toast_stride(41000) == 28, "reverse");
+    ensure(toast_scene_hover(200, 280, true) && toast_stride(41000) == 28 &&
+        toast_scene_tick(168) && toast_stride(41000) == 52, "retarget");
+    toast_accepted(toast_scene_key("r", true), 3);
+    toast_rejected(toast_scene_key("m", false), 1);
+    toast_accepted(toast_scene_key("m", true), 0);
+    ensure(toast_stride(41000) == 76 && toast_pulse_ms(41000) == 0, "reduce mid-flight");
+    toast_accepted(toast_scene_key("r", true), 3);
+    ensure(!toast_scene_tick(400) && toast_pulse_ms(41000) == 0, "reduced pulse");
+    ensure(toast_scene_hover(0, 0, false) && toast_stride(41000) == 12, "reduced collapse");
+    toast_accepted(toast_scene_key("m", true), 0);
+    ensure(toast_scene_hover(200, 280, true) && toast_scene_tick(680) &&
+        toast_stride(41000) == 76 && !toast_scene_tick(700), "settled expansion")
+}
+
+fn toast_expect_event(base: u64, id: u64, reason: u64) -> unit needs { native } {
+    ensure(toast_event_reason(base) == reason, "wrong dismissal reason");
+    toast_accepted(toast_take_event(base), id)
+}
+
+fn toast_test_events() -> unit needs { native } {
+    let base = 42000;
+    toast_init(base);
+    for j in range(8) {
+        toast_accepted(toast_show(base, j, "LOG", "", if j % 2 == 0 { 100 } else { 0 }, false), plus(j, 1))
+    };
+    let changed = toast_tick(base, 100);
+    toast_rejected(toast_dismiss(base, 1), 2);
+    toast_accepted(toast_dismiss(base, 6), 6);
+    toast_accepted(toast_tap(base, 144, 320, 440, 288, true), 8);
+    toast_accepted(toast_dismiss(base, 0), 0);
+    ensure(toast_event_count(base) == 8, "lost or duplicated dismissal");
+    for j in range(4) { toast_expect_event(base, plus(times(j, 2), 1), toast_timeout()) };
+    toast_expect_event(base, 6, toast_programmatic());
+    toast_expect_event(base, 8, toast_close());
+    toast_expect_event(base, 2, toast_clear());
+    toast_expect_event(base, 4, toast_clear());
+    toast_rejected(toast_take_event(base), 2);
+    ensure(toast_event_reason(base) == 0, "empty reason");
+    for j in range(18) {
+        toast_accepted(toast_show(base, j, "LOG", "", 0, false), plus(j, 9));
+        toast_accepted(toast_dismiss(base, 0), 0)
+    };
+    ensure(toast_event_lost(base) == 2 && toast_event_count(base) == 16, "overflow policy");
+    for j in range(16) { toast_expect_event(base, plus(j, 11), toast_clear()) };
+    toast_scene_setup();
+    toast_accepted(toast_scene_key("escape", true), 3);
+    ensure(cell(41601) == 3 && cell(41602) == toast_escape(), "escape reason");
+    ensure(toast_scene_tick(9000) && cell(41601) == 2 && cell(41602) == toast_timeout() &&
+        cell(41603) == 2 && toast_event_count(41000) == 0, "demo did not drain events")
+}
+
 fn main() -> unit needs { native } {
     toast_test_registry();
     toast_test_clock();
-    toast_test_scene()
+    toast_test_scene();
+    toast_test_hover();
+    toast_test_capture();
+    toast_test_pulse();
+    toast_test_motion();
+    toast_test_events()
 }

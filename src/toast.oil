@@ -1,11 +1,15 @@
-// Stack header: count, last issued ID, last tick, expanded, manually paused.
+// Stack header: count, last issued ID, last tick, manual expansion, manual pause,
+// hover, captured ID, pressed close, reduced motion, expansion ms, pulse ms,
+// dismissal queue head, length and lost count, initial and current lift.
+// Cells 16..47 hold 16 ID/reason pairs.
 // Eight 64-cell records, newest first: ID, key, duration, remaining, alert,
 // title and description lengths, 19 title bytes, 38 description bytes.
-fn toast_cells() -> u64 { 517 }
+fn toast_cells() -> u64 { 560 }
 
 fn toast_init(base: u64) -> unit needs { native } {
     ensure(base >= 41000 && plus(base, toast_cells()) <= 49000, "invalid toast storage");
-    for j in range(5) { set_cell(plus(base, j), 0) }
+    for j in range(16) { set_cell(plus(base, j), 0) };
+    set_cell(plus(base, 9), 280)
 }
 
 fn toast_count(base: u64) -> u64 needs { native } {
@@ -16,7 +20,7 @@ fn toast_count(base: u64) -> u64 needs { native } {
 
 fn toast_record(base: u64, rank: u64) -> u64 needs { native } {
     ensure(rank < toast_count(base), "invalid toast rank");
-    plus(plus(base, 5), times(rank, 64))
+    plus(plus(base, 48), times(rank, 64))
 }
 
 fn toast_id(base: u64, rank: u64) -> u64 needs { native } {
@@ -35,17 +39,48 @@ fn toast_remaining(base: u64, rank: u64) -> u64 needs { native } {
     cell(plus(toast_record(base, rank), 3))
 }
 
+fn toast_hovered(base: u64) -> bool needs { native } { cell(plus(base, 5)) != 0 }
+fn toast_held(base: u64) -> bool needs { native } { cell(plus(base, 6)) != 0 }
+
 fn toast_expanded(base: u64) -> bool needs { native } {
-    toast_count(base) > 0 && cell(plus(base, 3)) != 0
+    toast_count(base) > 0 && (cell(plus(base, 3)) != 0 || toast_hovered(base) || toast_held(base))
 }
 
 fn toast_paused(base: u64) -> bool needs { native } {
     toast_expanded(base) || cell(plus(base, 4)) != 0
 }
 
+fn toast_reduced(base: u64) -> bool needs { native } { cell(plus(base, 8)) != 0 }
+fn toast_pulse_ms(base: u64) -> u64 needs { native } { cell(plus(base, 10)) }
+
+fn toast_settle(base: u64) -> unit needs { native } {
+    let lift = if toast_expanded(base) { 64 } else { 0 };
+    set_cell(plus(base, 9), 280);
+    set_cell(plus(base, 14), lift);
+    set_cell(plus(base, 15), lift)
+}
+
+fn toast_reduced_motion(base: u64, reduced: bool) -> unit needs { native } {
+    let count = toast_count(base);
+    set_cell(plus(base, 8), if reduced { 1 } else { 0 });
+    if reduced {
+        toast_settle(base);
+        set_cell(plus(base, 10), 0)
+    }
+}
+
+// Explicit expansion is synchronous so callers can target another card
+// immediately. Pointer transitions use a reversible 280 ms travel clock.
 fn toast_expand(base: u64, expanded: bool) -> unit needs { native } {
     let count = toast_count(base);
-    set_cell(plus(base, 3), if expanded && count > 0 { 1 } else { 0 })
+    set_cell(plus(base, 3), if expanded && count > 0 { 1 } else { 0 });
+    toast_settle(base)
+}
+
+fn toast_toggle(base: u64) -> unit needs { native } {
+    let expanded = toast_expanded(base);
+    set_cell(plus(base, 5), 0);
+    toast_expand(base, !expanded)
 }
 
 fn toast_pause(base: u64, paused: bool) -> unit needs { native } {
@@ -83,6 +118,7 @@ fn toast_show(base: u64, key: u64, title: bytes, description: bytes, ms: u64, al
     } else {
         if rank == 8 || (fresh && issued == 4294967295) { err(4) } else {
             if rank == count { set_cell(base, plus(count, 1)) };
+            if count == 0 && toast_held(base) { toast_settle(base) };
             for i in range(rank) {
                 let dest = minus(rank, i);
                 toast_move(base, minus(dest, 1), dest)
@@ -90,6 +126,7 @@ fn toast_show(base: u64, key: u64, title: bytes, description: bytes, ms: u64, al
             let front = toast_record(base, 0);
             let id = if fresh { plus(issued, 1) } else { cell(front) };
             if fresh { set_cell(plus(base, 1), id) };
+            set_cell(plus(base, 10), if fresh || toast_reduced(base) { 0 } else { 400 });
             set_cell(front, id);
             set_cell(plus(front, 1), key);
             set_cell(plus(front, 2), ms);
@@ -104,24 +141,137 @@ fn toast_show(base: u64, key: u64, title: bytes, description: bytes, ms: u64, al
     }
 }
 
-// ID zero clears the whole stack.
-fn toast_dismiss(base: u64, id: u64) -> result needs { native } {
-    let count = toast_count(base);
-    let kept = fold i in range(count) with dest = 0 {
-        if id == 0 || toast_id(base, i) == id { dest } else {
-            if dest != i { toast_move(base, i, dest) };
-            plus(dest, 1)
-        }
-    };
-    if kept == count { err(2) } else {
-        set_cell(base, kept);
-        if kept <= 1 { toast_expand(base, false) };
+// Queue only actual removals, oldest first within each operation. A
+// bounded FIFO keeps the latest 16 events even if a host never drains it.
+fn toast_timeout() -> u64 { 1 }
+fn toast_close() -> u64 { 2 }
+fn toast_escape() -> u64 { 3 }
+fn toast_programmatic() -> u64 { 4 }
+fn toast_clear() -> u64 { 5 }
+
+fn toast_event_count(base: u64) -> u64 needs { native } { cell(plus(base, 12)) }
+fn toast_event_lost(base: u64) -> u64 needs { native } { cell(plus(base, 13)) }
+
+fn toast_event_slot(base: u64, offset: u64) -> u64 needs { native } {
+    let index = plus(cell(plus(base, 11)), offset) % 16;
+    plus(plus(base, 16), times(index, 2))
+}
+
+fn toast_event_reason(base: u64) -> u64 needs { native } {
+    if toast_event_count(base) == 0 { 0 } else { cell(plus(toast_event_slot(base, 0), 1)) }
+}
+
+fn toast_take_event(base: u64) -> result needs { native } {
+    let n = toast_event_count(base);
+    if n == 0 { err(2) } else {
+        let id = cell(toast_event_slot(base, 0));
+        set_cell(plus(base, 11), plus(cell(plus(base, 11)), 1) % 16);
+        set_cell(plus(base, 12), minus(n, 1));
         ok(id & 4294967295)
     }
 }
 
+// Mark each removed record with the reserved ID zero. This lets us emit
+// in oldest-first order before compacting the survivors newest first.
+fn toast_retire(base: u64, rank: u64, reason: u64) -> unit needs { native } {
+    let record = toast_record(base, rank);
+    if toast_event_count(base) == 16 {
+        let dropped = toast_take_event(base);
+        set_cell(plus(base, 13), plus(toast_event_lost(base), 1))
+    };
+    let n = toast_event_count(base);
+    let slot = toast_event_slot(base, n);
+    set_cell(slot, cell(record));
+    set_cell(record, 0);
+    set_cell(plus(slot, 1), reason);
+    set_cell(plus(base, 12), plus(n, 1));
+    if rank == 0 { set_cell(plus(base, 10), 0) }
+}
+
+fn toast_compact(base: u64) -> u64 needs { native } {
+    let count = toast_count(base);
+    let kept = fold i in range(count) with dest = 0 {
+        if toast_id(base, i) == 0 { dest } else {
+            if dest != i { toast_move(base, i, dest) };
+            plus(dest, 1)
+        }
+    };
+    set_cell(base, kept);
+    if kept < count && kept <= 1 {
+        set_cell(plus(base, 5), 0);
+        toast_expand(base, false)
+    };
+    kept
+}
+
+// ID zero clears the whole stack. Keep the captured ID through removal
+// so its eventual release cannot close a successor in the same position.
+fn toast_remove(base: u64, id: u64, reason: u64) -> result needs { native } {
+    let count = toast_count(base);
+    for j in range(count) {
+        let rank = minus(count, plus(j, 1));
+        if id == 0 || toast_id(base, rank) == id { toast_retire(base, rank, reason) }
+    };
+    if toast_compact(base) == count { err(2) } else { ok(id & 4294967295) }
+}
+
+fn toast_dismiss(base: u64, id: u64) -> result needs { native } {
+    toast_remove(base, id, if id == 0 { toast_clear() } else { toast_programmatic() })
+}
+
 fn toast_fill(left: u64, duration: u64) -> u64 {
     if duration > 0 { times(left, 296) / duration } else { 0 }
+}
+
+// Rune's cubic-bezier(.2, 0, 0, 1) over 280 ms. Solve x(t) by
+// bisection in 1/32768 steps, then round y(t) to the nearest pixel.
+fn toast_travel(ms: u64, pixels: u64) -> u64 {
+    let scale = 35184372088832; // 32768 cubed
+    let bounds = fold i in range(15) with pair = 32768 {
+        let lo = pair / 32769;
+        let hi = pair % 32769;
+        let t = plus(lo, hi) / 2;
+        let s = minus(32768, t);
+        let x = times(t, plus(times(3, times(s, s)), times(5, times(t, t))));
+        if times(56, x) < times(ms, scale) {
+            plus(times(32769, t), hi)
+        } else { plus(times(32769, lo), t) }
+    };
+    let t = bounds % 32769;
+    let y = times(times(t, t), minus(98304, times(2, t)));
+    plus(times(y, pixels), scale / 2) / scale
+}
+
+fn toast_stride(base: u64) -> u64 needs { native } {
+    plus(12, cell(plus(base, 15)))
+}
+
+// On reversal start at the exact pixel that was just painted.
+fn toast_retarget(base: u64, was_expanded: bool) -> bool needs { native } {
+    if was_expanded == toast_expanded(base) { false } else {
+        if toast_reduced(base) || toast_count(base) <= 1 { toast_settle(base) } else {
+            set_cell(plus(base, 14), cell(plus(base, 15)));
+            set_cell(plus(base, 9), 0)
+        };
+        true
+    }
+}
+
+fn toast_animate(base: u64, dt: u64) -> bool needs { native } {
+    let before = toast_stride(base);
+    let elapsed = cell(plus(base, 9));
+    if elapsed < 280 {
+        let ms = minimum(280, plus(elapsed, dt));
+        let start = cell(plus(base, 14));
+        let lift = if toast_expanded(base) {
+            plus(start, toast_travel(ms, minus(64, start)))
+        } else { minus(start, toast_travel(ms, start)) };
+        set_cell(plus(base, 9), ms);
+        set_cell(plus(base, 15), lift)
+    };
+    let pulse = toast_pulse_ms(base);
+    set_cell(plus(base, 10), minus(pulse, dt));
+    (toast_count(base) > 1 && before != toast_stride(base)) || pulse != 0
 }
 
 // Even a paused stack consumes the clock sample. Never count paused time
@@ -132,65 +282,128 @@ fn toast_tick(base: u64, ms: u64) -> bool needs { native } {
     let dt = minus(ms, cell(clock));
     if dt == 0 { false } else {
         set_cell(clock, ms);
-        if toast_paused(base) || count == 0 { false } else {
+        let animated = toast_animate(base, dt);
+        if toast_paused(base) || count == 0 { animated } else {
             let left = toast_remaining(base, 0);
             let total = toast_duration(base, 0);
-            let kept = fold i in range(count) with dest = 0 {
+            let removed = fold j in range(count) with first = count {
+                let i = minus(count, plus(j, 1));
                 let timer = plus(toast_record(base, i), 3);
                 let remain = cell(timer);
-                if remain != 0 && remain <= dt { dest } else {
+                if remain != 0 && remain <= dt {
+                    toast_retire(base, i, toast_timeout());
+                    i
+                } else {
                     set_cell(timer, minus(remain, dt));
-                    if dest != i { toast_move(base, i, dest) };
-                    plus(dest, 1)
+                    first
                 }
             };
-            set_cell(base, kept);
+            let kept = if removed == count { count } else { toast_compact(base) };
             // A hidden expiry need not repaint when both peeks remain.
-            minimum(kept, 3) != minimum(count, 3) || (left != 0 && dt >= left) ||
+            animated || minimum(kept, 3) != minimum(count, 3) || removed == 0 ||
+                (removed < 3 && removed < count && toast_stride(base) >= 64) ||
                 toast_fill(left, total) != toast_fill(minus(left, dt), total)
         }
     }
 }
 
-// The caller positions the stack by its left and bottom edges. Hidden
-// content has no close target. Each exposed 12px lip expands the stack.
 fn toast_top(base: u64, bottom: u64, rank: u64) -> u64 needs { native } {
-    let stride = if toast_expanded(base) { 76 } else { 12 };
-    minus(minus(bottom, 64), times(rank, stride))
+    minus(minus(bottom, 64), times(rank, toast_stride(base)))
 }
 
 fn toast_inset(base: u64, rank: u64) -> u64 needs { native } {
-    if toast_expanded(base) { 0 } else { times(rank, 8) }
+    let overlap = minus(64, toast_stride(base));
+    times(rank, plus(times(8, overlap), 51) / 52)
+}
+
+fn toast_exposed(base: u64, rank: u64) -> u64 needs { native } {
+    if rank == 0 { 64 } else { minimum(64, toast_stride(base)) }
+}
+
+// Use the same exposed rectangles for hits and the accessibility tree.
+// Only fully exposed cards have a close target.
+fn toast_hit(base: u64, x: u64, bottom: u64, px: u64, py: u64) -> u64 needs { native } {
+    fold i in range(minimum(3, toast_count(base))) with found = 3 {
+        let y = toast_top(base, bottom, i);
+        let inset = toast_inset(base, i);
+        if px >= plus(x, inset) && px < minus(plus(x, 320), inset) &&
+            py >= y && py < plus(y, toast_exposed(base, i)) { i } else { found }
+    }
+}
+
+fn toast_close_hit(base: u64, x: u64, bottom: u64, px: u64, py: u64, rank: u64) -> bool needs { native } {
+    let y = toast_top(base, bottom, rank);
+    rank < 3 && toast_inset(base, rank) == 0 && px >= plus(x, 280) && px < plus(x, 312) &&
+        py >= plus(y, 16) && py < plus(y, 48)
 }
 
 fn toast_tap(base: u64, x: u64, bottom: u64, px: u64, py: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let hit_rank = fold i in range(minimum(3, toast_count(base))) with found = 3 {
-            let y = toast_top(base, bottom, i);
-            let inset = toast_inset(base, i);
-            if px >= plus(x, inset) && px < minus(plus(x, 320), inset) &&
-                py >= y && py < plus(y, if inset > 0 { 12 } else { 64 }) { i } else { found }
-        };
-        if hit_rank == 3 { err(2) } else {
-            let y = toast_top(base, bottom, hit_rank);
-            let id = toast_id(base, hit_rank);
-            if toast_inset(base, hit_rank) == 0 && px >= plus(x, 280) && px < plus(x, 312) &&
-                py >= plus(y, 16) && py < plus(y, 48) {
-                toast_dismiss(base, id)
+        let rank = toast_hit(base, x, bottom, px, py);
+        if rank == 3 { err(2) } else {
+            let id = toast_id(base, rank);
+            if toast_close_hit(base, x, bottom, px, py, rank) {
+                toast_remove(base, id, toast_close())
             } else {
-                toast_expand(base, !toast_expanded(base));
+                toast_toggle(base);
                 ok(id & 4294967295)
             }
         }
     }
 }
 
-fn toast_paint_card(record: u64, x: u64, y: u64, paused: bool) -> unit needs { native } {
+// Bridge the gaps while expanded so moving between cards cannot collapse
+// the stack. A collapsed stack can only be entered on a visible card.
+fn toast_hover(base: u64, x: u64, bottom: u64, px: u64, py: u64, inside: bool) -> bool needs { native } {
+    let expanded = toast_expanded(base);
+    let visible = minimum(3, toast_count(base));
+    let over = inside && visible > 0 && (if expanded {
+        px >= x && px < plus(x, 320) && py < bottom &&
+            py >= minus(minus(bottom, 64), times(minus(visible, 1), 76))
+    } else { toast_hit(base, x, bottom, px, py) < 3 });
+    set_cell(plus(base, 5), if over { 1 } else { 0 });
+    toast_retarget(base, expanded)
+}
+
+fn toast_pointer(base: u64, x: u64, bottom: u64, phase: bytes, px: u64, py: u64, allowed: bool) -> result needs { native } {
+    let down = equal(phase, "down");
+    let up = equal(phase, "up");
+    let cancel = equal(phase, "cancel");
+    if !allowed { err(1) } else {
+        if down == toast_held(base) || !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+            let rank = toast_hit(base, x, bottom, px, py);
+            if down && rank == 3 { err(2) } else {
+                let expanded = toast_expanded(base);
+                let close = toast_close_hit(base, x, bottom, px, py, rank);
+                if down {
+                    set_cell(plus(base, 6), toast_id(base, rank));
+                    set_cell(plus(base, 7), if close { 1 } else { 0 })
+                } else {
+                    let changed = toast_hover(base, x, bottom, px, py, !cancel);
+                };
+                let id = cell(plus(base, 6));
+                let dismiss = up && close && cell(plus(base, 7)) != 0 && toast_id(base, rank) == id;
+                if up || cancel {
+                    set_cell(plus(base, 6), 0);
+                    set_cell(plus(base, 7), 0)
+                };
+                let retargeted = toast_retarget(base, expanded);
+                if dismiss { toast_remove(base, id, toast_close()) } else { ok(id & 4294967295) }
+            }
+        }
+    }
+}
+
+fn toast_draw_card(record: u64, x: u64, y: u64, paused: bool, pulse: u64) -> unit needs { native } {
     let alert = cell(plus(record, 4)) != 0;
     let accent = if alert { amber() } else { rgb(123, 223, 197) };
-    let body = rgb(26, 28, 32);
+    let glow = pulse / 8;
+    let body = rgb(plus(26, glow), plus(28, glow), plus(32, glow));
     panel(x, y, 320, 64, 9, if paused { amber() } else { rgb(78, 80, 85) });
-    panel(plus(x, 1), plus(y, 1), 318, 62, 8, body);
+    if pulse > 0 {
+        panel(plus(x, 1), plus(y, 1), 318, 62, 8, accent);
+        panel(plus(x, 3), plus(y, 3), 314, 58, 6, body)
+    } else { panel(plus(x, 1), plus(y, 1), 318, 62, 8, body) };
     circle(plus(x, 23), plus(y, 30), 11, accent);
     if alert {
         panel(plus(x, 22), plus(y, 23), 3, 9, 1, body);
@@ -217,6 +430,10 @@ fn toast_paint_card(record: u64, x: u64, y: u64, paused: bool) -> unit needs { n
     }
 }
 
+fn toast_paint_card(record: u64, x: u64, y: u64, paused: bool) -> unit needs { native } {
+    toast_draw_card(record, x, y, paused, 0)
+}
+
 fn toast_paint(base: u64, x: u64, bottom: u64) -> unit needs { native } {
     ensure(plus(x, 320) <= width() && bottom <= height() && bottom >= 216, "toast stack outside surface");
     let visible = minimum(3, toast_count(base));
@@ -230,7 +447,7 @@ fn toast_paint(base: u64, x: u64, bottom: u64) -> unit needs { native } {
             panel(plus(plus(x, inset), 1), plus(y, 1), minus(w, 2), 62, 8,
                 if i == 1 { rgb(47, 49, 54) } else { rgb(34, 36, 40) })
         } else {
-            toast_paint_card(toast_record(base, i), x, y, toast_paused(base))
+            toast_draw_card(toast_record(base, i), x, y, toast_paused(base), if i == 0 { toast_pulse_ms(base) } else { 0 })
         }
     }
 }
@@ -240,6 +457,10 @@ fn toast_tree(base: u64, x: u64, bottom: u64) -> unit needs { native, stdout } {
     write(if toast_expanded(base) { "true" } else { "false" });
     write(",\"paused\":");
     write(if toast_paused(base) { "true" } else { "false" });
+    write(",\"hovered\":"); write(if toast_hovered(base) { "true" } else { "false" });
+    write(",\"held\":"); write(if toast_held(base) { "true" } else { "false" });
+    write(",\"reducedMotion\":"); write(if toast_reduced(base) { "true" } else { "false" });
+    write(",\"pulseMs\":"); write(toast_pulse_ms(base));
     write(",\"children\":[");
     for i in range(toast_count(base)) {
         let entry = toast_record(base, i);
@@ -260,7 +481,7 @@ fn toast_tree(base: u64, x: u64, bottom: u64) -> unit needs { native, stdout } {
         if i < 3 {
             let y = toast_top(base, bottom, i);
             write(",\"bounds\":["); write(plus(x, inset)); write(","); write(y); write(",");
-            write(minus(320, times(2, inset))); write(if inset > 0 { ",12]" } else { ",64]" });
+            write(minus(320, times(2, inset))); write(","); write(toast_exposed(base, i)); write("]");
             if inset == 0 {
                 write(",\"children\":[{\"role\":\"button\",\"label\":\"Dismiss\",\"bounds\":[");
                 write(plus(x, 280)); write(","); write(plus(y, 16)); write(",32,32]}]")
