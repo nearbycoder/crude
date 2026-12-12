@@ -233,3 +233,9 @@ Details and delivery | d tap 930 658
 Add to bag | left up tap 668 463 enter
 Update bag | enter b right up enter tap 668 288
 Simulate express checkout | up enter enter tap 790 461 enter
+[material]
+Liquid gold | right grab 460 628 move 600 628 release 680 628 at 400
+Switch to a card | tap 579 58 tap 420 544 at 900
+Second finish bank | tap 701 58 tap 420 544 at 1250
+Freeze a reflection | at 550 tap 856 58 at 1100
+Reset a drag | right grab 400 628 move 810 628 escape at 300

@@ -11,10 +11,11 @@ filter by category, or share a direct link such as
   the viewer. Use **Keys** to send Escape to the example itself, type on
   touch devices or try arrows, Tab and Enter.
 - The [HiDPI filter](https://nearbycoder.github.io/crude/?category=HiDPI)
-  shows nine [high-resolution examples](hd.md). **Full size** displays
-  one canvas pixel per CSS pixel. **Fit view** returns to the responsive
-  preview. Use **PNG** to export the current Oil frame at native size.
-- **Walkthrough** offers five extra scenarios on each of 39 demos.
+  shows ten [high-resolution examples](hd.md). Liquid metal appears in
+  both Graphics and HiDPI. **Full size** displays one canvas pixel per CSS
+  pixel. **Fit view** returns to the responsive preview. Use **PNG** to
+  export the current Oil frame at native size.
+- **Walkthrough** offers five extra scenarios on each of 40 demos.
   Choose one, then use **Replay** or **Step**. The same sequences are
   [available as native commands](../tests/interactions.txt).
 - **Replay** starts from a fresh instance and plays the recorded inputs.
@@ -56,10 +57,11 @@ All links and assets resolve relative to the Pages project path.
 
 [The builder](../tools/pages.py) checks the [catalog](../site/catalog.txt)
 against the manifest, builds a one-scene registry for each Wasm module
-and losslessly recompresses native PNG previews. It runs
-[the Node test](../tests/pages.mjs) against each module. Both its initial
+and losslessly recompresses native PNG previews. Content hashes in the
+URLs keep cached scripts, catalog data, previews and modules in sync.
+[The Node test](../tests/pages.mjs) checks each module. Both its initial
 and final replay frames must match all native RGB bytes and tree fields.
-The builder repeats this check for all 195 walkthroughs. Refusing input
+The builder repeats this check for all 200 walkthroughs. Refusing input
 must leave the native tree unchanged apart from recorded clock ticks.
 Standalone switches, list and slider examples have small adapters in
 `site/`. The native and browser drivers share the same models and painters.

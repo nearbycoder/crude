@@ -42,10 +42,10 @@ Try the controls, step through a recorded interaction and inspect its UI
 tree. The [material lab](docs/material.md) has twelve finishes and two
 shapes. Switch between WebGPU, WebGL 2 and software rendering.
 
-Nine [HiDPI examples](docs/hd.md) use 992 × 736 surfaces, antialiased
+Ten [HiDPI examples](docs/hd.md) use 992 × 736 surfaces, antialiased
 shapes and proportional type. Try the [lighting store](https://nearbycoder.github.io/crude/#store),
 [mixing console](https://nearbycoder.github.io/crude/#mixdesk) or [week planner](https://nearbycoder.github.io/crude/#planner).
-The gallery includes 195 additional walkthroughs across 39 demos.
+The gallery includes 200 additional walkthroughs across 40 demos.
 
 [Explore 77 gallery scenes](docs/gallery.md) covering controls, workspaces, data
 views, editing, motion and graphics. Type a scene name or use the arrows

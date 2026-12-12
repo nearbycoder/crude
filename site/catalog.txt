@@ -8,7 +8,7 @@ booking|HiDPI|Coastal stays|Browse destinations, pick two dates, adjust guests a
 inbox|HiDPI|Postbox|Open a letter, star favorites, archive messages or filter unread mail.
 board|HiDPI|Studio board|Drag cards to move them, click to edit or switch to Lanes to reassign.
 planner|HiDPI|Week planner|Select a day, inspect an event or drag it to reschedule.
-material|Graphics|Liquid metal|Use 1 / 2 to switch finishes and Bars to change shape. Drag Flow or try the arrow keys.
+material|Graphics|Liquid metal|Choose a finish, tap Bars to switch shapes or drag Flow. Tap 1 / 2 to see six more finishes.
 bitmap|Graphics|Pixel landscape|Choose Fit, Fill or Stretch. Tap the lookout to zoom in.
 dock|Layout|Docking workspace|Drag a panel header onto another pane to rearrange the workspace.
 picker|Controls|Time picker|Spin the wheels or type a time. Press H for a 12-hour clock.

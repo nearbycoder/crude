@@ -6,6 +6,7 @@ import sys
 
 HOST = [sys.argv[1]]
 TARGETS = [HOST] + ([sys.argv[2:]] if sys.argv[2:] else [])
+HIGHRES = set(Path("examples/highres.txt").read_text().splitlines())
 NAMES = Path("examples/scenes.txt").read_text().splitlines()
 # Optional setup keys, press and end coordinates in the local viewport.
 GESTURES = {
@@ -58,6 +59,9 @@ def rpc(target, scene, methods):
 
 def gestures():
     for scene, (keys, x, y, u, v) in GESTURES.items():
+        scale = 2 if scene in HIGHRES else 1
+        preview = ["grab", x + 272, y + 88, "move", u + 272, v + 88, "release", u + 272, v + 88]
+        x, y, u, v = (p * scale for p in (x, y, u, v))
         grab = ["grab", x, y, "move", u, v]
         release = ["release", u, v]
         down = {"type": "down", "x": x, "y": y}
@@ -74,8 +78,7 @@ def gestures():
             assert run(target, "--scene", scene, "--tree", "-", "--script", "-", data=script) == after, scene
             # Pressing the preview takes focus even if the sidebar held it.
             init = ["press", *keys] if keys else []
-            shell = run(target, *browser(scene), *init, "grab", x + 272, y + 88,
-                        "move", u + 272, v + 88, "release", u + 272, v + 88)
+            shell = run(target, *browser(scene), *init, *preview)
             assert not shell["children"][0]["focused"], scene
             assert shell["children"][-1]["children"] == [after], scene
             methods = [("input", {"events": [*start, down, move]}), ("input", {"type": "cancel"}), ("tree", {})]

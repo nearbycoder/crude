@@ -14,50 +14,64 @@ fn material_distance(x: u64, y: u64, cx: u64, cy: u64) -> u64 {
     plus(times(dx, dx), times(dy, dy))
 }
 
+// Carry sixteenths of a logical pixel through the ripple and lighting
+// calculations. Rounding the first wave to a byte makes the second wave
+// jump in visible steps, particularly at the silver and gold highlights.
+fn material_wave16(angle: u64) -> u64 {
+    let q = distance(angle % 16384, 8192);
+    let v = minimum(q, minus(8192, q));
+    let curve = times(v, v) / 8192;
+    if q < 4096 { curve } else { minus(4096, curve) }
+}
+
+fn material_light(angle: u64) -> u64 {
+    minimum(255, material_wave16(angle) / 16)
+}
+
 // Four moving lights. Inverse squared falloff merges nearby blobs.
 // A repeated cell boundary uses the closest of four jittered sites.
 fn material_field(x: u64, y: u64, phase: u64, lava: bool) -> u64 {
     let sum = fold i in range(4) with value = if lava { 0 } else { 65535 } {
-        let t = plus(phase, times(i, 273));
-        let u = material_wave(t);
-        let v = material_wave(plus(t, plus(180, times(i, 113))));
+        let t = plus(phase, times(i, 4368));
+        let u = material_wave16(t);
+        let v = material_wave16(plus(t, plus(2880, times(i, 1808))));
         let d = if lava {
-            material_distance(x, y, u, plus(12, v / 2))
+            material_distance(x, y, u, plus(192, v / 2))
         } else {
-            let cx = plus(times(48, i % 2), plus(12, u / 10));
-            let cy = plus(times(48, i / 2), plus(12, v / 10));
-            let dx = distance(x % 96, cx);
-            let dy = distance(y % 96, cy);
-            material_distance(minimum(dx, minus(96, dx)), minimum(dy, minus(96, dy)), 0, 0)
+            let cx = plus(times(768, i % 2), plus(192, u / 10));
+            let cy = plus(times(768, i / 2), plus(192, v / 10));
+            let dx = distance(x % 1536, cx);
+            let dy = distance(y % 1536, cy);
+            material_distance(minimum(dx, minus(1536, dx)), minimum(dy, minus(1536, dy)), 0, 0)
         };
         if lava {
-            let denom = plus(d, 100);
-            plus(value, if denom > 0 { 180000 / denom } else { 0 })
-        } else { minimum(value, d) }
+            let denom = plus(d, 25600);
+            plus(value, if denom > 0 { 46080000 / denom } else { 0 })
+        } else { minimum(value, d / 1280) }
     };
-    if lava { minimum(255, minus(sum, 65)) } else { minimum(255, sum / 5) }
+    if lava { minimum(255, minus(sum, 65)) } else { minimum(255, sum) }
 }
 
 fn material_pattern(x: u64, y: u64, phase: u64, field: u64, style: u64) -> u64 {
     if style == 6 {
-        let seed = (times(x, 131) ^ times(y, 233)) % 251;
+        let seed = (times(x / 8, 131) ^ times(y / 8, 233)) % 251;
         let grain = (times(seed, seed) % 79);
-        minimum(255, plus(times(material_wave(field), 3) / 4, grain))
+        minimum(255, plus(times(material_light(field), 3) / 4, grain))
     } else {
         if style == 7 {
-            let threshold = plus(times((x % 4) ^ (y % 4), 64), times(y % 4, 16));
-            if threshold < material_wave(field) { 233 } else { 18 }
+            let threshold = plus(times((x / 8 % 4) ^ (y / 8 % 4), 64), times(y / 8 % 4, 16));
+            if threshold < material_light(field) { 233 } else { 18 }
         } else {
             if style == 9 {
-                let swell = material_wave(plus(times(x, 7), phase));
-                let wave = plus(plus(times(y, 7), swell / 2), phase);
-                if wave % 192 < 12 { 250 } else { times(wave % 192, 5) / 6 }
+                let swell = material_wave16(plus(times(x, 7), phase));
+                let wave = plus(plus(times(y, 7), swell / 2), phase) % 3072;
+                if wave < 192 { 250 } else { times(wave, 5) / 96 }
             } else {
                 if style == 10 {
-                    let r = material_distance(x, y, 122, 79);
-                    let twist = plus(phase, r / 10);
-                    let across = plus(times(x, material_wave(twist)), times(y, material_wave(plus(twist, 256))));
-                    material_wave(plus(across / 36, phase))
+                    let r = material_distance(x, y, 1952, 1264);
+                    let twist = plus(phase, r / 160);
+                    let across = plus(times(x, material_wave16(twist)), times(y, material_wave16(plus(twist, 4096))));
+                    material_light(plus(across / 576, phase))
                 } else { material_field(x, y, phase, style == 11) }
             }
         }
@@ -65,30 +79,35 @@ fn material_pattern(x: u64, y: u64, phase: u64, field: u64, style: u64) -> u64 {
 }
 
 fn material_finish(x: u64, y: u64, field: u64, style: u64) -> u64 {
-    if style == 3 { material_wave(field) } else {
+    if style == 3 { material_light(field) } else {
         if style == 4 {
-            let u = distance(x % 10, 5);
-            let v = distance(y % 10, 5);
-            if times(plus(times(u, u), times(v, v)), 9) < material_wave(field) { 235 } else { 20 }
+            let d = material_distance(x % 160, y % 160, 80, 80);
+            let coverage = minimum(215, minus(plus(1728, times(material_wave16(field), 2)), times(d, 9) / 8) / 16);
+            plus(20, coverage)
         } else {
             if style == 5 {
-                material_wave(plus(field, times(x % 13, 21)))
-            } else { material_wave(plus(times(field, 2), 350)) }
+                material_light(plus(field, times(x % 208, 21)))
+            } else { material_light(plus(times(field, 2), 5600)) }
         }
     }
 }
 
-fn material_index(x: u64, y: u64, bevel: u64, phase: u64, flow: u64, style: u64) -> u64 {
-    let a = material_wave(plus(plus(times(x, 5), times(y, 3)), phase));
-    let b = material_wave(plus(plus(times(y, 6), times(a, 2)), minus(1024, phase)));
+fn material_index16(x: u64, y: u64, bevel: u64, phase: u64, flow: u64, style: u64) -> u64 {
+    let t = times(phase, 16);
+    let a = material_wave16(plus(plus(times(x, 5), times(y, 3)), t));
+    let b = material_wave16(plus(plus(times(y, 6), times(a, 2)), minus(16384, t)));
     let ripple = times(plus(a, times(b, 2)), flow) / 20;
     let field = plus(plus(times(y, 3), times(x, 2)), plus(ripple, bevel));
-    if style >= 6 { material_pattern(x, y, phase, field, style) } else {
+    if style >= 6 { material_pattern(x, y, t, field, style) } else {
         if style == 2 {
-            let specular = minus(250, times(distance(y, 19), 20));
-            minimum(255, plus(minus(151, minimum(120, bevel)), plus(specular / 2, b / 9)))
+            let specular = minus(4000, times(distance(y, 304), 20));
+            minimum(255, plus(minus(2416, minimum(1920, bevel)), plus(specular / 2, b / 9)) / 16)
         } else { material_finish(x, y, field, style) }
     }
+}
+
+fn material_index(x: u64, y: u64, bevel: u64, phase: u64, flow: u64, style: u64) -> u64 {
+    material_index16(times(x, 16), times(y, 16), times(bevel, 16), phase, flow, style)
 }
 
 fn material_channel(a: u64, b: u64, t: u64) -> u64 {
@@ -126,13 +145,13 @@ fn material_ramp(style: u64, i: u64) -> u64 {
             material_mix(center, end, times(minus(i, 128), 2))
         }
     } else {
-        if i < 60 { material_mix(dark, mid, times(i, 4)) } else {
-            if i < 100 { material_mix(mid, white, times(minus(i, 60), 6)) } else {
-                if i < 115 { white } else {
-                    if i < 127 { material_mix(white, dark, times(minus(i, 115), 23)) } else {
+        if i < 60 { material_mix(dark, mid, times(i, 256) / 60) } else {
+            if i < 98 { material_mix(mid, white, times(minus(i, 60), 256) / 38) } else {
+                if i < 106 { white } else {
+                    if i < 136 { material_mix(white, dark, times(minus(i, 106), 256) / 30) } else {
                         if i < 148 { dark } else {
                             if i < 220 { material_mix(dark, mid, times(minus(i, 148), 256) / 72) } else {
-                                material_mix(mid, white, times(minus(i, 220), 7))
+                                material_mix(mid, white, times(minus(i, 220), 256) / 35)
                             }
                         }
                     }
@@ -178,6 +197,71 @@ fn material_bar(ramp: u64, left: u64, top: u64, band: u64, phase: u64, flow: u64
                 let edge = plus(bend, times(d, d) / 3072);
                 let color = material_sample(ramp, u, y, edge, phase, flow, style, gpu);
                 pixel(plus(left, plus(x, minus(157, y) / 3)), plus(top, y), color)
+            }
+        }
+    }
+}
+
+// The 2x mask packs a row (9 bits), U in sixteenths (12 bits) and
+// bevel in quarters (10 bits). The bias reserves ordinary RGB pixels.
+// The GPU sees the same samples as software. Blend partially covered
+// pixels here, where the original background is still available.
+fn material_hd_sample(ramp: u64, x: u64, y: u64, u: u64, row: u64, bevel: u64, coverage: u64,
+                      phase: u64, flow: u64, style: u64, gpu: bool) -> unit needs { native } {
+    let edge = minimum(1023, bevel);
+    if gpu && coverage >= 256 {
+        pixel(x, y, plus(16777216, plus(times(row, 4194304), plus(times(u, 1024), edge))))
+    } else {
+        let v = plus(times(row, 8), 4);
+        let ink = cell(plus(ramp, material_index16(u, v, times(edge, 4), phase, flow, style)));
+        if coverage >= 256 { pixel(x, y, ink) } else {
+            if x < width() && y < height() {
+                let p = pixel_index(x, y);
+                set_cell(p, material_mix(cell(p), ink, coverage))
+            }
+        }
+    }
+}
+
+// Pixel centres are eight units apart. Approximate signed distance in
+// the one-pixel transition band with (r*r - d*d) / (2*r).
+fn material_hd_card(ramp: u64, left: u64, top: u64, phase: u64, flow: u64, style: u64, gpu: bool) -> unit needs { native } {
+    ensure(phase < 1024 && flow <= 30 && style < 12, "invalid material");
+    for row in range(316) {
+        let dy = minus(distance(plus(times(row, 8), 4), 1264), 1008);
+        for col in range(824) {
+            let x = plus(times(col, 8), 4);
+            let dx = minus(distance(x, 3296), 3040);
+            let d = plus(times(dx, dx), times(dy, dy));
+            let coverage = minus(67584, d) / 16;
+            if coverage > 0 {
+                material_hd_sample(ramp, plus(left, col), plus(top, row), times(x, 3) / 5,
+                    row, d / 64, coverage, phase, flow, style, gpu)
+            }
+        }
+    }
+}
+
+fn material_hd_bar(ramp: u64, left: u64, top: u64, band: u64, phase: u64, flow: u64,
+                   style: u64, gpu: bool) -> unit needs { native } {
+    ensure(band <= 2 && phase < 1024 && flow <= 30 && style < 12, "invalid material");
+    for row in range(316) {
+        let v = plus(times(row, 8), 4);
+        let dy = minus(distance(v, 1264), 816);
+        // Invert the shear at the pixel centre instead of shifting a
+        // pre-rounded scanline. Include a pixel at each end for coverage.
+        let offset = minus(2528, v) / 3;
+        for col in range(158) {
+            let sx = plus(col, offset / 8);
+            let x = minus(plus(times(sx, 8), 12), offset);
+            let cx = distance(x, 632);
+            let dx = minus(cx, 176);
+            let d = plus(times(dx, dx), times(dy, dy));
+            let coverage = minus(204288, d) / 28;
+            if coverage > 0 {
+                let edge = plus(times(cx, cx) / 2048, times(d, d) / 50331648);
+                material_hd_sample(ramp, plus(left, sx), plus(top, row), plus(minus(x, 8), times(band, 1376)),
+                    row, edge, coverage, phase, flow, style, gpu)
             }
         }
     }

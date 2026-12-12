@@ -60,7 +60,7 @@ export function scene(module, info) {
         rgba[j++] = pixel >>> 16 & 255
         rgba[j++] = pixel >>> 8 & 255
         rgba[j++] = pixel & 255
-        rgba[j++] = pixel >>> 24 ? 1 : 255
+        rgba[j++] = (pixel >>> 24) || 255
       }
       if (material && gpu) {
         // One extra texture row contains the native light ramp.

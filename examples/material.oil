@@ -1,6 +1,6 @@
 // Foundry. Selected finish, flow, paused, last tick, accumulated time.
 fn material_scene_setup() -> unit needs { native } {
-    surface(496, 368, rgb(12, 13, 15));
+    surface(992, 736, rgb(12, 13, 15));
     for i in range(7) { set_cell(plus(41000, i), 0) };
     set_cell(41001, 12)
 }
@@ -17,20 +17,20 @@ fn material_scene_tick(ms: u64) -> bool needs { native } {
 }
 
 fn material_label_extra(i: u64) -> bytes {
-    if i == 6 { "GRAIN" } else {
-        if i == 7 { "DITHER" } else {
-            if i == 8 { "CELLS" } else {
-                if i == 9 { "WAVES" } else { if i == 10 { "SWIRL" } else { "LAVA" } }
+    if i == 6 { "Grain" } else {
+        if i == 7 { "Dither" } else {
+            if i == 8 { "Cells" } else {
+                if i == 9 { "Waves" } else { if i == 10 { "Swirl" } else { "Lava" } }
             }
         }
     }
 }
 
 fn material_label(i: u64) -> bytes {
-    if i == 0 { "CHROME" } else {
-        if i == 1 { "GOLD" } else {
-            if i == 2 { "GLOSS" } else {
-                if i == 3 { "MESH" } else { if i == 4 { "DOTS" } else { if i == 5 { "FLUTED" } else { material_label_extra(i) } } }
+    if i == 0 { "Chrome" } else {
+        if i == 1 { "Gold" } else {
+            if i == 2 { "Gloss" } else {
+                if i == 3 { "Mesh" } else { if i == 4 { "Dots" } else { if i == 5 { "Fluted" } else { material_label_extra(i) } } }
             }
         }
     }
@@ -59,21 +59,27 @@ fn material_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     }
 }
 
+fn material_slider_hit(x: u64, y: u64) -> bool {
+    x >= 200 && x < 842 && y >= 596 && y < 660
+}
+
+fn material_flow_at(x: u64) -> u64 { minimum(30, minus(x, 210) / 20) }
+
 fn material_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let local = minus(x, 24);
-        if x >= 24 && x < 472 && y >= 254 && y < 290 && local % 76 < 68 {
-            set_cell(41000, plus(times(cell(41000) / 6, 6), local / 76));
+        let local = minus(x, 48);
+        if x >= 48 && x < 944 && y >= 508 && y < 580 && local % 152 < 136 {
+            set_cell(41000, plus(times(cell(41000) / 6, 6), local / 152));
             ok(0)
         } else {
-            if x >= 100 && x <= 420 && y >= 298 && y < 330 {
-                set_cell(41001, minimum(30, minus(x, 105) / 10));
+            if material_slider_hit(x, y) {
+                set_cell(41001, material_flow_at(x));
                 ok(1)
             } else {
-                if x >= 262 && x < 472 && y >= 14 && y < 44 {
-                    if x < 317 { material_scene_key("s", true) } else {
-                        if x < 327 || (x >= 374 && x < 384) { err(2) } else {
-                            material_scene_key(if x >= 384 { "press" } else { "pagedown" }, true)
+                if x >= 524 && x < 944 && y >= 28 && y < 88 {
+                    if x < 634 { material_scene_key("s", true) } else {
+                        if x < 654 || (x >= 748 && x < 768) { err(2) } else {
+                            material_scene_key(if x >= 768 { "press" } else { "pagedown" }, true)
                         }
                     }
                 } else { err(2) }
@@ -85,7 +91,7 @@ fn material_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } 
 fn material_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if equal(phase, "down") {
-            if x >= 100 && x <= 420 && y >= 298 && y < 330 {
+            if material_slider_hit(x, y) {
                 set_cell(41005, plus(1, cell(41001)));
                 material_scene_tap(x, y, true)
             } else { err(2) }
@@ -93,7 +99,7 @@ fn material_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result
             let cancel = equal(phase, "cancel");
             let end = equal(phase, "up");
             if cell(41005) == 0 || !(cancel || end || equal(phase, "move")) { err(3) } else {
-                let flow = if cancel { minus(cell(41005), 1) } else { minimum(30, minus(x, 105) / 10) };
+                let flow = if cancel { minus(cell(41005), 1) } else { material_flow_at(x) };
                 set_cell(41001, flow);
                 if cancel || end { set_cell(41005, 0) };
                 ok(1)
@@ -102,43 +108,91 @@ fn material_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result
     }
 }
 
+fn material_caption(cx: u64, cy: u64, label: bytes, size: u64, ink: u64) -> unit needs { native } {
+    hd_text(minus(cx, hd_measure(label, size, true) / 2), minus(cy, times(size, 46) / 100), label, size, true, ink)
+}
+
+fn material_header(accent: u64, ink: u64, base: u64) -> unit needs { native } {
+    for i in range(3) {
+        let x = plus(54, times(i, 18));
+        hd_line(x, 73, plus(x, 11), 42, 12, accent)
+    };
+    hd_text(128, 35, "Material lab", 49, true, ink);
+    let key = rgb(39, 43, 51);
+    hd_panel(524, 28, 110, 60, 18, key);
+    material_caption(579, 58, if cell(41006) == 0 { "Bars" } else { "Card" }, 29, ink);
+    hd_panel(654, 28, 94, 60, 18, key);
+    material_caption(701, 58, if base == 0 { "1 / 2" } else { "2 / 2" }, 27, ink);
+    hd_panel(768, 28, 176, 60, 18, rgb(30, 52, 47));
+    if cell(41002) == 0 {
+        hd_panel(801, 46, 7, 24, 3, accent);
+        hd_panel(815, 46, 7, 24, 3, accent);
+        material_caption(876, 58, "Pause", 29, accent)
+    } else {
+        for i in range(22) {
+            let h = minus(22, i);
+            hd_line(plus(810, i), minus(58, h / 2), plus(810, i), plus(58, h / 2), 3, accent)
+        };
+        material_caption(874, 58, "Play", 29, accent)
+    }
+}
+
+fn material_arrow(cx: u64, cy: u64, vertical: bool, reverse: bool, ink: u64) -> unit needs { native } {
+    hd_panel(minus(cx, 23), minus(cy, 18), 46, 36, 10, rgb(35, 39, 46));
+    let tip = if reverse { 10 } else { 0 };
+    let tail = minus(10, tip);
+    for i in range(2) {
+        let a = times(14, i);
+        if vertical {
+            hd_line(plus(minus(cx, 7), a), plus(minus(cy, 5), tail), cx, plus(minus(cy, 5), tip), 3, ink)
+        } else {
+            hd_line(plus(minus(cx, 5), tail), plus(minus(cy, 7), a), plus(minus(cx, 5), tip), cy, 3, ink)
+        }
+    }
+}
+
+fn material_controls(accent: u64, ink: u64, base: u64, style: u64, flow: u64) -> unit needs { native } {
+    for i in range(6) {
+        let x = plus(48, times(i, 152));
+        let selected = plus(i, base) == style;
+        hd_panel(x, 508, 136, 72, 18, if selected { accent } else { rgb(39, 43, 51) });
+        material_caption(plus(x, 68), 544, material_label(plus(i, base)), 28, if selected { rgb(12, 31, 26) } else { ink })
+    };
+    let thumb = plus(220, times(flow, 20));
+    hd_text(48, 612, "Flow", 34, true, ink);
+    hd_panel(220, 622, 600, 12, 6, rgb(58, 63, 74));
+    hd_panel(220, 622, minus(thumb, 220), 12, 6, accent);
+    hd_circle(thumb, 628, 20, accent);
+    hd_circle(thumb, 628, 11, rgb(25, 62, 50));
+    hd_number(if flow < 10 { 924 } else { 904 }, 612, flow, 35, true, accent);
+    let hint = rgb(183, 191, 203);
+    material_arrow(71, 695, false, false, hint);
+    material_arrow(125, 695, false, true, hint);
+    hd_text(166, 682, "Change finish", 27, false, hint);
+    material_arrow(702, 695, true, false, hint);
+    material_arrow(756, 695, true, true, hint);
+    hd_text(797, 682, "Adjust flow", 27, false, hint)
+}
+
 fn material_render(gpu: bool) -> unit needs { native } {
     let style = cell(41000);
+    let base = times(style / 6, 6);
     let flow = cell(41001);
     let phase = cell(41004) / 8;
-    let accent = rgb(177, 249, 211);
-    let dark = rgb(14, 16, 20);
-    surface(496, 368, dark);
-    text(24, 19, "MATERIAL LAB", 3, ivory());
-    let base = times(style / 6, 6);
-    panel(262, 14, 55, 30, 9, rgb(39, 43, 50));
-    text(277, 26, if cell(41006) == 0 { "BARS" } else { "CARD" }, 1, accent);
-    panel(327, 14, 47, 30, 9, rgb(39, 43, 50));
-    text(336, 26, if base == 0 { "1 / 2" } else { "2 / 2" }, 1, accent);
-    panel(384, 14, 88, 30, 9, rgb(39, 43, 50));
-    text(400, 26, if cell(41002) == 0 { "II   PAUSE" } else { ">    PLAY" }, 1, accent);
-    panel(24, 56, 448, 184, 12, rgb(4, 6, 10));
+    let accent = rgb(165, 247, 211);
+    let ink = rgb(245, 247, 250);
+    surface(992, 736, rgb(15, 17, 21));
+    material_header(accent, ink, base);
+    hd_panel(48, 112, 896, 368, 28, rgb(38, 42, 50));
+    hd_panel(50, 114, 892, 364, 26, rgb(5, 7, 12));
     for j in range(14) {
-        for i in range(36) { pixel(plus(38, times(i, 12)), plus(70, times(j, 12)), rgb(49, 53, 62)) }
+        for i in range(36) { hd_circle(plus(76, times(i, 24)), plus(140, times(j, 24)), 2, rgb(36, 40, 49)) }
     };
     for i in range(256) { set_cell(plus(41100, i), material_ramp(style, i)) };
     if cell(41006) == 0 {
-        for i in range(3) { material_bar(41100, plus(97, times(i, 86)), 69, i, phase, flow, style, gpu) }
-    } else { material_card(41100, 42, 69, phase, flow, style, gpu) };
-    for i in range(6) {
-        let x = plus(24, times(i, 76));
-        panel(x, 254, 68, 36, 8, if plus(i, base) == style { accent } else { rgb(36, 40, 46) });
-        let name = material_label(plus(i, base));
-        text(plus(x, minus(35, times(3, len(name)))), 269, name, 1, if plus(i, base) == style { dark } else { ivory() })
-    };
-    let thumb = plus(110, times(flow, 10));
-    text(24, 307, "FLOW", 2, ivory());
-    panel(110, 311, 300, 6, 3, rgb(49, 53, 62));
-    panel(110, 311, minus(thumb, 110), 6, 3, accent);
-    circle(thumb, 314, 9, accent);
-    let left = number_right(472, 307, flow, 2, accent);
-    text(24, 344, "LEFT / RIGHT  FINISH", 1, dim());
-    text(383, 344, "UP / DOWN  FLOW", 1, dim())
+        for i in range(3) { material_hd_bar(41100, plus(194, times(i, 172)), 138, i, phase, flow, style, gpu) }
+    } else { material_hd_card(41100, 84, 138, phase, flow, style, gpu) };
+    material_controls(accent, ink, base, style, flow)
 }
 
 fn material_scene_paint() -> unit needs { native } { material_render(false) }
@@ -157,13 +211,13 @@ fn material_scene_tree() -> unit needs { native, stdout } {
         write("\",\"checked\":");
         write(if plus(i, base) == cell(41000) { "true" } else { "false" });
         write(",\"bounds\":[");
-        write(plus(24, times(i, 76)));
-        write(",254,68,36]}")
+        write(plus(48, times(i, 152)));
+        write(",508,136,72]}")
     };
-    write("]},{\"role\":\"slider\",\"label\":\"Flow\",\"min\":0,\"max\":30,\"step\":1,\"bounds\":[100,298,321,32],\"value\":");
+    write("]},{\"role\":\"slider\",\"label\":\"Flow\",\"min\":0,\"max\":30,\"step\":1,\"bounds\":[200,596,642,64],\"value\":");
     write(cell(41001));
-    write("},{\"role\":\"button\",\"bounds\":[262,14,55,30],\"label\":\"Switch shape\"");
-    write("},{\"role\":\"button\",\"bounds\":[327,14,47,30],\"label\":\"Next finishes\"");
-    write("},{\"role\":\"button\",\"bounds\":[384,14,88,30],\"label\":");
+    write("},{\"role\":\"button\",\"bounds\":[524,28,110,60],\"label\":\"Switch shape\"");
+    write("},{\"role\":\"button\",\"bounds\":[654,28,94,60],\"label\":\"Next finishes\"");
+    write("},{\"role\":\"button\",\"bounds\":[768,28,176,60],\"label\":");
     print(if cell(41002) == 0 { "\"Pause\"}]}" } else { "\"Play\"}]}" })
 }

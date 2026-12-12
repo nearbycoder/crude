@@ -23,11 +23,13 @@ document.documentElement.classList.toggle("light", remember("mode") === "light")
 $("appearance").onclick = () => remember("mode", document.documentElement.classList.toggle("light") ? "light" : "dark")
 $("backend").value = Object.hasOwn(modes, remember("renderer")) ? remember("renderer") : "auto"
 
+const preview = info => `frames/${info.name}.png?v=${info.revision}`
+
 function card(info, i) {
   const link = document.createElement("a")
   link.className = "card"
   link.href = "#" + info.name
-  link.innerHTML = `<img alt="" width="${info.width}" height="${info.height}" loading="${i < 6 ? "eager" : "lazy"}" src="frames/${info.name}.png">
+  link.innerHTML = `<img alt="" width="${info.width}" height="${info.height}" loading="${i < 6 ? "eager" : "lazy"}" src="${preview(info)}">
     <div class="caption"><strong>${info.title}</strong><small>${info.category}</small><svg><use href="#arrow"/></svg></div>`
   return link
 }
@@ -44,9 +46,10 @@ function selectCategory(label) {
 function filter() {
   const query = $("search").value.toLowerCase().trim().split(/\s+/)
   visible = entries.filter(e => {
-    const tags = e.category === "HiDPI" ? "high resolution retina 2x" : ""
+    const tags = e.hidpi ? "hidpi high resolution retina 2x" : ""
     const haystack = [e.name, e.category, e.title, e.hint, tags, ...e.tours.map(t => t.title)].join(" ").toLowerCase()
-    return (category === "All" || category === e.category) && query.every(term => haystack.includes(term))
+    const matches = category === "HiDPI" ? e.hidpi : category === "All" || category === e.category
+    return matches && query.every(term => haystack.includes(term))
   })
   const matched = new Set(visible)
   for (const [i, link] of Array.from($("cards").children).entries()) link.hidden = !matched.has(entries[i])
@@ -340,7 +343,7 @@ async function openDemo(info) {
   const anchors = {console:"input-services-and-views", list:"keyboard-list", slider:"sliders"}
   $("docs").href = repo + (anchors[info.name] ? "README.md#" + anchors[info.name] : "docs/" + info.name + ".md")
   const img = new Image()
-  img.src = "frames/" + info.name + ".png"
+  img.src = preview(info)
   img.alt = info.title
   surface.replaceChildren(img)
   surface.setAttribute("aria-label", info.title + " interactive demo")
@@ -350,7 +353,7 @@ async function openDemo(info) {
   $("replay").querySelector("svg").style.display = ""
   $("tree").textContent = ""
   $("dimensions").textContent = info.width + " × " + info.height
-  dialog.classList.toggle("hd", info.category === "HiDPI")
+  dialog.classList.toggle("hd", info.hidpi)
   dialog.style.setProperty("--native-width", info.width + "px")
   fullSize(false)
   $("walkthroughs").hidden = !info.tours.length
@@ -364,7 +367,7 @@ async function openDemo(info) {
   document.title = info.title + " · Crude"
   try {
     if (!modules.has(info.name)) {
-      const response = await fetch("modules/" + info.name + ".wasm")
+      const response = await fetch(`modules/${info.name}.wasm?v=${info.revision}`)
       if (!response.ok) throw Error("Unavailable module " + info.name)
       modules.set(info.name, await WebAssembly.compile(await response.arrayBuffer()))
     }

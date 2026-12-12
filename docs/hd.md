@@ -1,7 +1,7 @@
 # High-resolution drawing
 
 [Open the HiDPI gallery](https://nearbycoder.github.io/crude/?category=HiDPI)
-to try nine 992 × 736 interfaces. Each paints 730,112 pixels in Oil.
+to try ten 992 × 736 interfaces. Each paints 730,112 pixels in Oil.
 The original 496 × 368 examples paint 182,528. Use **Full size** for a
 one-to-one mapping to CSS pixels, **Fit view** to fit the panel, or
 **PNG** to save the current frame at its original resolution.
@@ -16,6 +16,7 @@ one-to-one mapping to CSS pixels, **Fit view** to fit the panel, or
 | [Coastal stays](https://nearbycoder.github.io/crude/#booking) | Pick dates across two months and change the guest count. | [Booking](booking.md) |
 | [Postbox](https://nearbycoder.github.io/crude/#inbox) | Star, archive and restore messages. | [Inbox](inbox.md) |
 | [Studio board](https://nearbycoder.github.io/crude/#board) | Drag a card into a different lane to reassign it. | [Board](board.md) |
+| [Liquid metal](https://nearbycoder.github.io/crude/#material) | Choose Gold, drag Flow to 23 and pause the reflections. | [Material lab](material.md) |
 | [Week planner](https://nearbycoder.github.io/crude/#planner) | Drag a meeting to another day or resolve a conflict. | [Studio Week](planner.md) |
 
 These are local examples. Playback and meters are simulated, mail and

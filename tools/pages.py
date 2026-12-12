@@ -90,6 +90,18 @@ def bundle(name, work):
     return [*files, Path("src", name + ".oil"), example]
 
 
+def version_assets(out, page, assets):
+    # A changed surface size or mask format needs a matching catalog,
+    # runtime and shader even on a warm browser cache.
+    source = (out / page).read_text()
+    for asset in assets:
+        url = f"./{asset}"
+        revision = hashlib.sha256((out / asset).read_bytes()).hexdigest()[:12]
+        assert url in source
+        source = source.replace(url, f"{url}?v={revision}")
+    (out / page).write_text(source)
+
+
 def pages(out, work):
     out.mkdir(parents=True)
     (out / ".nojekyll").touch()
@@ -112,7 +124,9 @@ def pages(out, work):
     expected = set(json.loads(run(gallery, "--list-scenes", "--json"))) | STANDALONE.keys()
     if len(entries) != len(expected) or set(row[0] for row in entries) != expected:
         raise ValueError(f"Update site/catalog.txt for {expected ^ set(row[0] for row in entries)}")
-    if {row[0] for row in entries if row[1] == "HiDPI"} != HIGHRES:
+    # A scene can belong to a subject category and the HiDPI filter.
+    hd_cards = {row[0] for row in entries if row[1] == "HiDPI"}
+    if not hd_cards <= HIGHRES <= expected:
         raise ValueError("Keep the HiDPI catalog and examples/highres.txt in sync")
     if tours.keys() - expected:
         raise ValueError(f"Unknown walkthroughs {tours.keys() - expected}")
@@ -127,7 +141,8 @@ def pages(out, work):
             # The web renderer chooses between resolved RGB and a material mask.
             code = code.replace(b"material_scene_paint()", b"material_render(cell(64) != 0)")
         dispatch.write_bytes(code)
-        run(compiler, "--runtime", *files, dispatch, "site/host.oil", "-o", out / f"modules/{name}.wasm")
+        module = out / f"modules/{name}.wasm"
+        run(compiler, "--runtime", *files, dispatch, "site/host.oil", "-o", module)
         if name in STANDALONE:
             extra = ["src/script.oil", "examples/playback.oil"] if name == "slider" else []
             driver = build(work / name, *COMMON, *extra, f"examples/{name}.oil")
@@ -146,20 +161,22 @@ def pages(out, work):
         for steps in [[], replay, *(tour["tokens"] for tour in tours.get(name, []))]:
             if not steps or name in STANDALONE:
                 packed, digest, w, h = compress(run(driver, "png", *args, *steps))
-                if name in HIGHRES:
-                    assert (w, h) == (992, 736)
+                assert ((w, h) == (992, 736)) == (name in HIGHRES), name
             else:
                 pixels = run(driver, "rgb", *args, *steps)
                 assert len(pixels) == w*h*3
                 digest = hashlib.sha256(pixels).hexdigest()
             if not steps:
+                revision = hashlib.sha256(module.read_bytes() + packed).hexdigest()[:12]
                 (out / f"frames/{name}.png").write_bytes(packed)
             mode = "a11y" if name == "slider" else "tree"
             checks.append([digest, json.loads(run(driver, mode, *args, *steps))])
         reference[name] = checks
         items.append(dict(name=name, category=category, title=title, hint=hint, hooks=hooks, replay=replay,
-                          width=w, height=h, tours=tours.get(name, [])))
+                          width=w, height=h, hidpi=name in HIGHRES, revision=revision, tours=tours.get(name, [])))
     (out / "catalog.json").write_text(json.dumps(items, ensure_ascii=False, indent=1))
+    version_assets(out, "gallery.mjs", ("catalog.json", "runtime.mjs", "renderer.mjs"))
+    version_assets(out, "index.html", ("gallery.mjs", "style.css"))
     (work / "reference.json").write_text(json.dumps(reference))
     subprocess.run(["node", "tests/pages.mjs", out, work / "reference.json"], check=True)
 

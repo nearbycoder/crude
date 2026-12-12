@@ -65,10 +65,10 @@ include event sequences and differences from Rune.
 | [Gallery input](../tests/gestures.py) | Fractional wheel, focal zoom, timed scroll, resize, key modifiers |
 
 The [interaction catalog](../tests/interactions.txt) adds five walkthroughs
-per module for 30 more components and nine new [HiDPI applications](hd.md).
+per module for 30 more components and ten [HiDPI demos](hd.md).
 For example, run `out/gallery tree calendar r enter move 270 185` to preview
 a range. Every line after a group heading gives a title and the arguments
-to append to `out/gallery tree NAME`. The Pages build checks all 195 against
+to append to `out/gallery tree NAME`. The Pages build checks all 200 against
 native Oil, including denied actions, final pixels and accessibility trees.
 
 The five shared rendering changes cover proportional outline text,
