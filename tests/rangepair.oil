@@ -1,0 +1,208 @@
+fn rangepair_expect(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(h) { ensure(h == expected, "wrong range thumb") }
+        err(code) { let stopped = fault("unexpected range rejection", code); }
+    }
+}
+
+fn rangepair_reject(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(h) { ensure(false, "range accepted invalid input") }
+        err(code) { ensure(code == expected, "wrong range error") }
+    }
+}
+
+fn rangepair_check(b: u64, low: bytes, high: bytes) -> unit needs { native } {
+    ensure(rangepair_value(b, 0) == rangepair_read(low, 2000000000001), "unexpected low");
+    ensure(rangepair_value(b, 1) == rangepair_read(high, 2000000000001), "unexpected high");
+    ensure(rangepair_value(b, 0) <= rangepair_max(b, 0), "broken gap")
+}
+
+// Rune headless slider/tests.rs and kit-core range_slider_tests.rs.
+fn rangepair_spec_test(b: u64) -> unit needs { native } {
+    rangepair_init(b, "48", "52", "0", "100", "5", "10");
+    rangepair_check(b, "48", "58");
+    rangepair_init(b, "20", "80", "0", "100", "10", "10");
+    ensure(rangepair_max(b, 0) == rangepair_read("70", 0) &&
+        rangepair_min(b, 1) == rangepair_read("30", 0), "per-handle range");
+    rangepair_expect(rangepair_key(b, "pageup", true), 0);
+    rangepair_check(b, "70", "80");
+    rangepair_expect(rangepair_key(b, "home", true), 0);
+    rangepair_expect(rangepair_pointer(b, "down", 60, 12, true), 0);
+    rangepair_check(b, "30", "80");
+    rangepair_expect(rangepair_key(b, "escape", true), 0);
+    rangepair_check(b, "0", "80");
+    rangepair_expect(rangepair_key(b, "end", true), 0);
+    rangepair_expect(rangepair_key(b, "tab", true), 1);
+    rangepair_expect(rangepair_key(b, "left", true), 1);
+    rangepair_check(b, "70", "80");
+    rangepair_expect(rangepair_key(b, "right", true), 1);
+    rangepair_expect(rangepair_key(b, "right", true), 1);
+    rangepair_check(b, "70", "100");
+    rangepair_expect(rangepair_key(b, "home", true), 1);
+    rangepair_check(b, "70", "80");
+    rangepair_init(b, "2", "98", "0", "100", "0.5", "1");
+    rangepair_expect(rangepair_action(b, 0, "increment", "", true), 0);
+    rangepair_expect(rangepair_action(b, 1, "decrement", "", true), 1);
+    rangepair_check(b, "2.5", "97.5");
+    ensure(rangepair_focus(b) == 0, "targeted edit stole focus");
+    rangepair_expect(rangepair_action(b, 0, "set", "99", true), 0);
+    rangepair_reject(rangepair_action(b, 0, "set", "NaN", true), 3);
+    rangepair_reject(rangepair_action(b, 1, "set", "1.1234567", true), 3);
+    rangepair_reject(rangepair_action(b, 2, "increment", "", true), 2);
+    rangepair_check(b, "96.5", "97.5");
+    rangepair_init(b, "20", "80", "0", "100", "0", "-4");
+    rangepair_expect(rangepair_key(b, "right", true), 0);
+    rangepair_expect(rangepair_key(b, "pageup", true), 0);
+    rangepair_check(b, "75", "80")
+}
+
+fn rangepair_edges_test(b: u64) -> unit needs { native } {
+    rangepair_init(b, "NaN", "NaN", "10", "20", "-5", "NaN");
+    rangepair_check(b, "10", "20");
+    rangepair_init(b, "-inf", "inf", "2", "inf", "NaN", "0");
+    rangepair_check(b, "0", "1");
+    rangepair_init(b, "3", "7", "5", "2", "0", "8");
+    rangepair_expect(rangepair_key(b, "right", true), 0);
+    rangepair_expect(rangepair_pointer(b, "tap", 90, 10, true), 1);
+    rangepair_check(b, "5", "5");
+    ensure(rangepair_x(b, 1) == 0 && rangepair_span(b) == 0, "collapsed range");
+    ensure(rangepair_fraction(b, 1) == fixed_zero(), "collapsed fraction");
+    rangepair_init(b, "80", "20", "0", "100", "0", "15");
+    rangepair_check(b, "80", "95");
+    rangepair_init(b, "99", "20", "0", "100", "0", "15");
+    rangepair_check(b, "85", "100");
+    rangepair_init(b, "1", "-1", "-2", "2", "0.75", "99");
+    rangepair_check(b, "-2", "2");
+    // Off-grid partner limits, negative half-step ties and a partial final interval.
+    rangepair_init(b, "-1", "0.9", "-1", "1", "0.25", "0.48");
+    rangepair_expect(rangepair_action(b, 0, "set", "-0.125", true), 0);
+    rangepair_check(b, "0", "0.9");
+    rangepair_expect(rangepair_key(b, "end", true), 0);
+    rangepair_check(b, "0.25", "0.9");
+    rangepair_expect(rangepair_action(b, 1, "home", "", true), 1);
+    rangepair_check(b, "0.25", "0.75");
+    rangepair_init(b, "0.26", "1", "0", "1", "0.75", "0.5");
+    rangepair_expect(rangepair_action(b, 1, "home", "", true), 1);
+    rangepair_check(b, "0.26", "1");
+    rangepair_expect(rangepair_key(b, "end", true), 0);
+    rangepair_check(b, "0", "1");
+    rangepair_expect(rangepair_action(b, 1, "set", "1", true), 1);
+    rangepair_check(b, "0", "0.75");
+    rangepair_expect(rangepair_action(b, 1, "end", "", true), 1);
+    rangepair_check(b, "0", "1");
+    rangepair_init(b, "0", "0.000009", "0", "0.000009", "0", "0");
+    rangepair_expect(rangepair_key(b, "up", true), 0);
+    rangepair_check(b, "0.000001", "0.000009");
+    // At 30 percent of nine ticks, rounding the pointer to three ticks
+    // before snapping would incorrectly round up to the six-tick stop.
+    rangepair_init(b, "0", "0.000009", "0", "0.000009", "0.000006", "0");
+    ensure(rangepair_from_fraction(b, 0, rangepair_read("0.3", 0)) == fixed_zero(), "double rounding");
+    rangepair_expect(rangepair_pointer(b, "tap", 60, 12, true), 0);
+    rangepair_check(b, "0", "0.000009");
+    rangepair_init(b, "-1000000", "1000000", "-1000000", "1000000", "0.000001", "0");
+    rangepair_rail(b, 0, 0, 2048, 20, 0);
+    for j in range(2049) {
+        let h = if j < 1024 { 0 } else { 1 };
+        let expected = times(976562500, j);
+        ensure(rangepair_snap(b, h, times(2000000000000, j), 2048) == expected, "full span mapping")
+    };
+    ensure(rangepair_split(b) == 1024, "full width split");
+    ensure(rangepair_fraction(b, 1) == fixed_one() &&
+        rangepair_from_fraction(b, 0, fixed_one()) == 2000000000000, "full fractional range")
+}
+
+fn rangepair_drag_test(b: u64) -> unit needs { native } {
+    rangepair_init(b, "50", "50", "0", "100", "0", "0");
+    rangepair_rail(b, 30, 40, 220, 24, 20);
+    ensure(rangepair_hit(b, 139, 40) == 0 && rangepair_hit(b, 140, 63) == 1, "coincident split");
+    rangepair_expect(rangepair_pointer(b, "down", 137, 50, true), 0);
+    rangepair_expect(rangepair_pointer(b, "move", 87, 800, true), 0);
+    rangepair_check(b, "25", "50");
+    rangepair_expect(rangepair_pointer(b, "cancel", 0, 0, true), 0);
+    rangepair_expect(rangepair_pointer(b, "down", 143, 50, true), 1);
+    rangepair_expect(rangepair_pointer(b, "up", 193, 0, true), 1);
+    rangepair_check(b, "50", "75");
+    rangepair_mode(b, true, false);
+    ensure(rangepair_x(b, 1) == 90, "RTL mirrored center");
+    rangepair_expect(rangepair_key(b, "right", true), 1);
+    rangepair_check(b, "50", "70");
+    rangepair_expect(rangepair_key(b, "left", true), 1);
+    rangepair_expect(rangepair_pointer(b, "down", 102, 50, true), 1);
+    rangepair_check(b, "50", "75");
+    rangepair_expect(rangepair_pointer(b, "up", 72, 50, true), 1);
+    rangepair_check(b, "50", "90");
+    rangepair_expect(rangepair_pointer(b, "down", 73, 50, true), 1);
+    rangepair_check(b, "50", "83.5");
+    rangepair_expect(rangepair_pointer(b, "move", 240, 999, true), 1);
+    rangepair_check(b, "50", "50");
+    rangepair_expect(rangepair_pointer(b, "up", 0, 999, true), 1);
+    rangepair_check(b, "50", "100");
+    // 33.3 lies between pixels. Preserve the fractional center across moves.
+    rangepair_init(b, "33.3", "80", "0", "100", "0", "10");
+    rangepair_rail(b, 0, 0, 221, 24, 21);
+    rangepair_expect(rangepair_pointer(b, "down", 81, 10, true), 0);
+    rangepair_expect(rangepair_pointer(b, "move", 85, 13, true), 0);
+    rangepair_check(b, "35.3", "80");
+    rangepair_expect(rangepair_pointer(b, "up", 81, 0, true), 0);
+    rangepair_check(b, "33.3", "80");
+    rangepair_rail(b, 0, 0, 10, 24, 20);
+    rangepair_expect(rangepair_pointer(b, "tap", 8, 10, true), 1);
+    rangepair_check(b, "33.3", "43.3")
+}
+
+fn rangepair_scene_test() -> unit needs { native } {
+    rangepair_scene_setup();
+    rangepair_reject(rangepair_scene_key("l", false), 1);
+    rangepair_reject(rangepair_scene_key("tab", false), 1);
+    rangepair_reject(rangepair_scene_pointer("down", 398, 154, false), 1);
+    rangepair_reject(rangepair_scene_tap(398, 154, false), 1);
+    rangepair_reject(rangepair_action(41000, 0, "set", "1", false), 1);
+    rangepair_reject(rangepair_scene_pointer("down", 48, 241, true), 2);
+    rangepair_reject(rangepair_scene_pointer("move", 48, 154, true), 3);
+    rangepair_reject(rangepair_scene_key("unknown", true), 3);
+    rangepair_check(41000, "-2.5", "2");
+    ensure(rangepair_focus(41000) == 0 && rangepair_capture(41000) == 2, "denied start");
+    rangepair_expect(rangepair_scene_pointer("down", 398, 154, true), 1);
+    rangepair_reject(rangepair_scene_pointer("move", 0, 0, false), 1);
+    rangepair_reject(rangepair_scene_pointer("up", 0, 0, false), 1);
+    rangepair_reject(rangepair_scene_pointer("cancel", 0, 0, false), 1);
+    rangepair_reject(rangepair_scene_key("r", true), 3);
+    rangepair_reject(rangepair_scene_tap(48, 154, true), 3);
+    rangepair_reject(rangepair_action(41000, 0, "set", "0", true), 3);
+    rangepair_check(41000, "-2.5", "3");
+    ensure(rangepair_capture(41000) == 1, "lost capture");
+    rangepair_expect(rangepair_scene_pointer("cancel", 0, 0, true), 1);
+    rangepair_expect(rangepair_scene_key("l", true), 2);
+    rangepair_reject(rangepair_scene_key("tab", true), 2);
+    rangepair_reject(rangepair_scene_tap(398, 154, true), 2);
+    rangepair_reject(rangepair_action(41000, 1, "increment", "", true), 2);
+    ensure(rangepair_focus(41000) == 2, "disabled still focused");
+    rangepair_expect(rangepair_scene_key("l", true), 2);
+    ensure(rangepair_focus(41000) == 0 && !rangepair_scene_tick(50), "restore and idle");
+    rangepair_scene_paint();
+    rangepair_check(41000, "-2.5", "2");
+    ensure(cell(pixel_index(348, 218)) == rangepair_color(1), "initial high thumb");
+    rangepair_expect(rangepair_scene_tap(398, 154, true), 1);
+    rangepair_expect(rangepair_scene_key("left", true), 1);
+    rangepair_expect(rangepair_scene_key("tab", true), 0);
+    rangepair_expect(rangepair_scene_key("right", true), 0);
+    rangepair_scene_paint();
+    rangepair_check(41000, "-2.375", "2.875");
+    ensure(cell(pixel_index(392, 218)) == rangepair_color(1) &&
+        cell(pixel_index(348, 218)) != rangepair_color(1), "replay did not move thumb");
+    rangepair_expect(rangepair_scene_key("r", true), 2);
+    rangepair_scene_paint();
+    ensure(cell(pixel_index(104, 218)) == rangepair_color(1), "RTL paint");
+    rangepair_scene_setup();
+    rangepair_check(41000, "-2.5", "2");
+    ensure(!rangepair_rtl(41000) && cell(41020) == 0, "visit leaked state")
+}
+
+fn main() -> unit needs { native } {
+    rangepair_spec_test(42000);
+    rangepair_edges_test(42000);
+    rangepair_drag_test(42000);
+    rangepair_scene_test();
+    rangepair_check(42000, "33.3", "43.3")
+}

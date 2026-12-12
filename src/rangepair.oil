@@ -1,0 +1,391 @@
+// Caller-owned range slider, 20 cells starting at b.
+// 0..3 low, high, min, max (Oil fixed). 4..6 gap, step and keyboard
+// increment (unsigned millionths). 7..9 RTL, disabled and focus.
+// 10..14 captured thumb, original value, press x, grab flag, old focus.
+// 15..19 rail x, y, width, height, knob diameter. Thumb 2 means none.
+fn rangepair_read(s: bytes, fallback: u64) -> u64 {
+    match fixed_parse(s) {
+        ok(v) { v }
+        err(code) { fallback }
+    }
+}
+
+fn rangepair_initial(s: bytes, lo: u64, hi: u64, fallback: u64) -> u64 {
+    let value = rangepair_read(s, fallback);
+    if equal(s, "-inf") || value < lo { lo } else {
+        if equal(s, "inf") || equal(s, "+inf") { hi } else { minimum(value, hi) }
+    }
+}
+
+fn rangepair_value(b: u64, handle: u64) -> u64 needs { native } {
+    ensure(handle < 2, "invalid range thumb");
+    cell(plus(b, handle))
+}
+
+fn rangepair_min(b: u64, handle: u64) -> u64 needs { native } {
+    if handle == 0 { cell(plus(b, 2)) } else { plus(cell(b), cell(plus(b, 4))) }
+}
+
+fn rangepair_max(b: u64, handle: u64) -> u64 needs { native } {
+    if handle == 1 { cell(plus(b, 3)) } else { minus(cell(plus(b, 1)), cell(plus(b, 4))) }
+}
+
+fn rangepair_span(b: u64) -> u64 needs { native } {
+    minus(cell(plus(b, 3)), cell(plus(b, 2)))
+}
+
+fn rangepair_rtl(b: u64) -> bool needs { native } { cell(plus(b, 7)) != 0 }
+fn rangepair_disabled(b: u64) -> bool needs { native } { cell(plus(b, 8)) != 0 }
+fn rangepair_focus(b: u64) -> u64 needs { native } {
+    if rangepair_disabled(b) { 2 } else { cell(plus(b, 9)) }
+}
+fn rangepair_capture(b: u64) -> u64 needs { native } { cell(plus(b, 10)) }
+
+fn rangepair_mode(b: u64, rtl: bool, disabled: bool) -> unit needs { native } {
+    ensure(rangepair_capture(b) == 2, "active range drag");
+    set_cell(plus(b, 7), if rtl { 1 } else { 0 });
+    set_cell(plus(b, 8), if disabled { 1 } else { 0 })
+}
+
+fn rangepair_rail(b: u64, x: u64, y: u64, w: u64, h: u64, knob: u64) -> unit needs { native } {
+    ensure(rangepair_capture(b) == 2 && w > 0 && h > 0 && x < 2048 && y < 2016 &&
+        w <= 2048 && h <= 2016, "invalid or captured range rail");
+    set_cell(plus(b, 15), x);
+    set_cell(plus(b, 16), y);
+    set_cell(plus(b, 17), w);
+    set_cell(plus(b, 18), h);
+    set_cell(plus(b, 19), minimum(knob, w))
+}
+
+// As in RangeSliderSpec::new, repair the gap without quantizing either
+// initial value. Push high up first, then back low down at the ceiling.
+fn rangepair_init(b: u64, low: bytes, high: bytes, min_text: bytes, max_text: bytes,
+                  step_text: bytes, gap_text: bytes) -> unit needs { native } {
+    ensure(b <= 4194284, "range storage outside workspace");
+    let a = rangepair_read(min_text, 2000000000001);
+    let z = rangepair_read(max_text, 2000000000001);
+    let valid = fixed_valid(a) && fixed_valid(z);
+    let lo = if valid { a } else { fixed_zero() };
+    let hi = if valid { if z < a { a } else { z } } else { fixed_one() };
+    let span = minus(hi, lo);
+    let gap = minimum(span, minus(rangepair_read(gap_text, 0), fixed_zero()));
+    let step = minus(rangepair_read(step_text, 0), fixed_zero());
+    let first = rangepair_initial(low, lo, hi, lo);
+    let last = rangepair_initial(high, lo, hi, hi);
+    let start = minimum(first, minus(hi, gap));
+    let end = if last < plus(start, gap) { plus(start, gap) } else { last };
+    let delta = slider_round(span, 20);
+    for j in range(20) { set_cell(plus(b, j), 0) };
+    set_cell(b, start);
+    set_cell(plus(b, 1), end);
+    set_cell(plus(b, 2), lo);
+    set_cell(plus(b, 3), hi);
+    set_cell(plus(b, 4), gap);
+    set_cell(plus(b, 5), step);
+    set_cell(plus(b, 6), if step > 0 { step } else {
+        if span > 0 && delta == 0 { 1 } else { delta }
+    });
+    set_cell(plus(b, 10), 2);
+    rangepair_rail(b, 0, 0, 200, 24, 0)
+}
+
+// Internal n/d is the target offset from the global minimum in millionths.
+// d <= 10^6, span <= 2*10^12, so even full-span products fit in u64.
+// Clamp before rounding, then try the adjacent stop if the rounded
+// candidate crosses the partner's bound. A partial final step can land
+// on the global maximum. Never round a pointer to millionths first.
+fn rangepair_snap(b: u64, handle: u64, n: u64, d: u64) -> u64 needs { native } {
+    let origin = cell(plus(b, 2));
+    let lo = minus(rangepair_min(b, handle), origin);
+    let hi = minus(rangepair_max(b, handle), origin);
+    let target = if n < times(lo, d) { times(lo, d) } else { minimum(n, times(hi, d)) };
+    let step = cell(plus(b, 5));
+    let spacing = if step == 0 { 1 } else { step };
+    let stop = times(slider_round(target, times(d, spacing)), spacing);
+    let span = rangepair_span(b);
+    let candidate = minimum(stop, span);
+    let offset = if candidate > hi {
+        let down = minus(stop, spacing);
+        if down >= lo && down <= hi { down } else { hi }
+    } else {
+        if candidate < lo {
+            let up = minimum(plus(stop, spacing), span);
+            if up >= lo && up <= hi { up } else { lo }
+        } else { candidate }
+    };
+    plus(origin, offset)
+}
+
+// Fractions use the same biased fixed encoding as values. Keep geometry
+// calculations separate so a rounded fraction never feeds back into a drag.
+fn rangepair_fraction(b: u64, handle: u64) -> u64 needs { native } {
+    let value = rangepair_value(b, handle);
+    match fixed_normalize(value, cell(plus(b, 2)), cell(plus(b, 3))) {
+        ok(f) { f }
+        err(code) { fixed_zero() }
+    }
+}
+
+fn rangepair_from_fraction(b: u64, handle: u64, fraction: u64) -> u64 needs { native } {
+    ensure(handle < 2 && fixed_valid(fraction), "invalid range fraction");
+    let ticks = minimum(minus(fraction, fixed_zero()), fixed_scale());
+    rangepair_snap(b, handle, times(ticks, rangepair_span(b)), fixed_scale())
+}
+
+fn rangepair_edit(b: u64, handle: u64, action: bytes, value: bytes) -> result needs { native } {
+    let rtl = rangepair_rtl(b);
+    let more = equal(action, "increment") || equal(action, "up") || equal(action, "pageup") ||
+        equal(action, if rtl { "left" } else { "right" });
+    let less = equal(action, "decrement") || equal(action, "down") || equal(action, "pagedown") ||
+        equal(action, if rtl { "right" } else { "left" });
+    let home = equal(action, "home");
+    let end = equal(action, "end");
+    let set = equal(action, "set");
+    let requested = if set { rangepair_read(value, 2000000000001) } else { 0 };
+    if !(more || less || home || end || set) || !fixed_valid(requested) { err(3) } else {
+        let current = rangepair_value(b, handle);
+        let page = equal(action, "pageup") || equal(action, "pagedown");
+        let delta = times(cell(plus(b, 6)), if page { 10 } else { 1 });
+        let target = if set { requested } else {
+            if home { rangepair_min(b, handle) } else {
+                if end { rangepair_max(b, handle) } else {
+                    if more { plus(current, delta) } else { minus(current, delta) }
+                }
+            }
+        };
+        let outer = (home && handle == 0) || (end && handle == 1);
+        let offset = minus(target, cell(plus(b, 2)));
+        set_cell(plus(b, handle), if outer { target } else { rangepair_snap(b, handle, offset, 1) });
+        ok(handle & 1)
+    }
+}
+
+// Assistive actions address either thumb without taking focus.
+fn rangepair_action(b: u64, handle: u64, action: bytes, value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if handle > 1 || rangepair_disabled(b) { err(2) } else {
+            if rangepair_capture(b) != 2 { err(3) } else { rangepair_edit(b, handle, action, value) }
+        }
+    }
+}
+
+fn rangepair_travel(b: u64) -> u64 needs { native } {
+    minus(cell(plus(b, 17)), cell(plus(b, 19)))
+}
+
+// Twice the logical center times span. Using half-pixel units preserves
+// odd knob diameters and exact offsets on tracks coarser than the step.
+fn rangepair_center(b: u64, handle: u64) -> u64 needs { native } {
+    let offset = minus(rangepair_value(b, handle), cell(plus(b, 2)));
+    plus(times(cell(plus(b, 19)), rangepair_span(b)), times(times(offset, 2), rangepair_travel(b)))
+}
+
+fn rangepair_x(b: u64, handle: u64) -> u64 needs { native } {
+    let span = rangepair_span(b);
+    let local = if span == 0 { cell(plus(b, 19)) / 2 } else {
+        slider_round(rangepair_center(b, handle), times(2, span))
+    };
+    let dx = if rangepair_rtl(b) { minus(cell(plus(b, 17)), local) } else { local };
+    plus(cell(plus(b, 15)), dx)
+}
+
+// Half-open hit rectangles meet at the exact midpoint. At coincidence
+// the two sides remain independently draggable, including in RTL.
+fn rangepair_split(b: u64) -> u64 needs { native } {
+    let span = rangepair_span(b);
+    let width_px = cell(plus(b, 17));
+    let rtl = rangepair_rtl(b);
+    let denom = times(span, 4);
+    let local = if denom == 0 {
+        minus(rangepair_x(b, 0), cell(plus(b, 15)))
+    } else {
+        let sum = plus(rangepair_center(b, 0), rangepair_center(b, 1));
+        if rtl { minus(width_px, sum / denom) } else {
+            plus(sum, minus(denom, 1)) / denom
+        }
+    };
+    plus(cell(plus(b, 15)), local)
+}
+
+fn rangepair_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    let left = cell(plus(b, 15));
+    let top = cell(plus(b, 16));
+    if x < left || x >= plus(left, cell(plus(b, 17))) ||
+       y < top || y >= plus(top, cell(plus(b, 18))) || rangepair_disabled(b) { 2 } else {
+        if (x < rangepair_split(b)) != rangepair_rtl(b) { 0 } else { 1 }
+    }
+}
+
+fn rangepair_logical(b: u64, x: u64) -> u64 needs { native } {
+    let w = cell(plus(b, 17));
+    let local = minimum(minus(x, cell(plus(b, 15))), w);
+    if rangepair_rtl(b) { minus(w, local) } else { local }
+}
+
+fn rangepair_sample(b: u64, handle: u64, x: u64) -> unit needs { native } {
+    let travel = rangepair_travel(b);
+    let span = rangepair_span(b);
+    let n = if cell(plus(b, 13)) == 0 {
+        times(minus(times(rangepair_logical(b, x), 2), cell(plus(b, 19))), span)
+    } else {
+        // Compute from press, never from the last rounded sample.
+        let original = minus(cell(plus(b, 11)), cell(plus(b, 2)));
+        let start = cell(plus(b, 12));
+        let delta = times(minimum(distance(x, start), travel), span);
+        let base = times(original, travel);
+        times(if (x >= start) != rangepair_rtl(b) { plus(base, delta) } else { minus(base, delta) }, 2)
+    };
+    let next = if travel == 0 { rangepair_snap(b, handle, 0, 1) } else {
+        rangepair_snap(b, handle, n, times(travel, 2))
+    };
+    set_cell(plus(b, handle), next)
+}
+
+fn rangepair_begin(b: u64, handle: u64, x: u64) -> unit needs { native } {
+    let span = rangepair_span(b);
+    let pos = times(times(rangepair_logical(b, x), 2), span);
+    let radius = times(plus(cell(plus(b, 19)), 4), span);
+    let grabbed = distance(pos, rangepair_center(b, handle)) <= radius;
+    set_cell(plus(b, 10), handle);
+    set_cell(plus(b, 11), rangepair_value(b, handle));
+    set_cell(plus(b, 12), x);
+    set_cell(plus(b, 13), if grabbed { 1 } else { 0 });
+    set_cell(plus(b, 14), rangepair_focus(b));
+    set_cell(plus(b, 9), handle);
+    if !grabbed { rangepair_sample(b, handle, x) }
+}
+
+fn rangepair_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let start = equal(phase, "down") || equal(phase, "tap");
+    let cancel = equal(phase, "cancel");
+    let up = equal(phase, "up") || equal(phase, "tap");
+    let active = rangepair_capture(b);
+    if !allowed { err(1) } else {
+        if start != (active == 2) || !(start || cancel || up || equal(phase, "move")) { err(3) } else {
+            let handle = if start { rangepair_hit(b, x, y) } else { active };
+            if handle > 1 { err(2) } else {
+                if start { rangepair_begin(b, handle, x) };
+                if cancel {
+                    set_cell(plus(b, handle), cell(plus(b, 11)));
+                    set_cell(plus(b, 9), cell(plus(b, 14)))
+                } else {
+                    if !start || up { rangepair_sample(b, handle, x) }
+                };
+                if cancel || up {
+                    set_cell(plus(b, 10), 2);
+                    for j in range(4) { set_cell(plus(plus(b, 11), j), 0) }
+                };
+                ok(handle & 1)
+            }
+        }
+    }
+}
+
+fn rangepair_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "escape") { rangepair_pointer(b, "cancel", 0, 0, true) } else {
+            if rangepair_capture(b) != 2 { err(3) } else {
+                let handle = rangepair_focus(b);
+                if handle > 1 { err(2) } else {
+                    if equal(key, "tab") || equal(key, "back") {
+                        set_cell(plus(b, 9), handle ^ 1);
+                        ok((handle ^ 1) & 1)
+                    } else { rangepair_action(b, handle, key, "", true) }
+                }
+            }
+        }
+    }
+}
+
+fn rangepair_format(value: u64, scratch: u64) -> u64 needs { native } {
+    match fixed_format(value, scratch, 14) {
+        ok(n) { n }
+        err(code) { fault("range decimal formatting failed", code) }
+    }
+}
+
+fn rangepair_decimal(value: u64, scratch: u64) -> unit needs { native, stdout } {
+    let n = rangepair_format(value, scratch);
+    let sent = write_cells(scratch, n);
+}
+
+fn rangepair_string(s: bytes) -> unit needs { native, stdout } {
+    for i in range(len(s)) {
+        let c = byte_or(s, i, 0);
+        ensure(c >= 32 && c <= 126, "expected printable range label");
+        if c == 34 || c == 92 { let escape = emit_byte(92); };
+        let sent = emit_byte(c);
+    }
+}
+
+fn rangepair_states(disabled: bool, focused: bool) -> unit needs { stdout } {
+    // The gallery inspector reads a boolean focus field alongside Rune states.
+    write(",\"focused\":");
+    write(if focused { "true" } else { "false" });
+    write(",\"disabled\":");
+    write(if disabled { "true" } else { "false" });
+    write(",\"states\":[");
+    if disabled { write("\"disabled\"") };
+    if focused { write("\"focused\"") };
+    write("]")
+}
+
+fn rangepair_bounds(b: u64, left: u64, right: u64) -> unit needs { native, stdout } {
+    write(",\"bounds\":[");
+    write(left);
+    write(",");
+    write(cell(plus(b, 16)));
+    write(",");
+    write(minus(right, left));
+    write(",");
+    write(cell(plus(b, 18)));
+    write("]")
+}
+
+// Emit one accessible group. Supply 14 scratch cells outside the model.
+fn rangepair_dump(b: u64, key: bytes, label: bytes, low_name: bytes, high_name: bytes,
+                  suffix: bytes, scratch: u64) -> unit needs { native, stdout } {
+    let left = cell(plus(b, 15));
+    let right = plus(left, cell(plus(b, 17)));
+    let split = rangepair_split(b);
+    let disabled = rangepair_disabled(b);
+    let rtl = rangepair_rtl(b);
+    write("{\"role\":\"group\",\"key\":\"");
+    rangepair_string(key);
+    write("\",\"name\":\"");
+    rangepair_string(label);
+    write("\",\"rtl\":");
+    write(if rtl { "true" } else { "false" });
+    write(",\"minGap\":");
+    rangepair_decimal(plus(fixed_zero(), cell(plus(b, 4))), scratch);
+    rangepair_states(disabled, false);
+    rangepair_bounds(b, left, right);
+    write(",\"children\":[");
+    for h in range(2) {
+        if h == 1 { write(",") };
+        let value = rangepair_value(b, h);
+        write("{\"role\":\"slider\",\"key\":\"");
+        rangepair_string(key);
+        write(if h == 0 { "-low" } else { "-high" });
+        write("\",\"name\":\"");
+        rangepair_string(if h == 0 { low_name } else { high_name });
+        write("\",\"value\":\"");
+        rangepair_decimal(value, scratch);
+        rangepair_string(suffix);
+        write("\",\"range\":[");
+        rangepair_decimal(value, scratch);
+        write(",");
+        rangepair_decimal(rangepair_min(b, h), scratch);
+        write(",");
+        rangepair_decimal(rangepair_max(b, h), scratch);
+        write(",");
+        let step = cell(plus(b, 6));
+        if step == 0 { write("null") } else { rangepair_decimal(plus(fixed_zero(), step), scratch) };
+        write("],\"dragging\":");
+        write(if rangepair_capture(b) == h { "true" } else { "false" });
+        rangepair_states(disabled, rangepair_focus(b) == h);
+        if (h == 0) != rtl { rangepair_bounds(b, left, split) } else { rangepair_bounds(b, split, right) };
+        write("}")
+    };
+    write("]}")
+}
