@@ -1,0 +1,257 @@
+fn sheet_expect(event: result, effect: u64) -> unit needs { native } {
+    match event {
+        ok(value) { ensure(value == effect, "unexpected sheet effect") }
+        err(code) { let failed = fault("sheet rejection", code); }
+    }
+}
+
+fn sheet_reject(event: result, code: u64) -> unit needs { native } {
+    match event {
+        ok(value) { let failed = fault("accepted sheet event", value); }
+        err(actual) { ensure(actual == code, "wrong sheet error") }
+    }
+}
+
+fn sheet_test_layout() -> unit needs { native } {
+    let b = minus(49000, sheet_cells());
+    sheet_init(b, 3);
+    sheet_layout(b, 844, 59, 34, 0, 1000, 72);
+    ensure(!sheet_opened(b) && sheet_detent(b) == 0 && sheet_scrim(b) == 0, "initial state");
+    ensure(sheet_max_height(b) == 773 && sheet_stop(b, 1) == 77300, "large clamp");
+    ensure(sheet_stop(b, 0) == 42200 && sheet_padding(b) == 34, "medium and safe area");
+    sheet_expect(sheet_open(b, 42, true), 1);
+    sheet_expect(sheet_open(b, 99, true), 0);
+    sheet_expect(sheet_action(b, "expand", true), 4);
+    sheet_layout(b, 844, 59, 34, 320, 1000, 72);
+    ensure(sheet_stop(b, 1) == 45300 && sheet_stop(b, 0) == 42200, "raised keyboard");
+    ensure(sheet_top(b) == 71 && sheet_keyboard(b) == 320 && sheet_padding(b) == 0, "keyboard layout");
+    sheet_layout(b, 844, 59, 34, 10, 1000, 72);
+    ensure(sheet_padding(b) == 24, "overlap");
+    sheet_expect(sheet_action(b, "press", true), 4);
+    ensure(sheet_detent(b) == 0 && sheet_limit(b) == 674, "toggle and body extent");
+    sheet_expect(sheet_tab(b, true, true), 0);
+    ensure(sheet_focus(b) == 2, "reverse trap");
+    sheet_expect(sheet_tab(b, false, true), 0);
+    ensure(sheet_focus(b) == 0, "forward trap");
+    sheet_reject(sheet_focus_at(b, 3, true), 3);
+    sheet_policy(b, true, false, true);
+    sheet_expect(sheet_dismiss(b, true, true), 0);
+    ensure(sheet_opened(b), "outside gate");
+    sheet_expect(sheet_action(b, "dismiss", true), 2);
+    ensure(sheet_focus(b) == 42 && sheet_scrim(b) == 0, "return to original trigger");
+    sheet_expect(sheet_close(b, true), 0);
+    sheet_reject(sheet_grab(b, 10, false, true), 3);
+    sheet_reject(sheet_set_detent(b, 2, true), 3);
+    sheet_detents(b, 2, 50, 92, 12);
+    sheet_expect(sheet_open_at(b, 43, 0, true), 1);
+    sheet_expect(sheet_action(b, "press", true), 0);
+    ensure(sheet_detent(b) == 1, "large only");
+    sheet_detents(b, 1, 2, 3, 12);
+    ensure(sheet_detent(b) == 0 && sheet_stop(b, 1) == 12660, "minimum fraction");
+    sheet_detents(b, 0, 50, 1, 12);
+    sheet_expect(sheet_action(b, "expand", true), 4);
+    ensure(sheet_stop(b, 1) == 42200, "empty mask and large fraction clamp");
+    sheet_layout(b, 10, 59, 0, 0, 200, 20);
+    ensure(sheet_stop(b, 0) == 0 && sheet_limit(b) == 200, "no available space");
+    ensure(sheet_presentation(639, 640, 1) == 0 && sheet_presentation(640, 640, 1) == 1, "desktop breakpoint");
+    ensure(sheet_presentation(800, 640, 2) == 2 && sheet_presentation(1440, 640, 0) == 0, "desktop override")
+}
+
+// Use the same phone, gesture lengths and pause times as sheet_tests.rs.
+fn sheet_test_phone() -> unit needs { native } {
+    let b = 41320;
+    sheet_init(b, 1);
+    sheet_policy(b, true, true, true);
+    sheet_layout(b, 844, 59, 34, 0, 0, 0);
+    sheet_expect(sheet_open(b, 7, true), 1);
+    sheet_expect(sheet_grab(b, 422, false, true), 0);
+    let t1 = sheet_tick(b, 1000);
+    sheet_expect(sheet_drag(b, 212, false, true), 0);
+    ensure(sheet_scrim(b) == 1000 && sheet_top(b) == 212, "lift");
+    let t2 = sheet_tick(b, 1500);
+    sheet_expect(sheet_drag(b, 212, true, true), 12);
+    ensure(sheet_detent(b) == 1 && sheet_top(b) == 71, "near large");
+    sheet_expect(sheet_grab(b, 71, false, true), 0);
+    sheet_expect(sheet_drag(b, 161, true, true), 8);
+    sheet_expect(sheet_grab(b, 71, false, true), 0);
+    sheet_expect(sheet_drag(b, 311, true, true), 12);
+    ensure(sheet_detent(b) == 0, "near medium");
+    sheet_expect(sheet_grab(b, 422, false, true), 0);
+    sheet_expect(sheet_drag(b, 633, false, true), 0);
+    ensure(sheet_scrim(b) == 500, "half faded");
+    sheet_expect(sheet_drag(b, 633, true, true), 2);
+    ensure(sheet_scrim(b) == 0 && sheet_focus(b) == 7, "drag dismissed");
+    sheet_expect(sheet_open(b, 7, true), 1);
+    sheet_expect(sheet_grab(b, 422, false, true), 0);
+    sheet_expect(sheet_drag(b, 569, true, true), 8);
+    sheet_expect(sheet_grab(b, 422, false, true), 0);
+    sheet_expect(sheet_drag(b, 570, true, true), 2);
+    sheet_expect(sheet_open(b, 7, true), 1);
+    sheet_policy(b, false, true, true);
+    sheet_expect(sheet_grab(b, 422, false, true), 0);
+    sheet_expect(sheet_drag(b, 722, false, true), 0);
+    ensure(sheet_top(b) == 469 && sheet_scrim(b) == 1000, "resistant floor");
+    sheet_expect(sheet_drag(b, 722, true, true), 8);
+    sheet_expect(sheet_set_detent(b, 1, true), 4);
+    sheet_expect(sheet_grab(b, 300, false, true), 0);
+    sheet_expect(sheet_drag(b, 100, false, true), 0);
+    ensure(sheet_top(b) == 27 && sheet_scrim(b) == 1000, "resistant ceiling");
+    sheet_expect(sheet_cancel(b, true), 8);
+    ensure(sheet_top(b) == 71 && !sheet_dragging(b), "cancel")
+}
+
+fn sheet_test_velocity() -> unit needs { native } {
+    let b = 41000;
+    sheet_init(b, 1);
+    sheet_policy(b, true, true, true);
+    sheet_layout(b, 844, 59, 34, 0, 0, 0);
+    sheet_expect(sheet_open(b, 45, true), 1);
+    for i in range(3) {
+        let t = times(i, 1000);
+        let start = sheet_tick(b, t);
+        sheet_expect(sheet_grab(b, 200, false, true), 0);
+        let y = if i == 0 { 160 } else { 250 };
+        let moved = sheet_tick(b, plus(t, 50));
+        sheet_expect(sheet_drag(b, y, false, true), 0);
+        let end = sheet_tick(b, plus(t, 60));
+        sheet_expect(sheet_drag(b, y, true, true), if i == 2 { 2 } else { 12 });
+        ensure(sheet_detent(b) == if i == 0 { 1 } else { 0 }, "fast flick target")
+    };
+    sheet_expect(sheet_open_at(b, 45, 1, true), 1);
+    sheet_expect(sheet_grab(b, 200, false, true), 0);
+    let tick1 = sheet_tick(b, 2110);
+    sheet_expect(sheet_drag(b, 160, false, true), 0);
+    let tick2 = sheet_tick(b, 2160);
+    // +800 after -800 gives +240, below the 350 snap threshold.
+    sheet_expect(sheet_drag(b, 200, true, true), 8);
+    sheet_expect(sheet_action(b, "collapse", true), 4);
+    sheet_expect(sheet_grab(b, 200, false, true), 0);
+    let tick3 = sheet_tick(b, 2210);
+    sheet_expect(sheet_drag(b, 250, false, true), 0);
+    let tick4 = sheet_tick(b, 2270);
+    sheet_expect(sheet_drag(b, 250, false, true), 0);
+    let tick5 = sheet_tick(b, 2331);
+    sheet_expect(sheet_drag(b, 250, true, true), 8);
+    sheet_thresholds(b, 700, 1001, 50);
+    sheet_expect(sheet_grab(b, 200, false, true), 0);
+    let tick6 = sheet_tick(b, 2381);
+    sheet_expect(sheet_drag(b, 250, true, true), 8);
+    sheet_expect(sheet_grab(b, 200, false, true), 0);
+    sheet_expect(sheet_drag(b, 410, true, true), 8);
+    sheet_expect(sheet_grab(b, 200, false, true), 0);
+    sheet_expect(sheet_drag(b, 411, true, true), 2)
+}
+
+fn sheet_save() -> unit needs { native } {
+    for i in range(37) { set_cell(plus(45000, i), cell(plus(41000, i))) }
+}
+
+fn sheet_unchanged() -> unit needs { native } {
+    for i in range(37) { ensure(cell(plus(45000, i)) == cell(plus(41000, i)), "mutated sheet state") }
+}
+
+fn sheet_test_denied() -> unit needs { native } {
+    sheet_scene_setup();
+    sheet_save();
+    sheet_reject(sheet_scene_pointer("down", 200, 190, false), 1);
+    sheet_reject(sheet_scene_key("tab", false), 1);
+    sheet_reject(sheet_scene_tap(30, 339, false), 1);
+    sheet_reject(sheet_scene_tap(3, 4, false), 1);
+    sheet_reject(sheet_action(41000, "expand", false), 1);
+    sheet_reject(sheet_close(41000, false), 1);
+    sheet_reject(sheet_scroll(41000, 50, false), 1);
+    sheet_reject(sheet_open_at(41000, 12, 1, false), 1);
+    sheet_reject(sheet_scene_pointer("move", 200, 50, true), 3);
+    sheet_reject(sheet_scene_pointer("down", 40, 345, true), 2);
+    sheet_reject(sheet_scene_pointer("down", 0, 0, true), 2);
+    sheet_reject(sheet_scene_tap(496, 80, true), 2);
+    sheet_reject(sheet_scene_tap(20, 368, true), 2);
+    sheet_reject(sheet_scene_key("bogus", true), 3);
+    sheet_unchanged();
+    sheet_expect(sheet_scene_pointer("down", 200, 190, true), 0);
+    sheet_save();
+    sheet_reject(sheet_scene_pointer("move", 80, 10, false), 1);
+    sheet_reject(sheet_scene_pointer("up", 80, 10, false), 1);
+    sheet_reject(sheet_scene_pointer("cancel", 80, 10, false), 1);
+    sheet_reject(sheet_scene_pointer("down", 1, 2, true), 3);
+    sheet_reject(sheet_scene_key("press", true), 3);
+    sheet_reject(sheet_scene_tap(40, 350, true), 3);
+    sheet_unchanged()
+}
+
+fn sheet_test_gestures() -> unit needs { native } {
+    sheet_scene_setup();
+    sheet_expect(sheet_scene_pointer("down", 248, 196, true), 0);
+    sheet_expect(sheet_scene_pointer("move", 999, 0, true), 0);
+    sheet_expect(sheet_scene_pointer("cancel", 0, 0, true), 8);
+    ensure(sheet_top(41000) == 184 && sheet_focus(41000) == 0, "cancel outside");
+    sheet_expect(sheet_scene_pointer("down", 248, 196, true), 0);
+    sheet_expect(sheet_scene_pointer("up", 249, 195, true), 4);
+    ensure(sheet_scene_tick(90) && sheet_top(41000) == 49, "cubic half time");
+    sheet_expect(sheet_scene_key("down", true), 4);
+    ensure(sheet_top(41000) == 49 && !sheet_scene_tick(90), "continuous reversal");
+    sheet_expect(sheet_scene_tap(240, 345, true), 0);
+    ensure(sheet_top(41000) == 184 && !sheet_scene_tick(180), "reduced lands instantly");
+    sheet_expect(sheet_scene_pointer("down", 110, 272, true), 0);
+    sheet_expect(sheet_scene_pointer("up", 110, 222, true), 0);
+    ensure(sheet_offset(41000) == 50 && sheet_top(41000) == 184, "scroll up");
+    sheet_expect(sheet_scene_pointer("down", 110, 272, true), 0);
+    sheet_expect(sheet_scene_pointer("move", 110, 302, true), 0);
+    ensure(sheet_offset(41000) == 20 && sheet_top(41000) == 184, "body first");
+    sheet_expect(sheet_scene_pointer("move", 110, 362, true), 0);
+    ensure(sheet_offset(41000) == 0 && sheet_top(41000) == 224, "residual pull");
+    sheet_expect(sheet_scene_key("escape", true), 8);
+    ensure(sheet_offset(41000) == 50 && sheet_top(41000) == 184, "restore scroll");
+    sheet_expect(sheet_scene_pointer("down", 110, 272, true), 0);
+    sheet_expect(sheet_scene_pointer("up", 110, 410, true), 2);
+    ensure(!sheet_opened(41000) && sheet_focus(41000) == 5, "body dismiss");
+    sheet_expect(sheet_scene_tap(185, 320, true), 1);
+    sheet_expect(sheet_scene_tap(30, 343, true), 0);
+    sheet_expect(sheet_scene_key("escape", true), 0);
+    sheet_expect(sheet_scene_tap(11, 11, true), 0);
+    sheet_expect(sheet_scene_pointer("down", 220, 194, true), 0);
+    sheet_expect(sheet_scene_pointer("up", 220, 9999, true), 8);
+    ensure(sheet_opened(41000) && sheet_focus(41000) == 2, "pinned");
+    sheet_expect(sheet_scene_tap(430, 331, true), 2);
+    sheet_expect(sheet_scene_key("press", true), 1);
+    sheet_expect(sheet_scene_tap(30, 343, true), 0);
+    sheet_expect(sheet_scene_tap(10, 183, true), 2);
+    ensure(!sheet_opened(41000), "backdrop");
+    sheet_expect(sheet_scene_key("enter", true), 1);
+    sheet_expect(sheet_scene_key("expand", true), 4);
+    sheet_expect(sheet_scene_key("collapse", true), 4);
+    sheet_expect(sheet_scene_key("dismiss", true), 2)
+}
+
+fn sheet_test_replay() -> unit needs { native } {
+    sheet_scene_setup();
+    sheet_save();
+    sheet_scene_paint();
+    sheet_unchanged();
+    ensure(cell(pixel_index(248, 196)) == sheet_mint(), "handle");
+    ensure(cell(pixel_index(39, 266)) == ivory(), "first stop");
+    ensure(cell(pixel_index(0, 0)) == rgb(138, 133, 122), "backdrop");
+    sheet_expect(sheet_scene_key("press", true), 4);
+    ensure(sheet_scene_tick(180), "settle");
+    sheet_expect(sheet_scene_key("tab", true), 0);
+    sheet_expect(sheet_scene_key("end", true), 0);
+    sheet_expect(sheet_scene_tap(52, 337, true), 0);
+    sheet_save();
+    sheet_scene_paint();
+    sheet_unchanged();
+    ensure(sheet_offset(41000) == 61 && !sheet_dismissible(41000), "replay offset");
+    ensure(cell(pixel_index(248, 41)) == sheet_pale(), "large grabber");
+    ensure(cell(pixel_index(50, 326)) == ivory(), "pin focus");
+    sheet_scene_setup();
+    sheet_scene_paint();
+    ensure(cell(pixel_index(248, 196)) == sheet_mint() && sheet_offset(41000) == 0, "revisit")
+}
+
+fn main() -> unit needs { native } {
+    sheet_test_layout();
+    sheet_test_phone();
+    sheet_test_velocity();
+    sheet_test_denied();
+    sheet_test_gestures();
+    sheet_test_replay()
+}

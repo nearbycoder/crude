@@ -1,0 +1,184 @@
+fn dock_expect(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(code) { ensure(code == expected, "unexpected dock outcome") }
+        err(code) { let ignored = fault("unexpected rejection", code); }
+    }
+}
+
+fn dock_reject(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(code) { let ignored = fault("unexpected success", code); }
+        err(code) { ensure(code == expected, "unexpected dock error") }
+    }
+}
+
+// Rune dock_tests.rs, dock_at_leaf_splits_all_four_edges_with_expected_order_and_ratio.
+fn dock_edges() -> unit needs { native } {
+    let b = 48232;
+    set_cell(48231, 87);
+    set_cell(b, 64);
+    ensure(!dock_init(b, 767, 0, 0, 200, 100, 0, 1, 1), "short bank");
+    ensure(!dock_init(48233, 768, 0, 0, 200, 100, 0, 1, 1), "bank overrun");
+    ensure(!dock_init(b, 768, 65535, 0, 1, 1, 0, 1, 1) && cell(b) == 64, "invalid dimensions");
+    ensure(dock_init(b, 768, 10, 20, 800, 500, 0, 1, 1) && cell(48231) == 87, "storage");
+    ensure(dock_nodes(b) == 0 && !dock_remove(b, 1) && !dock_view(b, 1, 0), "empty");
+    dock_reject(dock_at(b, 2, 20, 1, 1, 5000), 2);
+    dock_expect(dock_at(b, 1, 10, 0, 5, 5000), 1);
+    for e in range(5) { dock_expect(dock_at(b, 1, 0, 0, plus(e, 1), 3000), 0) };
+    dock_expect(dock_at(b, 2, 20, 1, 1, 2500), 1);
+    dock_expect(dock_at(b, 3, 30, 1, 2, 3000), 1);
+    dock_expect(dock_at(b, 4, 40, 1, 3, 2000), 1);
+    dock_expect(dock_at(b, 5, 50, 1, 4, 4000), 1);
+    let root = dock_node(b, 0);
+    let right = dock_second(root);
+    let top = dock_first(right);
+    let bottom = dock_second(top);
+    ensure(dock_nodes(b) == 9 && dock_id(root) == 2500 && dock_id(right) == 7000, "horizontal ratios");
+    ensure(dock_id(top) == 2000 && dock_id(bottom) == 6000 && dock_kind(top) == 2, "vertical ratios");
+    ensure(dock_id(dock_first(root)) == 2 && dock_id(dock_second(right)) == 3, "left and right");
+    ensure(dock_id(dock_first(top)) == 4 && dock_find(b, 5) == dock_second(bottom), "path 1-0-1-1");
+    let main_leaf = dock_first(bottom);
+    ensure(dock_id(main_leaf) == 1 && cell(main_leaf) == 210 && dock_get(main_leaf, 1) == 120, "main origin");
+    ensure(dock_get(main_leaf, 2) == 420 && dock_get(main_leaf, 3) == 240, "main bounds");
+    ensure(dock_set_ratio(b, root, 0) && dock_id(root) == 500, "low clamp");
+    ensure(dock_set_ratio(b, root, 10000) && dock_id(root) == 9500, "high clamp");
+    ensure(!dock_set_ratio(b, main_leaf, 5000) && !dock_resize(b, 0, 500), "bad divider");
+    ensure(dock_view(b, 1, 0), "maximize");
+    for j in range(5) { dock_expect(dock_at(b, 1, 0, 1, plus(j, 1), 7000), 0) };
+    dock_reject(dock_at(b, 2, 0, 100, 2, 5000), 2);
+    ensure(dock_get(b, 8) == 1 && dock_id(root) == 9500 && dock_hit(b, 10, 20) == main_leaf, "self drop");
+    ensure(dock_bound(b, main_leaf, 2) == 800 && dock_get(main_leaf, 2) == 28, "visible vs underlying");
+    dock_expect(dock_at(b, 2, 0, 1, 5, 5000), 3);
+    ensure(dock_owner(b, 20) == main_leaf && dock_get(b, 8) == 1, "swap");
+    dock_expect(dock_at(b, 6, 60, 1, 5, 5000), 4);
+    ensure(dock_owner(b, 10) == 0 && dock_find(b, 1) == 0 && dock_get(b, 8) == 0, "replace");
+    dock_expect(dock_at(b, 7, 70, 0, 5, 5000), 0);
+    dock_expect(dock_at(b, 3, 0, 0, 4, 2500), 2);
+    ensure(dock_kind(root) == 2 && dock_id(root) == 7500 && dock_id(dock_second(root)) == 3, "outer bottom");
+    dock_expect(dock_at(b, 5, 0, 0, 1, 2000), 2);
+    ensure(dock_id(root) == 2000 && dock_id(dock_first(root)) == 5, "outer left")
+}
+
+fn dock_limits() -> unit needs { native } {
+    let b = 44000;
+    ensure(dock_init(b, 768, 10, 20, 240, 130, 10, 100, 60), "init constraints");
+    dock_expect(dock_at(b, 1, 11, 0, 1, 5000), 1);
+    dock_expect(dock_at(b, 2, 22, 1, 2, 5000), 1);
+    dock_expect(dock_at(b, 3, 33, 2, 4, 5000), 1);
+    let root = dock_node(b, 0);
+    let a = dock_find(b, 1);
+    let c = dock_find(b, 3);
+    ensure(!dock_reflow(b, 0, 0, 209, 130) && !dock_reflow(b, 0, 0, 210, 129), "nested minimum");
+    ensure(dock_resize(b, root, 9999) && dock_get(a, 2) == 130, "maximum");
+    ensure(dock_reflow(b, 0, 0, 210, 130) && dock_get(a, 2) == 100, "exact fit");
+    ensure(dock_reflow(b, 10, 20, 240, 130) && dock_get(a, 2) == 130, "ratio survived");
+    ensure(dock_hit(b, 139, 149) == a && dock_hit(b, 140, 149) == root, "divider start");
+    ensure(dock_hit(b, 150, 90) == c && dock_hit(b, 250, 90) == 0 && dock_hit(b, 10, 150) == 0, "endpoints");
+    ensure(dock_view(b, 0, 2) && !dock_visible(b, dock_second(root)) && dock_bound(b, c, 3) == 130, "hide");
+    ensure(dock_view(b, 0, 0) && dock_bound(b, c, 3) == 60, "restore");
+    ensure(dock_add_tab(b, 2, 24) && dock_add_tab(b, 2, 25) && !dock_add_tab(b, 3, 24), "unique");
+    ensure(dock_activate(b, 24) && dock_close(b, 24) && dock_active(dock_find(b, 2)) == 25, "select successor");
+    dock_reject(dock_split_tab(b, 25, 4, 1, 1, 5000), 4);
+    dock_expect(dock_split_tab(b, 25, 4, 4, 1, 5000), 0);
+    dock_reject(dock_at(b, 3, 0, 1, 2, 5000), 4);
+    ensure(dock_nodes(b) == 5 && dock_find(b, 3) == c && dock_owner(b, 25) == dock_find(b, 2), "atomic failure");
+    ensure(dock_join(b, 33, 2) && dock_nodes(b) == 3, "join collapses parent");
+    dock_expect(dock_split_tab(b, 25, 4, 1, 3, 5000), 1);
+    ensure(dock_view(b, 4, 0), "solo tab");
+    dock_expect(dock_at(b, 2, 0, 4, 2, 5000), 2);
+    ensure(dock_get(b, 8) == 0 && dock_active(dock_find(b, 2)) == 33 && dock_tab(dock_find(b, 2), 0) == 22, "move group");
+    ensure(dock_remove(b, 2) && dock_close(b, 25) && dock_close(b, 11) && dock_nodes(b) == 0, "empty");
+    ensure(dock_init(b, 768, 0, 0, 512, 100, 0, 1, 1), "capacity");
+    for i in range(8) { dock_expect(dock_at(b, plus(i, 1), plus(i, 1), 0, 2, 5000), 1) };
+    dock_reject(dock_at(b, 9, 9, 0, 2, 5000), 4);
+    for j in range(11) { ensure(dock_add_tab(b, 1, plus(100, j)), "add tab") };
+    ensure(!dock_add_tab(b, 1, 99) && !dock_join(b, 2, 1) && dock_nodes(b) == 15, "tab limit")
+}
+
+fn dock_zones() -> unit needs { native } {
+    ensure(dock_zone(20, 100, 400, 200, 2500, false) == 1 && dock_zone(380, 100, 400, 200, 2500, false) == 2, "sides");
+    ensure(dock_zone(200, 20, 400, 200, 2500, false) == 3 && dock_zone(200, 180, 400, 200, 2500, false) == 4, "ends");
+    ensure(dock_zone(0, 0, 200, 200, 2500, false) == 1 && dock_zone(100, 100, 200, 200, 5000, false) == 1, "ties");
+    ensure(dock_zone(1, 1, 200, 200, 0, false) == 5 && dock_zone(100, 50, 400, 200, 2500, false) == 5, "center");
+    ensure(dock_zone(401, 0, 400, 200, 2500, false) == 0 && dock_zone(0, 0, 0, 200, 2500, false) == 0, "miss");
+    ensure(dock_zone(5, 10, 20, 20, 100, true) == 1 && dock_zone(10, 10, 20, 20, 100, true) == 0, "outer clamp");
+    ensure(dock_zone(10, 100, 400, 200, 10, true) == 0 && dock_zone(400, 100, 400, 200, 10, true) == 2, "band")
+}
+
+fn dock_pointer_tests() -> unit needs { native } {
+    dock_scene_setup();
+    dock_reject(dock_scene_pointer("down", 212, 22, true), 2);
+    dock_reject(dock_scene_pointer("down", 50, 128, true), 2);
+    dock_reject(dock_scene_pointer("move", 300, 90, true), 3);
+    dock_reject(dock_scene_pointer("down", 300, 90, false), 1);
+    dock_expect(dock_scene_pointer("down", 300, 90, true), 0);
+    dock_expect(dock_scene_pointer("move", 310, 9999, true), 0);
+    dock_reject(dock_scene_pointer("down", 300, 90, true), 3);
+    dock_reject(dock_scene_pointer("up", 0, 0, false), 1);
+    dock_reject(dock_scene_pointer("move", 0, 0, false), 1);
+    dock_reject(dock_scene_pointer("cancel", 0, 0, false), 1);
+    dock_reject(dock_scene_tap(410, 100, true), 3);
+    dock_reject(dock_scene_key("tab", true), 3);
+    let root = dock_node(41000, 0);
+    ensure(dock_bound(41000, root, 0) == 306 && cell(41801) == root, "capture offset");
+    dock_expect(dock_scene_pointer("move", 0, 0, true), 0);
+    ensure(dock_bound(41000, root, 0) == 120, "clamp");
+    dock_expect(dock_scene_key("escape", true), 0);
+    ensure(dock_id(root) == 6200 && cell(41801) == 0, "rollback");
+    dock_expect(dock_scene_pointer("down", 340, 190, true), 0);
+    dock_expect(dock_scene_pointer("up", 0, 9999, true), 0);
+    ensure(dock_bound(41000, dock_second(root), 1) == 250, "vertical resize");
+    dock_expect(dock_scene_tap(340, 251, true), 0);
+    ensure(dock_id(dock_second(root)) == 5000, "equalize");
+    dock_expect(dock_scene_pointer("down", 114, 71, true), 0);
+    dock_expect(dock_scene_pointer("move", 21, 150, true), 0);
+    dock_scene_paint();
+    ensure(cell(pixel_index(16, 58)) == amber() && dock_nodes(41000) == 5 && cell(41800) == 1, "preview");
+    dock_expect(dock_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(cell(41807) == 0 && dock_nodes(41000) == 5 && cell(41800) == 1, "cancel tab");
+    dock_expect(dock_scene_pointer("down", 114, 71, true), 0);
+    dock_expect(dock_scene_pointer("up", 21, 150, true), 0);
+    ensure(dock_id(root) == 2500 && dock_owner(41000, 2) == dock_first(root) && cell(41800) == 2, "outer drop");
+    dock_expect(dock_scene_pointer("down", 42, 69, true), 0);
+    dock_expect(dock_scene_pointer("up", 210, 190, true), 0);
+    ensure(dock_nodes(41000) == 5 && dock_active(dock_find(41000, 1)) == 2, "center join");
+    dock_expect(dock_scene_pointer("down", 45, 69, true), 0);
+    dock_expect(dock_scene_pointer("up", 45, 69, true), 0);
+    ensure(cell(41800) == 1, "tab click");
+    dock_expect(dock_scene_key("h", true), 0);
+    ensure(cell(41009) == 1 && cell(41800) == 3, "collapse focus");
+    dock_expect(dock_scene_tap(232, 26, true), 0);
+    dock_expect(dock_scene_key("s", true), 0);
+    ensure(cell(41009) == 0 && cell(41008) == 3 && dock_hit(41000, 22, 90) == dock_find(41000, 3), "solo");
+    dock_expect(dock_scene_key("x", true), 0);
+    ensure(cell(41008) == 0 && dock_owner(41000, 3) == 0, "closed solo");
+    for i in range(3) { dock_expect(dock_scene_tap(367, 20, true), 0) };
+    dock_scene_paint();
+    ensure(dock_nodes(41000) == 0 && cell(41800) == 0, "closed all");
+    dock_expect(dock_scene_tap(445, 20, true), 0);
+    ensure(dock_nodes(41000) == 5 && cell(41800) == 1 && cell(41807) == 0, "reset")
+}
+
+fn main() -> unit needs { native } {
+    dock_edges();
+    dock_limits();
+    dock_zones();
+    dock_pointer_tests();
+    dock_scene_paint();
+    ensure(cell(pixel_index(302, 190)) == dock_muted() && cell(pixel_index(32, 84)) == dock_mint(), "initial paint");
+    dock_reject(dock_scene_tap(114, 71, false), 1);
+    dock_reject(dock_scene_key("right", false), 1);
+    dock_reject(dock_scene_key("tab", false), 1);
+    dock_reject(dock_scene_key("down", false), 1);
+    dock_reject(dock_scene_tap(2, 2, true), 2);
+    dock_reject(dock_scene_key("bad", true), 3);
+    ensure(!dock_scene_tick(250) && cell(41800) == 1 && dock_id(dock_node(41000, 0)) == 6200, "denied replay");
+    dock_expect(dock_scene_tap(114, 71, true), 2);
+    dock_expect(dock_scene_key("right", true), 0);
+    dock_expect(dock_scene_key("tab", true), 3);
+    dock_expect(dock_scene_key("down", true), 0);
+    dock_scene_paint();
+    ensure(cell(41800) == 3 && dock_active(dock_find(41000, 1)) == 2, "replay focus");
+    ensure(cell(pixel_index(310, 190)) == dock_muted() && cell(pixel_index(302, 190)) != dock_muted(), "new grip");
+    ensure(dock_get(dock_find(41000, 3), 3) == 136 && cell(pixel_index(328, 84)) == dock_mint(), "mix bounds")
+}

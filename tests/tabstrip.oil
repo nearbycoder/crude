@@ -1,0 +1,214 @@
+fn tabstrip_ok(event: result, want: u64) -> unit needs { native } {
+    match event {
+        ok(id) { if id != want { let failed = fault("wrong strip ID", id); } }
+        err(code) { let failed = fault("strip rejected event", code); }
+    }
+}
+
+fn tabstrip_err(event: result, want: u64) -> unit needs { native } {
+    match event {
+        ok(id) { let failed = fault("strip accepted event", id); }
+        err(code) { ensure(code == want, "wrong strip error") }
+    }
+}
+
+fn tabstrip_close_tests() -> unit needs { native } {
+    let b = minus(49000, tabstrip_slots(4));
+    ensure(tabstrip_slots(0) == 0 && tabstrip_slots(129) == 0, "invalid capacity");
+    set_cell(minus(b, 1), 1234);
+    tabstrip_init(b, 4, 0, 160);
+    tabstrip_err(tabstrip_key(b, "left", true), 2);
+    tabstrip_err(tabstrip_tap(b, 3, true), 2);
+    tabstrip_add(b, 10, "A", 80, 1, false, true);
+    tabstrip_add(b, 20, "B", 80, 1, false, true);
+    tabstrip_add(b, 30, "C", 80, 1, true, true);
+    tabstrip_add(b, 40, "12345678901234567890123456789012", 80, 1, false, true);
+    ensure(cell(48999) == 50 && cell(minus(b, 1)) == 1234, "record extent");
+    tabstrip_ok(tabstrip_select(b, 20, true), 20);
+    tabstrip_err(tabstrip_close(b, 30, true), 1);
+    tabstrip_err(tabstrip_select(b, 30, true), 1);
+    tabstrip_err(tabstrip_close(b, 90, true), 2);
+    tabstrip_err(tabstrip_close(b, 20, false), 1);
+    tabstrip_ok(tabstrip_close(b, 20, true), 20);
+    ensure(tabstrip_selected(b) == 40 && tabstrip_offset(b) == 80, "prefer enabled right");
+    tabstrip_ok(tabstrip_close(b, 40, true), 40);
+    ensure(tabstrip_selected(b) == 10 && tabstrip_offset(b) == 0, "fallback left");
+    tabstrip_ok(tabstrip_close(b, 10, true), 10);
+    ensure(tabstrip_selected(b) == 0 && tabstrip_focus(b) == 0, "none enabled");
+    tabstrip_add(b, 4294967295, "New", 80, 1, false, true);
+    ensure(tabstrip_selected(b) == 4294967295, "reuse free slot");
+    tabstrip_ok(tabstrip_key(b, "delete", true), 4294967295);
+    tabstrip_init(b, 4, 0, 160);
+    tabstrip_add(b, 70, "Same", 80, 1, false, true);
+    tabstrip_add(b, 71, "Same", 80, 1, false, true);
+    tabstrip_ok(tabstrip_key(b, "end", true), 71);
+    tabstrip_ok(tabstrip_close(b, 70, true), 70);
+    ensure(tabstrip_selected(b) == 71 && tabstrip_index(b, 71) == 0, "inactive close lost ID");
+    tabstrip_ok(tabstrip_key(b, "ctrl+w", true), 71);
+    ensure(tabstrip_selected(b) == 0 && tabstrip_count(b) == 0 && tabstrip_limit(b) == 0, "last close")
+}
+
+fn tabstrip_key_tests() -> unit needs { native } {
+    let b = 41000;
+    tabstrip_init(b, 6, 15, 160);
+    tabstrip_add(b, 8, "Pin", 40, 0, false, false);
+    tabstrip_add(b, 9, "Pin", 40, 0, false, false);
+    tabstrip_add(b, 5, "Alpha", 80, 1, false, true);
+    tabstrip_add(b, 7, "Beta", 80, 1, false, true);
+    tabstrip_add(b, 6, "Gamma", 80, 2, true, true);
+    tabstrip_add(b, 2, "Delta", 80, 2, false, true);
+    ensure(tabstrip_boundary(b, 0, false) == 1 && tabstrip_boundary(b, 3, true) == 2, "pinned partition");
+    ensure(tabstrip_boundary(b, 3, false) == 3 && tabstrip_boundary(b, 5, true) == 4, "group boundary");
+    tabstrip_ok(tabstrip_reorder(b, 7, 3, true), 0);
+    ensure(tabstrip_selected(b) == 8 && tabstrip_focus(b) == 8, "no-op changed selection");
+    tabstrip_err(tabstrip_reorder(b, 9, 2, true), 1);
+    tabstrip_err(tabstrip_reorder(b, 5, 6, true), 2);
+    tabstrip_err(tabstrip_reorder(b, 5, 3, false), 1);
+    tabstrip_err(tabstrip_close(b, 8, true), 1);
+    tabstrip_ok(tabstrip_select(b, 5, true), 5);
+    tabstrip_ok(tabstrip_key(b, "tab", true), 5);
+    ensure(!tabstrip_on_close(b), "default close stop");
+    tabstrip_ok(tabstrip_key(b, "alt+right", true), 5);
+    ensure(tabstrip_id(b, 2) == 7 && tabstrip_selected(b) == 5 && tabstrip_offset(b) == 80, "reorder reveal");
+    tabstrip_ok(tabstrip_key(b, "alt+right", true), 0);
+    tabstrip_ok(tabstrip_key(b, "alt+left", true), 5);
+    tabstrip_ok(tabstrip_key(b, "alt+left", true), 0);
+    ensure(tabstrip_id(b, 2) == 5 && tabstrip_id(b, 3) == 7, "partition clamp");
+    tabstrip_ok(tabstrip_key(b, "right", true), 7);
+    tabstrip_ok(tabstrip_key(b, "right", true), 2);
+    tabstrip_ok(tabstrip_key(b, "right", true), 8);
+    tabstrip_ok(tabstrip_key(b, "left", true), 2);
+    tabstrip_configure(b, true, false, true, 40);
+    tabstrip_ok(tabstrip_key(b, "right", true), 0);
+    tabstrip_ok(tabstrip_key(b, "home", true), 8);
+    ensure(tabstrip_focus(b) == 8 && tabstrip_selected(b) == 2, "manual focus");
+    tabstrip_ok(tabstrip_key(b, "space", true), 8);
+    tabstrip_ok(tabstrip_key(b, "back", true), 2);
+    ensure(tabstrip_on_close(b) && tabstrip_offset(b) == 240, "close focus reveal");
+    tabstrip_ok(tabstrip_key(b, "back", true), 7);
+    tabstrip_ok(tabstrip_key(b, "enter", true), 7);
+    ensure(tabstrip_selected(b) == 8 && !tabstrip_on_close(b) && tabstrip_count(b) == 5, "close activation");
+    tabstrip_ok(tabstrip_key(b, "tab", true), 5);
+    tabstrip_configure(b, false, true, false, 40);
+    ensure(!tabstrip_on_close(b) && tabstrip_focus(b) == 8, "removed stop stranded focus");
+    tabstrip_err(tabstrip_key(b, "down", true), 3);
+    tabstrip_err(tabstrip_key(b, "unknown", true), 3)
+}
+
+fn tabstrip_drag_tests() -> unit needs { native } {
+    let b = 42000;
+    tabstrip_init(b, 4, 160, 340);
+    tabstrip_add(b, 1, "Pin", 40, 0, false, false);
+    for j in range(3) { tabstrip_add(b, plus(j, 2), "Take", 100, 1, false, true) };
+    tabstrip_configure(b, false, true, false, 40);
+    tabstrip_ok(tabstrip_pointer(b, "down", 220, 50, true), 0);
+    tabstrip_ok(tabstrip_pointer(b, "move", 222, 51, true), 0);
+    ensure(tabstrip_phase(b) == 1 && tabstrip_dragged(b) == 4, "inside slop");
+    tabstrip_ok(tabstrip_pointer(b, "move", 223, 53, true), 0);
+    ensure(tabstrip_phase(b) == 2 && tabstrip_target(b) == 1, "diagonal slop");
+    tabstrip_ok(tabstrip_pointer(b, "move", 285, 50, true), 0);
+    ensure(tabstrip_dragged(b) == 1 && tabstrip_target(b) == 2 && tabstrip_id(b, 1) == 2, "live target");
+    tabstrip_ok(tabstrip_pointer(b, "move", 100, 50, true), 0);
+    ensure(tabstrip_phase(b) == 3 && tabstrip_target(b) == 4, "outside pinned margin");
+    tabstrip_ok(tabstrip_pointer(b, "move", 120, 90, true), 0);
+    ensure(tabstrip_target(b) == 1, "inclusive lane margin");
+    tabstrip_ok(tabstrip_pointer(b, "up", 400, 50, true), 2);
+    ensure(tabstrip_id(b, 3) == 2 && tabstrip_id(b, 1) == 3 && tabstrip_id(b, 2) == 4, "rotate");
+    ensure(tabstrip_take_swallow(b) && !tabstrip_take_swallow(b), "one swallow");
+    tabstrip_ok(tabstrip_pointer(b, "down", 220, 50, true), 0);
+    tabstrip_ok(tabstrip_pointer(b, "up", 300, 110, true), 0);
+    ensure(tabstrip_tear(b) == 3 && tabstrip_tear_along(b) == 300 && tabstrip_tear_cross(b) == 110, "tear coordinates");
+    ensure(tabstrip_take_tear(b) == 3 && tabstrip_take_tear(b) == 0 && tabstrip_id(b, 1) == 3, "tear consumption");
+    tabstrip_ok(tabstrip_pointer(b, "down", 220, 50, true), 0);
+    tabstrip_ok(tabstrip_pointer(b, "up", 224, 50, true), 0);
+    ensure(tabstrip_selected(b) == 2 && tabstrip_take_swallow(b), "four pixels suppress click");
+    tabstrip_ok(tabstrip_pointer(b, "down", 220, 50, true), 0);
+    tabstrip_ok(tabstrip_pointer(b, "up", 222, 50, true), 3);
+    ensure(tabstrip_selected(b) == 3 && !tabstrip_take_swallow(b), "press selected");
+    tabstrip_init(b, 3, 0, 260);
+    tabstrip_add(b, 1, "One", 80, 1, false, false);
+    tabstrip_add(b, 2, "Two", 120, 1, false, false);
+    tabstrip_add(b, 3, "Three", 60, 1, false, false);
+    ensure(tabstrip_travel(b, 0, false, 59) == 0 && tabstrip_travel(b, 0, false, 60) == 1, "forward midpoint");
+    ensure(tabstrip_travel(b, 0, false, 150) == 2, "second midpoint");
+    ensure(tabstrip_travel(b, 2, true, 59) == 2 && tabstrip_travel(b, 2, true, 60) == 1, "reverse midpoint");
+    tabstrip_init(b, 2, 0, 150);
+    tabstrip_add(b, 1, "A", 80, 1, false, true);
+    tabstrip_add(b, 2, "B", 80, 1, false, true);
+    ensure(!tabstrip_close_visible(b, 1), "partly clipped close");
+    tabstrip_ok(tabstrip_tap(b, 149, true), 2);
+    ensure(tabstrip_count(b) == 2 && tabstrip_offset(b) == 10 && tabstrip_close_visible(b, 1), "reveal instead of close");
+    tabstrip_init(b, 2, 0, 161);
+    tabstrip_add(b, 1, "A", 40, 1, false, false);
+    tabstrip_add(b, 2, "B", 121, 1, false, false);
+    tabstrip_ok(tabstrip_pointer(b, "down", 10, 15, true), 0);
+    tabstrip_ok(tabstrip_pointer(b, "move", 70, 15, true), 0);
+    ensure(tabstrip_target(b) == 0, "wide neighbour inside lane");
+    tabstrip_ok(tabstrip_pointer(b, "up", 71, 15, true), 1);
+    ensure(tabstrip_id(b, 1) == 1, "odd midpoint")
+}
+
+fn tabstrip_scene_tests() -> unit needs { native } {
+    let b = 41000;
+    tabstrip_scene_setup();
+    tabstrip_scene_paint();
+    ensure(width() == 496 && height() == 368 && tabstrip_limit(b) == 312, "scene geometry");
+    ensure(cell(pixel_index(100, 110)) == tabstrip_mint() && cell(pixel_index(237, 191)) == amber(), "initial pixels");
+    tabstrip_err(tabstrip_scene_key("right", false), 1);
+    tabstrip_err(tabstrip_scene_tap(265, 88, false), 1);
+    tabstrip_err(tabstrip_scene_key("end", false), 1);
+    tabstrip_err(tabstrip_scene_key("left", false), 1);
+    tabstrip_err(tabstrip_scene_tap(460, 80, false), 1);
+    tabstrip_err(tabstrip_scene_pointer("down", 130, 80, false), 1);
+    tabstrip_err(tabstrip_scene_pointer("move", 300, 80, false), 1);
+    tabstrip_err(tabstrip_scene_pointer("down", 158, 80, true), 2);
+    tabstrip_err(tabstrip_scene_pointer("down", 460, 80, true), 2);
+    tabstrip_err(tabstrip_scene_pointer("down", 100, 112, true), 2);
+    tabstrip_err(tabstrip_scene_pointer("up", 100, 85, true), 3);
+    tabstrip_err(tabstrip_scene_tap(404, 90, true), 2);
+    tabstrip_err(tabstrip_scene_tap(20, 67, true), 2);
+    ensure(tabstrip_offset(b) == 0 && tabstrip_count(b) == 7 && tabstrip_selected(b) == 2, "denied mutation");
+    tabstrip_ok(tabstrip_scene_pointer("down", 157, 68, true), 0);
+    tabstrip_err(tabstrip_scene_pointer("down", 120, 80, true), 3);
+    tabstrip_err(tabstrip_scene_key("right", true), 3);
+    tabstrip_err(tabstrip_scene_tap(265, 88, true), 3);
+    tabstrip_ok(tabstrip_scene_pointer("move", 404, 90, true), 0);
+    ensure(tabstrip_scene_tick(400) && tabstrip_offset(b) == 30, "auto scroll cap");
+    tabstrip_err(tabstrip_scene_pointer("cancel", 0, 0, false), 1);
+    tabstrip_err(tabstrip_scene_pointer("up", 290, 90, false), 1);
+    tabstrip_err(tabstrip_scene_key("escape", false), 1);
+    ensure(tabstrip_dragged(b) == 1 && tabstrip_target(b) == 4, "denied capture lost");
+    tabstrip_scene_paint();
+    tabstrip_ok(tabstrip_scene_key("escape", true), 0);
+    ensure(tabstrip_phase(b) == 0 && tabstrip_offset(b) == 0 && tabstrip_tear(b) == 0, "escape rollback");
+    tabstrip_ok(tabstrip_scene_pointer("down", 200, 90, true), 0);
+    tabstrip_ok(tabstrip_scene_pointer("move", 100, 240, true), 0);
+    tabstrip_ok(tabstrip_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(tabstrip_tear(b) == 0 && tabstrip_selected(b) == 2 && tabstrip_id(b, 2) == 3, "cancel outside");
+    tabstrip_ok(tabstrip_scene_tap(460, 80, true), 0);
+    ensure(tabstrip_offset(b) == 108 && tabstrip_selected(b) == 2, "overflow scroll");
+    tabstrip_ok(tabstrip_scene_tap(412, 80, true), 0);
+    ensure(tabstrip_offset(b) == 68, "partial tab reveal");
+    tabstrip_scene_setup();
+    tabstrip_ok(tabstrip_scene_key("right", true), 3);
+    tabstrip_ok(tabstrip_scene_tap(265, 88, true), 3);
+    ensure(tabstrip_selected(b) == 4 && tabstrip_count(b) == 6, "close by tap");
+    tabstrip_ok(tabstrip_scene_key("end", true), 7);
+    tabstrip_ok(tabstrip_scene_key("left", true), 6);
+    tabstrip_scene_paint();
+    ensure(tabstrip_offset(b) == 216 && tabstrip_selected(b) == 6, "replay");
+    ensure(cell(pixel_index(237, 191)) != amber() && cell(pixel_index(210, 110)) == tabstrip_mint(), "replay pixels");
+    ensure(!tabstrip_scene_tick(1100), "idle animation");
+    tabstrip_ok(tabstrip_scene_pointer("down", 240, 80, true), 0);
+    tabstrip_ok(tabstrip_scene_pointer("up", 250, 220, true), 0);
+    ensure(tabstrip_tear(b) == 6, "scene request");
+    tabstrip_scene_setup();
+    ensure(tabstrip_tear(b) == 0 && tabstrip_offset(b) == 0 && tabstrip_count(b) == 7, "fresh visit")
+}
+
+fn main() -> unit needs { native } {
+    tabstrip_close_tests();
+    tabstrip_key_tests();
+    tabstrip_drag_tests();
+    tabstrip_scene_tests()
+}

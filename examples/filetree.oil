@@ -1,0 +1,219 @@
+// The caller owns 32 node slots. File data packs additions and removals.
+fn filetree_change(path: bytes, added: u64, removed: u64) -> unit needs { native } {
+    ensure(filetree_add(41000, path, plus(times(added, 1000), removed)), "duplicate change")
+}
+
+fn filetree_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(15, 19, 25));
+    filetree_init(41000, 32, 8, true, true);
+    filetree_change("src/main.oil", 18, 7);
+    filetree_change("src/ui/tree/row.oil", 84, 12);
+    filetree_change("src/ui/tree/model.oil", 126, 31);
+    filetree_change("src/lib.oil", 6, 1);
+    filetree_change("README.md", 24, 0);
+    filetree_change("docs/guide/intro.md", 32, 4);
+    filetree_change("docs/guide/setup.md", 7, 0);
+    filetree_change("build.sh", 2, 1);
+    ensure(filetree_folder(41000, "assets/icons", true), "lazy folder");
+    let selected = filetree_reveal(41000, filetree_find(41000, "src/ui/tree/model.oil"), true);
+}
+
+// Like Rune's on_toggle handler, fill the folder on its first open.
+fn filetree_dispatch(action: result) -> result needs { native } {
+    match action {
+        ok(i) {
+            let icons = filetree_find(41000, "assets/icons");
+            if filetree_pending(41000, icons) {
+                filetree_change("assets/icons/file10.svg", 16, 3);
+                filetree_change("assets/icons/file2.svg", 15, 0);
+                filetree_change("assets/icons/folder.svg", 22, 8)
+            };
+            ok(i & 1023)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn filetree_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    filetree_dispatch(filetree_key(41000, key, allowed))
+}
+
+fn filetree_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x < 20 || x >= 468 || y < 60 || y >= 316 { err(2) } else {
+            filetree_dispatch(filetree_click(41000, plus(filetree_first(41000), minus(y, 60) / 32), true))
+        }
+    }
+}
+
+fn filetree_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn filetree_mint() -> u64 { rgb(108, 226, 189) }
+
+fn filetree_letters(a: u64, n: u64, x: u64, y: u64, scale: u64, color: u64) -> unit needs { native } {
+    for j in range(n) { letter(plus(x, times(j, times(6, scale))), y, cell(plus(a, j)), scale, color) }
+}
+
+fn filetree_icon(x: u64, y: u64, i: u64) -> unit needs { native } {
+    let b = 41000;
+    if filetree_dir(b, i) {
+        let open = filetree_expanded(b, i);
+        if filetree_branch(b, i) {
+            for k in range(5) {
+                let w = times(minus(5, k), 2);
+                if open {
+                    panel(plus(minus(x, 19), k), plus(14, plus(y, k)), w, 1, 0, dim())
+                } else {
+                    panel(plus(minus(x, 16), k), plus(11, plus(y, k)), 1, w, 0, dim())
+                }
+            }
+        };
+        panel(x, plus(y, 8), 9, 7, 2, amber());
+        panel(x, plus(y, 11), 19, 12, 2, amber());
+        if open {
+            panel(plus(x, 2), plus(y, 12), 15, 5, 1, ivory());
+            panel(plus(x, 1), plus(y, 15), 19, 9, 2, rgb(225, 146, 66))
+        }
+    } else {
+        let paper = rgb(154, 185, 221);
+        panel(plus(x, 3), plus(y, 7), 10, 6, 1, paper);
+        panel(plus(x, 3), plus(y, 11), 14, 14, 1, paper);
+        for j in range(3) {
+            panel(plus(x, 6), plus(plus(y, 14), times(j, 3)), if j == 2 { 5 } else { 8 }, 1, 0, rgb(43, 63, 86))
+        }
+    }
+}
+
+fn filetree_paint_row(i: u64, y: u64) -> unit needs { native } {
+    let b = 41000;
+    let depth = filetree_depth(b, i);
+    let x = plus(49, times(depth, 24));
+    let selected = i == filetree_selected(b);
+    if selected { panel(20, y, 448, 32, 5, rgb(26, 66, 64)) };
+    if i == filetree_cursor(b) { panel(20, plus(y, 4), 3, 24, 1, filetree_mint()) };
+    for d in range(depth) { panel(plus(35, times(d, 24)), y, 1, 32, 0, rgb(60, 72, 84)) };
+    filetree_icon(x, y, i);
+    let name = filetree_name(b, i);
+    let color = if selected || (filetree_matched(b, i)) { filetree_mint() } else { ivory() };
+    filetree_letters(name, minus(filetree_end(b, i), name), plus(x, 30), plus(y, 9), 2, color);
+    if filetree_get(b, i, 1) == 3 {
+        panel(397, plus(y, 7), 58, 18, 6, rgb(58, 50, 37));
+        text(414, plus(y, 13), "LOAD", 1, amber())
+    };
+    if !filetree_dir(b, i) {
+        let data = filetree_data(b, i);
+        let start = number_right(397, plus(y, 9), data / 1000, 2, filetree_mint());
+        letter(minus(start, 12), plus(y, 9), 43, 2, filetree_mint());
+        let red = if data % 1000 == 0 { dim() } else { rgb(255, 146, 132) };
+        let cut = number_right(457, plus(y, 9), data % 1000, 2, red);
+        if data % 1000 > 0 { letter(minus(cut, 12), plus(y, 9), 45, 2, red) }
+    }
+}
+
+fn filetree_scene_paint() -> unit needs { native } {
+    let b = 41000;
+    surface(496, 368, rgb(15, 19, 25));
+    text(21, 19, "CHANGES", 3, ivory());
+    let bg = rgb(27, 33, 43);
+    panel(180, 12, 300, 34, 8, bg);
+    circle(198, 27, 6, filetree_mint());
+    circle(198, 27, 4, bg);
+    for j in range(6) { panel(plus(202, j), plus(31, j), 2, 2, 0, filetree_mint()) };
+    if filetree_filtering(b) {
+        let n = cell(41011);
+        filetree_letters(41016, n, 219, 22, if n > 20 { 1 } else { 2 }, ivory())
+    } else { text(219, 22, "TYPE TO FILTER", 2, dim()) };
+    panel(14, 54, 468, 268, 10, rgb(54, 65, 80));
+    panel(15, 55, 466, 266, 9, bg);
+    let n = filetree_visible(b);
+    let first = filetree_first(b);
+    for r in range(minimum(8, minus(n, first))) {
+        filetree_paint_row(filetree_at(b, plus(first, r)), plus(60, times(r, 32)))
+    };
+    if n == 0 { text(164, 181, "NO FILES FOUND", 2, dim()) };
+    let overflow = minus(n, 8);
+    if overflow > 0 {
+        let h = if n > 0 { 2048 / n } else { 0 };
+        let top = plus(60, times(minus(256, h), first) / overflow);
+        panel(473, top, 3, h, 1, rgb(109, 126, 146))
+    };
+    let opened = filetree_opened(b);
+    if opened == 512 {
+        text(21, 342, "LEFT / RIGHT  FOLD", 1, dim());
+        text(182, 342, "ENTER  OPEN", 1, ivory())
+    } else {
+        text(21, 342, "OPEN", 1, filetree_mint());
+        filetree_letters(plus(filetree_slot(b, opened), 16), filetree_get(b, opened, 15), 60, 342, 1, ivory())
+    };
+    text(384, 342, "ESC  CLEAR FILTER", 1, filetree_mint())
+}
+
+fn filetree_quote(a: u64, n: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for j in range(n) { let sent = emit_byte(cell(plus(a, j))); };
+    write("\"")
+}
+
+fn filetree_id(i: u64) -> unit needs { native, stdout } {
+    if i == 512 { write("null") } else {
+        filetree_quote(plus(filetree_slot(41000, i), 16), filetree_get(41000, i, 15))
+    }
+}
+
+fn filetree_scene_tree() -> unit needs { native, stdout } {
+    let b = 41000;
+    write("{\"role\":\"tree\",\"label\":\"Changed files\",\"bounds\":[20,60,448,256],\"filter\":");
+    filetree_quote(41016, cell(41011));
+    write(",\"activeDescendant\":");
+    let cursor = filetree_cursor(b);
+    filetree_id(if filetree_row(b, cursor) == 512 { 512 } else { cursor });
+    write(",\"selected\":");
+    filetree_id(filetree_selected(b));
+    write(",\"opened\":");
+    filetree_id(filetree_opened(b));
+    write(",\"first\":");
+    let first = filetree_first(b);
+    write(first);
+    write(",\"children\":[");
+    for r in range(filetree_visible(b)) {
+        let i = filetree_at(b, r);
+        let p = filetree_parent(b, i);
+        if r != 0 { write(",") };
+        write("{\"role\":\"treeitem\",\"id\":");
+        filetree_id(i);
+        write(",\"label\":");
+        let name = filetree_name(b, i);
+        filetree_quote(name, minus(filetree_end(b, i), name));
+        write(",\"parent\":");
+        filetree_id(p);
+        write(",\"level\":");
+        write(plus(1, filetree_depth(b, i)));
+        write(",\"posInSet\":");
+        write(filetree_position(b, i));
+        write(",\"setSize\":");
+        write(filetree_size(b, i));
+        write(",\"selected\":");
+        write(if filetree_selected(b) == i { "true" } else { "false" });
+        write(",\"matched\":");
+        write(if filetree_matched(b, i) { "true" } else { "false" });
+        if filetree_branch(b, i) {
+            write(",\"expanded\":");
+            write(if filetree_expanded(b, i) { "true" } else { "false" })
+        };
+        if filetree_get(b, i, 1) == 3 { write(",\"lazy\":true") };
+        if !filetree_dir(b, i) {
+            let data = filetree_data(b, i);
+            write(",\"added\":");
+            write(data / 1000);
+            write(",\"removed\":");
+            write(data % 1000)
+        };
+        if r < first || r >= plus(first, 8) { write(",\"bounds\":null,\"offscreen\":true") } else {
+            write(",\"bounds\":[20,");
+            write(plus(60, times(minus(r, first), 32)));
+            write(",448,32]")
+        };
+        write("}")
+    };
+    print("]}")
+}

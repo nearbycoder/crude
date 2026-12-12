@@ -1,0 +1,248 @@
+fn sortable_ok(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { ensure(i == expected, "wrong sortable action") }
+        err(code) { let failed = fault("unexpected sortable rejection", code); }
+    }
+}
+
+fn sortable_error(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { let failed = fault("unexpected sortable success", i); }
+        err(code) { ensure(code == expected, "wrong sortable error") }
+    }
+}
+
+// Rune headless flat_items, in the last 40 available scene cells.
+fn sortable_four() -> u64 needs { native } {
+    let b = 48960;
+    sortable_init(b, 4, 0, 0, 200, 160, 40, 200, false);
+    for i in range(4) { sortable_ok(sortable_add(b, plus(i, 97), false), i) };
+    b
+}
+
+fn sortable_order(b: u64, ids: bytes) -> unit needs { native } {
+    ensure(sortable_count(b) == len(ids), "count changed");
+    for i in range(len(ids)) {
+        ensure(sortable_id(b, i) == byte_or(ids, i, 0), "incorrect order")
+    }
+}
+
+fn sortable_keyboard_tests() -> unit needs { native } {
+    let b = sortable_four();
+    sortable_ok(sortable_key(b, "down", true), 512);
+    sortable_ok(sortable_key(b, "space", true), 512);
+    ensure(sortable_phase(b) == 3 && sortable_target(b) == 1 && sortable_gap(b) == 512, "lift");
+    ensure(sortable_notice_kind(b) == 1 && sortable_notice_id(b) == 98, "lift announcement");
+    sortable_error(sortable_pointer(b, "up", 10, 120, true), 3);
+    sortable_error(sortable_key(b, "tab", true), 3);
+    sortable_error(sortable_key(b, "alt+up", true), 3);
+    sortable_error(sortable_move(b, 99, 3, true), 3);
+    sortable_error(sortable_add(b, 99, false), 3);
+    sortable_ok(sortable_key(b, "down", true), 512);
+    ensure(sortable_target(b) == 2 && sortable_gap(b) == 3 && sortable_focus(b) == 1, "preview");
+    ensure(sortable_notice_kind(b) == 2 && sortable_notice_index(b) == 2, "move announcement");
+    sortable_ok(sortable_key(b, "end", true), 512);
+    sortable_ok(sortable_key(b, "down", true), 512);
+    ensure(sortable_target(b) == 3 && sortable_changes(b) == 0, "last target");
+    sortable_order(b, "abcd");
+    sortable_ok(sortable_key(b, "enter", true), 3);
+    sortable_order(b, "acdb");
+    ensure(sortable_focus(b) == 3 && sortable_phase(b) == 0 && sortable_changes(b) == 1, "drop");
+    ensure(sortable_changed_id(b) == 98 && sortable_from(b) == 1 && sortable_to(b) == 3, "report");
+    sortable_ok(sortable_focus_at(b, 1, true), 512);
+    sortable_ok(sortable_key(b, "enter", true), 512);
+    sortable_ok(sortable_key(b, "home", true), 512);
+    ensure(sortable_gap(b) == 0, "first gap");
+    sortable_error(sortable_key(b, "escape", false), 1);
+    ensure(sortable_phase(b) == 3 && sortable_target(b) == 0, "denied cancel");
+    sortable_ok(sortable_key(b, "escape", true), 512);
+    sortable_order(b, "acdb");
+    ensure(sortable_notice_kind(b) == 4 && sortable_notice_index(b) == 1, "restore announcement");
+    sortable_ok(sortable_key(b, "press", true), 512);
+    sortable_ok(sortable_key(b, "space", true), 512);
+    ensure(sortable_changes(b) == 1 && sortable_notice_kind(b) == 3, "no-op drop");
+    sortable_options(b, 1, true, false, 0);
+    sortable_error(sortable_key(b, "enter", true), 3);
+    sortable_ok(sortable_key(b, "alt+up", true), 0);
+    sortable_ok(sortable_key(b, "alt+up", true), 512);
+    sortable_order(b, "cadb");
+    sortable_options(b, 2, true, false, 0);
+    sortable_error(sortable_key(b, "alt+down", true), 3);
+    sortable_ok(sortable_move(b, 99, 99, true), 3);
+    sortable_ok(sortable_move(b, 99, 99, true), 512);
+    sortable_error(sortable_move(b, 77, 1, true), 2);
+    sortable_order(b, "adbc");
+    ensure(sortable_changes(b) == 3 && sortable_find(b, 99) == 3, "direct move")
+}
+
+fn sortable_pointer_tests() -> unit needs { native } {
+    let b = sortable_four();
+    sortable_error(sortable_pointer(b, "move", 10, 30, true), 3);
+    sortable_ok(sortable_pointer(b, "down", 10, 15, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 11, 17, true), 512);
+    ensure(sortable_phase(b) == 1 && sortable_target(b) == 512, "inside slop");
+    sortable_ok(sortable_pointer(b, "move", 14, 15, true), 512);
+    ensure(sortable_phase(b) == 2 && sortable_target(b) == 0, "exact slop");
+    sortable_ok(sortable_pointer(b, "move", 10, 99, true), 512);
+    ensure(sortable_target(b) == 1, "before midpoint");
+    sortable_ok(sortable_pointer(b, "move", 10, 100, true), 512);
+    ensure(sortable_target(b) == 2, "midpoint is after");
+    sortable_ok(sortable_pointer(b, "move", 10, 110, true), 512);
+    sortable_error(sortable_pointer(b, "down", 80, 100, true), 3);
+    sortable_error(sortable_key(b, "press", true), 3);
+    sortable_error(sortable_pointer(b, "move", 0, 0, false), 1);
+    sortable_error(sortable_pointer(b, "cancel", 0, 0, false), 1);
+    sortable_error(sortable_pointer(b, "up", 0, 0, false), 1);
+    ensure(sortable_target(b) == 2 && sortable_changes(b) == 0, "denied drag");
+    sortable_ok(sortable_pointer(b, "up", 10, 110, true), 2);
+    sortable_order(b, "bcad");
+    ensure(sortable_take_swallow_click(b) && !sortable_take_swallow_click(b), "swallow once");
+    sortable_error(sortable_pointer(b, "up", 10, 110, true), 3);
+    sortable_ok(sortable_pointer(b, "down", 80, 100, true), 512);
+    sortable_ok(sortable_pointer(b, "up", 82, 102, true), 512);
+    ensure(!sortable_take_swallow_click(b), "plain press");
+    sortable_ok(sortable_pointer(b, "down", 80, 100, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 83, 103, true), 512);
+    ensure(sortable_phase(b) == 2, "diagonal slop");
+    sortable_ok(sortable_pointer(b, "up", 80, 100, true), 512);
+    ensure(sortable_take_swallow_click(b) && sortable_changes(b) == 1, "drag no-op");
+    sortable_options(b, 0, true, true, 30);
+    sortable_ok(sortable_pointer(b, "down", 50, 55, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 100, 130, true), 512);
+    ensure(sortable_target(b) == 512 && sortable_gap(b) == 512, "cross-axis cancellation");
+    sortable_ok(sortable_pointer(b, "up", 100, 130, true), 512);
+    ensure(sortable_focus(b) == 2 && sortable_changes(b) == 1, "restore after crossing");
+    sortable_ok(sortable_pointer(b, "down", 50, 55, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 81, 130, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 80, 130, true), 512);
+    ensure(sortable_target(b) == 2, "reentry at limit");
+    sortable_ok(sortable_pointer(b, "up", 80, 9999, true), 3);
+    sortable_order(b, "badc")
+}
+
+fn sortable_disabled_tests() -> unit needs { native } {
+    ensure(sortable_slots(512) == 1056 && sortable_slots(513) == 0 && sortable_slots(0) == 0, "capacity");
+    let b = 41000;
+    let other = sortable_four();
+    sortable_init(b, 4, 0, 0, 40, 40, 40, 40, false);
+    sortable_error(sortable_key(b, "space", true), 2);
+    sortable_ok(sortable_add(b, 0, true), 0);
+    sortable_error(sortable_add(b, 0, false), 3);
+    sortable_ok(sortable_add(b, 512, true), 1);
+    sortable_error(sortable_key(b, "tab", true), 2);
+    sortable_ok(sortable_add(b, 9999, false), 2);
+    sortable_ok(sortable_add(b, 83, false), 3);
+    sortable_error(sortable_add(b, 67, false), 3);
+    ensure(sortable_offset(b) == 80 && sortable_focus(b) == 2, "first enabled hidden");
+    sortable_ok(sortable_key(b, "home", true), 512);
+    sortable_ok(sortable_key(b, "up", true), 512);
+    ensure(sortable_focus(b) == 2, "blocked above");
+    sortable_ok(sortable_key(b, "back", true), 512);
+    ensure(sortable_focus(b) == 3, "back wrapped");
+    sortable_ok(sortable_key(b, "tab", true), 512);
+    sortable_error(sortable_move(b, 0, 3, true), 1);
+    sortable_error(sortable_focus_at(b, 1, true), 1);
+    sortable_ok(sortable_key(b, "alt+up", true), 1);
+    ensure(sortable_disabled(b, 2) && sortable_id(b, 2) == 512, "disabled flag separated from ID");
+    sortable_ok(sortable_key(b, "space", true), 512);
+    sortable_ok(sortable_key(b, "end", true), 512);
+    sortable_set_disabled(b, 1, true);
+    ensure(sortable_phase(b) == 0 && sortable_focus(b) == 3, "disable lifted");
+    sortable_ok(sortable_pointer(b, "down", 0, 0, true), 512);
+    sortable_set_disabled(b, 3, true);
+    ensure(sortable_phase(b) == 0 && sortable_focus(b) == 512, "disable pressed");
+    sortable_set_disabled(b, 0, false);
+    ensure(sortable_focus(b) == 0 && sortable_offset(b) == 0, "enable");
+    sortable_order(other, "abcd")
+}
+
+fn sortable_scroll_tests() -> unit needs { native } {
+    ensure(sortable_scroll_step(100, 0, 200, 50000, 300000, 16) == 50000, "center");
+    ensure(sortable_scroll_step(0, 0, 200, 0, 300000, 16) == 0, "top limit");
+    ensure(sortable_scroll_step(210, 0, 200, 50000, 300000, 1000) == 80000, "late frame");
+    ensure(sortable_scroll_step(210, 0, 200, 295000, 300000, 50) == 300000, "clamp");
+    ensure(sortable_scroll_step(24, 0, 200, 50000, 300000, 16) == 46880, "quadratic ramp");
+    ensure(sortable_scroll_step(40, 0, 100, 50000, 300000, 50) == 50000, "40 percent cap");
+    let b = 41000;
+    sortable_init(b, 8, 20, 10, 160, 70, 40, 20, true);
+    for i in range(8) { sortable_ok(sortable_add(b, i, false), i) };
+    sortable_ok(sortable_key(b, "alt+right", true), 1);
+    sortable_ok(sortable_key(b, "space", true), 512);
+    sortable_ok(sortable_key(b, "left", true), 512);
+    sortable_ok(sortable_key(b, "space", true), 0);
+    sortable_error(sortable_pointer(b, "down", 20, 30, true), 2);
+    sortable_ok(sortable_pointer(b, "down", 20, 29, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 180, 29, true), 512);
+    ensure(sortable_target(b) == 3 && !sortable_tick(b, 0), "first tick");
+    ensure(sortable_tick(b, 1000) && sortable_offset(b) == 30 && sortable_target(b) == 4, "resync");
+    ensure(!sortable_tick(b, 1000) && !sortable_tick(b, 900), "clock went backwards");
+    for j in range(5) { let changed = sortable_tick(b, plus(1050, times(j, 50))); };
+    ensure(sortable_offset(b) == 160 && sortable_target(b) == 7 && !sortable_tick(b, 1300), "end");
+    sortable_ok(sortable_pointer(b, "move", 19, 80, true), 512);
+    ensure(sortable_tick(b, 1350) && sortable_offset(b) == 130 && sortable_target(b) == 2, "reverse");
+    sortable_ok(sortable_key(b, "escape", true), 512);
+    ensure(sortable_offset(b) == 0 && !sortable_tick(b, 1450), "cancel scroll");
+    sortable_options(b, 0, false, false, 0);
+    sortable_ok(sortable_pointer(b, "down", 20, 10, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 180, 10, true), 512);
+    ensure(!sortable_tick(b, 1500) && !sortable_tick(b, 1550) && sortable_offset(b) == 0, "scroll disabled")
+}
+
+fn sortable_scene_tests() -> unit needs { native } {
+    sortable_scene_setup();
+    let b = 41000;
+    let bytes = bytes_remaining();
+    sortable_scene_paint();
+    ensure(width() == 496 && height() == 368 && cell(pixel_index(20, 88)) == sortable_mint(), "first focus");
+    let sleeve = cell(pixel_index(104, 78));
+    sortable_error(sortable_scene_key("invalid", false), 1);
+    sortable_error(sortable_scene_key("invalid", true), 3);
+    sortable_error(sortable_scene_key("down", false), 1);
+    sortable_error(sortable_scene_tap(184, 136, false), 1);
+    sortable_error(sortable_scene_pointer("down", 40, 88, false), 1);
+    sortable_error(sortable_scene_pointer("down", 64, 88, true), 2);
+    sortable_error(sortable_scene_pointer("down", 40, 304, true), 2);
+    sortable_error(sortable_scene_pointer("down", 40, 184, true), 1);
+    sortable_error(sortable_scene_tap(148, 184, true), 1);
+    sortable_error(sortable_scene_tap(460, 88, true), 2);
+    sortable_error(sortable_move(b, 1, 2, false), 1);
+    sortable_error(sortable_focus_at(b, 1, false), 1);
+    ensure(sortable_focus(b) == 0 && sortable_phase(b) == 0 && sortable_changes(b) == 0, "denied input");
+    sortable_ok(sortable_scene_pointer("down", 63, 136, true), 512);
+    sortable_ok(sortable_scene_pointer("move", 80, 304, true), 512);
+    ensure(!sortable_scene_tick(80) && sortable_scene_tick(130), "scene tick");
+    ensure(sortable_offset(b) == 30 && sortable_target(b) == 5, "scroll target");
+    sortable_scene_paint();
+    ensure(cell(pixel_index(220, 303)) == amber(), "clipped insertion");
+    sortable_ok(sortable_scene_pointer("cancel", 0, 0, true), 512);
+    ensure(sortable_offset(b) == 0 && sortable_focus(b) == 0 && sortable_changes(b) == 0, "cancel");
+    // tests/sortable.replay
+    sortable_ok(sortable_scene_tap(184, 136, true), 512);
+    sortable_ok(sortable_scene_key("space", true), 512);
+    sortable_ok(sortable_scene_key("down", true), 512);
+    sortable_ok(sortable_scene_key("down", true), 512);
+    sortable_scene_paint();
+    ensure(cell(pixel_index(220, 256)) == amber() && sortable_id(b, 1) == 2, "preview bar");
+    sortable_ok(sortable_scene_key("enter", true), 3);
+    sortable_scene_paint();
+    ensure(sortable_id(b, 3) == 2 && sortable_disabled(b, 1) && sortable_changes(b) == 1, "replay");
+    ensure(cell(pixel_index(20, 232)) == sortable_mint() && cell(pixel_index(220, 256)) != amber(), "drop frame");
+    let color = cell(pixel_index(104, 222));
+    sortable_scene_setup();
+    sortable_ok(sortable_scene_pointer("down", 40, 136, true), 512);
+    sortable_ok(sortable_scene_pointer("up", 40, 240, true), 3);
+    sortable_scene_paint();
+    ensure(sortable_changes(b) == 1 && sortable_id(b, 3) == 2 && cell(pixel_index(104, 222)) == color, "release only");
+    sortable_scene_setup();
+    sortable_scene_paint();
+    ensure(sortable_changes(b) == 0 && sortable_notice_kind(b) == 0 && sortable_focus(b) == 0, "fresh visit");
+    ensure(cell(pixel_index(104, 78)) == sleeve && bytes_remaining() == bytes, "stale frame or allocation")
+}
+
+fn main() -> unit needs { native } {
+    sortable_keyboard_tests();
+    sortable_pointer_tests();
+    sortable_disabled_tests();
+    sortable_scroll_tests();
+    sortable_scene_tests()
+}

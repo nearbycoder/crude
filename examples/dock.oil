@@ -1,0 +1,415 @@
+// Signal Desk. Live model 41000, preview 42000. Focused panel, captured
+// node, press x/y, original ratio, extent, dragged panel, preview leaf.
+fn dock_name(id: u64) -> bytes {
+    if id == 1 { "WAVE" } else { if id == 2 { "EQ" } else { if id == 3 { "MIX" } else { "BEAT" } } }
+}
+
+fn dock_inserted(change: result) -> bool {
+    match change { ok(code) { code == 1 } err(reason) { false } }
+}
+
+fn dock_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(13, 17, 24));
+    ensure(dock_init(41000, 768, 16, 58, 464, 268, 12, 104, 64), "desk");
+    ensure(dock_inserted(dock_at(41000, 1, 1, 0, 5, 5000)), "wave");
+    ensure(dock_add_tab(41000, 1, 2) && dock_activate(41000, 1), "eq");
+    ensure(dock_inserted(dock_at(41000, 3, 3, 1, 2, 3800)), "mix");
+    ensure(dock_inserted(dock_at(41000, 4, 4, 3, 4, 5000)), "beat");
+    for i in range(8) { dock_put(41800, i, 0) };
+    for i in range(dock_cells()) { dock_put(42000, i, 0) };
+    set_cell(41800, 1)
+}
+
+fn dock_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn dock_select(id: u64) -> result needs { native } {
+    if dock_activate(41000, id) {
+        set_cell(41800, id);
+        ok(id & 7)
+    } else { err(2) }
+}
+
+fn dock_focus_first() -> unit needs { native } {
+    let id = fold i in range(dock_nodes(41000)) with chosen = 0 {
+        let n = dock_node(41000, i);
+        if chosen == 0 && dock_kind(n) == 0 && dock_visible(41000, n) { dock_active(n) } else { chosen }
+    };
+    set_cell(41800, id)
+}
+
+fn dock_cycle(back: bool) -> result needs { native } {
+    let id = fold i in range(4) with next = 0 {
+        let step = if back { minus(3, i) } else { plus(i, 1) };
+        let candidate = plus(1, plus(minus(cell(41800), 1), step) % 4);
+        let n = dock_owner(41000, candidate);
+        if next == 0 && n != 0 && dock_visible(41000, n) { candidate } else { next }
+    };
+    if id == 0 { ok(0) } else { dock_select(id) }
+}
+
+fn dock_nudge(leaf: u64, axis: u64, grow: bool) -> result needs { native } {
+    let grip = fold i in range(dock_nodes(41000)) with parent = 0 {
+        let n = dock_node(41000, i);
+        if dock_kind(n) == axis && dock_visible(41000, n) && n < leaf &&
+           leaf < plus(n, dock_get(n, 8)) { n } else { parent }
+    };
+    if grip != 0 {
+        let size = dock_get(dock_first(grip), plus(axis, 1));
+        ensure(dock_resize(41000, grip, if grow { plus(size, 8) } else { minus(size, 8) }), "resize")
+    };
+    ok(0)
+}
+
+fn dock_command(i: u64) -> result needs { native } {
+    let n = dock_owner(41000, cell(41800));
+    if i == 3 { dock_scene_setup() } else {
+        if n != 0 {
+            let pane = dock_id(n);
+            if i == 0 {
+                if cell(41009) != 0 || dock_nodes(41000) > 1 {
+                    let hide = if cell(41009) == 0 { pane } else { 0 };
+                    ensure(dock_view(41000, 0, hide), "hide");
+                    if hide != 0 { dock_focus_first() }
+                }
+            };
+            if i == 1 {
+                ensure(dock_view(41000, if cell(41008) == 0 { pane } else { 0 }, cell(41009)), "solo")
+            };
+            if i == 2 {
+                let many = dock_tabs(n) > 1;
+                ensure(dock_close(41000, cell(41800)), "close");
+                if many { set_cell(41800, dock_active(n)) } else { dock_focus_first() }
+            }
+        }
+    };
+    ok(0)
+}
+
+fn dock_tab_x(n: u64, i: u64) -> u64 needs { native } {
+    let count = dock_tabs(n);
+    let w = dock_bound(41000, n, 2);
+    let span = if count > 0 { minimum(76, w / count) } else { 0 };
+    plus(dock_bound(41000, n, 0), times(i, span))
+}
+
+fn dock_tab_hit(n: u64, x: u64, y: u64) -> u64 needs { native } {
+    if y >= plus(dock_bound(41000, n, 1), 28) { 0 } else {
+        fold i in range(dock_tabs(n)) with id = 0 {
+            if x >= dock_tab_x(n, i) && x < dock_tab_x(n, plus(i, 1)) { dock_tab(n, i) } else { id }
+        }
+    }
+}
+
+fn dock_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(41801) != 0 { err(3) } else {
+            let ux = minus(x, 212);
+            if x >= 212 && x < 480 && ux % 68 < 64 && y >= 14 && y < 44 { dock_command(ux / 68) } else {
+                let n = dock_hit(41000, x, y);
+                if n == 0 { err(2) } else {
+                    if dock_kind(n) != 0 {
+                        ensure(dock_set_ratio(41000, n, 5000), "equalize");
+                        ok(0)
+                    } else {
+                        let id = dock_tab_hit(n, x, y);
+                        dock_select(if id == 0 { dock_active(n) } else { id })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Show the real post-drop rectangle, including any collapsed source split.
+fn dock_preview(id: u64, x: u64, y: u64) -> u64 needs { native } {
+    let n = dock_hit(41000, x, y);
+    let outer = dock_zone(minus(x, 16), minus(y, 58), 464, 268, 10, true);
+    if n == 0 || (outer == 0 && dock_kind(n) != 0) { 0 } else {
+        let edge = if outer != 0 { outer } else {
+            dock_zone(minus(x, dock_bound(41000, n, 0)), minus(y, dock_bound(41000, n, 1)),
+                      dock_bound(41000, n, 2), dock_bound(41000, n, 3), 2500, false)
+        };
+        dock_copy(42000, 41000, 384);
+        let valid = if edge == 5 {
+            dock_join(42000, id, dock_id(n))
+        } else {
+            let fresh = fold i in range(4) with free = 0 {
+                if dock_find(42000, plus(i, 1)) == 0 { plus(i, 1) } else { free }
+            };
+            let target = if outer == 0 { dock_id(n) } else { 0 };
+            match dock_split_tab(42000, id, fresh, target, edge, if outer == 0 { 5000 } else { 2500 }) {
+                ok(code) { code != 0 }
+                err(reason) { false }
+            }
+        };
+        if valid { dock_owner(42000, id) } else { 0 }
+    }
+}
+
+fn dock_grab(x: u64, y: u64) -> result needs { native } {
+    let n = dock_hit(41000, x, y);
+    if n == 0 { err(2) } else {
+        let kind = dock_kind(n);
+        let id = if kind == 0 { dock_tab_hit(n, x, y) } else { 0 };
+        if kind == 0 && id == 0 { err(2) } else {
+            set_cell(41801, n);
+            set_cell(41802, x);
+            set_cell(41803, y);
+            set_cell(41804, dock_id(n));
+            if kind != 0 { set_cell(41805, dock_get(dock_first(n), plus(kind, 1))) };
+            set_cell(41806, id);
+            ok(0)
+        }
+    }
+}
+
+fn dock_drag(n: u64, x: u64, y: u64, up: bool, cancel: bool) -> unit needs { native } {
+    let id = cell(41806);
+    if id == 0 {
+        let horizontal = dock_kind(n) == 1;
+        let pos = if horizontal { x } else { y };
+        let start = if horizontal { cell(41802) } else { cell(41803) };
+        if cancel || pos == start {
+            let tap = up && x == cell(41802) && y == cell(41803);
+            ensure(dock_set_ratio(41000, n, if tap { 5000 } else { cell(41804) }), "rollback")
+        } else {
+            ensure(dock_resize(41000, n, minus(plus(cell(41805), pos), start)), "drag")
+        }
+    } else {
+        if !cancel {
+            let click = distance(x, cell(41802)) < 4 && distance(y, cell(41803)) < 4;
+            let preview = if click { 0 } else { dock_preview(id, x, y) };
+            set_cell(41807, preview);
+            if up && (click || preview != 0) {
+                if !click { dock_copy(41000, 42000, 384) };
+                ensure(dock_activate(41000, id), "select");
+                set_cell(41800, id)
+            }
+        }
+    };
+    if up || cancel { for j in range(7) { dock_put(41801, j, 0) } }
+}
+
+fn dock_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = cell(41801);
+        let up = equal(phase, "up");
+        let cancel = equal(phase, "cancel");
+        if n == 0 && equal(phase, "down") { dock_grab(x, y) } else {
+            if n == 0 || !(up || cancel || equal(phase, "move")) { err(3) } else {
+                dock_drag(n, x, y, up, cancel);
+                ok(0)
+            }
+        }
+    }
+}
+
+fn dock_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(41801) != 0 {
+            if equal(key, "escape") { dock_scene_pointer("cancel", 0, 0, true) } else { err(3) }
+        } else {
+            let cmd = if equal(key, "h") { 0 } else {
+                if equal(key, "s") || equal(key, "press") { 1 } else {
+                    if equal(key, "x") || equal(key, "delete") { 2 } else { if equal(key, "home") { 3 } else { 4 } }
+                }
+            };
+            if cmd < 4 { dock_command(cmd) } else {
+                if equal(key, "tab") || equal(key, "back") { dock_cycle(equal(key, "back")) } else {
+                    let h = equal(key, "right") || equal(key, "left");
+                    if h || equal(key, "up") || equal(key, "down") {
+                        dock_nudge(dock_owner(41000, cell(41800)), if h { 1 } else { 2 }, equal(key, "right") || equal(key, "down"))
+                    } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn dock_mint() -> u64 { rgb(89, 229, 192) }
+fn dock_muted() -> u64 { rgb(152, 171, 195) }
+fn dock_button(i: u64) -> bytes needs { native } {
+    if i == 0 { if cell(41009) == 0 { "HIDE" } else { "SHOW" } } else {
+        if i == 1 { if cell(41008) == 0 { "SOLO" } else { "ALL" } } else {
+            if i == 2 { "CLOSE" } else { "RESET" }
+        }
+    }
+}
+
+fn dock_signal(x: u64, y: u64, w: u64, h: u64, id: u64) -> unit needs { native } {
+    let base = rgb(45, 58, 77);
+    let violet = rgb(166, 143, 253);
+    let coral = rgb(255, 139, 113);
+    if id <= 2 {
+        for i in range(9) { panel(plus(x, times(i, w) / 8), y, 1, h, 0, base) };
+        for j in range(2) {
+            let cy = plus(y, times(h, plus(1, times(j, 2))) / 4);
+            panel(x, cy, w, 1, 0, dock_muted());
+            for k in range(w / 3) {
+                let t = times(k, 3);
+                let env = plus(9, minus(40, distance(t % 59, 14)));
+                let noise = plus(18, plus(times(plus(k, j), k), times(17, k)) % 30);
+                let amp = plus(1, times(h, times(env, noise)) / 10800);
+                let len_bar = if id == 1 { amp } else { plus(1, times(h, distance(t % 76, 38)) / 180) };
+                panel(plus(x, t), minus(cy, len_bar), 2, times(2, len_bar), 1, if j == 0 { dock_mint() } else { violet })
+            }
+        };
+        let cursor = plus(x, times(3, w) / 5);
+        panel(cursor, y, 1, h, 0, coral);
+        circle(cursor, y, 3, coral)
+    } else {
+        for row in range(4) {
+            let top = plus(y, times(h, row) / 4);
+            for col in range(8) {
+                let beat = (byte_or("8421", row, 0) & 15);
+                let lit = if id == 3 { col < minus(7, times(row, 3) % 5) } else {
+                    (col & beat) == 0 && plus(col, row) % 3 != 1
+                };
+                let ink = if id == 3 { if col < 6 { dock_mint() } else { amber() } } else {
+                    if row < 2 { violet } else { coral }
+                };
+                panel(plus(x, times(w, col) / 8), top, minus(w / 8, 2), minus(h / 4, 2), 2, if lit { ink } else { base })
+            }
+        }
+    }
+}
+
+fn dock_paint_node(n: u64) -> unit needs { native } {
+    let x = dock_bound(41000, n, 0);
+    let y = dock_bound(41000, n, 1);
+    let w = dock_bound(41000, n, 2);
+    let h = dock_bound(41000, n, 3);
+    if dock_kind(n) != 0 {
+        let side = dock_kind(n) == 1;
+        let cx = plus(x, w / 2);
+        let cy = plus(y, h / 2);
+        let color = if cell(41801) == n { dock_mint() } else { dock_muted() };
+        panel(minus(cx, if side { 2 } else { 15 }), minus(cy, if side { 15 } else { 2 }),
+              if side { 4 } else { 30 }, if side { 30 } else { 4 }, 2, color)
+    } else {
+        let id = dock_active(n);
+        let focused = id == cell(41800);
+        let bg = rgb(25, 33, 46);
+        panel(x, y, w, h, 7, bg);
+        panel(x, y, w, 28, 5, rgb(36, 46, 63));
+        for i in range(dock_tabs(n)) {
+            let a = dock_tab_x(n, i);
+            let size = minus(dock_tab_x(n, plus(i, 1)), a);
+            let tab = dock_tab(n, i);
+            let name = dock_name(tab);
+            let tone = if focused { dock_mint() } else { ivory() };
+            if tab == id {
+                panel(a, y, size, 28, 5, bg);
+                panel(plus(a, 4), plus(y, 26), minus(size, 8), 2, 1, tone)
+            };
+            text(plus(a, minus(size / 2, times(len(name), 3))), plus(y, 10), name, 1,
+                 if tab == id { tone } else { dock_muted() })
+        };
+        let tall = h > 168 && w > 160;
+        if tall {
+            text(plus(x, 13), plus(y, 43), if id <= 2 { "STEREO / 48 KHZ" } else { "TRACK / 01" }, 1, dock_muted());
+            text(minus(plus(x, w), 44), plus(y, 43), "02:16", 1, ivory())
+        };
+        dock_signal(plus(x, 12), plus(y, if tall { 68 } else { 38 }), minus(w, 24), minus(h, if tall { 82 } else { 48 }), id)
+    }
+}
+
+fn dock_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(13, 17, 24));
+    for j in range(5) {
+        let a = minus(10, times(distance(j, 2), 3));
+        panel(plus(16, times(j, 5)), minus(29, a), 3, times(2, a), 1, dock_mint())
+    };
+    text(50, 22, "SIGNAL DESK", 2, ivory());
+    for i in range(4) {
+        let x = plus(212, times(68, i));
+        let label = dock_button(i);
+        panel(x, 14, 64, 30, 7, rgb(36, 46, 63));
+        text(plus(x, minus(32, times(3, len(label)))), 25, label, 1, if i == 3 { dock_mint() } else { ivory() })
+    };
+    for k in range(dock_nodes(41000)) {
+        let n = dock_node(41000, k);
+        if dock_visible(41000, n) { dock_paint_node(n) }
+    };
+    if dock_nodes(41000) == 0 { text(116, 184, "HOME TO RESTORE PANELS", 2, dock_muted()) };
+    let p = cell(41807);
+    if p != 0 {
+        let left = dock_bound(42000, p, 0);
+        let top = dock_bound(42000, p, 1);
+        let w = dock_bound(42000, p, 2);
+        let h = dock_bound(42000, p, 3);
+        for i in range(2) {
+            panel(left, plus(top, times(i, minus(h, 3))), w, 3, 0, amber());
+            panel(plus(left, times(i, minus(w, 3))), top, 3, h, 0, amber())
+        }
+    };
+    text(16, 345, "DRAG TABS TO DOCK", 1, dock_mint());
+    text(192, 345, "TAB / NEXT", 1, dock_muted());
+    text(390, 345, "ARROWS / RESIZE", 1, dock_muted())
+}
+
+fn dock_dump_node(n: u64) -> unit needs { native, stdout } {
+    let leaf = dock_kind(n) == 0;
+    write(if leaf { "{\"role\":\"tablist\",\"pane\":" } else { "{\"role\":\"separator\",\"ratio\":" });
+    write(dock_id(n));
+    write(",\"bounds\":[");
+    for k in range(4) {
+        if k > 0 { write(",") };
+        write(dock_bound(41000, n, k))
+    };
+    write("],\"hidden\":");
+    write(if dock_visible(41000, n) { "false" } else { "true" });
+    if leaf {
+        write(",\"children\":[");
+        for i in range(dock_tabs(n)) {
+            if i > 0 { write(",") };
+            let id = dock_tab(n, i);
+            let left = dock_tab_x(n, i);
+            write("{\"role\":\"tab\",\"label\":\"");
+            write(dock_name(id));
+            write("\",\"id\":");
+            write(id);
+            write(",\"selected\":");
+            write(if id == dock_active(n) { "true" } else { "false" });
+            write(",\"focused\":");
+            write(if id == cell(41800) { "true" } else { "false" });
+            write(",\"bounds\":[");
+            write(left);
+            write(",");
+            write(dock_bound(41000, n, 1));
+            write(",");
+            write(minus(dock_tab_x(n, plus(i, 1)), left));
+            write(if dock_visible(41000, n) { ",28]}" } else { ",0]}" })
+        };
+        write("]")
+    } else {
+        write(",\"label\":\"Resize panes\",\"orientation\":");
+        write(if dock_kind(n) == 1 { "\"vertical\"" } else { "\"horizontal\"" });
+        write(",\"value\":");
+        write(dock_get(dock_first(n), plus(dock_kind(n), 1)))
+    };
+    write("}")
+}
+
+fn dock_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Signal desk\",\"bounds\":[0,0,496,368],\"solo\":");
+    write(cell(41008));
+    write(",\"collapsed\":");
+    write(cell(41009));
+    write(",\"dragging\":");
+    write(if cell(41801) == 0 { "false" } else { "true" });
+    write(",\"children\":[");
+    for i in range(4) {
+        if i > 0 { write(",") };
+        write("{\"role\":\"button\",\"label\":\"");
+        write(dock_button(i));
+        write("\",\"bounds\":[");
+        write(plus(212, times(68, i)));
+        write(",14,64,30]}")
+    };
+    for j in range(dock_nodes(41000)) {
+        write(",");
+        dock_dump_node(dock_node(41000, j))
+    };
+    print("]}")
+}

@@ -1,0 +1,507 @@
+// Stable node handles, 512 for no node / virtual root. Reserve 112 + 80*n.
+// Header: count, capacity, page, compact, dirs first, visible, cursor, selection,
+// root head, first, opened, query length, -, -, root size, -, query[24].
+// Scratch 40..47 for walks, 48..111 for a normalized path.
+// Node: raw parent, kind (file/implicit dir/empty or loaded dir/lazy), data,
+// open, filter open, shown (hidden/path/match), displayed parent, depth,
+// head, next, compacted, row, node at row, position, set size of children,
+// length, zero-terminated path[64].
+fn filetree_slot(b: u64, i: u64) -> u64 {
+    if i == 512 { b } else { plus(plus(b, 112), times(i, 80)) }
+}
+
+fn filetree_init(b: u64, capacity: u64, rows: u64, compact: bool, dirs_first: bool) -> unit needs { native } {
+    ensure(b >= 41000 && capacity > 0 && capacity <= 98 && filetree_slot(b, capacity) <= 49000 && rows > 0, "invalid file tree");
+    for j in range(112) { set_cell(plus(b, j), 0) };
+    set_cell(plus(b, 1), capacity);
+    set_cell(plus(b, 2), rows);
+    set_cell(plus(b, 3), if compact { 1 } else { 0 });
+    set_cell(plus(b, 4), if dirs_first { 1 } else { 0 });
+    set_cell(plus(b, 6), 512);
+    set_cell(plus(b, 7), 512);
+    set_cell(plus(b, 8), 512);
+    set_cell(plus(b, 10), 512)
+}
+
+fn filetree_visible(b: u64) -> u64 needs { native } { cell(plus(b, 5)) }
+fn filetree_cursor(b: u64) -> u64 needs { native } { cell(plus(b, 6)) }
+fn filetree_selected(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
+fn filetree_first(b: u64) -> u64 needs { native } { cell(plus(b, 9)) }
+fn filetree_opened(b: u64) -> u64 needs { native } { cell(plus(b, 10)) }
+fn filetree_filtering(b: u64) -> bool needs { native } { cell(plus(b, 11)) > 0 }
+
+fn filetree_get(b: u64, i: u64, field: u64) -> u64 needs { native } {
+    cell(plus(filetree_slot(b, i), field))
+}
+
+fn filetree_exists(b: u64, i: u64) -> bool needs { native } {
+    i < cell(b) && filetree_get(b, i, 10) != 1
+}
+
+fn filetree_at(b: u64, row: u64) -> u64 needs { native } {
+    if row < filetree_visible(b) { filetree_get(b, row, 12) } else { 512 }
+}
+
+fn filetree_row(b: u64, i: u64) -> u64 needs { native } {
+    if i < cell(b) { filetree_get(b, i, 11) } else { 512 }
+}
+
+fn filetree_parent(b: u64, i: u64) -> u64 needs { native } {
+    if i < cell(b) { filetree_get(b, i, 6) } else { 512 }
+}
+
+fn filetree_name(b: u64, i: u64) -> u64 needs { native } {
+    let p = filetree_parent(b, i);
+    plus(plus(filetree_slot(b, i), 16), if p == 512 { 0 } else { plus(filetree_get(b, p, 15), 1) })
+}
+
+fn filetree_end(b: u64, i: u64) -> u64 needs { native } {
+    plus(plus(filetree_slot(b, i), 16), filetree_get(b, i, 15))
+}
+
+fn filetree_dir(b: u64, i: u64) -> bool needs { native } {
+    i < cell(b) && filetree_get(b, i, 1) != 0
+}
+
+fn filetree_branch(b: u64, i: u64) -> bool needs { native } {
+    filetree_dir(b, i) && (!filetree_filtering(b) || filetree_get(b, i, 14) > 0)
+}
+
+fn filetree_depth(b: u64, i: u64) -> u64 needs { native } { filetree_get(b, i, 7) }
+fn filetree_data(b: u64, i: u64) -> u64 needs { native } { filetree_get(b, i, 2) }
+fn filetree_position(b: u64, i: u64) -> u64 needs { native } { filetree_get(b, i, 13) }
+fn filetree_size(b: u64, i: u64) -> u64 needs { native } { filetree_get(b, filetree_parent(b, i), 14) }
+fn filetree_matched(b: u64, i: u64) -> bool needs { native } {
+    filetree_filtering(b) && filetree_get(b, i, 5) == 2
+}
+
+fn filetree_state(b: u64, i: u64) -> u64 needs { native } {
+    plus(filetree_slot(b, i), if filetree_filtering(b) { 4 } else { 3 })
+}
+
+fn filetree_expanded(b: u64, i: u64) -> bool needs { native } {
+    filetree_branch(b, i) && cell(filetree_state(b, i)) == 1
+}
+
+fn filetree_pending(b: u64, i: u64) -> bool needs { native } {
+    filetree_expanded(b, i) && filetree_get(b, i, 1) == 3
+}
+
+fn filetree_loaded(b: u64, i: u64) -> unit needs { native } {
+    if i < cell(b) && filetree_get(b, i, 1) == 3 { set_cell(plus(filetree_slot(b, i), 1), 2) }
+}
+
+fn filetree_lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { plus(c, 32) } else { c }
+}
+
+fn filetree_digit(c: u64) -> bool { c >= 48 && c <= 57 }
+
+// Compare runs by significant length first, without converting them to integers.
+fn filetree_run(a: u64, end: u64, zeros: bool) -> u64 needs { native } {
+    fold j in range(minus(end, a)) with p = a {
+        let c = cell(p);
+        if filetree_digit(c) && (!zeros || c == 48) { plus(p, 1) } else { p }
+    }
+}
+
+fn filetree_before(b: u64, i: u64, j: u64) -> bool needs { native } {
+    if cell(plus(b, 4)) == 1 && filetree_dir(b, i) != filetree_dir(b, j) { filetree_dir(b, i) } else {
+        let a = plus(b, 40);
+        let z = plus(b, 41);
+        let order = plus(b, 42);
+        let x = filetree_name(b, i);
+        let y = filetree_name(b, j);
+        set_cell(a, x);
+        set_cell(z, y);
+        set_cell(order, 0);
+        while cell(order) == 0 && cell(cell(a)) != 0 && cell(cell(z)) != 0 {
+            let l = filetree_lower(cell(cell(a)));
+            let r = filetree_lower(cell(cell(z)));
+            if filetree_digit(l) && filetree_digit(r) {
+                let u = filetree_run(cell(a), filetree_end(b, i), true);
+                let v = filetree_run(cell(z), filetree_end(b, j), true);
+                let m = filetree_run(u, filetree_end(b, i), false);
+                let n = filetree_run(v, filetree_end(b, j), false);
+                let left = minus(m, u);
+                let right = minus(n, v);
+                if left != right { set_cell(order, if left < right { 1 } else { 2 }) } else {
+                    for k in range(left) {
+                        let p = cell(plus(u, k));
+                        let q = cell(plus(v, k));
+                        if cell(order) == 0 && p != q { set_cell(order, if p < q { 1 } else { 2 }) }
+                    }
+                };
+                set_cell(a, m);
+                set_cell(z, n)
+            } else {
+                if l != r { set_cell(order, if l < r { 1 } else { 2 }) };
+                set_cell(a, plus(cell(a), 1));
+                set_cell(z, plus(cell(z), 1))
+            }
+        };
+        if cell(order) != 0 { cell(order) == 1 } else {
+            if cell(cell(a)) != cell(cell(z)) { cell(cell(a)) == 0 } else {
+                let diff = fold k in range(minus(filetree_end(b, i), x)) with at = 0 {
+                    if cell(plus(x, at)) == cell(plus(y, at)) { plus(at, 1) } else { at }
+                };
+                cell(plus(x, diff)) < cell(plus(y, diff))
+            }
+        }
+    }
+}
+
+// Rebuild sorted links only on insertion. A sole folder child consumes
+// its implicit parent. Explicit directories remain stable for lazy replies.
+fn filetree_link(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 8), 512);
+    for i in range(cell(b)) {
+        let s = filetree_slot(b, i);
+        set_cell(plus(s, 8), 512);
+        set_cell(plus(s, 10), 0);
+        let p = cell(s);
+        if p != 512 && cell(plus(b, 3)) == 1 && filetree_get(b, p, 1) == 1 {
+            let flag = plus(filetree_slot(b, p), 10);
+            set_cell(flag, if cell(flag) == 0 && filetree_dir(b, i) { 1 } else { 2 })
+        }
+    };
+    for i in range(cell(b)) {
+        let s = filetree_slot(b, i);
+        let raw = cell(s);
+        let p = if raw == 512 || filetree_exists(b, raw) { raw } else { filetree_parent(b, raw) };
+        set_cell(plus(s, 6), p);
+        set_cell(plus(s, 7), if p == 512 { 0 } else { plus(filetree_get(b, p, 7), 1) });
+        if filetree_exists(b, i) {
+            let link = plus(b, 43);
+            set_cell(link, plus(filetree_slot(b, p), 8));
+            while cell(cell(link)) != 512 && filetree_before(b, cell(cell(link)), i) {
+                set_cell(link, plus(filetree_slot(b, cell(cell(link))), 9))
+            };
+            set_cell(plus(s, 9), cell(cell(link)));
+            set_cell(cell(link), i)
+        }
+    }
+}
+
+fn filetree_scroll(b: u64) -> unit needs { native } {
+    let page = cell(plus(b, 2));
+    let row = filetree_row(b, filetree_cursor(b));
+    let start = minimum(filetree_first(b), minus(filetree_visible(b), page));
+    let top = if row != 512 && row >= plus(start, page) { minus(plus(row, 1), page) } else { minimum(row, start) };
+    set_cell(plus(b, 9), top)
+}
+
+// Count shown siblings before flattening. Skip an entire closed subtree
+// by following sibling links upward until one is available.
+fn filetree_index(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 5), 0);
+    set_cell(plus(b, 14), 0);
+    for i in range(cell(b)) {
+        let s = filetree_slot(b, i);
+        set_cell(plus(s, 11), 512);
+        set_cell(plus(s, 14), 0);
+        if filetree_exists(b, i) && (!filetree_filtering(b) || cell(plus(s, 5)) != 0) {
+            let count = plus(filetree_slot(b, filetree_parent(b, i)), 14);
+            set_cell(count, plus(cell(count), 1))
+        }
+    };
+    let walk = plus(b, 44);
+    let pos = plus(b, 45);
+    set_cell(walk, cell(plus(b, 8)));
+    set_cell(pos, 0);
+    while cell(walk) != 512 {
+        let i = cell(walk);
+        let s = filetree_slot(b, i);
+        let show = !filetree_filtering(b) || cell(plus(s, 5)) != 0;
+        if show {
+            let row = filetree_visible(b);
+            set_cell(plus(s, 11), row);
+            set_cell(plus(filetree_slot(b, row), 12), i);
+            set_cell(plus(b, 5), plus(row, 1));
+            set_cell(pos, plus(cell(pos), 1));
+            set_cell(plus(s, 13), cell(pos))
+        };
+        if show && filetree_expanded(b, i) && cell(plus(s, 8)) != 512 {
+            set_cell(walk, cell(plus(s, 8)));
+            set_cell(pos, 0)
+        } else {
+            while cell(walk) != 512 && filetree_get(b, cell(walk), 9) == 512 {
+                set_cell(walk, filetree_parent(b, cell(walk)));
+                if cell(walk) != 512 { set_cell(pos, filetree_get(b, cell(walk), 13)) }
+            };
+            if cell(walk) != 512 { set_cell(walk, filetree_get(b, cell(walk), 9)) }
+        }
+    };
+    filetree_scroll(b)
+}
+
+fn filetree_select(b: u64, i: u64) -> result needs { native } {
+    if filetree_row(b, i) == 512 { err(2) } else {
+        set_cell(plus(b, 6), i);
+        set_cell(plus(b, 7), i);
+        filetree_scroll(b);
+        ok(i & 511)
+    }
+}
+
+fn filetree_reveal(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !filetree_exists(b, i) { err(2) } else {
+            if filetree_filtering(b) && filetree_get(b, i, 5) == 0 { set_cell(plus(filetree_slot(b, i), 5), 2) };
+            let root = fold j in range(filetree_get(b, i, 7)) with child = i {
+                let p = filetree_parent(b, child);
+                let s = filetree_slot(b, p);
+                set_cell(plus(s, 3), 1);
+                set_cell(plus(s, 4), 1);
+                if cell(plus(s, 5)) == 0 { set_cell(plus(s, 5), 1) };
+                p
+            };
+            filetree_index(b);
+            filetree_select(b, i)
+        }
+    }
+}
+
+fn filetree_safe(c: u64) -> bool { c >= 32 && c < 127 && c != 34 && c != 92 }
+
+fn filetree_find(b: u64, path: bytes) -> u64 needs { native } {
+    fold i in range(cell(b)) with found = 512 {
+        if filetree_exists(b, i) && filetree_get(b, i, 15) == len(path) {
+            let a = plus(filetree_slot(b, i), 16);
+            let same = fold j in range(len(path)) with yes = true { yes && cell(plus(a, j)) == byte_or(path, j, 0) };
+            if same { i } else { found }
+        } else { found }
+    }
+}
+
+// Split chains may introduce an ancestor even while a filter is active.
+fn filetree_ancestors(b: u64) -> unit needs { native } {
+    for j in range(cell(b)) {
+        let i = minus(cell(b), plus(j, 1));
+        let p = filetree_parent(b, i);
+        if p != 512 && filetree_get(b, i, 5) > 0 && filetree_get(b, p, 5) == 0 {
+            set_cell(plus(filetree_slot(b, p), 5), 1)
+        }
+    }
+}
+
+// Stage and validate the entire path before changing the trie. Find the
+// deepest existing prefix, including nodes inside compact folder chains.
+fn filetree_insert(b: u64, path: bytes, kind: u64, data: u64) -> bool needs { native } {
+    let tmp = plus(b, 48);
+    let end = fold j in range(len(path)) with n = 0 {
+        let c = byte_or(path, j, 0);
+        if !filetree_safe(c) || n > 63 { 64 } else {
+            if c == 47 { n } else {
+                let gap = n != 0 && byte_or(path, minus(j, 1), 0) == 47;
+                let pos = if gap { plus(n, 1) } else { n };
+                if pos >= 63 { 64 } else {
+                    if gap { set_cell(plus(tmp, n), 47) };
+                    set_cell(plus(tmp, pos), c);
+                    plus(pos, 1)
+                }
+            }
+        }
+    };
+    let parent = fold i in range(cell(b)) with best = 512 {
+        let n = filetree_get(b, i, 15);
+        if (best == 512 || n > filetree_get(b, best, 15)) && (n == end || (n < end && cell(plus(tmp, n)) == 47)) {
+            let a = plus(filetree_slot(b, i), 16);
+            let same = fold k in range(n) with yes = true { yes && cell(plus(a, k)) == cell(plus(tmp, k)) };
+            if same { i } else { best }
+        } else { best }
+    };
+    let start = if parent == 512 { 0 } else { plus(filetree_get(b, parent, 15), 1) };
+    let need = fold k in range(minus(end, start)) with count = 1 {
+        if cell(plus(tmp, plus(start, k))) == 47 { plus(count, 1) } else { count }
+    };
+    if end > 63 || end <= start || plus(cell(b), need) > cell(plus(b, 1)) || kind == 1 || kind > 3 { false } else {
+        if parent != 512 {
+            filetree_loaded(b, parent);
+            if !filetree_dir(b, parent) {
+                let folder = filetree_slot(b, parent);
+                set_cell(plus(folder, 1), if filetree_selected(b) == parent { 2 } else { 1 });
+                set_cell(plus(folder, 2), 0);
+                if filetree_opened(b) == parent { set_cell(plus(b, 10), 512) }
+            }
+        };
+        let last = fold k in range(plus(minus(end, start), 1)) with p = parent {
+            let n = plus(start, k);
+            if n != end && cell(plus(tmp, n)) != 47 { p } else {
+                let i = cell(b);
+                let s = filetree_slot(b, i);
+                for j in range(80) { set_cell(plus(s, j), 0) };
+                set_cell(s, p);
+                set_cell(plus(s, 1), if n == end { kind } else { 1 });
+                if n == end { set_cell(plus(s, 2), data) };
+                set_cell(plus(s, 4), 1);
+                set_cell(plus(s, 15), n);
+                for j in range(n) { set_cell(plus(plus(s, 16), j), cell(plus(tmp, j))) };
+                set_cell(b, plus(i, 1));
+                i
+            }
+        };
+        let cursor = filetree_cursor(b);
+        let visible = filetree_row(b, cursor) != 512;
+        filetree_link(b);
+        if filetree_filtering(b) { filetree_ancestors(b) };
+        filetree_index(b);
+        // An additional sibling can split a previously compact chain.
+        if visible && filetree_row(b, cursor) == 512 {
+            let restored = filetree_reveal(b, cursor, true);
+        };
+        true
+    }
+}
+
+fn filetree_add(b: u64, path: bytes, data: u64) -> bool needs { native } {
+    filetree_insert(b, path, 0, data)
+}
+
+fn filetree_folder(b: u64, path: bytes, lazy: bool) -> bool needs { native } {
+    filetree_insert(b, path, if lazy { 3 } else { 2 }, 0)
+}
+
+fn filetree_contains(b: u64, i: u64) -> bool needs { native } {
+    let start = filetree_name(b, i);
+    let n = cell(plus(b, 11));
+    fold k in range(minus(plus(filetree_end(b, i), 1), plus(start, n))) with found = false {
+        found || fold j in range(n) with same = true {
+            same && filetree_lower(cell(plus(plus(start, k), j))) == filetree_lower(cell(plus(plus(b, 16), j)))
+        }
+    }
+}
+
+// 2 marks actual matches, 1 their ancestors. The raw parent always comes
+// first, so one reverse pass propagates through every level.
+fn filetree_search(b: u64, length: u64) -> unit needs { native } {
+    set_cell(plus(b, 11), length);
+    if length > 0 {
+        for k in range(cell(b)) {
+            let s = filetree_slot(b, k);
+            set_cell(plus(s, 4), 1);
+            set_cell(plus(s, 5), if filetree_exists(b, k) && filetree_contains(b, k) { 2 } else { 0 })
+        };
+        filetree_ancestors(b)
+    };
+    filetree_index(b);
+    if length > 0 && filetree_row(b, filetree_cursor(b)) == 512 { set_cell(plus(b, 6), 512) }
+}
+
+fn filetree_filter(b: u64, query: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let valid = fold j in range(len(query)) with yes = true { yes && filetree_safe(byte_or(query, j, 0)) };
+        if len(query) > 24 || !valid { err(3) } else {
+            for j in range(len(query)) { set_cell(plus(plus(b, 16), j), byte_or(query, j, 0)) };
+            filetree_search(b, len(query));
+            ok(filetree_visible(b) & 511)
+        }
+    }
+}
+
+fn filetree_fold(b: u64, i: u64, open: bool) -> unit needs { native } {
+    set_cell(filetree_state(b, i), if open { 1 } else { 0 });
+    let cursor = filetree_cursor(b);
+    if !open && cursor != 512 {
+        let root = fold j in range(filetree_get(b, cursor, 7)) with child = cursor {
+            let p = filetree_parent(b, child);
+            if p == i {
+                set_cell(plus(b, 6), i);
+                if filetree_selected(b) == cursor { set_cell(plus(b, 7), i) }
+            };
+            p
+        };
+    }
+}
+
+fn filetree_expand(b: u64, i: u64, open: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !filetree_exists(b, i) || !filetree_branch(b, i) { err(2) } else {
+            filetree_fold(b, i, open);
+            filetree_index(b);
+            ok(i & 511)
+        }
+    }
+}
+
+fn filetree_all(b: u64, open: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        for j in range(cell(b)) {
+            let i = minus(cell(b), plus(j, 1));
+            if filetree_exists(b, i) && filetree_dir(b, i) { filetree_fold(b, i, open) }
+        };
+        filetree_index(b);
+        ok(filetree_visible(b) & 511)
+    }
+}
+
+fn filetree_click(b: u64, row: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        match filetree_select(b, filetree_at(b, row)) {
+            ok(i) { if filetree_branch(b, i) { filetree_expand(b, i, !filetree_expanded(b, i), true) } else { ok(i & 511) } }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn filetree_target(b: u64, key: bytes, i: u64, row: u64) -> u64 needs { native } {
+    let last = minus(filetree_visible(b), 1);
+    let up = equal(key, "up") || equal(key, "pageup");
+    let down = equal(key, "down") || equal(key, "pagedown");
+    if equal(key, "home") || equal(key, "end") {
+        if equal(key, "home") { 0 } else { last }
+    } else {
+        if up || down {
+            let page = cell(plus(b, 2));
+            let step = if page > 1 && (equal(key, "pageup") || equal(key, "pagedown")) { minus(page, 1) } else { 1 };
+            if i == 512 { if equal(key, "up") { last } else { 0 } } else {
+                if up { minus(row, step) } else { minimum(last, plus(row, step)) }
+            }
+        } else {
+            if equal(key, "left") || equal(key, "right") {
+                if i == 512 { 0 } else {
+                    if equal(key, "left") { minimum(row, filetree_row(b, filetree_parent(b, i))) } else {
+                        if filetree_expanded(b, i) && filetree_get(b, i, 14) > 0 { plus(row, 1) } else { row }
+                    }
+                }
+            } else { 512 }
+        }
+    }
+}
+
+fn filetree_move(b: u64, key: bytes) -> result needs { native } {
+    let row = filetree_row(b, filetree_cursor(b));
+    let i = filetree_at(b, row);
+    let activate = equal(key, "press") || equal(key, "enter") || equal(key, "space");
+    let open = filetree_expanded(b, i);
+    let toggle = activate || (equal(key, "left") && open) || (equal(key, "right") && !open);
+    if filetree_visible(b) == 0 || (i == 512 && activate) { err(2) } else {
+        if filetree_branch(b, i) && toggle {
+            filetree_expand(b, i, !open, true)
+        } else {
+            if activate {
+                set_cell(plus(b, 10), i);
+                ok(i & 511)
+            } else {
+                let next = filetree_target(b, key, i, row);
+                if next == 512 { err(3) } else { filetree_select(b, filetree_at(b, next)) }
+            }
+        }
+    }
+}
+
+fn filetree_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = cell(plus(b, 11));
+        if equal(key, "escape") || equal(key, "backspace") {
+            filetree_search(b, if equal(key, "escape") { 0 } else { minus(n, 1) });
+            ok(filetree_visible(b) & 511)
+        } else {
+            if len(key) == 1 && filetree_safe(byte_or(key, 0, 0)) && n < 24 {
+                set_cell(plus(plus(b, 16), n), byte_or(key, 0, 0));
+                filetree_search(b, plus(n, 1));
+                ok(filetree_visible(b) & 511)
+            } else { filetree_move(b, key) }
+        }
+    }
+}

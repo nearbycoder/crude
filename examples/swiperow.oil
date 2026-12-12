@@ -1,0 +1,446 @@
+// Postcards. Model 41000..33, focus/choice/confirmation/clock 41040..43,
+// pointer claim 41044..48, star/save/trash bits 41050..52. No paint scratch.
+fn swiperow_title(i: u64) -> bytes {
+    if i == 0 { "Crater Lake" } else { if i == 1 { "Monument Valley" } else { "Big Sur" } }
+}
+fn swiperow_note(i: u64) -> bytes {
+    if i == 0 { "Oregon / Sunrise on the rim" } else {
+        if i == 1 { "Arizona / The last light" } else { "California / Pacific fog" }
+    }
+}
+fn swiperow_y(i: u64) -> u64 { plus(68, times(82, i)) }
+fn swiperow_flags(i: u64) -> u64 needs { native } { cell(plus(41050, i)) }
+fn swiperow_trash(i: u64) -> bool needs { native } { (swiperow_flags(i) & 4) != 0 }
+fn swiperow_label(i: u64, a: u64) -> bytes needs { native } {
+    if a == 1 { if (swiperow_flags(i) & 1) == 1 { "Unstar" } else { "Star" } } else {
+        if a == 2 { if (swiperow_flags(i) & 2) == 2 { "Unsave" } else { "Save" } } else {
+            if a == 4 { "Cancel" } else { if a == 6 { "Undo" } else { "Delete" } }
+        }
+    }
+}
+
+fn swiperow_scene_setup() -> unit needs { native } {
+    surface(496, 368, 0);
+    swiperow_init(41000);
+    for j in range(13) { set_cell(plus(41040, j), 0) };
+    set_cell(41044, 3)
+}
+
+fn swiperow_scene_tick(ms: u64) -> bool needs { native } {
+    if ms > cell(41043) { set_cell(41043, ms) };
+    false
+}
+
+fn swiperow_reset(i: u64) -> result needs { native } {
+    let close = swiperow_close(41000, swiperow_none(), true);
+    let dismiss = swiperow_menu(41000, swiperow_none(), 0, 0, true);
+    set_cell(41040, i);
+    set_cell(41041, if swiperow_trash(i) { 6 } else { 0 });
+    set_cell(41042, 0);
+    ok(0)
+}
+
+fn swiperow_choose(i: u64, a: u64) -> result needs { native } {
+    let flags = swiperow_flags(i);
+    if a == 3 {
+        let closed = swiperow_reset(i);
+        set_cell(41042, 1);
+        set_cell(41041, 4);
+        ok(0)
+    } else {
+        if a == 1 || a == 2 { set_cell(plus(41050, i), flags ^ a) };
+        if (a == 5 && cell(41042) == 1 && i == cell(41040)) || (a == 6 && swiperow_trash(i)) {
+            set_cell(plus(41050, i), flags ^ 4)
+        };
+        swiperow_reset(i)
+    }
+}
+
+// Address a listed custom action. Confirmation is a separate control.
+fn swiperow_scene_action(i: u64, a: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= 3 || a < 1 || a > 3 || swiperow_trash(i) { err(2) } else {
+            if cell(41044) != 3 || (cell(41042) == 1 && cell(41040) == i) { err(3) } else {
+                swiperow_choose(i, a)
+            }
+        }
+    }
+}
+
+fn swiperow_actions(i: u64) -> result needs { native } {
+    set_cell(41042, 0);
+    set_cell(41040, i);
+    set_cell(41041, 1);
+    swiperow_menu(41000, i, 448, plus(swiperow_y(i), 36), true)
+}
+
+fn swiperow_hit(x: u64, y: u64) -> u64 {
+    let n = minus(y, 68) / 82;
+    if x >= 20 && x < 476 && y >= 68 && n < 3 && minus(y, 68) % 82 < 72 { n } else { 3 }
+}
+
+// Each action area is half open. 0 is content, 7 is the menu trigger.
+fn swiperow_target(i: u64, x: u64) -> u64 needs { native } {
+    let menu = swiperow_menu_row(41000) == i;
+    let off = swiperow_offset(41000, i, false);
+    if swiperow_trash(i) { if x >= 400 { 6 } else { 0 } } else {
+        if cell(41042) == 1 && cell(41040) == i {
+            if x >= 400 { 4 } else { if x >= 324 { 5 } else { 0 } }
+        } else {
+            if menu && x >= 248 { plus(1, minus(x, 248) / 76) } else {
+                if off > swiperow_zero() && x < 96 { 1 } else {
+                    if off < swiperow_zero() && x >= 324 { if x >= 400 { 3 } else { 2 } } else {
+                        if !menu && off == swiperow_zero() && x >= 420 { 7 } else { 0 }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn swiperow_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = swiperow_hit(x, y);
+        if cell(41044) != 3 { err(3) } else {
+            if i == 3 { err(2) } else {
+                let a = swiperow_target(i, x);
+                if a == 7 { swiperow_actions(i) } else { swiperow_choose(i, a) }
+            }
+        }
+    }
+}
+
+fn swiperow_claim(i: u64, x: u64, y: u64) -> result needs { native } {
+    if i == 3 || cell(41042) == 1 || swiperow_menu_row(41000) == i ||
+        swiperow_trash(i) || swiperow_target(i, x) != 0 { err(2) } else {
+        set_cell(41044, i);
+        set_cell(41045, x);
+        set_cell(41046, y);
+        set_cell(41047, cell(41043));
+        set_cell(41048, 0);
+        ok(0)
+    }
+}
+
+fn swiperow_sample(i: u64, x: u64, y: u64, up: bool) -> result needs { native } {
+    let dx = distance(cell(41045), x);
+    let dy = distance(cell(41046), y);
+    if cell(41048) == 0 && (dx >= 6 || dy >= 6) {
+        if dx > dy {
+            let start = swiperow_start(41000, i, cell(41045), cell(41047), false, 456, 1, 2, 3, true);
+            set_cell(41048, 1)
+        } else { set_cell(41048, 2) }
+    };
+    if up { set_cell(41044, 3) };
+    if cell(41048) == 1 {
+        match swiperow_drag(41000, i, x, cell(41043), up, true) {
+            ok(side) {
+                if up {
+                    set_cell(41040, i);
+                    set_cell(41041, swiperow_side(swiperow_offset(41000, i, false)));
+                    if side != 0 { swiperow_choose(i, side) } else { ok(0) }
+                } else { ok(0) }
+            }
+            err(code) { err(code) }
+        }
+    } else {
+        if up && cell(41048) == 0 && swiperow_hit(x, y) == i { swiperow_reset(i) } else { ok(0) }
+    }
+}
+
+fn swiperow_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = cell(41044);
+        if equal(phase, "down") {
+            if i != 3 { err(3) } else { swiperow_claim(swiperow_hit(x, y), x, y) }
+        } else {
+            if i == 3 { err(3) } else {
+                if equal(phase, "cancel") {
+                    set_cell(41044, 3);
+                    if cell(41048) == 1 {
+                        let cancel = swiperow_cancel(41000, i, true);
+                        if swiperow_phase(41000) == 0 && !swiperow_trash(cell(41040)) { set_cell(41041, 0) }
+                    };
+                    ok(0)
+                } else {
+                    let up = equal(phase, "up");
+                    if up || equal(phase, "move") { swiperow_sample(i, x, y, up) } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn swiperow_cycle(lo: u64, hi: u64, back: bool) -> result needs { native } {
+    let a = cell(41041);
+    set_cell(41041, if back { if a == lo { hi } else { minus(a, 1) } } else {
+        if a == hi { lo } else { plus(a, 1) }
+    });
+    ok(0)
+}
+
+fn swiperow_nav(key: bytes, i: u64) -> result needs { native } {
+    let left = equal(key, "left");
+    let arrow = left || equal(key, "right");
+    let tab = equal(key, "tab") || equal(key, "back");
+    let up = equal(key, "up");
+    let row = up || equal(key, "down");
+    let back = left || up || equal(key, "back");
+    if cell(41042) != 0 || swiperow_menu_row(41000) == i {
+        if !(arrow || tab || row) { err(3) } else {
+            if cell(41042) != 0 { swiperow_cycle(4, 5, back) } else { swiperow_cycle(1, 3, back) }
+        }
+    } else {
+        if tab && (cell(41041) == 2 || cell(41041) == 3) { swiperow_cycle(2, 3, back) } else {
+            if row || tab { swiperow_reset(plus(i, if back { 2 } else { 1 }) % 3) } else {
+                if arrow && !swiperow_trash(i) {
+                    let side = if left { 2 } else { 1 };
+                    set_cell(41041, side);
+                    swiperow_open(41000, i, side, times(76, side), true)
+                } else { err(3) }
+            }
+        }
+    }
+}
+
+fn swiperow_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = cell(41040);
+        if cell(41044) != 3 {
+            if equal(key, "escape") { swiperow_scene_pointer("cancel", 0, 0, true) } else { err(3) }
+        } else {
+            if equal(key, "escape") { swiperow_reset(i) } else {
+                if equal(key, "enter") || equal(key, "press") || equal(key, "space") {
+                    if cell(41041) == 0 { swiperow_actions(i) } else { swiperow_choose(i, cell(41041)) }
+                } else {
+                    if (equal(key, "shift+f10") || equal(key, "contextmenu")) && cell(41042) == 0 && !swiperow_trash(i) {
+                        swiperow_actions(i)
+                    } else { swiperow_nav(key, i) }
+                }
+            }
+        }
+    }
+}
+
+fn swiperow_ink() -> u64 { rgb(21, 40, 58) }
+fn swiperow_mint() -> u64 { rgb(100, 226, 198) }
+fn swiperow_red() -> u64 { rgb(245, 115, 92) }
+
+fn swiperow_stamp(i: u64, y: u64) -> unit needs { native } {
+    let desert = i == 1;
+    let sky = if desert { rgb(253, 168, 100) } else { if i == 0 { rgb(134, 197, 221) } else { rgb(255, 198, 156) } };
+    panel(30, y, 76, 52, 0, sky);
+    circle(if desert { 64 } else { 81 }, plus(y, 14), 9, rgb(255, 243, 189));
+    for j in range(38) {
+        let x = plus(30, times(j, 2));
+        let edge = minimum(plus(6, distance(j, 9) / 2), plus(9, distance(j, 29)));
+        if desert {
+            let mesa = if (j > 4 && j < 11) || (j > 24 && j < 28) { 8 } else { 13 };
+            panel(x, plus(y, times(mesa, 2)), 2, minus(52, times(mesa, 2)), 0, rgb(185, 78, 59))
+        } else {
+            let h = minimum(30, times(edge, 2));
+            panel(x, plus(y, h), 2, minus(32, h), 0, rgb(76, 111, 143));
+            if edge <= 7 && i == 0 { panel(x, plus(y, h), 2, 4, 0, ivory()) };
+            panel(x, plus(y, 30), 2, 22, 0, rgb(40, 146, 158));
+            if j % 6 == 0 { panel(x, plus(y, plus(32, j % 10)), 4, 2, 0, ivory()) }
+        };
+        let hill = if desert { plus(17, j / 5) } else {
+            if i == 0 { plus(11, j) } else { plus(8, minus(37, j) / 2) }
+        };
+        let top = minimum(26, minimum(hill, plus(19, minus(37, j) / 2)));
+        panel(x, plus(y, times(top, 2)), 2, times(minus(26, top), 2), 0, if desert { rgb(111, 52, 63) } else { swiperow_ink() })
+    }
+}
+
+fn swiperow_icon(a: u64, x: u64, y: u64, scale: u64) -> unit needs { native } {
+    let bits = if a == 1 { "001000010011111011100111001010" } else {
+        if a == 2 { "111111111111111111111101110001" } else {
+            if a == 3 || a == 5 { "001001111101110011100111001110" } else { "100010101000100001000101010001" }
+        }
+    };
+    for k in range(30) {
+        if byte_or(bits, k, 48) == 49 {
+            panel(plus(x, times(k % 5, scale)), plus(y, times(k / 5, scale)), scale, scale, 0, swiperow_ink())
+        }
+    }
+}
+
+fn swiperow_button(i: u64, a: u64, x: u64, w: u64) -> unit needs { native } {
+    let y = swiperow_y(i);
+    let tone = if a == 1 { amber() } else {
+        if a == 3 || a == 5 { swiperow_red() } else { swiperow_mint() }
+    };
+    panel(x, y, w, 72, 0, tone);
+    if w >= 50 {
+        let cx = plus(x, w / 2);
+        let label = swiperow_label(i, a);
+        if a < 6 { swiperow_icon(a, minus(cx, 7), plus(y, 17), 3) };
+        text(minus(cx, times(len(label), 3)), plus(y, if a == 6 { 32 } else { 45 }), label, 1, swiperow_ink());
+        if cell(41040) == i && cell(41041) == a && swiperow_phase(41000) != 1 {
+            panel(plus(x, 4), plus(y, 65), minus(w, 8), 3, 1, swiperow_ink())
+        }
+    }
+}
+
+fn swiperow_slide(i: u64, offset: u64) -> unit needs { native } {
+    let w = distance(offset, swiperow_zero());
+    let right = offset > swiperow_zero();
+    // Copy away from the exposed edge, preserving unread source pixels.
+    for j in range(72) {
+        let start = pixel_index(20, plus(swiperow_y(i), j));
+        for k in range(minus(456, w)) {
+            let src = plus(start, if right { minus(minus(455, w), k) } else { plus(w, k) });
+            set_cell(if right { plus(src, w) } else { minus(src, w) }, cell(src))
+        }
+    };
+    if right { swiperow_button(i, 1, 20, w) } else {
+        if swiperow_armed(41000) == 2 { swiperow_button(i, 2, minus(476, w), w) } else {
+            let del = minimum(w, 76);
+            swiperow_button(i, 3, minus(476, del), del);
+            swiperow_button(i, 2, minus(476, w), minus(w, del))
+        }
+    }
+}
+
+fn swiperow_card(i: u64) -> unit needs { native } {
+    let y = swiperow_y(i);
+    let focused = if swiperow_phase(41000) == 1 { swiperow_row(41000) == i } else { cell(41040) == i };
+    if focused { panel(16, minus(y, 4), 464, 80, 4, swiperow_mint()) };
+    let removed = swiperow_trash(i);
+    let menu = swiperow_menu_row(41000) == i;
+    let confirm = cell(41042) == 1 && cell(41040) == i;
+    let ink = swiperow_ink();
+    panel(20, y, 456, 72, 0, if removed { rgb(200, 204, 198) } else { ivory() });
+    if confirm || menu || removed {
+        text(36, plus(y, 18), swiperow_title(i), 2, ink);
+        text(36, plus(y, 45), if confirm { "DELETE THIS CARD" } else {
+            if menu { "CHOOSE AN ACTION" } else { "MOVED TO TRASH" }
+        }, 1, ink);
+        if removed { swiperow_button(i, 6, 400, 76) };
+        if menu { for j in range(3) { swiperow_button(i, plus(j, 1), plus(248, times(j, 76)), 76) } };
+        if confirm { swiperow_button(i, 5, 324, 76); swiperow_button(i, 4, 400, 76) }
+    } else {
+        swiperow_stamp(i, plus(y, 10));
+        // Keep the text inset while the thumbnail slides out of view.
+        let offset = swiperow_offset(41000, i, false);
+        let inset = plus(124, minimum(60, minus(minus(swiperow_zero(), offset), 92)));
+        text(inset, plus(y, 18), swiperow_title(i), 2, ink);
+        text(inset, plus(y, 45), swiperow_note(i), 1, rgb(69, 85, 95));
+        for k in range(2) {
+            let a = plus(k, 1);
+            if (swiperow_flags(i) & a) != 0 {
+                let x = plus(if inset > 168 { 380 } else { 365 }, times(k, 29));
+                circle(x, plus(y, 35), 13, if a == 1 { amber() } else { swiperow_mint() });
+                swiperow_icon(a, minus(x, 5), plus(y, 29), 2)
+            }
+        };
+        if offset == swiperow_zero() {
+            panel(420, plus(y, 16), 1, 40, 0, rgb(196, 196, 183));
+            for j in range(3) { circle(plus(440, times(j, 8)), plus(y, 36), 2, ink) };
+        } else { swiperow_slide(i, offset) }
+    }
+}
+
+fn swiperow_scene_paint() -> unit needs { native } {
+    surface(496, 368, swiperow_ink());
+    text(20, 22, "POSTCARDS", 3, ivory());
+    for j in range(12) {
+        for y in range(14) {
+            panel(minus(plus(286, times(j, 16)), y / 2), plus(25, y), 10, 1, 0,
+                if j % 2 == 0 { swiperow_red() } else { swiperow_mint() })
+        }
+    };
+    for i in range(3) { swiperow_card(i) };
+    let arm = swiperow_armed(41000);
+    let choosing = cell(41041) != 0 && swiperow_phase(41000) != 1;
+    if arm != 0 {
+        text(20, 328, "RELEASE TO", 2, ivory());
+        text(152, 328, swiperow_label(swiperow_row(41000), arm), 2, swiperow_mint())
+    } else {
+        let undo = cell(41041) == 6;
+        let hint = if undo { "ENTER / UNDO" } else {
+            if cell(41041) == 1 && swiperow_phase(41000) == 2 { swiperow_label(cell(41040), 1) } else { "TAB / CHOOSE" }
+        };
+        text(20, 324, if choosing { hint } else { "DRAG OR LEFT / RIGHT" }, 1, swiperow_mint());
+        let apply = if undo { "RESTORE CARD" } else { "ENTER / APPLY" };
+        text(20, 341, if choosing { apply } else { "REVEAL ACTIONS" }, 1, ivory())
+    };
+    text(352, 324, "UP / DOWN   MOVE", 1, ivory());
+    text(352, 341, if choosing || swiperow_phase(41000) == 1 { "ESC         CANCEL" } else { "ENTER       ACTIONS" }, 1, ivory())
+}
+
+fn swiperow_bool(v: bool) -> bytes { if v { "true" } else { "false" } }
+
+fn swiperow_dump_button(i: u64, a: u64, x: u64) -> unit needs { native, stdout } {
+    write(",{\"role\":\"button\",\"key\":\"row-");
+    write(i);
+    write("-action-");
+    write(if a == 1 { "star" } else { if a == 2 { "save" } else {
+        if a == 3 { "delete" } else { if a == 4 { "cancel" } else {
+            if a == 5 { "confirm" } else { if a == 6 { "undo" } else { "menu" } }
+        } }
+    } });
+    write("\",\"label\":\"");
+    write(if a == 7 { "Actions" } else { if a == 5 { "Confirm delete" } else { swiperow_label(i, a) } });
+    write("\",\"focused\":");
+    write(swiperow_bool(cell(41040) == i && cell(41041) == a && swiperow_phase(41000) != 1));
+    write(",\"bounds\":[");
+    write(x); write(","); write(swiperow_y(i));
+    write(if a == 7 { ",56,72]}" } else { ",76,72]}" })
+}
+
+fn swiperow_dump_row(i: u64) -> unit needs { native, stdout } {
+    let off = swiperow_offset(41000, i, false);
+    let drag = swiperow_phase(41000) == 1 && swiperow_row(41000) == i;
+    let menu = swiperow_menu_row(41000) == i;
+    let confirm = cell(41042) == 1 && cell(41040) == i;
+    let open = swiperow_phase(41000) == 2 && swiperow_row(41000) == i;
+    write("{\"role\":\"listitem\",\"key\":\"row-"); write(i);
+    write("\",\"label\":\""); write(swiperow_title(i));
+    write("\",\"bounds\":[20,"); write(swiperow_y(i)); write(",456,72]");
+    write(",\"focused\":");
+    write(swiperow_bool(if swiperow_phase(41000) == 1 { drag } else { cell(41040) == i && cell(41041) == 0 }));
+    write(",\"starred\":"); write(swiperow_bool((swiperow_flags(i) & 1) == 1));
+    write(",\"saved\":"); write(swiperow_bool((swiperow_flags(i) & 2) == 2));
+    write(",\"trashed\":"); write(swiperow_bool(swiperow_trash(i)));
+    write(",\"confirmDelete\":"); write(swiperow_bool(confirm));
+    write(",\"menu\":"); write(swiperow_bool(menu));
+    write(",\"open\":"); write(swiperow_bool(open));
+    write(",\"dragging\":"); write(swiperow_bool(drag));
+    write(",\"armed\":"); write(swiperow_bool(drag && swiperow_armed(41000) != 0));
+    write(",\"offset\":");
+    if off < swiperow_zero() { write("-") };
+    write(distance(off, swiperow_zero()));
+    write(",\"side\":\"");
+    write(if off == swiperow_zero() { "none" } else { if off > swiperow_zero() { "leading" } else { "trailing" } });
+    write("\",\"customActions\":[");
+    if !swiperow_trash(i) && !confirm {
+        for j in range(3) {
+            if j != 0 { write(",") };
+            write("{\"id\":"); write(plus(j, 1)); write(",\"description\":\"");
+            write(swiperow_label(i, plus(j, 1))); write("\"}")
+        }
+    };
+    write("],\"children\":[{\"role\":\"text\",\"key\":\"row-"); write(i);
+    write("-content\",\"label\":\"");
+    write(if confirm { "Delete this card?" } else { if swiperow_trash(i) { "Moved to trash" } else { swiperow_note(i) } });
+    write("\"}");
+    if !drag {
+        for j in range(6) {
+            let x = plus(20, times(76, j));
+            let a = swiperow_target(i, x);
+            if a != 0 { swiperow_dump_button(i, a, x) }
+        };
+        if swiperow_target(i, 420) == 7 { swiperow_dump_button(i, 7, 420) }
+    };
+    write("]}")
+}
+
+fn swiperow_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"list\",\"label\":\"Postcards\",\"children\":[");
+    for i in range(3) {
+        if i != 0 { write(",") };
+        swiperow_dump_row(i)
+    };
+    print("]}")
+}

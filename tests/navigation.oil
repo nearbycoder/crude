@@ -1,0 +1,264 @@
+fn navigation_ok(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(n) { ensure(n == expected, "unexpected navigation result") }
+        err(code) { let failed = fault("navigation rejected", code); }
+    }
+}
+
+fn navigation_error(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(n) { let failed = fault("expected navigation rejection", n); }
+        err(code) { ensure(code == expected, "wrong navigation error") }
+    }
+}
+
+// Based on push_pop_replace_pop_to_and_pop_to_root in navigation_stack_tests.rs.
+fn navigation_stack_checks() -> unit needs { native } {
+    let b = 41000;
+    navigation_init(b, 4, 5, "main", "home", 0, 18);
+    navigation_ok(navigation_register(b, "list", 7), 1);
+    navigation_ok(navigation_register(b, "detail", 4), 2);
+    navigation_ok(navigation_register(b, "settings", 8), 3);
+    ensure(navigation_depth(b) == 1 && !navigation_can_pop(b) && navigation_id(b, 0) == 0, "root");
+    navigation_ok(navigation_pop(b, 0, true), 0);
+    navigation_ok(navigation_pop_to_root(b, 0, true), 0);
+    ensure(navigation_generation(b) == 0 && navigation_direction(b) == 0 &&
+        !navigation_settle(b) && navigation_underlay(b) == 512, "root mutated");
+    navigation_ok(navigation_push(b, "list", 0, 1000, true), 1);
+    ensure(navigation_depth(b) == 2 && navigation_can_pop(b) && navigation_focus(b, 1) == 7, "initial focus");
+    ensure(navigation_phase(b) == 1 && navigation_due(b) == 1350, "push deadline");
+    ensure(navigation_underlay(b) == 0, "push underlay");
+    let old = navigation_attempt(b);
+    navigation_ok(navigation_push(b, "detail", 1, 1100, true), 1);
+    ensure(!navigation_finish(b, old) && navigation_phase(b) == 1, "stale timer");
+    navigation_ok(navigation_push(b, "detail", 2, 1200, true), 1);
+    navigation_ok(navigation_push(b, "detail", 1, 1300, true), 1);
+    navigation_error(navigation_push(b, "list", 0, 1400, true), 3);
+    ensure(navigation_generation(b) == 4 && navigation_due(b) == 1650, "full mutation");
+    navigation_ok(navigation_replace(b, "settings", 0, true), 1);
+    ensure(navigation_depth(b) == 5 && navigation_id(b, 4) == 3 && navigation_focus(b, 4) == 8, "replace");
+    ensure(navigation_direction(b) == 3 && navigation_phase(b) == 0 && navigation_due(b) == 0, "replace settle");
+    navigation_ok(navigation_pop_to(b, "detail", 99, 0, true), 0);
+    navigation_ok(navigation_pop_to(b, "missing", 0, 0, true), 0);
+    navigation_ok(navigation_pop_to(b, "settings", 0, 0, true), 0);
+    ensure(navigation_generation(b) == 5, "missing or current target");
+    navigation_ok(navigation_pop_to(b, "list", 0, 0, true), 3);
+    ensure(navigation_removed_count(b) == 3 && navigation_removed_id(b, 0) == 2 &&
+        navigation_removed_payload(b, 0) == 1 && navigation_removed_payload(b, 1) == 2 &&
+        navigation_removed_id(b, 2) == 3, "drain order");
+    ensure(navigation_generation(b) == 6 && navigation_direction(b) == 2 && navigation_phase(b) == 2, "multi-pop");
+    ensure(navigation_underlay(b) == 1, "pop underlay");
+    navigation_ok(navigation_push(b, "detail", 7, 0, true), 1);
+    navigation_ok(navigation_push(b, "settings", 0, 0, true), 1);
+    navigation_ok(navigation_pop_to_root(b, 0, true), 3);
+    ensure(navigation_removed_id(b, 0) == 1 && navigation_removed_payload(b, 1) == 7 &&
+        navigation_removed_id(b, 2) == 3 && navigation_top(b) == 0, "root drain order");
+    ensure(!navigation_poll(b, 349) && navigation_poll(b, 350) && !navigation_poll(b, 1000), "poll deadline");
+    ensure(navigation_generation(b) == 9 && navigation_phase(b) == 0, "settled generation");
+    ensure(navigation_back_key("browserback") && !navigation_back_key("ctrl+browserback") &&
+        !navigation_back_key("escape"), "back decoding")
+}
+
+fn navigation_storage_checks() -> unit needs { native } {
+    ensure(navigation_slots(0, 1) == 0 && navigation_slots(1, 0) == 0 &&
+        navigation_slots(65, 1) == 0 && navigation_slots(1, 257) == 0, "capacities");
+    let b = 41000;
+    let other = minus(49000, navigation_slots(1, 1));
+    let key = "123456789012345678901234567890123456789012345678901234567890abc";
+    navigation_init(other, 1, 1, key, "home", 99, 17);
+    navigation_ok(navigation_set_guard(other, true, true), 512);
+    ensure(cell(48999) == 1 && navigation_is(other, key), "last slot");
+    navigation_init(b, 2, 5, "side", "home", 42, 8);
+    navigation_error(navigation_register(b, "", 0), 3);
+    navigation_error(navigation_register(b, "two words", 0), 3);
+    navigation_error(navigation_register(b, "bad\"", 0), 3);
+    navigation_error(navigation_register(b, "123456789012345678901234567890123456789012345678901234567890abcd", 0), 3);
+    navigation_error(navigation_register(b, "home", 99), 3);
+    navigation_ok(navigation_register(b, key, 12), 1);
+    navigation_error(navigation_register(b, "extra", 1), 3);
+    navigation_error(navigation_push(b, "Home", 0, 0, true), 2);
+    navigation_error(navigation_replace(b, "h", 0, true), 2);
+    ensure(navigation_find(b, key) == 1 && navigation_find(other, key) == 512 && !navigation_is(b, key), "key scopes");
+    navigation_ok(navigation_set_focus(b, 71, true), 512);
+    navigation_ok(navigation_push(b, key, 5, 0, true), 1);
+    navigation_ok(navigation_set_focus(b, 22, true), 512);
+    navigation_ok(navigation_set_guard(b, true, true), 512);
+    navigation_error(navigation_replace(b, "home", 10, true), 4);
+    navigation_error(navigation_pop(b, 0, true), 4);
+    navigation_ok(navigation_push(b, key, 5, 0, true), 1);
+    ensure(navigation_focus(b, 2) == 12 && !navigation_guarded(b, 2), "repeated route leaked state");
+    navigation_ok(navigation_set_focus(b, 90, true), 512);
+    navigation_ok(navigation_push(b, key, 7, 0, true), 1);
+    navigation_error(navigation_pop_to_root(b, 10, true), 4);
+    ensure(navigation_depth(b) == 4 && navigation_generation(b) == 3 && navigation_payload(b, 3) == 7, "partial drain");
+    navigation_ok(navigation_pop_to(b, key, 5, 20, true), 1);
+    ensure(navigation_focus(b, navigation_top(b)) == 90, "topmost exact payload");
+    navigation_ok(navigation_pop(b, 30, true), 1);
+    ensure(navigation_guarded(b, 1) && navigation_focus(b, 1) == 22, "restore earlier visit");
+    navigation_ok(navigation_set_guard(b, false, true), 512);
+    navigation_ok(navigation_pop_to_root(b, 40, true), 1);
+    ensure(navigation_focus(b, 0) == 71 && navigation_payload(b, 0) == 42, "root focus");
+    ensure(navigation_depth(other) == 1 && navigation_payload(other, 0) == 99 &&
+        navigation_guarded(other, 0) && navigation_focus(other, 0) == 17, "stack isolation");
+    navigation_init(b, 64, 256, "deep", "home", 0, 0);
+    for i in range(255) { navigation_ok(navigation_push(b, "home", i, i, true), 1) };
+    navigation_error(navigation_push(b, "home", 255, 255, true), 3);
+    navigation_ok(navigation_pop_to_root(b, 256, true), 255);
+    ensure(navigation_removed_payload(b, 254) == 254 && navigation_generation(b) == 256, "maximum drain")
+}
+
+fn navigation_swipe_checks() -> unit needs { native } {
+    let b = 41000;
+    navigation_init(b, 2, 3, "sample", "home", 0, 0);
+    navigation_ok(navigation_register(b, "detail", 0), 1);
+    navigation_ok(navigation_begin_swipe(b, 390, 0, true), 0);
+    navigation_ok(navigation_move_swipe(b, 200, 50, true), 0);
+    navigation_ok(navigation_end_swipe(b, false, 100, true), 0);
+    navigation_ok(navigation_push(b, "detail", 1, 0, true), 1);
+    let attempt = navigation_attempt(b);
+    navigation_error(navigation_begin_swipe(b, 0, 1000, true), 3);
+    navigation_ok(navigation_begin_swipe(b, 400, 1000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 100, 2000, true), 512);
+    ensure(navigation_offset(b) == 100 && !navigation_finish(b, attempt), "live swipe");
+    navigation_ok(navigation_end_swipe(b, false, 2020, true), 0);
+    ensure(navigation_phase(b) == 4 && navigation_due(b) == 2108 && navigation_generation(b) == 1, "quarter cancel");
+    ensure(navigation_poll(b, 2108), "cancel settle");
+    navigation_ok(navigation_begin_swipe(b, 400, 2200, true), 512);
+    navigation_reduced_motion(b, true);
+    ensure(navigation_phase(b) == 3 && navigation_underlay(b) == 0 && navigation_settle(b), "held swipe");
+    navigation_reduced_motion(b, false);
+    navigation_ok(navigation_begin_swipe(b, 400, 3000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 160, 5000, true), 512);
+    navigation_ok(navigation_end_swipe(b, false, 5500, true), 1);
+    ensure(navigation_due(b) == 5710 && navigation_generation(b) == 2 && navigation_depth(b) == 1, "slow commit");
+    navigation_ok(navigation_push(b, "detail", 3, 6000, true), 1);
+    navigation_reduced_motion(b, true);
+    ensure(navigation_phase(b) == 0 && navigation_generation(b) == 3, "reduced settle");
+    navigation_ok(navigation_begin_swipe(b, 400, 7000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 60, 7050, true), 512);
+    navigation_ok(navigation_end_swipe(b, false, 7250, true), 0);
+    ensure(navigation_phase(b) == 0, "stale flick");
+    navigation_ok(navigation_begin_swipe(b, 400, 8000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 500, 8100, true), 512);
+    ensure(navigation_offset(b) == 400, "offset clamp");
+    navigation_ok(navigation_move_swipe(b, 250, 8120, true), 512);
+    navigation_ok(navigation_end_swipe(b, false, 8130, true), 0);
+    navigation_ok(navigation_begin_swipe(b, 400, 9000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 320, 9100, true), 512);
+    navigation_ok(navigation_end_swipe(b, true, 9120, true), 0);
+    navigation_ok(navigation_set_guard(b, true, true), 512);
+    navigation_ok(navigation_begin_swipe(b, 400, 10000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 60, 10050, true), 512);
+    navigation_error(navigation_end_swipe(b, false, 10060, true), 4);
+    ensure(navigation_generation(b) == 3 && navigation_depth(b) == 2, "guarded flick");
+    navigation_ok(navigation_set_guard(b, false, true), 512);
+    navigation_ok(navigation_begin_swipe(b, 400, 11000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 60, 11050, true), 512);
+    navigation_ok(navigation_end_swipe(b, false, 11060, true), 1);
+    ensure(navigation_phase(b) == 0 && navigation_generation(b) == 4 && navigation_depth(b) == 1, "fast flick");
+    navigation_ok(navigation_push(b, "detail", 4, 12000, true), 1);
+    navigation_ok(navigation_begin_swipe(b, 400, 12000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 19, 12001, true), 512);
+    navigation_ok(navigation_end_swipe(b, false, 12001, true), 0);
+    navigation_ok(navigation_begin_swipe(b, 400, 13000, true), 512);
+    navigation_ok(navigation_move_swipe(b, 140, 14000, true), 512);
+    navigation_ok(navigation_end_swipe(b, false, 14010, true), 1)
+}
+
+fn navigation_denied_checks() -> unit needs { native } {
+    let b = 41000;
+    navigation_scene_setup();
+    navigation_ok(navigation_scene_key("enter", true), 1);
+    navigation_ok(navigation_begin_swipe(b, 100, 0, true), 512);
+    navigation_ok(navigation_move_swipe(b, 70, 20, true), 512);
+    for i in range(312) { set_cell(plus(42000, i), cell(plus(b, i))) };
+    navigation_error(navigation_push(b, "station", 1, 9, false), 1);
+    navigation_error(navigation_replace(b, "unknown", 1, false), 1);
+    navigation_error(navigation_set_focus(b, 99, false), 1);
+    navigation_error(navigation_set_guard(b, true, false), 1);
+    navigation_error(navigation_pop(b, 9, false), 1);
+    navigation_error(navigation_pop_to_root(b, 9, false), 1);
+    navigation_error(navigation_pop_to(b, "lines", 0, 9, false), 1);
+    navigation_error(navigation_begin_swipe(b, 0, 0, false), 1);
+    navigation_error(navigation_move_swipe(b, 100, 30, false), 1);
+    navigation_error(navigation_end_swipe(b, false, 40, false), 1);
+    navigation_error(navigation_scene_key("unknown", false), 1);
+    navigation_error(navigation_scene_key("home", false), 1);
+    navigation_error(navigation_scene_tap(30, 45, false), 1);
+    navigation_error(navigation_scene_tap(0, 0, false), 1);
+    for i in range(312) { ensure(cell(plus(42000, i)) == cell(plus(b, i)), "permission mutated storage") }
+}
+
+fn navigation_scene_checks() -> unit needs { native } {
+    navigation_scene_setup();
+    let before = bytes_remaining();
+    navigation_scene_paint();
+    ensure(width() == 496 && height() == 368 && cell(pixel_index(22, 125)) == navigation_blue(), "root paint");
+    ensure(cell(pixel_index(22, 202)) != navigation_blue(), "focus leaked");
+    navigation_error(navigation_scene_key("bad", true), 3);
+    navigation_error(navigation_scene_tap(22, 89, true), 2);
+    navigation_error(navigation_scene_tap(474, 90, true), 2);
+    navigation_error(navigation_scene_tap(22, 160, true), 2);
+    navigation_ok(navigation_scene_key("escape", true), 0);
+    navigation_ok(navigation_scene_key("back", true), 512);
+    ensure(navigation_choice() == 2, "reverse traversal");
+    navigation_ok(navigation_scene_key("tab", true), 512);
+
+    // tests/navigation.replay selects Orchard, opens Rose Market, edits
+    // the switch, keeps editing at the warning and saves on return.
+    navigation_ok(navigation_scene_key("down", true), 512);
+    navigation_ok(navigation_scene_key("enter", true), 1);
+    navigation_ok(navigation_scene_tap(170, 202, true), 1);
+    ensure(navigation_value() == 4 && navigation_choice() == 0, "station payload");
+    navigation_ok(navigation_scene_key("space", true), 512);
+    navigation_scene_paint();
+    ensure(navigation_dirty() && cell(pixel_index(405, 125)) == navigation_color(1), "draft switch");
+    navigation_ok(navigation_scene_key("escape", true), 512);
+    navigation_scene_paint();
+    ensure(navigation_prompt() && navigation_choice() == 0 && navigation_depth(41000) == 3, "back guard");
+    navigation_error(navigation_scene_tap(22, 21, true), 2);
+    navigation_error(navigation_scene_tap(200, 265, true), 2);
+    navigation_error(navigation_scene_tap(200, 202, false), 1);
+    navigation_error(navigation_scene_key("tab", false), 1);
+    ensure(navigation_prompt() && navigation_choice() == 0 && navigation_dirty(), "denied discard");
+    navigation_ok(navigation_scene_key("enter", true), 512);
+    navigation_ok(navigation_scene_key("down", true), 512);
+    navigation_ok(navigation_scene_key("enter", true), 1);
+    navigation_scene_paint();
+    ensure(navigation_page() == 1 && navigation_choice() == 1 && navigation_value() == 1, "stop focus");
+    ensure(equal(navigation_hint(1), "Favorite") && cell(pixel_index(22, 202)) == navigation_blue(), "replay paint");
+    ensure(cell(pixel_index(62, 162)) == navigation_color(1) && !navigation_scene_tick(300), "track");
+    ensure(bytes_remaining() == before, "frame allocated strings");
+
+    navigation_ok(navigation_scene_key("press", true), 1);
+    ensure(cell(41309) == 1 && !navigation_dirty(), "favorite persisted");
+    navigation_ok(navigation_scene_tap(22, 90, true), 512);
+    navigation_ok(navigation_scene_tap(473, 313, true), 512);
+    ensure(navigation_prompt() && cell(41310) == 2, "guard root");
+    navigation_ok(navigation_scene_key("escape", true), 512);
+    ensure(!navigation_prompt() && navigation_dirty(), "cancel prompt");
+    navigation_ok(navigation_scene_key("home", true), 512);
+    navigation_ok(navigation_scene_tap(22, 167, true), 2);
+    ensure(navigation_page() == 0 && navigation_choice() == 1 && cell(41304) == 1, "discard to root");
+    navigation_ok(navigation_scene_tap(22, 167, true), 1);
+    navigation_ok(navigation_scene_tap(473, 313, true), 1);
+    ensure(navigation_value() == 5 && cell(41309) == 0, "independent station");
+    navigation_ok(navigation_scene_key("space", true), 512);
+    navigation_ok(navigation_scene_tap(107, 64, true), 512);
+    navigation_ok(navigation_scene_key("up", true), 512);
+    navigation_ok(navigation_scene_key("enter", true), 1);
+    ensure(navigation_choice() == 2 && navigation_page() == 1 && cell(41305) == 0, "discard one page");
+    navigation_ok(navigation_scene_key("browserback", true), 1);
+    ensure(navigation_choice() == 1, "line focus");
+    navigation_scene_setup();
+    ensure(navigation_choice() == 0 && navigation_generation(41000) == 0 && cell(41304) == 0 &&
+        cell(41309) == 0 && !navigation_prompt(), "new visit reset")
+}
+
+fn main() -> unit needs { native } {
+    navigation_stack_checks();
+    navigation_storage_checks();
+    navigation_swipe_checks();
+    navigation_denied_checks();
+    navigation_scene_checks()
+}

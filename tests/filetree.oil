@@ -1,0 +1,255 @@
+fn filetree_ok(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(i == expected, "unexpected file tree result") }
+        err(code) { ensure(false, "file tree action failed") }
+    }
+}
+
+fn filetree_error(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(false, "invalid file tree action accepted") }
+        err(code) { ensure(code == expected, "wrong file tree error") }
+    }
+}
+
+// Rune d14c951, rune-kit/tests/integration/tree.rs, REPO in source order.
+fn filetree_repo(b: u64) -> unit needs { native } {
+    filetree_init(b, 20, 4, true, true);
+    ensure(filetree_add(b, "src/main.rs", 1), "main");
+    ensure(filetree_add(b, "src/ui/tree/row.rs", 2), "row");
+    ensure(filetree_add(b, "src/ui/tree/model.rs", 3), "model");
+    ensure(filetree_add(b, "src/lib.rs", 4), "lib");
+    ensure(filetree_add(b, "README.md", 5), "readme");
+    ensure(filetree_add(b, "docs/guide/intro/start.md", 6), "docs");
+    ensure(filetree_add(b, "Cargo.toml", 7), "manifest");
+    ensure(filetree_add(b, "assets/icon10.png", 8), "ten");
+    ensure(filetree_add(b, "assets/icon2.png", 9), "two")
+}
+
+fn filetree_expect(b: u64, row: u64, path: bytes, depth: u64) -> unit needs { native } {
+    let i = filetree_at(b, row);
+    ensure(i != 512 && i == filetree_find(b, path), "wrong visible path");
+    ensure(filetree_row(b, i) == row && filetree_depth(b, i) == depth, "row map or depth")
+}
+
+fn filetree_test_repo(b: u64) -> unit needs { native } {
+    filetree_repo(b);
+    let src = filetree_find(b, "src");
+    let ui = filetree_find(b, "src/ui/tree");
+    let row = filetree_find(b, "src/ui/tree/row.rs");
+    let readme = filetree_find(b, "README.md");
+    ensure(filetree_visible(b) == 5 && filetree_cursor(b) == 512, "initial roots");
+    ensure(filetree_parent(b, row) == ui && filetree_parent(b, ui) == src, "compact parent");
+    ensure(filetree_find(b, "src/ui") == 512 && filetree_find(b, "docs") == 512, "interior paths leaked");
+    ensure(minus(filetree_end(b, ui), filetree_name(b, ui)) == 7, "compact name length");
+    filetree_ok(filetree_filter(b, "RoW", true), 3);
+    filetree_expect(b, 0, "src", 0);
+    filetree_expect(b, 1, "src/ui/tree", 1);
+    filetree_expect(b, 2, "src/ui/tree/row.rs", 2);
+    ensure(filetree_matched(b, row) && !filetree_matched(b, src), "ancestor marked as match");
+    ensure(filetree_expanded(b, src) && filetree_expanded(b, ui), "match ancestors closed");
+    ensure(filetree_position(b, row) == 1 && filetree_size(b, row) == 1, "filtered sibling set");
+    filetree_ok(filetree_expand(b, ui, false, true), ui);
+    ensure(filetree_visible(b) == 2 && !filetree_expanded(b, ui), "filtered collapse");
+    filetree_ok(filetree_filter(b, "", true), 5);
+    ensure(!filetree_expanded(b, src) && !filetree_expanded(b, ui), "filter changed normal state");
+    filetree_ok(filetree_filter(b, "assets", true), 1);
+    ensure(!filetree_branch(b, filetree_at(b, 0)), "matching folder alone is a leaf");
+    filetree_ok(filetree_filter(b, "", true), 5);
+    filetree_ok(filetree_all(b, true, true), 13);
+    filetree_expect(b, 0, "assets", 0);
+    filetree_expect(b, 1, "assets/icon2.png", 1);
+    filetree_expect(b, 2, "assets/icon10.png", 1);
+    filetree_expect(b, 3, "docs/guide/intro", 0);
+    filetree_expect(b, 4, "docs/guide/intro/start.md", 1);
+    filetree_expect(b, 5, "src", 0);
+    filetree_expect(b, 6, "src/ui/tree", 1);
+    filetree_expect(b, 7, "src/ui/tree/model.rs", 2);
+    filetree_expect(b, 8, "src/ui/tree/row.rs", 2);
+    filetree_expect(b, 9, "src/lib.rs", 1);
+    filetree_expect(b, 10, "src/main.rs", 1);
+    filetree_expect(b, 11, "Cargo.toml", 0);
+    filetree_expect(b, 12, "README.md", 0);
+    ensure(filetree_position(b, row) == 2 && filetree_size(b, row) == 2 && filetree_size(b, src) == 5, "sibling metadata");
+    filetree_ok(filetree_key(b, "up", true), readme);
+    ensure(filetree_first(b) == 9, "up starts at end");
+    filetree_ok(filetree_filter(b, "row", true), 3);
+    ensure(filetree_cursor(b) == 512 && filetree_selected(b) == readme, "filter hid cursor or selection incorrectly");
+    filetree_ok(filetree_reveal(b, readme, true), readme);
+    ensure(filetree_visible(b) == 4 && filetree_matched(b, readme), "reveal outside filter");
+    filetree_ok(filetree_filter(b, "", true), 13);
+    ensure(filetree_first(b) == 9 && filetree_cursor(b) == readme, "clear filter lost visible cursor");
+    filetree_ok(filetree_reveal(b, row, true), row);
+    filetree_ok(filetree_expand(b, src, false, true), src);
+    ensure(filetree_cursor(b) == src && filetree_selected(b) == src && filetree_visible(b) == 8, "collapse did not lift selection");
+    filetree_ok(filetree_all(b, false, true), 5);
+    filetree_ok(filetree_key(b, "right", true), src);
+    filetree_ok(filetree_key(b, "right", true), ui);
+    filetree_ok(filetree_key(b, "right", true), ui);
+    filetree_ok(filetree_key(b, "right", true), filetree_find(b, "src/ui/tree/model.rs"));
+    filetree_ok(filetree_key(b, "down", true), row);
+    filetree_ok(filetree_key(b, "right", true), row);
+    filetree_ok(filetree_key(b, "left", true), ui);
+    filetree_ok(filetree_key(b, "left", true), ui);
+    filetree_ok(filetree_key(b, "home", true), filetree_find(b, "assets"));
+    filetree_ok(filetree_key(b, "pagedown", true), ui);
+    filetree_ok(filetree_key(b, "pageup", true), filetree_find(b, "assets"));
+    filetree_ok(filetree_all(b, false, true), 5);
+    filetree_ok(filetree_filter(b, "zzz", true), 0);
+    filetree_error(filetree_key(b, "down", true), 2);
+    filetree_ok(filetree_reveal(b, row, true), row);
+    ensure(filetree_visible(b) == 3 && filetree_row(b, row) == 2, "hidden path not revealed");
+    filetree_ok(filetree_filter(b, "", true), 10);
+    ensure(filetree_expanded(b, src) && filetree_expanded(b, ui), "reveal must persist after clearing")
+}
+
+fn filetree_test_insert(b: u64) -> unit needs { native } {
+    filetree_init(b, 5, 1, false, false);
+    filetree_error(filetree_key(b, "end", true), 2);
+    ensure(!filetree_add(b, "///", 0) && !filetree_add(b, "bad/\"name", 1), "bad paths");
+    ensure(!filetree_add(b, "b/c/d/e/f/g", 7) && cell(b) == 0, "partial insert at capacity");
+    ensure(filetree_add(b, "/b//c/d.rs/", 29) && !filetree_add(b, "b/c/d.rs", 0), "canonical path");
+    ensure(filetree_add(b, "a.rs", 1) && filetree_add(b, "c.rs", 2), "root files");
+    ensure(!filetree_add(b, "x", 3), "over capacity");
+    filetree_ok(filetree_all(b, true, true), 5);
+    filetree_expect(b, 0, "a.rs", 0);
+    filetree_expect(b, 1, "b", 0);
+    filetree_expect(b, 2, "b/c", 1);
+    filetree_expect(b, 3, "b/c/d.rs", 2);
+    filetree_expect(b, 4, "c.rs", 0);
+    ensure(filetree_data(b, filetree_at(b, 3)) == 29, "duplicate replaced data");
+    filetree_ok(filetree_key(b, "end", true), filetree_at(b, 4));
+    ensure(filetree_first(b) == 4, "one row reveal");
+    filetree_ok(filetree_key(b, "pageup", true), filetree_at(b, 3));
+    ensure(filetree_first(b) == 3, "page step at least one");
+    filetree_init(b, 15, 2, true, true);
+    ensure(filetree_add(b, "a/b/c/item", 8), "compact path");
+    let item = filetree_find(b, "a/b/c/item");
+    filetree_ok(filetree_reveal(b, item, true), item);
+    ensure(filetree_add(b, "a/other", 9), "split compact chain");
+    ensure(filetree_cursor(b) == item && filetree_row(b, item) == 2 && filetree_first(b) == 1, "split hid focus");
+    ensure(filetree_add(b, "file10", 0) && filetree_add(b, "File2", 0) && filetree_add(b, "file1", 0), "natural order");
+    ensure(filetree_add(b, "B", 0) && !filetree_add(b, "a", 0), "folder precedence");
+    filetree_ok(filetree_all(b, false, true), 5);
+    filetree_expect(b, 1, "B", 0);
+    filetree_expect(b, 2, "file1", 0);
+    filetree_expect(b, 3, "File2", 0);
+    filetree_expect(b, 4, "file10", 0)
+}
+
+fn filetree_test_lazy(b: u64) -> unit needs { native } {
+    filetree_init(b, 12, 2, true, true);
+    ensure(filetree_folder(b, "assets", true) && filetree_folder(b, "empty", false), "folder setup");
+    ensure(!filetree_folder(b, "assets", true) && filetree_add(b, "README.md", 4), "duplicate branch");
+    filetree_ok(filetree_key(b, "down", true), 0);
+    filetree_ok(filetree_key(b, "right", true), 0);
+    ensure(filetree_pending(b, 0), "missing load request");
+    filetree_ok(filetree_key(b, "right", true), 0);
+    filetree_ok(filetree_key(b, "end", true), 2);
+    ensure(filetree_add(b, "assets/child.rs", 5), "lazy reply");
+    ensure(!filetree_pending(b, 0) && filetree_selected(b) == 2 && filetree_first(b) == 2, "lazy reply shifted cursor");
+    filetree_ok(filetree_key(b, "home", true), 0);
+    filetree_ok(filetree_key(b, "right", true), 3);
+    filetree_ok(filetree_key(b, "down", true), 1);
+    filetree_ok(filetree_key(b, "right", true), 1);
+    filetree_ok(filetree_key(b, "right", true), 1);
+    ensure(filetree_expanded(b, 1) && !filetree_pending(b, 1), "open empty folder");
+    filetree_ok(filetree_key(b, "left", true), 1);
+    filetree_ok(filetree_key(b, "enter", true), 1);
+    filetree_ok(filetree_key(b, "space", true), 1);
+    ensure(!filetree_expanded(b, 1) && filetree_opened(b) == 512, "empty branch opened as file");
+    filetree_ok(filetree_filter(b, "child", true), 2);
+    ensure(filetree_add(b, "assets/child2.rs", 6) && filetree_visible(b) == 2, "active filter should be a snapshot");
+    filetree_ok(filetree_filter(b, "child", true), 3);
+    filetree_ok(filetree_filter(b, "", true), 5);
+    filetree_error(filetree_filter(b, "1234567890123456789012345", true), 3);
+    filetree_error(filetree_reveal(b, 512, true), 2);
+    filetree_error(filetree_expand(b, 3, true, true), 2);
+    filetree_error(filetree_click(b, 5, true), 2)
+}
+
+fn filetree_test_limits(b: u64) -> unit needs { native } {
+    filetree_init(b, 12, 4, true, true);
+    ensure(filetree_add(b, "a/b/c/leaf", 1), "filtered split");
+    filetree_ok(filetree_filter(b, "leaf", true), 2);
+    ensure(filetree_add(b, "a/file", 2), "split filter path");
+    filetree_expect(b, 2, "a/b/c/leaf", 2);
+    ensure(filetree_cursor(b) == 512 && filetree_visible(b) == 3, "filtered insert stole cursor");
+    filetree_ok(filetree_filter(b, "", true), 1);
+    ensure(filetree_folder(b, "remote", true), "unloaded");
+    let remote = filetree_find(b, "remote");
+    filetree_ok(filetree_expand(b, remote, true, true), remote);
+    ensure(filetree_pending(b, remote), "pending empty result");
+    filetree_loaded(b, remote);
+    ensure(filetree_expanded(b, remote) && !filetree_pending(b, remote), "empty reply");
+    filetree_init(b, 3, 4, true, true);
+    ensure(!filetree_add(b, "1234567890123456789012345678901234567890123456789012345678901234", 3), "long path");
+    ensure(filetree_add(b, "//123456789012345678901234567890123456789012345678901234567890123///", 4), "max path");
+    ensure(filetree_add(b, "12345678901234567890123456789012345678901234567890123456789099", 5), "long number");
+    ensure(filetree_at(b, 0) == 1, "numeric comparison overflow");
+    filetree_ok(filetree_filter(b, "123456789012345678901234", true), 2);
+    filetree_error(filetree_key(b, "5", true), 3);
+    filetree_ok(filetree_key(b, "escape", true), 2)
+}
+
+fn filetree_test_scene() -> unit needs { native } {
+    let b = 41000;
+    filetree_scene_setup();
+    let model = filetree_find(b, "src/ui/tree/model.oil");
+    let icons = filetree_find(b, "assets/icons");
+    ensure(filetree_cursor(b) == model && filetree_visible(b) == 10, "initial scene");
+    filetree_scene_paint();
+    ensure(cell(pixel_index(21, 204)) == filetree_mint() && cell(pixel_index(474, 61)) == rgb(109, 126, 146), "focus and thumb");
+    filetree_error(filetree_scene_tap(19, 60, true), 2);
+    filetree_error(filetree_scene_tap(20, 59, true), 2);
+    filetree_error(filetree_scene_tap(468, 60, true), 2);
+    filetree_error(filetree_scene_tap(467, 316, true), 2);
+    filetree_error(filetree_scene_key("unknown", true), 3);
+    for j in range(2672) { set_cell(plus(45000, j), cell(plus(b, j))) };
+    filetree_error(filetree_scene_key("unknown", false), 1);
+    filetree_error(filetree_scene_tap(115, 76, false), 1);
+    filetree_error(filetree_scene_key("left", false), 1);
+    filetree_error(filetree_scene_key("r", false), 1);
+    filetree_error(filetree_filter(b, "row", false), 1);
+    filetree_error(filetree_expand(b, icons, true, false), 1);
+    filetree_error(filetree_all(b, false, false), 1);
+    filetree_error(filetree_reveal(b, 0, false), 1);
+    for k in range(2672) { ensure(cell(plus(45000, k)) == cell(plus(b, k)), "denied mutation") };
+    filetree_ok(filetree_scene_tap(115, 76, true), icons);
+    let two = filetree_find(b, "assets/icons/file2.svg");
+    let ten = filetree_find(b, "assets/icons/file10.svg");
+    filetree_ok(filetree_scene_key("right", true), two);
+    filetree_ok(filetree_scene_key("down", true), ten);
+    filetree_ok(filetree_scene_key("enter", true), ten);
+    filetree_ok(filetree_scene_key("end", true), filetree_find(b, "README.md"));
+    ensure(filetree_first(b) == 5, "end scroll");
+    let a = filetree_scene_key("i", true);
+    let c = filetree_scene_key("c", true);
+    filetree_ok(filetree_scene_key("o", true), 1);
+    filetree_ok(filetree_scene_key("n", true), 1);
+    filetree_ok(filetree_scene_key("escape", true), 13);
+    filetree_ok(filetree_scene_key("home", true), icons);
+    filetree_ok(filetree_scene_key("right", true), two);
+    ensure(filetree_opened(b) == ten && filetree_selected(b) == two && !filetree_scene_tick(800), "replay");
+    filetree_scene_paint();
+    ensure(cell(pixel_index(21, 108)) == filetree_mint() && cell(pixel_index(21, 204)) != filetree_mint(), "replayed focus");
+    filetree_ok(filetree_scene_tap(20, 60, true), icons);
+    filetree_ok(filetree_scene_key("right", true), icons);
+    ensure(cell(b) == 18, "duplicate load");
+    filetree_ok(filetree_scene_tap(467, 315, true), model);
+    filetree_ok(filetree_scene_key("z", true), 0);
+    filetree_error(filetree_scene_tap(20, 60, true), 2);
+    filetree_scene_paint();
+    filetree_ok(filetree_scene_key("backspace", true), 13);
+    filetree_scene_setup();
+    ensure(filetree_cursor(b) == model && filetree_opened(b) == 512 && filetree_find(b, "assets/icons/file2.svg") == 512, "visit did not reset")
+}
+
+fn main() -> unit needs { native } {
+    filetree_test_scene();
+    filetree_test_repo(45000);
+    filetree_test_insert(45000);
+    filetree_test_lazy(45000);
+    filetree_test_limits(45000);
+    ensure(filetree_visible(41000) == 10, "models shared state")
+}

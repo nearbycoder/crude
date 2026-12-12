@@ -1,0 +1,389 @@
+// A binary tree in preorder. A subtree occupies consecutive 24-cell records.
+// Header: x y w h, node count, divider width, leaf min w/h, solo and hidden IDs.
+// Record: x y w h, kind (leaf/columns/rows), pane ID or ratio in ten-thousandths,
+// subtree min w/h, subtree length in cells, reserved, active panel ID, tab count,
+// 12 panel IDs. The second bank stages edits that might violate size constraints.
+fn dock_cells() -> u64 { 768 }
+fn dock_get(n: u64, k: u64) -> u64 needs { native } { cell(plus(n, k)) }
+fn dock_put(n: u64, k: u64, v: u64) -> unit needs { native } { set_cell(plus(n, k), v) }
+fn dock_nodes(b: u64) -> u64 needs { native } { dock_get(b, 4) }
+fn dock_node(b: u64, i: u64) -> u64 { plus(plus(b, 10), times(i, 24)) }
+fn dock_kind(n: u64) -> u64 needs { native } { dock_get(n, 4) }
+fn dock_id(n: u64) -> u64 needs { native } { dock_get(n, 5) }
+fn dock_tabs(n: u64) -> u64 needs { native } { dock_get(n, 11) }
+fn dock_active(n: u64) -> u64 needs { native } { dock_get(n, 10) }
+fn dock_tab(n: u64, i: u64) -> u64 needs { native } {
+    if i < dock_tabs(n) { dock_get(n, plus(12, i)) } else { 0 }
+}
+fn dock_first(n: u64) -> u64 { plus(n, 24) }
+fn dock_second(n: u64) -> u64 needs { native } { plus(dock_first(n), dock_get(dock_first(n), 8)) }
+
+fn dock_copy(to: u64, from: u64, count: u64) -> unit needs { native } {
+    for i in range(count) {
+        let j = if to > from { minus(minus(count, 1), i) } else { i };
+        dock_put(to, j, dock_get(from, j))
+    }
+}
+
+fn dock_box(b: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    set_cell(b, x);
+    dock_put(b, 1, y);
+    dock_put(b, 2, w);
+    dock_put(b, 3, h)
+}
+
+fn dock_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, h: u64,
+             grip: u64, mw: u64, mh: u64) -> bool needs { native } {
+    if b < 41000 || plus(b, dock_cells()) > 49000 || capacity < dock_cells() ||
+        mw == 0 || mh == 0 || mw > w || mh > h || grip > 65535 ||
+        plus(x, w) > 65535 || plus(y, h) > 65535 { false } else {
+        for i in range(dock_cells()) { dock_put(b, i, 0) };
+        dock_box(b, x, y, w, h);
+        dock_put(b, 5, grip);
+        dock_put(b, 6, mw);
+        dock_put(b, 7, mh);
+        true
+    }
+}
+
+fn dock_find(b: u64, id: u64) -> u64 needs { native } {
+    fold i in range(dock_nodes(b)) with found = 0 {
+        let n = dock_node(b, i);
+        if dock_kind(n) == 0 && dock_id(n) == id { n } else { found }
+    }
+}
+
+fn dock_index(n: u64, id: u64) -> u64 needs { native } {
+    fold i in range(dock_tabs(n)) with found = 12 {
+        if dock_tab(n, i) == id { i } else { found }
+    }
+}
+
+fn dock_owner(b: u64, id: u64) -> u64 needs { native } {
+    fold i in range(dock_nodes(b)) with found = 0 {
+        let n = dock_node(b, i);
+        if dock_kind(n) == 0 && dock_index(n, id) < 12 { n } else { found }
+    }
+}
+
+fn dock_clamp(v: u64, lo: u64, hi: u64) -> u64 {
+    if v < lo { lo } else { minimum(v, hi) }
+}
+
+// Measure bottom up, reserving space even for a temporarily hidden pane.
+fn dock_measure(b: u64, n: u64) -> unit needs { native } {
+    if dock_kind(n) == 0 {
+        dock_copy(plus(n, 6), plus(b, 6), 2);
+        dock_put(n, 8, 24)
+    } else {
+        let a = dock_first(n);
+        let c = dock_second(n);
+        dock_put(n, 8, plus(24, plus(dock_get(a, 8), dock_get(c, 8))));
+        for k in range(2) {
+            let field = plus(6, k);
+            let l = dock_get(a, field);
+            let r = dock_get(c, field);
+            dock_put(n, field, if dock_kind(n) == plus(k, 1) { plus(plus(l, r), dock_get(b, 5)) } else {
+                if l > r { l } else { r }
+            })
+        }
+    }
+}
+
+fn dock_hidden(b: u64, n: u64) -> bool needs { native } {
+    dock_kind(n) == 0 && dock_id(n) == dock_get(b, 9)
+}
+
+fn dock_arrange(b: u64, n: u64) -> unit needs { native } {
+    let a = dock_first(n);
+    let c = dock_second(n);
+    let axis = minus(dock_kind(n), 1);
+    let size = plus(axis, 2);
+    let limit = plus(axis, 6);
+    let span = minus(dock_get(n, size), dock_get(b, 5));
+    let ideal = plus(times(span, dock_id(n)), 5000) / 10000;
+    let extent = dock_clamp(ideal, dock_get(a, limit), minus(span, dock_get(c, limit)));
+    dock_copy(a, n, 4);
+    dock_copy(c, n, 4);
+    if dock_hidden(b, a) || dock_hidden(b, c) {
+        dock_put(if dock_hidden(b, a) { a } else { c }, size, 0)
+    } else {
+        dock_put(a, size, extent);
+        dock_put(c, axis, plus(dock_get(n, axis), plus(extent, dock_get(b, 5))));
+        dock_put(c, size, minus(span, extent))
+    }
+}
+
+fn dock_reflow(b: u64, x: u64, y: u64, w: u64, h: u64) -> bool needs { native } {
+    let count = dock_nodes(b);
+    for i in range(count) { dock_measure(b, dock_node(b, minus(minus(count, 1), i))) };
+    let root = dock_node(b, 0);
+    let limit = if count == 0 { b } else { root };
+    if plus(x, w) > 65535 || plus(y, h) > 65535 || w < dock_get(limit, 6) || h < dock_get(limit, 7) {
+        false
+    } else {
+        dock_box(b, x, y, w, h);
+        if count > 0 { dock_copy(root, b, 4) };
+        for i in range(count) {
+            let n = dock_node(b, i);
+            if dock_kind(n) != 0 { dock_arrange(b, n) }
+        };
+        true
+    }
+}
+
+fn dock_layout(b: u64) -> bool needs { native } {
+    dock_reflow(b, cell(b), dock_get(b, 1), dock_get(b, 2), dock_get(b, 3))
+}
+
+// Visible leaf or divider bounds, zero when hidden. Raw node rects survive solo.
+fn dock_visible(b: u64, n: u64) -> bool needs { native } {
+    let solo = dock_get(b, 8);
+    if solo != 0 { dock_kind(n) == 0 && dock_id(n) == solo } else {
+        if dock_kind(n) == 0 { !dock_hidden(b, n) } else {
+            !dock_hidden(b, dock_first(n)) && !dock_hidden(b, dock_second(n))
+        }
+    }
+}
+
+fn dock_bound(b: u64, n: u64, k: u64) -> u64 needs { native } {
+    if !dock_visible(b, n) { 0 } else {
+        if dock_get(b, 8) != 0 { dock_get(b, k) } else {
+            if dock_kind(n) != plus(1, k % 2) { dock_get(n, k) } else {
+                if k < 2 { plus(dock_get(n, k), dock_get(dock_first(n), plus(k, 2))) } else { dock_get(b, 5) }
+            }
+        }
+    }
+}
+
+fn dock_view(b: u64, solo: u64, hidden: u64) -> bool needs { native } {
+    if (solo != 0 && dock_find(b, solo) == 0) ||
+       (hidden != 0 && (dock_find(b, hidden) == 0 || dock_nodes(b) < 3 || solo == hidden)) { false } else {
+        dock_put(b, 8, solo);
+        dock_put(b, 9, hidden);
+        dock_layout(b)
+    }
+}
+
+fn dock_is_split(b: u64, n: u64) -> bool needs { native } {
+    n >= dock_node(b, 0) && n < dock_node(b, dock_nodes(b)) &&
+    minus(n, dock_node(b, 0)) % 24 == 0 && dock_kind(n) != 0
+}
+
+fn dock_set_ratio(b: u64, n: u64, ratio: u64) -> bool needs { native } {
+    if !dock_is_split(b, n) { false } else {
+        dock_put(n, 5, dock_clamp(ratio, 500, 9500));
+        dock_layout(b)
+    }
+}
+
+fn dock_resize(b: u64, n: u64, pixels: u64) -> bool needs { native } {
+    if !dock_is_split(b, n) { false } else {
+        let span = minus(dock_get(n, plus(1, dock_kind(n))), dock_get(b, 5));
+        if span > 0 {
+            let pos = dock_clamp(pixels, dock_get(dock_first(n), plus(5, dock_kind(n))),
+                                 minus(span, dock_get(dock_second(n), plus(5, dock_kind(n)))));
+            dock_set_ratio(b, n, plus(times(pos, 10000), span / 2) / span)
+        } else { false }
+    }
+}
+
+fn dock_append(n: u64, id: u64) -> unit needs { native } {
+    let count = dock_tabs(n);
+    dock_put(n, plus(12, count), id);
+    dock_put(n, 11, plus(count, 1));
+    dock_put(n, 10, id)
+}
+
+fn dock_add_tab(b: u64, pane: u64, id: u64) -> bool needs { native } {
+    let n = dock_find(b, pane);
+    if n == 0 || id == 0 || dock_tabs(n) >= 12 || dock_owner(b, id) != 0 { false } else {
+        dock_append(n, id);
+        true
+    }
+}
+
+fn dock_activate(b: u64, id: u64) -> bool needs { native } {
+    let n = dock_owner(b, id);
+    if n == 0 { false } else { dock_put(n, 10, id); true }
+}
+
+// Erase a leaf and its parent. Every other record stays in preorder.
+fn dock_remove(b: u64, pane: u64) -> bool needs { native } {
+    let leaf = dock_find(b, pane);
+    if leaf == 0 { false } else {
+        let count = dock_nodes(b);
+        let parent = fold i in range(count) with p = 0 {
+            let n = dock_node(b, i);
+            if dock_kind(n) != 0 && (dock_first(n) == leaf || dock_second(n) == leaf) { n } else { p }
+        };
+        let kept = fold j in range(count) with total = 0 {
+            let slot = dock_node(b, j);
+            if slot == leaf || slot == parent { total } else {
+                dock_copy(dock_node(b, total), slot, 24);
+                plus(total, 1)
+            }
+        };
+        dock_put(b, 4, kept);
+        if dock_get(b, 8) == pane { dock_put(b, 8, 0) };
+        if dock_get(b, 9) == pane || kept < 3 { dock_put(b, 9, 0) };
+        dock_layout(b)
+    }
+}
+
+fn dock_close(b: u64, id: u64) -> bool needs { native } {
+    let n = dock_owner(b, id);
+    if n == 0 { false } else {
+        if dock_tabs(n) == 1 { dock_remove(b, dock_id(n)) } else {
+            let last = minus(dock_tabs(n), 1);
+            let i = dock_index(n, id);
+            let slot = plus(plus(n, 12), i);
+            dock_copy(slot, plus(slot, 1), minus(last, i));
+            dock_put(n, 11, last);
+            if dock_active(n) == id { dock_put(n, 10, dock_tab(n, minimum(i, minus(last, 1)))) };
+            true
+        }
+    }
+}
+
+fn dock_join(b: u64, id: u64, target: u64) -> bool needs { native } {
+    let to = dock_find(b, target);
+    let from = dock_owner(b, id);
+    if from == 0 || to == 0 { false } else {
+        if from == to { dock_activate(b, id) } else {
+            dock_tabs(to) < 12 && dock_close(b, id) && dock_add_tab(b, target, id)
+        }
+    }
+}
+
+fn dock_leaf(n: u64, pane: u64, panel_id: u64) -> unit needs { native } {
+    for k in range(24) { dock_put(n, k, 0) };
+    dock_put(n, 5, pane);
+    dock_append(n, panel_id)
+}
+
+// Insert a split before the target subtree, then a leaf before or after it.
+fn dock_wrap(b: u64, n: u64, edge: u64, ratio: u64) -> u64 needs { native } {
+    let count = dock_nodes(b);
+    let end = dock_node(b, count);
+    let leading = edge % 2 == 1;
+    let cut = if leading { n } else { plus(n, dock_get(n, 8)) };
+    dock_copy(plus(cut, 48), cut, minus(end, cut));
+    dock_copy(plus(n, 24), n, minus(cut, n));
+    dock_put(b, 4, plus(count, 2));
+    dock_put(n, 4, if edge <= 2 { 1 } else { 2 });
+    dock_put(n, 10, 0);
+    dock_put(n, 11, 0);
+    let share = dock_clamp(ratio, 500, 9500);
+    dock_put(n, 5, if leading { share } else { minus(10000, share) });
+    dock_put(b, 8, 0);
+    plus(cut, 24)
+}
+
+// A center drop swaps whole tab groups or replaces a group with a new leaf.
+fn dock_center(b: u64, from: u64, to: u64, pane: u64, panel_id: u64) -> result needs { native } {
+    if from != 0 {
+        dock_copy(to, minus(from, 384), 24);
+        dock_copy(from, minus(to, 384), 24);
+        ok(3)
+    } else {
+        for k in range(2) {
+            let slot = plus(8, k);
+            if dock_get(b, slot) == dock_id(to) { dock_put(b, slot, 0) }
+        };
+        dock_leaf(to, pane, panel_id);
+        ok(4)
+    }
+}
+
+// Stage a pane drop in b+384. A nonzero panel_id creates a new leaf.
+// Target 0 wraps the whole workspace. 1..5 = left/right/top/bottom/center.
+fn dock_stage(b: u64, pane: u64, panel_id: u64, target: u64, edge: u64, ratio: u64) -> result needs { native } {
+    let t = plus(b, 384);
+    let from = dock_find(t, pane);
+    let root = dock_node(t, 0);
+    let to = if target == 0 { root } else { dock_find(t, target) };
+    let same = pane == target || (from != 0 && from == to);
+    if pane == 0 || edge < 1 || edge > 5 || (from != 0 && panel_id != 0) ||
+       (from == 0 && (panel_id == 0 || dock_owner(t, panel_id) != 0)) { err(3) } else {
+        if same || (edge == 5 && target == 0 && dock_nodes(t) > 1) { ok(0) } else {
+            if to == 0 { err(2) } else {
+                if dock_nodes(t) == 0 {
+                    dock_leaf(root, pane, panel_id);
+                    dock_put(t, 4, 1);
+                    ok(1)
+                } else {
+                    if edge == 5 { dock_center(t, from, to, pane, panel_id) } else {
+                        let moved = dock_remove(t, pane);
+                        if dock_nodes(t) >= 15 { err(4) } else {
+                            // Removal may have shifted the target and collapsed the root.
+                            let at = if target == 0 { root } else { dock_find(t, target) };
+                            let n = dock_wrap(t, at, edge, ratio);
+                            if moved { dock_copy(n, minus(from, 384), 24) } else { dock_leaf(n, pane, panel_id) };
+                            ok(if moved { 2 } else { 1 })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn dock_commit(b: u64, change: result) -> result needs { native } {
+    match change {
+        ok(code) {
+            if code != 0 && !dock_layout(plus(b, 384)) { err(4) } else {
+                if code != 0 { dock_copy(b, plus(b, 384), 384) };
+                ok(code)
+            }
+        }
+        err(reason) { err(reason) }
+    }
+}
+
+fn dock_at(b: u64, pane: u64, panel_id: u64, target: u64, edge: u64, ratio: u64) -> result needs { native } {
+    dock_copy(plus(b, 384), b, 384);
+    dock_commit(b, dock_stage(b, pane, panel_id, target, edge, ratio))
+}
+
+// Detach a single tab. A singleton takes its pane ID with it.
+fn dock_split_tab(b: u64, id: u64, fresh: u64, target: u64, edge: u64, ratio: u64) -> result needs { native } {
+    let from = dock_owner(b, id);
+    if from == 0 || edge == 5 { err(3) } else {
+        if dock_tabs(from) == 1 { dock_at(b, dock_id(from), 0, target, edge, ratio) } else {
+            let t = plus(b, 384);
+            dock_copy(t, b, 384);
+            if !dock_close(t, id) { err(3) } else {
+                dock_commit(b, dock_stage(b, fresh, id, target, edge, ratio))
+            }
+        }
+    }
+}
+
+// Compare normalized distances by cross multiplication. Outer distances
+// are in pixels. Ties go left, right, top, bottom in that order.
+fn dock_zone(x: u64, y: u64, w: u64, h: u64, amount: u64, outer: bool) -> u64 {
+    if w == 0 || h == 0 || x > w || y > h || w > 65535 || h > 65535 { 0 } else {
+        let r = minus(w, x);
+        let d = minus(h, y);
+        let dx = times(minimum(x, r), if outer { 1 } else { h });
+        let dy = times(minimum(y, d), if outer { 1 } else { w });
+        let best = minimum(dx, dy);
+        let edge = if dx <= dy { if x <= r { 1 } else { 2 } } else { if y <= d { 3 } else { 4 } };
+        if outer {
+            if best < amount && times(2, best) < minimum(w, h) { edge } else { 0 }
+        } else {
+            if amount >= 5000 || times(best, 10000) < times(times(w, h), amount) { edge } else { 5 }
+        }
+    }
+}
+
+fn dock_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(dock_nodes(b)) with found = 0 {
+        let n = dock_node(b, i);
+        let left = dock_bound(b, n, 0);
+        let top = dock_bound(b, n, 1);
+        if x >= left && y >= top && x < plus(left, dock_bound(b, n, 2)) &&
+           y < plus(top, dock_bound(b, n, 3)) { n } else { found }
+    }
+}

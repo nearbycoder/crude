@@ -1,0 +1,183 @@
+fn spreadsheet_ok(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(value) { if value != expected { let failed = fault("unexpected sheet value", value); } }
+        err(code) { let failed = fault("unexpected sheet error", code); }
+    }
+}
+
+fn spreadsheet_error(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(value) { let failed = fault("unexpected sheet success", value); }
+        err(code) { ensure(code == expected, "unexpected sheet error code") }
+    }
+}
+
+fn spreadsheet_test_storage() -> unit needs { native } {
+    let b = 41000;
+    ensure(!spreadsheet_fits(40999, 10, 1, 1) && !spreadsheet_fits(b, 8001, 1, 1), "workspace");
+    ensure(!spreadsheet_fits(b, 8000, 10, 0) && !spreadsheet_fits(b, 27, 1, 1), "undersized sheet");
+    ensure(spreadsheet_fits(b, 8000, 1, 7973) && !spreadsheet_fits(b, 8000, 1, 7974), "capacity");
+    spreadsheet_init(b, 8000, 1, 7973, 0, 200, 4, 48, 100, 200);
+    spreadsheet_ok(spreadsheet_scroll(b, 999999999, 4, true), 0);
+    ensure(spreadsheet_hit(b, 199) == 7972 && spreadsheet_hit(b, 200) == 7973, "last column");
+    spreadsheet_ok(spreadsheet_resize(b, 7972, 5000, true), 200);
+    spreadsheet_ok(spreadsheet_resize(b, 7971, 20, true), 48);
+    ensure(spreadsheet_id(b, 0) == 0 && spreadsheet_width(b, 7972) == 200, "prefix overrun");
+    spreadsheet_init(b, 28, 0, 2, 2, 200, 5, 48, 50, 100);
+    ensure(spreadsheet_hit(b, 99) == 1 && spreadsheet_hit(b, 100) == 2, "empty space");
+    spreadsheet_error(spreadsheet_key(b, "right", false, true), 2);
+    spreadsheet_error(spreadsheet_select(b, 0, 0, false, true), 2);
+    ensure(!spreadsheet_selected(b, 0, 0), "empty selection")
+}
+
+// Rune table/primitives_tests.rs, CellSelection and jump modifiers.
+fn spreadsheet_test_selection() -> unit needs { native } {
+    let b = 42000;
+    spreadsheet_init(b, 300, 200, 5, 1, 200, 10, 48, 80, 100);
+    spreadsheet_ok(spreadsheet_select(b, 1, 1, false, true), 1);
+    spreadsheet_ok(spreadsheet_select(b, 3, 2, true, true), 3);
+    ensure(spreadsheet_selected(b, 2, 1) && !spreadsheet_selected(b, 2, 0), "extend");
+    spreadsheet_ok(spreadsheet_select(b, 0, 0, true, true), 0);
+    ensure(spreadsheet_selected(b, 1, 0) && !spreadsheet_selected(b, 2, 1), "reverse rectangle");
+    spreadsheet_ok(spreadsheet_key(b, "right", false, true), 0);
+    spreadsheet_ok(spreadsheet_key(b, "right", false, true), 0);
+    ensure(spreadsheet_col(b) == 2 && spreadsheet_offset(b) == 40, "horizontal reveal");
+    spreadsheet_ok(spreadsheet_key(b, "right", true, true), 0);
+    spreadsheet_ok(spreadsheet_key(b, "shift+down", false, true), 1);
+    ensure(spreadsheet_col(b) == 1 && spreadsheet_selected(b, 0, 1), "rtl and shift");
+    spreadsheet_error(spreadsheet_key(b, "alt+home", false, true), 3);
+    spreadsheet_error(spreadsheet_key(b, "ctrl+right", false, true), 3);
+    spreadsheet_error(spreadsheet_key(b, "ctrl+pageup", false, true), 3);
+    ensure(spreadsheet_offset(b) == 0 && spreadsheet_row(b) == 1, "ignored modifiers");
+    spreadsheet_ok(spreadsheet_key(b, "ctrl+home", false, true), 0);
+    for i in range(15) { spreadsheet_ok(spreadsheet_key(b, "down", false, true), plus(i, 1)) };
+    ensure(spreadsheet_top(b) == 6, "down into unmounted rows");
+    for j in range(3) { spreadsheet_ok(spreadsheet_key(b, "pagedown", false, true), plus(25, times(j, 10))) };
+    ensure(spreadsheet_top(b) == 36, "page reveal");
+    spreadsheet_ok(spreadsheet_key(b, "ctrl+shift+end", false, true), 199);
+    ensure(spreadsheet_col(b) == 4 && spreadsheet_top(b) == 190 && spreadsheet_offset(b) == 200, "bottom right");
+    ensure(spreadsheet_selected(b, 45, 0) && !spreadsheet_selected(b, 44, 0), "jump anchor");
+    spreadsheet_ok(spreadsheet_key(b, "ctrl+home", false, true), 0);
+    ensure(spreadsheet_col(b) == 0 && spreadsheet_top(b) == 0 && spreadsheet_offset(b) == 0, "top left");
+    spreadsheet_ok(spreadsheet_scroll(b, 17, 33, true), 33);
+    ensure(spreadsheet_first(b) == 1 && spreadsheet_limit(b) == 3 && spreadsheet_row_limit(b) == 43, "mounted ranges");
+    ensure(spreadsheet_hit(b, 79) == 0 && spreadsheet_hit(b, 80) == 1, "frozen boundary");
+    ensure(spreadsheet_left(b, 1) == 80 && spreadsheet_right(b, 1) == 143, "clipped cell");
+    ensure(spreadsheet_hit(b, 142) == 1 && spreadsheet_hit(b, 143) == 2, "scroll boundary")
+}
+
+fn spreadsheet_test_sort() -> unit needs { native } {
+    let b = 43000;
+    let s = 44000;
+    spreadsheet_init(b, 34, 6, 2, 0, 200, 2, 48, 80, 100);
+    set_cell(43034, 333);
+    set_cell(44268, 444);
+    set_cell(s, 4294967295);
+    set_cell(44001, 65536);
+    set_cell(44002, 0);
+    set_cell(44003, 65536);
+    set_cell(44004, 256);
+    set_cell(44005, 16777216);
+    spreadsheet_ok(spreadsheet_select(b, 1, 1, false, true), 1);
+    spreadsheet_ok(spreadsheet_select(b, 0, 0, true, true), 0);
+    spreadsheet_error(spreadsheet_sort(b, 0, s, 267, true), 3);
+    spreadsheet_error(spreadsheet_sort(b, 0, 43033, 268, true), 3);
+    spreadsheet_error(spreadsheet_sort(b, 0, s, 268, false), 1);
+    spreadsheet_ok(spreadsheet_sort(b, 0, s, 268, true), 1);
+    ensure(spreadsheet_row(b) == 5 && spreadsheet_anchor_row(b) == 2 && spreadsheet_top(b) == 4, "remap endpoints");
+    for i in range(6) { ensure(spreadsheet_id(b, i) == minus(byte_or("241350", i, 48), 48), "ascending") };
+    spreadsheet_ok(spreadsheet_sort(b, 0, s, 268, true), 2);
+    for k in range(6) { ensure(spreadsheet_id(b, k) == minus(byte_or("051342", k, 48), 48), "stable descending") };
+    spreadsheet_ok(spreadsheet_sort(b, 0, s, 268, true), 0);
+    for j in range(6) { ensure(spreadsheet_id(b, j) == j, "restore source order") };
+    spreadsheet_ok(spreadsheet_sort(b, 1, s, 268, true), 1);
+    set_cell(s, 4294967296);
+    spreadsheet_error(spreadsheet_sort(b, 0, s, 268, true), 3);
+    ensure(spreadsheet_direction(b, 1) == 1 && cell(43034) == 333 && cell(44268) == 444, "sort storage")
+}
+
+fn spreadsheet_hash() -> u64 needs { native } {
+    fold i in range(8000) with hash = 0 { times(hash ^ cell(plus(41000, i)), 16777619) }
+}
+
+fn spreadsheet_test_drag() -> unit needs { native } {
+    spreadsheet_scene_setup();
+    let b = 41000;
+    let initial = spreadsheet_hash();
+    spreadsheet_error(spreadsheet_scene_key("end", false), 1);
+    spreadsheet_error(spreadsheet_scene_key("invalid", false), 1);
+    spreadsheet_error(spreadsheet_scene_tap(195, 78, false), 1);
+    spreadsheet_error(spreadsheet_scene_pointer("down", 93, 78, false), 1);
+    spreadsheet_error(spreadsheet_scene_pointer("down", 55, 78, true), 2);
+    spreadsheet_error(spreadsheet_scene_pointer("up", 55, 78, true), 3);
+    spreadsheet_error(spreadsheet_scene_tap(19, 94, true), 2);
+    spreadsheet_error(spreadsheet_scene_tap(476, 94, true), 2);
+    spreadsheet_error(spreadsheet_scene_tap(20, 318, true), 2);
+    ensure(spreadsheet_hash() == initial, "rejection mutated model");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 93, 78, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 500, 500, true), 1);
+    ensure(spreadsheet_width(b, 0) == 140 && spreadsheet_pin(b) == 216, "maximum width");
+    let live = spreadsheet_hash();
+    spreadsheet_error(spreadsheet_scene_pointer("move", 0, 0, false), 1);
+    spreadsheet_error(spreadsheet_scene_pointer("up", 0, 0, false), 1);
+    spreadsheet_error(spreadsheet_scene_pointer("cancel", 0, 0, false), 1);
+    spreadsheet_error(spreadsheet_scene_key("enter", true), 3);
+    ensure(spreadsheet_hash() == live, "denied drag changed capture");
+    spreadsheet_ok(spreadsheet_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(spreadsheet_hash() == initial, "resize cancel");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 245, 79, true), 2);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 0, 0, true), 1);
+    ensure(spreadsheet_width(b, 2) == 60, "minimum width");
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 259, 500, true), 1);
+    ensure(spreadsheet_width(b, 2) == 90, "grab offset");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 178, 328, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 550, 0, true), 3);
+    ensure(spreadsheet_offset(b) == 19014 && spreadsheet_hit(b, 455) == 255, "scroll thumb");
+    spreadsheet_ok(spreadsheet_scene_key("escape", true), 0);
+    ensure(spreadsheet_offset(b) == 0, "scroll cancel");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 194, 106, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 25, 158, true), 2);
+    ensure(spreadsheet_selected(b, 1, 1) && spreadsheet_anchor_col(b) == 2, "drag over rectangle");
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 25, 158, true), 2);
+    spreadsheet_error(spreadsheet_scene_pointer("move", 300, 250, true), 3);
+    ensure(spreadsheet_selected(b, 2, 2) && !spreadsheet_selected(b, 3, 0), "post-release");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 400, 300, true), 7);
+    spreadsheet_ok(spreadsheet_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(spreadsheet_selected(b, 2, 2) && spreadsheet_col(b) == 0, "selection cancel");
+    spreadsheet_scene_setup();
+    ensure(spreadsheet_hash() == initial, "stale scene storage")
+}
+
+fn spreadsheet_test_replay() -> unit needs { native } {
+    let b = 41000;
+    spreadsheet_scene_setup();
+    let initial = spreadsheet_hash();
+    spreadsheet_scene_paint();
+    ensure(cell(pixel_index(248, 150)) == spreadsheet_mint(), "initial active cell");
+    ensure(cell(pixel_index(171, 96)) == spreadsheet_mint(), "frozen divider");
+    let header = cell(pixel_index(25, 67));
+    let site = cell(pixel_index(23, 97));
+    ensure(spreadsheet_hash() == initial && !spreadsheet_scene_tick(500), "paint changed model");
+    spreadsheet_ok(spreadsheet_scene_tap(195, 78, true), 1);
+    ensure(spreadsheet_id(b, spreadsheet_row(b)) == 2 && spreadsheet_row(b) == 233, "sorted source");
+    spreadsheet_ok(spreadsheet_scene_key("pagedown", true), 1658);
+    spreadsheet_ok(spreadsheet_scene_key("end", true), 1658);
+    spreadsheet_ok(spreadsheet_scene_key("shift+left", true), 1658);
+    spreadsheet_ok(spreadsheet_scene_key("shift+up", true), 1296);
+    ensure(spreadsheet_top(b) == 234 && spreadsheet_offset(b) == 19000, "replay scroll");
+    ensure(spreadsheet_row(b) == 240 && spreadsheet_col(b) == 254, "replay cursor");
+    ensure(spreadsheet_selected(b, 241, 255) && !spreadsheet_selected(b, 239, 254), "replay bounds");
+    spreadsheet_scene_paint();
+    ensure(cell(pixel_index(324, 262)) == spreadsheet_mint(), "replay focus");
+    ensure(cell(pixel_index(25, 67)) == header && cell(pixel_index(23, 97)) == site, "sticky panes");
+    spreadsheet_ok(spreadsheet_scene_tap(475, 317, true), 1658);
+    ensure(spreadsheet_col(b) == 255 && spreadsheet_row(b) == 241, "last pixel hit")
+}
+
+fn main() -> unit needs { native } {
+    spreadsheet_test_storage();
+    spreadsheet_test_selection();
+    spreadsheet_test_sort();
+    spreadsheet_test_drag();
+    spreadsheet_test_replay()
+}

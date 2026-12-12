@@ -1,0 +1,345 @@
+// 0 phase (closed, open, handle, body), 1 detent (medium 0, large 1),
+// 2..11 policy, 12..15 metrics, 16..18 focus, 19 clock, 20..22 scroll,
+// 23..26 visual position and animation, 27..33 gesture history.
+fn sheet_cells() -> u64 { 34 }
+
+fn sheet_init(b: u64, controls: u64) -> unit needs { native } {
+    ensure(b >= 41000 && plus(b, sheet_cells()) <= 49000 && controls > 0, "invalid sheet");
+    for i in range(sheet_cells()) { set_cell(plus(b, i), 0) };
+    set_cell(plus(b, 2), 3);
+    set_cell(plus(b, 3), 50);
+    set_cell(plus(b, 4), 92);
+    set_cell(plus(b, 5), 12);
+    set_cell(plus(b, 6), 350);
+    set_cell(plus(b, 7), 600);
+    set_cell(plus(b, 8), 35);
+    set_cell(plus(b, 9), 1);
+    set_cell(plus(b, 10), 1);
+    set_cell(plus(b, 18), controls)
+}
+
+fn sheet_opened(b: u64) -> bool needs { native } { cell(b) != 0 }
+fn sheet_dragging(b: u64) -> bool needs { native } { cell(b) >= 2 }
+fn sheet_body_dragging(b: u64) -> bool needs { native } { cell(b) == 3 }
+fn sheet_detent(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn sheet_dismissible(b: u64) -> bool needs { native } { cell(plus(b, 9)) == 1 }
+fn sheet_reduced(b: u64) -> bool needs { native } { cell(plus(b, 11)) == 1 }
+fn sheet_focus(b: u64) -> u64 needs { native } {
+    cell(plus(b, if sheet_opened(b) { 17 } else { 16 }))
+}
+fn sheet_enabled(b: u64, d: u64) -> u64 needs { native } {
+    let mask = cell(plus(b, 2));
+    if mask == 3 { minimum(d, 1) } else { minus(mask, 1) }
+}
+
+// Desktop policy codes: 0 sheet, 1 dialog, 2 popover.
+fn sheet_presentation(w: u64, breakpoint: u64, desktop: u64) -> u64 {
+    if w < breakpoint { 0 } else { desktop }
+}
+
+fn sheet_keyboard(b: u64) -> u64 needs { native } { cell(plus(b, 15)) }
+fn sheet_padding(b: u64) -> u64 needs { native } { minus(cell(plus(b, 14)), sheet_keyboard(b)) }
+fn sheet_max_height(b: u64) -> u64 needs { native } {
+    minus(minus(minus(cell(plus(b, 12)), cell(plus(b, 13))), sheet_keyboard(b)), cell(plus(b, 5)))
+}
+
+// Resolve fractional heights in hundredths of a point. Round once at paint.
+fn sheet_stop(b: u64, d: u64) -> u64 needs { native } {
+    minimum(times(sheet_max_height(b), 100),
+        times(cell(plus(b, 12)), cell(plus(plus(b, 3), sheet_enabled(b, d)))))
+}
+
+fn sheet_rest(b: u64) -> u64 needs { native } {
+    if sheet_opened(b) { plus(sheet_stop(b, sheet_detent(b)), times(sheet_keyboard(b), 100)) } else { 0 }
+}
+
+fn sheet_position(b: u64) -> u64 needs { native } { cell(plus(b, 23)) }
+fn sheet_top(b: u64) -> u64 needs { native } {
+    minus(cell(plus(b, 12)), plus(sheet_position(b), 50) / 100)
+}
+
+fn sheet_offset(b: u64) -> u64 needs { native } { cell(plus(b, 20)) }
+fn sheet_limit(b: u64) -> u64 needs { native } {
+    let h = plus(sheet_stop(b, sheet_detent(b)), 50) / 100;
+    minus(cell(plus(b, 21)), minus(h, plus(cell(plus(b, 22)), sheet_padding(b))))
+}
+
+fn sheet_land(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 23), sheet_rest(b));
+    set_cell(plus(b, 26), 0)
+}
+
+fn sheet_layout(b: u64, h: u64, top: u64, bottom: u64, keyboard: u64, content: u64, chrome: u64) -> unit needs { native } {
+    ensure(h <= 65535 && keyboard <= 65535 && content <= 4294967295, "sheet metrics");
+    set_cell(plus(b, 12), h);
+    set_cell(plus(b, 13), top);
+    set_cell(plus(b, 14), bottom);
+    set_cell(plus(b, 15), keyboard);
+    set_cell(plus(b, 21), content);
+    set_cell(plus(b, 22), chrome);
+    if sheet_dragging(b) { set_cell(b, 1) };
+    set_cell(plus(b, 20), minimum(sheet_offset(b), sheet_limit(b)));
+    sheet_land(b)
+}
+
+fn sheet_detents(b: u64, mask: u64, medium: u64, large: u64, margin: u64) -> unit needs { native } {
+    ensure(mask <= 3 && !sheet_dragging(b), "sheet detents");
+    let m = if medium < 15 { 15 } else { minimum(medium, 95) };
+    set_cell(plus(b, 2), if mask == 0 { 3 } else { mask });
+    set_cell(plus(b, 3), m);
+    set_cell(plus(b, 4), if large < m { m } else { minimum(large, 100) });
+    set_cell(plus(b, 5), margin);
+    set_cell(plus(b, 1), sheet_enabled(b, sheet_detent(b)));
+    set_cell(plus(b, 20), minimum(sheet_offset(b), sheet_limit(b)));
+    sheet_land(b)
+}
+
+fn sheet_thresholds(b: u64, snap: u64, dismiss: u64, fraction: u64) -> unit needs { native } {
+    set_cell(plus(b, 6), minimum(snap, 100000000));
+    set_cell(plus(b, 7), minimum(dismiss, 100000000));
+    set_cell(plus(b, 8), if fraction < 5 { 5 } else { minimum(fraction, 95) })
+}
+
+fn sheet_policy(b: u64, dismiss: bool, outside: bool, reduced: bool) -> unit needs { native } {
+    set_cell(plus(b, 9), if dismiss { 1 } else { 0 });
+    set_cell(plus(b, 10), if outside { 1 } else { 0 });
+    set_cell(plus(b, 11), if reduced { 1 } else { 0 });
+    if reduced && !sheet_dragging(b) { sheet_land(b) }
+}
+
+fn sheet_settle(b: u64) -> unit needs { native } {
+    set_cell(plus(b, 20), minimum(sheet_offset(b), sheet_limit(b)));
+    if sheet_reduced(b) || sheet_position(b) == sheet_rest(b) { sheet_land(b) } else {
+        set_cell(plus(b, 24), sheet_position(b));
+        set_cell(plus(b, 25), cell(plus(b, 19)));
+        set_cell(plus(b, 26), 1)
+    }
+}
+
+// Ease out: remaining distance is multiplied by (remaining_ms / 180)^3.
+fn sheet_tick(b: u64, ms: u64) -> bool needs { native } {
+    if ms <= cell(plus(b, 19)) { false } else {
+        set_cell(plus(b, 19), ms);
+        if cell(plus(b, 26)) == 0 { false } else {
+            let left = minus(180, minus(ms, cell(plus(b, 25))));
+            if left == 0 { sheet_land(b) } else {
+                let weight = times(times(left, left), left);
+                let sum = plus(times(cell(plus(b, 24)), weight), times(sheet_rest(b), minus(5832000, weight)));
+                set_cell(plus(b, 23), plus(sum, 2916000) / 5832000)
+            };
+            true
+        }
+    }
+}
+
+// Effects: 0 none, 1 opened, 2 dismissed, 4 detent changed, 8 snapped.
+fn sheet_set_detent(b: u64, d: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if d > 1 { err(3) } else {
+            let target = sheet_enabled(b, d);
+            let changed = target != sheet_detent(b);
+            set_cell(plus(b, 1), target);
+            if sheet_opened(b) && (changed || sheet_dragging(b)) {
+                set_cell(b, 1);
+                sheet_settle(b)
+            };
+            ok(if changed && sheet_opened(b) { 4 } else { 0 })
+        }
+    }
+}
+
+fn sheet_open_at(b: u64, trigger: u64, d: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if sheet_opened(b) || d > 1 { sheet_set_detent(b, d, true) } else {
+            set_cell(plus(b, 16), trigger);
+            set_cell(plus(b, 17), 0);
+            set_cell(plus(b, 1), sheet_enabled(b, d));
+            set_cell(b, 1);
+            sheet_settle(b);
+            ok(1)
+        }
+    }
+}
+
+fn sheet_open(b: u64, trigger: u64, allowed: bool) -> result needs { native } {
+    sheet_open_at(b, trigger, sheet_detent(b), allowed)
+}
+
+fn sheet_close(b: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !sheet_opened(b) { ok(0) } else {
+            set_cell(b, 0);
+            sheet_settle(b);
+            ok(2)
+        }
+    }
+}
+
+fn sheet_dismiss(b: u64, outside: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !sheet_dismissible(b) || (outside && cell(plus(b, 10)) == 0) { ok(0) }
+        else { sheet_close(b, true) }
+    }
+}
+
+fn sheet_action(b: u64, action: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(b) != 1 { err(3) } else {
+            if equal(action, "dismiss") { sheet_dismiss(b, false, true) } else {
+                if equal(action, "press") { sheet_set_detent(b, sheet_detent(b) ^ 1, true) } else {
+                    if equal(action, "expand") || equal(action, "collapse") {
+                        sheet_set_detent(b, if equal(action, "expand") { 1 } else { 0 }, true)
+                    } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn sheet_focus_at(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !sheet_opened(b) || sheet_dragging(b) || i >= cell(plus(b, 18)) { err(3) } else {
+            set_cell(plus(b, 17), i);
+            ok(0)
+        }
+    }
+}
+
+fn sheet_tab(b: u64, back: bool, allowed: bool) -> result needs { native } {
+    let n = cell(plus(b, 18));
+    let i = sheet_focus(b);
+    let next = if back { minus(if i == 0 { n } else { i }, 1) } else { if plus(i, 1) >= n { 0 } else { plus(i, 1) } };
+    sheet_focus_at(b, next, allowed)
+}
+
+fn sheet_scroll(b: u64, offset: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !sheet_opened(b) || sheet_dragging(b) { err(3) } else {
+            set_cell(plus(b, 20), minimum(offset, sheet_limit(b)));
+            ok(0)
+        }
+    }
+}
+
+fn sheet_grab(b: u64, y: u64, body: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(b) != 1 { err(3) } else {
+            set_cell(b, if body { 3 } else { 2 });
+            set_cell(plus(b, 26), 0);
+            set_cell(plus(b, 27), minimum(y, 65535));
+            set_cell(plus(b, 28), minimum(y, 65535));
+            set_cell(plus(b, 29), cell(plus(b, 19)));
+            set_cell(plus(b, 31), 0);
+            set_cell(plus(b, 32), sheet_offset(b));
+            if sheet_position(b) == 0 { sheet_land(b) };
+            set_cell(plus(b, 33), sheet_position(b));
+            ok(0)
+        }
+    }
+}
+
+fn sheet_cancel(b: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !sheet_dragging(b) { err(3) } else {
+            set_cell(b, 1);
+            set_cell(plus(b, 20), cell(plus(b, 32)));
+            sheet_land(b);
+            ok(8)
+        }
+    }
+}
+
+// Velocity in milli-points per second, biased by 1e11 to represent upward
+// motion. Zero is reserved for "no sample". Same-time changes move the
+// origin without inventing a velocity. Blend only nonzero displacements.
+fn sheet_velocity(b: u64, y: u64) -> u64 needs { native } {
+    let now = cell(plus(b, 19));
+    let dt = minus(now, cell(plus(b, 29)));
+    let last = cell(plus(b, 28));
+    let prev = cell(plus(b, 31));
+    set_cell(plus(b, 28), y);
+    set_cell(plus(b, 29), now);
+    let v = if dt > 0 { times(distance(y, last), 1000000) / dt } else { 0 };
+    if dt > 0 && y != last {
+        let inst = if y > last { plus(100000000000, v) } else { minus(100000000000, v) };
+        let next = if prev == 0 { inst } else { plus(plus(times(65, inst), times(35, prev)), 50) / 100 };
+        set_cell(plus(b, 30), now);
+        set_cell(plus(b, 31), next)
+    } else {
+        if dt >= 120 { set_cell(plus(b, 31), 0) }
+    };
+    if cell(plus(b, 31)) == 0 || minus(now, cell(plus(b, 30))) > 120 { 100000000000 }
+    else { cell(plus(b, 31)) }
+}
+
+fn sheet_resistance(excess: u64) -> u64 {
+    let total = plus(excess, 5600);
+    if total > 0 { times(excess, 5600) / total } else { 0 }
+}
+
+fn sheet_backdrop(b: u64) -> u64 needs { native } {
+    let low = sheet_stop(b, 0);
+    let visible = minus(sheet_position(b), times(sheet_keyboard(b), 100));
+    if sheet_position(b) == 0 && !sheet_opened(b) { 0 } else {
+        if sheet_opened(b) && !sheet_dismissible(b) { 1000 }
+        else { if low > 0 { minimum(1000, times(visible, 1000) / low) } else { 1000 } }
+    }
+}
+
+// Logical opacity, independent of the optional entrance and exit tween.
+fn sheet_scrim(b: u64) -> u64 needs { native } {
+    if !sheet_opened(b) { 0 } else { if sheet_dragging(b) { sheet_backdrop(b) } else { 1000 } }
+}
+
+fn sheet_release(b: u64, down: bool, current: u64, v: u64) -> result needs { native } {
+    let low = sheet_stop(b, 0);
+    let snap = times(cell(plus(b, 6)), 1000);
+    let up = v <= minus(100000000000, snap);
+    let fast = v >= plus(100000000000, times(cell(plus(b, 7)), 1000));
+    let past = times(current, 100) <= times(low, minus(100, cell(plus(b, 8))));
+    let out = fast && (sheet_detent(b) == sheet_enabled(b, 0) || current < low);
+    if sheet_dismissible(b) && !up && down && (past || out) { sheet_close(b, true) } else {
+        let near = times(current, 2) >= plus(low, sheet_stop(b, 1));
+        let large = up || (v < plus(100000000000, snap) && near);
+        match sheet_set_detent(b, if large { 1 } else { 0 }, true) {
+            ok(effect) { ok(if effect == 4 { 12 } else { 8 }) }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn sheet_drag(b: u64, y: u64, release: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !sheet_dragging(b) { err(3) } else {
+            let start = cell(plus(b, 27));
+            let p = minimum(y, 65535);
+            // Body scroll consumes travel first. Only a pull below its top
+            // reaches the sheet, including on a reversal within one gesture.
+            let point = if sheet_body_dragging(b) {
+                let edge = plus(start, cell(plus(b, 32)));
+                set_cell(plus(b, 20), minimum(sheet_limit(b), minus(edge, p)));
+                plus(start, minus(p, edge))
+            } else { p };
+            let v = sheet_velocity(b, point);
+            let origin = cell(plus(b, 33));
+            let kb = times(sheet_keyboard(b), 100);
+            let raw = minus(plus(origin, times(minus(start, point), 100)), times(minus(point, start), 100));
+            let high = plus(kb, sheet_stop(b, 1));
+            let low = plus(kb, sheet_stop(b, 0));
+            let visual = if raw > high { plus(high, sheet_resistance(minus(raw, high))) } else {
+                if raw < low && !sheet_dismissible(b) {
+                    let excess = minus(plus(low, times(minus(point, start), 100)), origin);
+                    minus(low, sheet_resistance(excess))
+                } else { raw }
+            };
+            set_cell(plus(b, 23), visual);
+            if release {
+                if sheet_body_dragging(b) && point == start {
+                    set_cell(b, 1);
+                    sheet_settle(b);
+                    ok(0)
+                } else { sheet_release(b, point > start, minus(raw, kb), v) }
+            } else { ok(0) }
+        }
+    }
+}

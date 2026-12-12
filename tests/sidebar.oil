@@ -1,0 +1,252 @@
+fn sidebar_ok(event: result) -> unit needs { native } {
+    match event {
+        ok(v) {}
+        err(code) { let failed = fault("sidebar action failed", code); }
+    }
+}
+
+fn sidebar_err(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(v) { let failed = fault("sidebar action unexpectedly accepted", v); }
+        err(code) { ensure(code == expected, "sidebar error code") }
+    }
+}
+
+fn sidebar_expect(at: u64, value: bytes) -> unit needs { native } {
+    ensure(editor_length(at) == len(value), "label length");
+    for i in range(len(value)) { ensure(editor_byte(at, i) == byte_or(value, i, 0), "label byte") }
+}
+
+fn sidebar_fixture(b: u64, half: bool) -> unit needs { native } {
+    sidebar_init(b, 4, 26, half, 80);
+    sidebar_add(b, "Places", true);
+    sidebar_add(b, "Home", false);
+    sidebar_add(b, "Desktop", false);
+    sidebar_add(b, "Documents", false)
+}
+
+// From Rune reorder_tests.rs. Slot zero is the section header.
+fn sidebar_reorder_checks() -> unit needs { native } {
+    let a = minus(49000, sidebar_slots(4));
+    let b = 41000;
+    ensure(sidebar_slots(0) == 0 && sidebar_slots(129) == 0, "capacity");
+    sidebar_fixture(a, false);
+    sidebar_fixture(b, true);
+    sidebar_err(sidebar_press(a, 0, 100, 100, true), 2);
+    sidebar_err(sidebar_move(a, 1, 0, true), 2);
+    sidebar_err(sidebar_select(a, 512, true), 2);
+    sidebar_ok(sidebar_press(a, 1, 100, 100, true));
+    sidebar_ok(sidebar_drag(a, "move", 100, 103, true));
+    ensure(!sidebar_lifted(a) && sidebar_target(a) == 512, "inside slop");
+    sidebar_ok(sidebar_drag(a, "move", 100, 104, true));
+    ensure(sidebar_lifted(a) && sidebar_target(a) == 1, "slop threshold");
+    sidebar_ok(sidebar_drag(a, "move", 100, 139, true));
+    ensure(sidebar_target(a) == 3 && sidebar_shifted(a, 1, 100) == 139 &&
+        sidebar_shifted(a, 2, 100) == 74 && sidebar_shifted(a, 3, 100) == 74, "nearest");
+    sidebar_ok(sidebar_drag(a, "up", 100, 139, true));
+    ensure(sidebar_id(a, 3) == 1 && sidebar_id(b, 3) == 3, "independent instances");
+    sidebar_ok(sidebar_press(a, 3, 100, 100, true));
+    sidebar_ok(sidebar_drag(a, "move", 100, 61, true));
+    ensure(sidebar_target(a) == 1 && sidebar_shifted(a, 1, 100) == 126, "upward nearest");
+    sidebar_ok(sidebar_drag(a, "cancel", 0, 0, true));
+    ensure(sidebar_id(a, 3) == 1 && sidebar_shifted(a, 1, 100) == 100, "cancel");
+    sidebar_ok(sidebar_press(b, 1, 100, 100, true));
+    for i in range(53) {
+        sidebar_ok(sidebar_drag(b, "move", 180, plus(100, i), true));
+        if i >= 4 { ensure(sidebar_target(b) == plus(1, i / 26), "half-row boundary") }
+    };
+    sidebar_ok(sidebar_drag(b, "move", 19, 139, true));
+    ensure(sidebar_target(b) == 512 && sidebar_shifted(b, 1, 100) == 139 &&
+        sidebar_shifted(b, 2, 100) == 100, "outside margin");
+    sidebar_ok(sidebar_drag(b, "move", 20, 139, true));
+    ensure(sidebar_target(b) == 2, "re-entry");
+    sidebar_ok(sidebar_drag(b, "up", 181, 139, true));
+    ensure(sidebar_id(b, 1) == 1 && !sidebar_busy(b), "release outside");
+    sidebar_ok(sidebar_press(b, 1, 100, 100, true));
+    sidebar_ok(sidebar_drag(b, "move", 100, 9999, true));
+    sidebar_ok(sidebar_press(b, 3, 100, 100, true));
+    ensure(!sidebar_lifted(b), "new press replaces lost release");
+    sidebar_ok(sidebar_drag(b, "move", 100, 61, true));
+    ensure(sidebar_target(b) == 2, "upward half row");
+    sidebar_ok(sidebar_drag(b, "up", 100, 0, true));
+    ensure(sidebar_id(b, 1) == 3 && sidebar_selected(b) == 3, "release resamples drag");
+    sidebar_ok(sidebar_press(b, 1, 100, 100, true));
+    sidebar_ok(sidebar_drag(b, "up", 100, 500, true));
+    ensure(sidebar_id(b, 1) == 3, "release alone cannot lift")
+}
+
+fn sidebar_edges() -> unit needs { native } {
+    let b = 41000;
+    sidebar_init(b, 3, 0, true, 0);
+    sidebar_ok(sidebar_key(b, "home", true));
+    sidebar_ok(sidebar_key(b, "z", true));
+    sidebar_err(sidebar_rename(b, "begin", true), 2);
+    sidebar_add(b, "Empty", true);
+    sidebar_add(b, "Full", true);
+    sidebar_add(b, "Solo", false);
+    sidebar_ok(sidebar_disclose(b, 0, true));
+    sidebar_ok(sidebar_press(b, 2, 50, 0, true));
+    sidebar_ok(sidebar_drag(b, "move", 50, 9999, true));
+    ensure(sidebar_target(b) == 2, "single row");
+    sidebar_ok(sidebar_drag(b, "move", 51, 9999, true));
+    ensure(sidebar_target(b) == 512, "zero margin");
+    sidebar_ok(sidebar_key(b, "escape", true));
+    sidebar_ok(sidebar_disclose(b, 1, true));
+    sidebar_ok(sidebar_key(b, "enter", true));
+    ensure(sidebar_open(b, 2), "reveal folded selection");
+    sidebar_init(b, 128, 1, false, 50);
+    sidebar_add(b, "Group", true);
+    for i in range(127) { sidebar_add(b, "Row", false) };
+    sidebar_ok(sidebar_move(b, 127, 1, true));
+    ensure(sidebar_id(b, 1) == 127 && sidebar_id(b, 127) == 126, "maximum permutation");
+    sidebar_ok(sidebar_key(b, "alt+up", true));
+    ensure(sidebar_id(b, 1) == 127, "top edge")
+}
+
+fn sidebar_navigation_checks() -> unit needs { native } {
+    let b = 41000;
+    sidebar_scene_setup();
+    sidebar_ok(sidebar_scene_key("up", true));
+    ensure(sidebar_selected(b) == 1, "clamp");
+    sidebar_ok(sidebar_scene_key("B", true));
+    ensure(sidebar_selected(b) == 2, "first initial");
+    let tick = sidebar_scene_tick(1000);
+    sidebar_ok(sidebar_scene_key("e", true));
+    ensure(sidebar_selected(b) == 5, "prefix at exactly 1s");
+    let pause = sidebar_scene_tick(2001);
+    sidebar_ok(sidebar_scene_key("b", true));
+    ensure(sidebar_selected(b) == 2, "new prefix");
+    sidebar_ok(sidebar_scene_key("b", true));
+    ensure(sidebar_selected(b) == 5, "cycle");
+    sidebar_ok(sidebar_scene_key("up", true));
+    ensure(sidebar_selected(b) == 3, "skip headers");
+    sidebar_ok(sidebar_scene_key("tab", true));
+    sidebar_ok(sidebar_scene_key("space", true));
+    ensure(sidebar_mode(b) == 0 && sidebar_hit(20, 90) == 512, "closed");
+    sidebar_ok(sidebar_scene_tap(430, 18, true));
+    ensure(sidebar_mode(b) == 2, "peek");
+    sidebar_ok(sidebar_scene_key("escape", true));
+    ensure(sidebar_mode(b) == 0, "dismiss");
+    sidebar_ok(sidebar_scene_key("peek", true));
+    sidebar_ok(sidebar_scene_tap(211, 90, true));
+    ensure(sidebar_mode(b) == 0, "outside tap");
+    sidebar_ok(sidebar_scene_key("peek", true));
+    sidebar_ok(sidebar_scene_key("ctrl+shift+b", true));
+    sidebar_ok(sidebar_scene_key("peek", true));
+    ensure(sidebar_mode(b) == 1, "dock, then ignore peek");
+    sidebar_ok(sidebar_scene_tap(8, 56, true));
+    ensure(!sidebar_open(b, 0) && sidebar_hit(8, 88) == 4 && sidebar_selected(b) == 3, "fold keeps page");
+    sidebar_ok(sidebar_scene_key("home", true));
+    ensure(sidebar_selected(b) == 5, "skip hidden");
+    sidebar_ok(sidebar_scene_key("end", true));
+    sidebar_ok(sidebar_scene_key("down", true));
+    ensure(sidebar_selected(b) == 7, "last");
+    sidebar_err(sidebar_move(b, 5, 3, true), 2);
+    sidebar_ok(sidebar_scene_key("ctrl+2", true));
+    sidebar_ok(sidebar_scene_key("f2", true));
+    ensure(sidebar_open(b, 4) && sidebar_editing(b), "rename reveals row")
+}
+
+fn sidebar_edit_checks() -> unit needs { native } {
+    let b = 41000;
+    let d = sidebar_draft(b);
+    sidebar_scene_setup();
+    sidebar_err(sidebar_scene_text("no", true), 2);
+    sidebar_ok(sidebar_scene_tap(410, 30, true));
+    ensure(editor_start(d) == 0 && editor_end(d) == 9, "select label");
+    sidebar_err(sidebar_scene_text("123456789012", true), 3);
+    sidebar_err(sidebar_scene_text("bad\nlabel", true), 3);
+    sidebar_expect(d, "Pine Lake");
+    sidebar_ok(sidebar_scene_text("home end", true));
+    sidebar_ok(sidebar_scene_key("shift+left", true));
+    sidebar_ok(sidebar_scene_text("s", true));
+    sidebar_expect(d, "home ens");
+    sidebar_ok(sidebar_scene_key("escape", true));
+    sidebar_expect(sidebar_label(b, 1), "Pine Lake");
+    sidebar_ok(sidebar_scene_key("ctrl+r", true));
+    sidebar_ok(sidebar_scene_key("space", true));
+    sidebar_err(sidebar_scene_key("enter", true), 3);
+    ensure(sidebar_editing(b), "blank commit keeps draft");
+    sidebar_ok(sidebar_scene_key("ctrl+a", true));
+    sidebar_ok(sidebar_scene_text("12345678901", true));
+    sidebar_err(sidebar_scene_key("x", true), 3);
+    sidebar_ok(sidebar_scene_tap(440, 24, true));
+    sidebar_expect(sidebar_label(b, 1), "12345678901");
+    ensure(!sidebar_editing(b) && sidebar_focus(b) == 0, "commit restores list focus")
+}
+
+fn sidebar_denials() -> unit needs { native } {
+    let b = 41000;
+    for i in range(sidebar_slots(8)) { set_cell(plus(43000, i), cell(plus(b, i))) };
+    sidebar_err(sidebar_scene_key("escape", false), 1);
+    sidebar_err(sidebar_scene_key("enter", false), 1);
+    sidebar_err(sidebar_scene_key("bad", false), 1);
+    sidebar_err(sidebar_scene_tap(25, 21, false), 1);
+    sidebar_err(sidebar_scene_pointer("down", 165, 100, false), 1);
+    sidebar_err(sidebar_scene_pointer("move", 165, 160, false), 1);
+    sidebar_err(sidebar_scene_pointer("up", 165, 160, false), 1);
+    sidebar_err(sidebar_scene_pointer("cancel", 0, 0, false), 1);
+    sidebar_err(sidebar_scene_text("test", false), 1);
+    sidebar_err(sidebar_move(b, 1, 2, false), 1);
+    sidebar_err(sidebar_rename(b, "commit", false), 1);
+    sidebar_err(sidebar_disclose(b, 0, false), 1);
+    sidebar_err(sidebar_select(b, 2, false), 1);
+    sidebar_err(sidebar_pane(b, "peek", false), 1);
+    for i in range(sidebar_slots(8)) { ensure(cell(plus(b, i)) == cell(plus(43000, i)), "denied mutation") }
+}
+
+fn sidebar_render_checks() -> unit needs { native } {
+    let b = 41000;
+    sidebar_scene_setup();
+    sidebar_denials();
+    sidebar_ok(sidebar_scene_pointer("down", 170, 135, true));
+    sidebar_ok(sidebar_scene_pointer("up", 170, 167, true));
+    ensure(sidebar_id(b, 3) == 2 && sidebar_selected(b) == 2, "coalesced script drag");
+    sidebar_scene_setup();
+    sidebar_err(sidebar_scene_pointer("down", 159, 90, true), 2);
+    sidebar_err(sidebar_scene_pointer("down", 184, 90, true), 2);
+    sidebar_err(sidebar_scene_pointer("down", 160, 116, true), 2);
+    sidebar_err(sidebar_scene_pointer("down", 160, 70, true), 2);
+    sidebar_err(sidebar_scene_pointer("up", 160, 90, true), 3);
+    sidebar_ok(sidebar_scene_pointer("down", 160, 88, true));
+    sidebar_ok(sidebar_scene_pointer("move", 160, 120, true));
+    sidebar_denials();
+    sidebar_err(sidebar_scene_tap(75, 142, true), 3);
+    sidebar_err(sidebar_scene_key("tab", true), 3);
+    sidebar_scene_paint();
+    ensure(cell(pixel_index(13, 130)) == amber(), "lifted row");
+    sidebar_ok(sidebar_scene_pointer("cancel", 0, 0, true));
+    sidebar_scene_paint();
+    ensure(cell(pixel_index(13, 100)) == sidebar_mint(), "selected row");
+    let sky = cell(pixel_index(238, 51));
+    sidebar_ok(sidebar_scene_tap(72, 133, true));
+    sidebar_ok(sidebar_scene_key("alt+j", true));
+    sidebar_ok(sidebar_scene_key("ctrl+r", true));
+    sidebar_denials();
+    sidebar_ok(sidebar_scene_key("S", true));
+    sidebar_ok(sidebar_scene_key("e", true));
+    sidebar_ok(sidebar_scene_key("a", true));
+    sidebar_ok(sidebar_scene_key("space", true));
+    sidebar_ok(sidebar_scene_key("P", true));
+    sidebar_ok(sidebar_scene_key("a", true));
+    sidebar_ok(sidebar_scene_key("s", true));
+    sidebar_ok(sidebar_scene_key("s", true));
+    sidebar_ok(sidebar_scene_key("enter", true));
+    let remaining = bytes_remaining();
+    sidebar_scene_paint();
+    ensure(width() == 496 && height() == 368 && sky != cell(pixel_index(238, 51)), "page");
+    ensure(sidebar_selected(b) == 2 && sidebar_id(b, 3) == 2 && cell(pixel_index(13, 160)) == sidebar_mint(), "replay");
+    sidebar_expect(sidebar_label(b, 2), "Sea Pass");
+    ensure(remaining == bytes_remaining(), "paint allocated bytes");
+    sidebar_scene_setup();
+    ensure(sidebar_id(b, 3) == 3 && sidebar_selected(b) == 1 && !sidebar_busy(b), "new visit");
+    sidebar_expect(sidebar_label(b, 2), "Blue Mesa")
+}
+
+fn main() -> unit needs { native } {
+    sidebar_reorder_checks();
+    sidebar_edges();
+    sidebar_navigation_checks();
+    sidebar_edit_checks();
+    sidebar_render_checks()
+}
