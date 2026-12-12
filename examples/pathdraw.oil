@@ -1,0 +1,152 @@
+// Only focus and the three choices persist. Both drawings reuse the same
+// temporary path (41000..41224) and renderer (41225..48920).
+fn pathdraw_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(14, 16, 23));
+    for i in range(7921) { set_cell(plus(41000, i), 0) };
+    set_cell(48921, 0);
+    set_cell(48922, 1);
+    set_cell(48923, 0);
+    set_cell(48924, 1)
+}
+
+fn pathdraw_label(i: u64) -> bytes {
+    if i == 0 { "FILL RULE" } else { if i == 1 { "JOIN" } else { "CAP" } }
+}
+
+fn pathdraw_value(i: u64) -> bytes needs { native } {
+    let v = cell(plus(48922, i));
+    if i == 0 { if v == 0 { "NONZERO" } else { "EVEN-ODD" } } else {
+        if v == 1 { "ROUND" } else {
+            if i == 1 { if v == 0 { "MITER" } else { "BEVEL" } } else {
+                if v == 0 { "BUTT" } else { "SQUARE" }
+            }
+        }
+    }
+}
+
+fn pathdraw_choose(i: u64, delta: u64) -> result needs { native } {
+    let k = plus(48922, i);
+    let size = if i == 0 { 2 } else { 3 };
+    set_cell(48921, i);
+    if delta > 0 { set_cell(k, plus(cell(k), if delta == 1 { 1 } else { minus(size, 1) }) % size) };
+    ok(i & 3)
+}
+
+fn pathdraw_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let f = cell(48921);
+        if equal(key, "tab") || equal(key, "back") {
+            pathdraw_choose(plus(f, if equal(key, "tab") { 1 } else { 2 }) % 3, 0)
+        } else {
+            if equal(key, "left") { pathdraw_choose(f, 2) } else {
+                if equal(key, "right") || equal(key, "press") || equal(key, "enter") {
+                    pathdraw_choose(f, 1)
+                } else { err(3) }
+            }
+        }
+    }
+}
+
+fn pathdraw_button(i: u64) -> u64 { plus(20, times(155, i)) }
+
+fn pathdraw_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = minus(x, 20) / 155;
+        if x < 20 || i >= 3 || x >= plus(pathdraw_button(i), 146) || y < 260 || y >= 324 {
+            err(2)
+        } else { pathdraw_choose(i, 1) }
+    }
+}
+
+fn pathdraw_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn pathdraw_mint() -> u64 { rgb(86, 230, 190) }
+fn pathdraw_coral() -> u64 { rgb(255, 129, 99) }
+
+// Local coordinates in a 160px tile. Rotate the ellipse about its center.
+fn pathdraw_tile(i: u64, x: u64, y: u64) -> u64 {
+    let a = if i == 0 { 256 } else { 128 };
+    let b = if i == 0 { 0 } else { if i == 1 { 222 } else { pathdraw_neg(222) } };
+    let v = pathdraw_point(times(256, wrap_sub(x, 80)), times(256, wrap_sub(y, 80)));
+    pathdraw_point(pathdraw_map(v, a, b, 34304), pathdraw_map(v, pathdraw_neg(b), a, 39168))
+}
+
+fn pathdraw_flower() -> unit needs { native } {
+    let p = 41000;
+    ensure(pathdraw_init(p), "flower path");
+    for i in range(3) {
+        ensure(pathdraw_move_to(p, pathdraw_tile(i, 80, 6)) &&
+            pathdraw_cubic_to(p, pathdraw_tile(i, 98, 6), pathdraw_tile(i, 112, 39), pathdraw_tile(i, 112, 80)) &&
+            pathdraw_cubic_to(p, pathdraw_tile(i, 112, 121), pathdraw_tile(i, 98, 154), pathdraw_tile(i, 80, 154)) &&
+            pathdraw_cubic_to(p, pathdraw_tile(i, 62, 154), pathdraw_tile(i, 48, 121), pathdraw_tile(i, 48, 80)) &&
+            pathdraw_cubic_to(p, pathdraw_tile(i, 48, 39), pathdraw_tile(i, 62, 6), pathdraw_tile(i, 80, 6)) &&
+            pathdraw_close(p), "ellipse")
+    };
+    ensure(pathdraw_fill(p, 41225, cell(48922) == 1, pathdraw_mint(), 255) &&
+        pathdraw_stroke(p, 41225, 384, 1, 1, 1024, rgb(186, 255, 226), 210), "petals")
+}
+
+fn pathdraw_wave() -> unit needs { native } {
+    let p = 41000;
+    ensure(pathdraw_init(p) && pathdraw_move_to(p, pathdraw_xy(0, 87)) &&
+        pathdraw_quad_to(p, pathdraw_xy(14, 135), pathdraw_xy(34, 62)) &&
+        pathdraw_line_to(p, pathdraw_xy(52, 6)) &&
+        pathdraw_line_to(p, pathdraw_xy(92, 118)) &&
+        pathdraw_line_to(p, pathdraw_xy(113, 55)) &&
+        pathdraw_quad_to(p, pathdraw_xy(135, 0), pathdraw_xy(150, 40)) &&
+        pathdraw_transform(p, 256, 0, 0, 208, 73216, 26368) &&
+        pathdraw_stroke(p, 41225, 5632, cell(48924), cell(48923), 1024, pathdraw_coral(), 255), "stroke")
+}
+
+fn pathdraw_scene_paint() -> unit needs { native } {
+    let bg = rgb(14, 16, 23);
+    let card = rgb(27, 31, 43);
+    let muted = rgb(166, 177, 198);
+    surface(496, 368, bg);
+    text(22, 20, "PATH STUDIO", 3, ivory());
+    circle(367, 31, 4, pathdraw_mint());
+    text(379, 28, "FILL", 1, muted);
+    circle(426, 31, 4, pathdraw_coral());
+    text(438, 28, "STROKE", 1, muted);
+    panel(20, 60, 456, 186, 14, card);
+    for j in range(11) {
+        for i in range(27) {
+            pixel(plus(40, times(16, i)), plus(73, times(16, j)), rgb(75, 84, 104))
+        }
+    };
+    panel(247, 77, 1, 152, 0, rgb(52, 60, 76));
+    pathdraw_flower();
+    pathdraw_wave();
+    for i in range(3) {
+        let x = pathdraw_button(i);
+        let ink = if i == 0 { pathdraw_mint() } else { pathdraw_coral() };
+        let focus = cell(48921) == i;
+        panel(x, 260, 146, 64, 10, if focus { ink } else { rgb(55, 61, 78) });
+        panel(plus(x, 2), 262, 142, 60, 8, card);
+        text(plus(x, 15), 274, pathdraw_label(i), 1, ink);
+        text(plus(x, 15), 293, pathdraw_value(i), 2, ivory());
+        for j in range(5) {
+            panel(plus(plus(x, 124), j), plus(295, j), 2, 2, 0, if focus { ink } else { muted });
+            panel(plus(plus(x, 124), j), minus(303, j), 2, 2, 0, if focus { ink } else { muted })
+        }
+    };
+    text(22, 343, "TAB   NEXT CONTROL", 1, muted);
+    text(296, 343, "LEFT / RIGHT OR TAP   CHANGE", 1, muted)
+}
+
+fn pathdraw_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Path studio\",\"children\":[");
+    for i in range(3) {
+        if i != 0 { write(",") };
+        write("{\"role\":\"button\",\"label\":\"");
+        write(pathdraw_label(i));
+        write("\",\"value\":\"");
+        write(pathdraw_value(i));
+        write("\",\"focused\":");
+        write(if cell(48921) == i { "true" } else { "false" });
+        write(",\"bounds\":[");
+        write(pathdraw_button(i));
+        write(",260,146,64]}")
+    };
+    print("]}")
+}
