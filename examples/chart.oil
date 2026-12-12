@@ -1,25 +1,26 @@
 fn chart_demo() -> u64 { 41000 }
 
-fn chart_hour(hour: bytes, watts: u64) -> unit needs { native } {
-    ensure(chart_add(chart_demo(), hour, watts), "invalid reading")
+fn chart_hour(hour: bytes, watts: u64, west: u64) -> unit needs { native } {
+    ensure(chart_add_pair(chart_demo(), hour, watts, west), "invalid reading")
 }
 
 fn chart_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     ensure(chart_init(chart_demo(), 13, 68, 120, 390, 161, false), "invalid chart");
-    chart_hour("06:00", 8);
-    chart_hour("07:00", 45);
-    chart_hour("08:00", 116);
-    chart_hour("09:00", 174);
-    chart_hour("10:00", 130);
-    chart_hour("11:00", 242);
-    chart_hour("12:00", 328);
-    chart_hour("13:00", 368);
-    chart_hour("14:00", 314);
-    chart_hour("15:00", 210);
-    chart_hour("16:00", 244);
-    chart_hour("17:00", 98);
-    chart_hour("18:00", 28);
+    ensure(chart_pair(chart_demo(), "SOUTH", "WEST"), "invalid arrays");
+    chart_hour("06:00", 8, 0);
+    chart_hour("07:00", 45, 10);
+    chart_hour("08:00", 116, 28);
+    chart_hour("09:00", 174, chart_gap());
+    chart_hour("10:00", 130, 64);
+    chart_hour("11:00", 242, 97);
+    chart_hour("12:00", 328, 138);
+    chart_hour("13:00", 368, 185);
+    chart_hour("14:00", 314, 243);
+    chart_hour("15:00", 210, 290);
+    chart_hour("16:00", 244, 218);
+    chart_hour("17:00", 98, 150);
+    chart_hour("18:00", 28, 61);
     match chart_select(chart_demo(), 7, true) {
         ok(i) {}
         err(code) { let ignored = fault("invalid initial hour", code); }
@@ -30,11 +31,34 @@ fn chart_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     chart_key(chart_demo(), key, allowed)
 }
 
+fn chart_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    chart_hover(chart_demo(), x, y, inside, true)
+}
+
+fn chart_hint_key(x: u64) -> bytes {
+    if x >= 24 && x < 100 { if x < 62 { "left" } else { "right" } } else {
+        if x >= 146 && x < 204 { if x < 172 { "up" } else { "down" } } else {
+            if x >= 256 && x < 346 { "c" } else {
+                if x >= 378 && x < 450 { "escape" } else { "" }
+            }
+        }
+    }
+}
+
 fn chart_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let b = chart_demo();
     if !allowed { err(1) } else {
-        if x >= 336 && x < 476 && y >= 18 && y < 54 {
-            chart_mode(chart_demo(), x >= 406, true)
-        } else { chart_tap(chart_demo(), x, y, true) }
+        if x >= 196 && x < 476 && y >= 18 && y < 54 {
+            chart_set_style(b, plus(minus(x, 196) / 70, 2) % 4, true)
+        } else {
+            if x >= 160 && x < 370 && y >= 80 && y < 104 {
+                chart_series(b, minus(x, 160) / 105, true)
+            } else {
+                if y >= 330 && y < 350 && len(chart_hint_key(x)) > 0 {
+                    chart_scene_key(chart_hint_key(x), true)
+                } else { chart_tap(b, x, y, true) }
+            }
+        }
     }
 }
 
@@ -51,19 +75,24 @@ fn chart_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     let b = chart_demo();
     text(24, 19, "SOLAR OUTPUT", 2, ivory());
-    text(24, 44, "ROOFTOP ARRAY  /  WATTS", 1, dim());
-    let bars = chart_bars(b);
-    let ink = rgb(29, 23, 14);
-    panel(336, 18, 140, 36, 11, rgb(33, 34, 37));
-    panel(if bars { 408 } else { 338 }, 20, 66, 32, 9, amber());
-    text(359, 32, "LINE", 1, if bars { dim() } else { ink });
-    text(429, 32, "BARS", 1, if bars { ink } else { dim() });
+    text(24, 44, "ROOFTOP ARRAYS  /  WATTS", 1, dim());
+    panel(196, 18, 280, 36, 11, rgb(33, 34, 37));
+    for j in range(4) {
+        let x = plus(196, times(70, j));
+        let active = chart_style(b) == plus(j, 2) % 4;
+        let label = if j == 0 { "STEP" } else {
+            if j == 1 { "STACK" } else { if j == 2 { "LINE" } else { "BARS" } }
+        };
+        if active { panel(plus(x, 2), 20, 66, 32, 9, chart_color(chart_active(b), false)) };
+        text(minus(plus(x, 35), times(3, len(label))), 32, label, 1, if active { rgb(29, 23, 14) } else { dim() })
+    };
     panel(20, 70, 456, 244, 16, rgb(51, 52, 54));
     panel(21, 71, 454, 242, 15, rgb(25, 25, 27));
     chart_paint(b);
-    chart_hint(24, "LEFT / RIGHT", "HOUR");
-    chart_hint(211, "PRESS", "STYLE");
-    chart_hint(374, "ESC", "CLEAR")
+    chart_hint(24, "LEFT/RIGHT", "HOUR");
+    chart_hint(146, "UP/DOWN", "ARRAY");
+    chart_hint(256, "C", if chart_guides(b) { "HIDE GUIDE" } else { "SHOW GUIDE" });
+    chart_hint(378, "ESC", "CLEAR")
 }
 
 fn chart_scene_tree() -> unit needs { native, stdout } {

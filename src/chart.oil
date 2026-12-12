@@ -1,5 +1,5 @@
 // One chart occupies 12 header cells plus 16 per band. Header fields are
-// capacity, count, plot x/y/w/h, mode, selection, tick step, ceiling,
+// capacity, count, plot x/y/w/h, flags, pin + hover, tick step, ceiling,
 // largest observed value, fixed scale. A band stores value, length, label.
 fn chart_none() -> u64 { 128 }
 fn chart_gap() -> u64 { 4294967296 }
@@ -27,8 +27,21 @@ fn chart_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, h: u64, bars: bool)
 }
 
 fn chart_count(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
-fn chart_bars(b: u64) -> bool needs { native } { cell(plus(b, 6)) != 0 }
-fn chart_selected(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
+// Styles 0 line, 1 bars, 2 step, 3 stacked bars. Bits 2 and 3 indicate
+// paired data and a hidden crosshair. Single charts keep their original size.
+fn chart_style(b: u64) -> u64 needs { native } { cell(plus(b, 6)) & 3 }
+fn chart_bars(b: u64) -> bool needs { native } { chart_style(b) % 2 == 1 }
+fn chart_paired(b: u64) -> bool needs { native } { cell(plus(b, 6)) & 4 != 0 }
+fn chart_guides(b: u64) -> bool needs { native } { cell(plus(b, 6)) & 8 == 0 }
+fn chart_selected(b: u64) -> u64 needs { native } { cell(plus(b, 7)) & 255 }
+fn chart_hovered(b: u64) -> u64 needs { native } {
+    let h = cell(plus(b, 7)) / 256;
+    if h == 0 { chart_none() } else { minus(h, 1) }
+}
+fn chart_cursor(b: u64) -> u64 needs { native } {
+    let h = chart_hovered(b);
+    if h == chart_none() { chart_selected(b) } else { h }
+}
 fn chart_step(b: u64) -> u64 needs { native } { cell(plus(b, 8)) }
 fn chart_max(b: u64) -> u64 needs { native } { cell(plus(b, 9)) }
 
@@ -49,17 +62,70 @@ fn chart_text_valid(s: bytes, limit: u64) -> bool {
     }
 }
 
+// Optional tail: active series, two length-prefixed names, second values.
+fn chart_tail(b: u64) -> u64 needs { native } {
+    plus(b, plus(12, times(16, cell(b))))
+}
+
+fn chart_pair(b: u64, first: bytes, second: bytes) -> bool needs { native } {
+    let tail = chart_tail(b);
+    if chart_count(b) != 0 || chart_paired(b) || plus(tail, plus(13, cell(b))) > 49000 ||
+        len(first) == 0 || len(second) == 0 || equal(first, second) ||
+        !chart_text_valid(first, 5) || !chart_text_valid(second, 5) {
+        false
+    } else {
+        set_cell(plus(b, 6), cell(plus(b, 6)) | 4);
+        set_cell(tail, 0);
+        for j in range(2) {
+            let name = if j == 0 { first } else { second };
+            let p = plus(tail, plus(1, times(6, j)));
+            set_cell(p, len(name));
+            for k in range(len(name)) { set_cell(plus(p, plus(k, 1)), byte_or(name, k, 0)) }
+        };
+        true
+    }
+}
+
+fn chart_name_pos(b: u64, j: u64) -> u64 needs { native } {
+    ensure(chart_paired(b) && j < 2, "invalid chart series");
+    plus(chart_tail(b), plus(1, times(6, j)))
+}
+
+fn chart_active(b: u64) -> u64 needs { native } {
+    if chart_paired(b) { cell(chart_tail(b)) } else { 0 }
+}
+
+fn chart_sample(b: u64, i: u64, j: u64) -> u64 needs { native } {
+    if j == 0 { chart_value(b, i) } else {
+        ensure(j == 1 && chart_paired(b) && i < chart_count(b), "invalid chart sample");
+        cell(plus(chart_tail(b), plus(13, i)))
+    }
+}
+
+// Test for gaps before adding. A valid sum can equal the gap sentinel.
+fn chart_peak(a: u64, other: u64, stacked: bool) -> u64 {
+    let x = if a == chart_gap() { 0 } else { a };
+    let y = if other == chart_gap() { 0 } else { other };
+    if stacked { plus(x, y) } else { if x > y { x } else { y } }
+}
+
+fn chart_total(b: u64, i: u64) -> u64 needs { native } {
+    chart_peak(chart_value(b, i), chart_sample(b, i, 1), true)
+}
+
 // Pick the first 1, 2 or 5 times a power of ten that needs at most five
 // intervals. A series of zeroes (or only gaps) retains the initial 0..1.
 fn chart_auto(b: u64) -> unit needs { native } {
     let peak = cell(plus(b, 10));
-    let step = fold k in range(10) with candidate = 1 {
+    let nice = fold k in range(10) with candidate = 1 {
         if peak <= times(candidate, 5) { candidate } else {
             if peak <= times(candidate, 10) { times(candidate, 2) } else {
                 if peak <= times(candidate, 25) { times(candidate, 5) } else { times(candidate, 10) }
             }
         }
     };
+    // The largest two-sample sums would round to an 11-digit ceiling.
+    let step = if peak > 8000000000 { 3000000000 } else { nice };
     if step > 0 {
         let ticks = if peak == 0 { 1 } else { plus(peak, minus(step, 1)) / step };
         set_cell(plus(b, 8), step);
@@ -80,10 +146,12 @@ fn chart_scale(b: u64, step: u64, ticks: u64) -> bool needs { native } {
     }
 }
 
-fn chart_add(b: u64, label: bytes, value: u64) -> bool needs { native } {
+fn chart_add_pair(b: u64, label: bytes, value: u64, other: u64) -> bool needs { native } {
     let i = chart_count(b);
-    if i >= cell(b) || len(label) == 0 || !chart_text_valid(label, 14) || value > chart_gap() ||
-        (cell(plus(b, 11)) != 0 && value != chart_gap() && value > chart_max(b)) {
+    let peak = chart_peak(value, other, chart_style(b) == 3);
+    if other > chart_gap() || (!chart_paired(b) && other != chart_gap()) ||
+        i >= cell(b) || len(label) == 0 || !chart_text_valid(label, 14) || value > chart_gap() ||
+        (cell(plus(b, 11)) != 0 && peak > chart_max(b)) {
         false
     } else {
         set_cell(plus(b, 1), plus(i, 1));
@@ -91,12 +159,17 @@ fn chart_add(b: u64, label: bytes, value: u64) -> bool needs { native } {
         set_cell(p, value);
         set_cell(plus(p, 1), len(label));
         for j in range(len(label)) { set_cell(plus(p, plus(j, 2)), byte_or(label, j, 0)) };
-        if value != chart_gap() && value > cell(plus(b, 10)) {
-            set_cell(plus(b, 10), value);
+        if chart_paired(b) { set_cell(plus(chart_tail(b), plus(13, i)), other) };
+        if peak > cell(plus(b, 10)) {
+            set_cell(plus(b, 10), peak);
             if cell(plus(b, 11)) == 0 { chart_auto(b) }
         };
         true
     }
+}
+
+fn chart_add(b: u64, label: bytes, value: u64) -> bool needs { native } {
+    chart_add_pair(b, label, value, chart_gap())
 }
 
 // Floor each boundary separately. Even for a remainder width every pixel
@@ -129,41 +202,97 @@ fn chart_select(b: u64, i: u64, allowed: bool) -> result needs { native } {
     }
 }
 
-fn chart_mode(b: u64, bars: bool, allowed: bool) -> result needs { native } {
+fn chart_set_style(b: u64, style: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        set_cell(plus(b, 6), if bars { 1 } else { 0 });
-        ok(chart_selected(b) & 255)
+        if style > 3 || (style == 3 && !chart_paired(b)) { err(2) } else {
+            let peak = fold i in range(chart_count(b)) with high = 0 {
+                let other = if chart_paired(b) { chart_sample(b, i, 1) } else { chart_gap() };
+                let v = chart_peak(chart_value(b, i), other, style == 3);
+                if v > high { v } else { high }
+            };
+            let fixed = cell(plus(b, 11)) != 0;
+            if fixed && peak > chart_max(b) { err(2) } else {
+                set_cell(plus(b, 6), (cell(plus(b, 6)) & 12) | style);
+                set_cell(plus(b, 10), peak);
+                if !fixed { chart_auto(b) };
+                ok(chart_selected(b) & 255)
+            }
+        }
     }
+}
+
+fn chart_mode(b: u64, bars: bool, allowed: bool) -> result needs { native } {
+    chart_set_style(b, if bars { 1 } else { 0 }, allowed)
+}
+
+fn chart_series(b: u64, j: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !chart_paired(b) || j > 1 { err(2) } else {
+            set_cell(chart_tail(b), j);
+            ok(chart_selected(b) & 255)
+        }
+    }
+}
+
+fn chart_navigate(b: u64, key: bytes) -> result needs { native } {
+    let i = chart_selected(b);
+    let last = minus(chart_count(b), 1);
+    let next = if equal(key, "home") { 0 } else {
+        if equal(key, "end") { last } else {
+            if equal(key, "left") { if i == chart_none() { last } else { minus(i, 1) } } else {
+                if equal(key, "right") { if i == chart_none() { 0 } else { minimum(plus(i, 1), last) } } else {
+                    if equal(key, "escape") { chart_none() } else { 129 }
+                }
+            }
+        }
+    };
+    if next == 129 { err(3) } else { chart_select(b, next, true) }
 }
 
 fn chart_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if equal(key, "press") { chart_mode(b, !chart_bars(b), true) } else {
-            let i = chart_selected(b);
-            let last = minus(chart_count(b), 1);
-            let next = if equal(key, "home") { 0 } else {
-                if equal(key, "end") { last } else {
-                    if equal(key, "left") { if i == chart_none() { last } else { minus(i, 1) } } else {
-                        if equal(key, "right") { if i == chart_none() { 0 } else { minimum(plus(i, 1), last) } } else {
-                            if equal(key, "escape") { chart_none() } else { 129 }
-                        }
+        if equal(key, "c") {
+            set_cell(plus(b, 6), cell(plus(b, 6)) ^ 8);
+            ok(chart_selected(b) & 255)
+        } else {
+            if equal(key, "up") || equal(key, "down") {
+                chart_series(b, if equal(key, "up") { 0 } else { 1 }, true)
+            } else {
+                if equal(key, "s") || equal(key, "t") {
+                    chart_set_style(b, if equal(key, "s") { 3 } else { 2 }, true)
+                } else {
+                    if equal(key, "press") { chart_mode(b, !chart_bars(b), true) } else {
+                        chart_navigate(b, key)
                     }
                 }
-            };
-            if next == 129 { err(3) } else { chart_select(b, next, true) }
+            }
         }
+    }
+}
+
+fn chart_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    let top = cell(plus(b, 3));
+    if y < top || y >= plus(top, cell(plus(b, 5))) { chart_none() } else {
+        fold i in range(chart_count(b)) with found = chart_none() {
+            if x >= chart_edge(b, i) && x < chart_edge(b, plus(i, 1)) { i } else { found }
+        }
+    }
+}
+
+fn chart_hover(b: u64, x: u64, y: u64, inside: bool, allowed: bool) -> bool needs { native } {
+    if !allowed { false } else {
+        let i = if inside { chart_hit(b, x, y) } else { chart_none() };
+        let changed = i != chart_hovered(b);
+        let h = if i == chart_none() { 0 } else { times(plus(i, 1), 256) };
+        set_cell(plus(b, 7), plus(h, chart_selected(b)));
+        changed
     }
 }
 
 fn chart_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let top = cell(plus(b, 3));
-        let band = fold i in range(chart_count(b)) with found = chart_none() {
-            if x >= chart_edge(b, i) && x < chart_edge(b, plus(i, 1)) { i } else { found }
-        };
-        if band == chart_none() || y < top || y >= plus(top, cell(plus(b, 5))) { err(2) } else {
-            chart_select(b, band, true)
-        }
+        let band = chart_hit(b, x, y);
+        if band == chart_none() { err(2) } else { chart_select(b, band, true) }
     }
 }
 
@@ -174,6 +303,28 @@ fn chart_label(b: u64, i: u64, x: u64, y: u64, color: u64) -> unit needs { nativ
     }
 }
 
+fn chart_color(j: u64, muted: bool) -> u64 {
+    if j == 0 {
+        if muted { rgb(142, 108, 60) } else { amber() }
+    } else {
+        if muted { rgb(55, 113, 117) } else { rgb(102, 223, 216) }
+    }
+}
+
+// The upper stack is measured at its top, even when the lower sample is missing.
+fn chart_level(b: u64, i: u64, j: u64) -> u64 needs { native } {
+    if chart_style(b) == 3 && j == 1 { chart_total(b, i) } else { chart_sample(b, i, j) }
+}
+
+fn chart_has_level(b: u64) -> bool needs { native } {
+    let i = chart_cursor(b);
+    chart_guides(b) && i != chart_none() && chart_sample(b, i, chart_active(b)) != chart_gap()
+}
+
+fn chart_level_y(b: u64) -> u64 needs { native } {
+    chart_y(b, chart_level(b, chart_cursor(b), chart_active(b)))
+}
+
 fn chart_axes(b: u64) -> unit needs { native } {
     let left = cell(plus(b, 2));
     let w = cell(plus(b, 4));
@@ -182,7 +333,9 @@ fn chart_axes(b: u64) -> unit needs { native } {
         for k in range(plus(1, chart_max(b) / step)) {
             let tick = times(step, k);
             let y = chart_y(b, tick);
-            let start = number_right(minus(left, 8), minus(y, 3), tick, 1, dim());
+            if !chart_has_level(b) || distance(y, chart_level_y(b)) > 11 {
+                let start = number_right(minus(left, 8), minus(y, 3), tick, 1, dim());
+            };
             panel(left, y, w, 1, 0, if k == 0 { rgb(77, 77, 76) } else { rgb(46, 47, 50) })
         }
     };
@@ -193,7 +346,7 @@ fn chart_axes(b: u64) -> unit needs { native } {
             let start = minimum(minus(chart_x(b, i), size / 2), minus(plus(left, w), size));
             let x = if start < left { left } else { start };
             if i % stride == 0 && x >= cursor {
-                chart_label(b, i, x, plus(chart_y(b, 0), 12), if i == chart_selected(b) { amber() } else { dim() });
+                chart_label(b, i, x, plus(chart_y(b, 0), 12), if i == chart_cursor(b) { chart_color(chart_active(b), false) } else { dim() });
                 plus(plus(x, size), 7)
             } else { cursor }
         };
@@ -201,7 +354,7 @@ fn chart_axes(b: u64) -> unit needs { native } {
 }
 
 // Step on the longer dimension to avoid holes on steep segments.
-fn chart_segment(x: u64, y: u64, right: u64, end: u64) -> unit needs { native } {
+fn chart_stroke(x: u64, y: u64, right: u64, end: u64, ink: u64) -> unit needs { native } {
     let dx = minus(right, x);
     let dy = distance(end, y);
     let span = if dx > dy { dx } else { dy };
@@ -210,60 +363,96 @@ fn chart_segment(x: u64, y: u64, right: u64, end: u64) -> unit needs { native } 
             let px = plus(x, plus(times(dx, j), span / 2) / span);
             let shift = plus(times(dy, j), span / 2) / span;
             let py = if end > y { plus(y, shift) } else { minus(y, shift) };
-            panel(minus(px, 1), minus(py, 1), 3, 3, 0, amber())
+            panel(minus(px, 1), minus(py, 1), 3, 3, 0, ink)
         }
     }
 }
 
+fn chart_segment(x: u64, y: u64, right: u64, end: u64) -> unit needs { native } {
+    chart_stroke(x, y, right, end, amber())
+}
+
+fn chart_crosshair(b: u64, i: u64) -> unit needs { native } {
+    let j = chart_active(b);
+    let ink = chart_color(j, true);
+    panel(chart_x(b, i), cell(plus(b, 3)), 1, cell(plus(b, 5)), 0, ink);
+    if chart_has_level(b) {
+        let y = chart_level_y(b);
+        let left = cell(plus(b, 2));
+        let w = cell(plus(b, 4));
+        for k in range(w) {
+            if k % 6 < 3 { pixel(plus(left, k), y, ink) }
+        };
+        let v = chart_level(b, i, j);
+        let start = number_right(minus(left, 8), minus(y, 3), v, 1, chart_color(j, false));
+    }
+}
+
+fn chart_line(b: u64, i: u64, j: u64, y: u64) -> unit needs { native } {
+    let x = chart_x(b, i);
+    let ink = chart_color(j, false);
+    if i > 0 {
+        let prev = minus(i, 1);
+        let last = chart_sample(b, prev, j);
+        if last != chart_gap() {
+            let px = chart_x(b, prev);
+            let py = chart_y(b, last);
+            if chart_style(b) == 2 {
+                chart_stroke(px, py, x, py, ink);
+                chart_stroke(x, py, x, y, ink)
+            } else { chart_stroke(px, py, x, y, ink) }
+        }
+    };
+    circle(x, y, 3, ink)
+}
+
+fn chart_bar(b: u64, i: u64, j: u64, y: u64) -> unit needs { native } {
+    let stack = chart_style(b) == 3;
+    let base = if stack && j == 1 && chart_value(b, i) != chart_gap() { chart_value(b, i) } else { 0 };
+    let band = minus(chart_edge(b, plus(i, 1)), chart_edge(b, i));
+    let w = minimum(48, times(3, band) / 5);
+    let sel = chart_cursor(b);
+    let ink = chart_color(j, i != sel && sel != chart_none());
+    panel(minus(chart_x(b, i), w / 2), y, w, minus(chart_y(b, base), y), if stack { 0 } else { 2 }, ink)
+}
+
 fn chart_marks(b: u64) -> unit needs { native } {
-    let sel = chart_selected(b);
-    let bottom = chart_y(b, 0);
-    if sel != chart_none() {
-        panel(chart_x(b, sel), cell(plus(b, 3)), 1, cell(plus(b, 5)), 0, rgb(141, 108, 59))
-    };
-    for i in range(chart_count(b)) {
-        let value = chart_value(b, i);
-        if value != chart_gap() {
-            let x = chart_x(b, i);
-            let y = chart_y(b, value);
-            if chart_bars(b) {
-                let band = minus(chart_edge(b, plus(i, 1)), chart_edge(b, i));
-                let w = minimum(48, times(3, band) / 5);
-                let ink = if i == sel || sel == chart_none() { amber() } else { rgb(142, 108, 60) };
-                panel(minus(x, w / 2), y, w, minus(bottom, y), 2, ink)
-            } else {
-                if i > 0 {
-                    let prev = minus(i, 1);
-                    let last = chart_value(b, prev);
-                    if last != chart_gap() {
-                        chart_segment(chart_x(b, prev), chart_y(b, last), x, y)
-                    }
-                };
-                circle(x, y, 3, amber())
+    let sel = chart_cursor(b);
+    let active = chart_active(b);
+    if sel != chart_none() && chart_guides(b) { chart_crosshair(b, sel) };
+    // Paint the active line last so a crossing never hides its target.
+    for pass in range(if chart_paired(b) && chart_style(b) != 1 { 2 } else { 1 }) {
+        let j = if chart_style(b) == 3 { pass } else {
+            if chart_paired(b) && !chart_bars(b) && pass == 0 { minus(1, active) } else { active }
+        };
+        for i in range(chart_count(b)) {
+            if chart_sample(b, i, j) != chart_gap() {
+                let y = chart_y(b, chart_level(b, i, j));
+                if chart_bars(b) { chart_bar(b, i, j, y) } else { chart_line(b, i, j, y) }
             }
-        }
-    };
-    if sel != chart_none() && !chart_bars(b) {
-        let value = chart_value(b, sel);
-        if value != chart_gap() {
+        };
+        if sel != chart_none() && chart_sample(b, sel, j) != chart_gap() && !chart_bars(b) {
             let x = chart_x(b, sel);
-            let y = chart_y(b, value);
-            circle(x, y, 7, amber());
-            circle(x, y, 5, rgb(25, 25, 27));
-            circle(x, y, 3, ivory())
+            let y = chart_y(b, chart_sample(b, sel, j));
+            circle(x, y, if j == active { 7 } else { 5 }, chart_color(j, false));
+            circle(x, y, if j == active { 5 } else { 3 }, rgb(25, 25, 27));
+            if j == active { circle(x, y, 3, ivory()) }
         }
+    }
+}
+
+fn chart_digits(value: u64) -> u64 {
+    fold j in range(10) with n = 1 {
+        let p = fold k in range(j) with power = 1 { times(power, 10) };
+        if value >= p { plus(j, 1) } else { n }
     }
 }
 
 // Readout sits above the selected band, clamped inside the plot width.
-fn chart_tooltip(b: u64) -> unit needs { native } {
-    let i = chart_selected(b);
+fn chart_single_tip(b: u64, i: u64) -> unit needs { native } {
     let value = chart_value(b, i);
     let label = cell(plus(chart_record(b, i), 1));
-    let digits = fold j in range(10) with n = 1 {
-        let p = fold k in range(j) with power = 1 { times(power, 10) };
-        if value != chart_gap() && value >= p { plus(j, 1) } else { n }
-    };
+    let digits = if value == chart_gap() { 1 } else { chart_digits(value) };
     let size = plus(40, times(6, plus(label, digits)));
     let left = cell(plus(b, 2));
     let offset = minimum(minus(minus(chart_x(b, i), left), size / 2), minus(cell(plus(b, 4)), size));
@@ -278,10 +467,60 @@ fn chart_tooltip(b: u64) -> unit needs { native } {
     }
 }
 
+// Compact plots use two rows: label / total at left, series at right.
+fn chart_pair_tip(b: u64, i: u64) -> unit needs { native } {
+    let left = cell(plus(b, 2));
+    let w = cell(plus(b, 4));
+    let top = minus(cell(plus(b, 3)), 40);
+    let wide = w >= 384;
+    let show = i != chart_none();
+    if show {
+        let fill = if chart_active(b) == 0 { rgb(65, 50, 29) } else { rgb(27, 59, 60) };
+        panel(left, top, w, if wide { 24 } else { 31 }, 7, fill);
+        chart_label(b, i, plus(left, if wide { 9 } else { 4 }), plus(top, if wide { 8 } else { 5 }), ivory());
+        if chart_style(b) == 3 {
+            let x = plus(left, if wide { 308 } else { 4 });
+            let y = plus(top, if wide { 8 } else { 19 });
+            let total = chart_total(b, i);
+            text(x, y, if chart_digits(total) <= 5 { "TOTAL" } else { "+" }, 1, ivory());
+            let right = plus(x, 68);
+            if chart_value(b, i) == chart_gap() && chart_sample(b, i, 1) == chart_gap() {
+                text(minus(right, 6), y, "-", 1, ivory())
+            } else {
+                let start = number_right(right, y, total, 1, ivory());
+            }
+        }
+    };
+    for j in range(2) {
+        let x = plus(left, if wide { plus(98, times(j, 105)) } else { minus(w, 100) });
+        let y = plus(top, if wide { 8 } else { plus(5, times(14, j)) });
+        let ink = chart_color(j, false);
+        let name = chart_name_pos(b, j);
+        for k in range(cell(name)) {
+            letter(plus(x, times(k, 6)), y, cell(plus(name, plus(k, 1))), 1, ink)
+        };
+        if j == chart_active(b) { panel(x, plus(y, 9), times(cell(name), 6), 1, 0, ink) };
+        if show {
+            let v = chart_sample(b, i, j);
+            let value_x = plus(x, times(6, plus(cell(name), 1)));
+            if v == chart_gap() { text(value_x, y, "-", 1, ink) } else {
+                let start = number_right(plus(value_x, times(6, chart_digits(v))), y, v, 1, ink);
+            }
+        }
+    }
+}
+
+fn chart_tooltip(b: u64) -> unit needs { native } {
+    let i = chart_cursor(b);
+    if chart_paired(b) { chart_pair_tip(b, i) } else {
+        if i != chart_none() { chart_single_tip(b, i) }
+    }
+}
+
 fn chart_paint(b: u64) -> unit needs { native } {
     chart_axes(b);
     chart_marks(b);
-    if chart_selected(b) != chart_none() { chart_tooltip(b) }
+    chart_tooltip(b)
 }
 
 fn chart_dump_value(b: u64, i: u64) -> unit needs { native, stdout } {
@@ -294,13 +533,71 @@ fn chart_dump_label(b: u64, i: u64) -> unit needs { native, stdout } {
     for j in range(cell(plus(p, 1))) { let sent = emit_byte(cell(plus(p, plus(j, 2)))); }
 }
 
+fn chart_dump_name(b: u64, j: u64) -> unit needs { native, stdout } {
+    let p = chart_name_pos(b, j);
+    for i in range(cell(p)) { let sent = emit_byte(cell(plus(p, plus(i, 1)))); }
+}
+
+fn chart_dump_samples(b: u64, i: u64) -> unit needs { native, stdout } {
+    let v = chart_sample(b, i, chart_active(b));
+    if v == chart_gap() { write("null") } else { write(v) };
+    if chart_paired(b) {
+        let other = chart_sample(b, i, 1);
+        write(",\"values\":[");
+        chart_dump_value(b, i);
+        write(",");
+        if other == chart_gap() { write("null") } else { write(other) };
+        write("]");
+        if chart_style(b) == 3 {
+            write(",\"total\":");
+            if chart_value(b, i) == chart_gap() && other == chart_gap() { write("null") } else {
+                write(chart_total(b, i))
+            }
+        }
+    }
+}
+
+fn chart_dump_cursor(b: u64) -> unit needs { native, stdout } {
+    let i = chart_cursor(b);
+    write(",\"hovered\":");
+    if chart_hovered(b) == chart_none() { write("null") } else { write(chart_hovered(b)) };
+    write(",\"guides\":");
+    write(if chart_guides(b) { "true" } else { "false" });
+    write(",\"crosshair\":");
+    if i == chart_none() || !chart_guides(b) { write("null") } else {
+        write("{\"x\":");
+        write(chart_x(b, i));
+        write(",\"y\":");
+        if chart_has_level(b) { write(chart_level_y(b)) } else { write("null") };
+        write("}")
+    };
+    write(",\"tooltip\":");
+    if i == chart_none() { write("null") } else {
+        write("{\"label\":\"");
+        chart_dump_label(b, i);
+        write("\",\"value\":");
+        chart_dump_samples(b, i);
+        write("}")
+    }
+}
+
 fn chart_tree(b: u64, name: bytes) -> unit needs { native, stdout } {
     ensure(len(name) > 0 && chart_text_valid(name, 80), "invalid chart title");
     let sel = chart_selected(b);
     write("{\"role\":\"chart\",\"name\":\"");
     write(name);
     write("\",\"type\":");
-    write(if chart_bars(b) { "\"bar\"" } else { "\"line\"" });
+    write(if chart_style(b) == 3 { "\"stacked\"" } else {
+        if chart_style(b) == 2 { "\"step\"" } else { if chart_bars(b) { "\"bar\"" } else { "\"line\"" } }
+    });
+    if chart_paired(b) {
+        write(",\"series\":[\"");
+        chart_dump_name(b, 0);
+        write("\",\"");
+        chart_dump_name(b, 1);
+        write("\"],\"activeSeries\":");
+        write(chart_active(b))
+    };
     write(",\"min\":0,\"max\":");
     write(chart_max(b));
     write(",\"step\":");
@@ -311,23 +608,22 @@ fn chart_tree(b: u64, name: bytes) -> unit needs { native, stdout } {
         write(cell(plus(b, plus(k, 2))))
     };
     write("],\"selected\":");
-    if sel == chart_none() { write("null,\"tooltip\":null") } else {
-        write(sel);
-        write(",\"tooltip\":{\"label\":\"");
-        chart_dump_label(b, sel);
-        write("\",\"value\":");
-        chart_dump_value(b, sel);
-        write("}")
-    };
+    if sel == chart_none() { write("null") } else { write(sel) };
+    chart_dump_cursor(b);
     write(",\"children\":[");
     for i in range(chart_count(b)) {
         if i > 0 { write(",") };
         write("{\"role\":\"listitem\",\"name\":\"");
         chart_dump_label(b, i);
         write(": ");
-        if chart_value(b, i) == chart_gap() { write("No data") } else { chart_dump_value(b, i) };
+        for j in range(if chart_paired(b) { 2 } else { 1 }) {
+            if j > 0 { write(", ") };
+            if chart_paired(b) { chart_dump_name(b, j); write(" ") };
+            let v = chart_sample(b, i, j);
+            if v == chart_gap() { write("No data") } else { write(v) }
+        };
         write("\",\"value\":");
-        chart_dump_value(b, i);
+        chart_dump_samples(b, i);
         write(",\"selected\":");
         write(if i == sel { "true" } else { "false" });
         write(",\"bounds\":[");

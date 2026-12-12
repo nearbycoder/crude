@@ -112,8 +112,105 @@ fn chart_test_scene() -> unit needs { native } {
     ensure(chart_bars(b), "mode tap")
 }
 
+fn chart_test_cursor() -> unit needs { native } {
+    chart_scene_setup();
+    let b = chart_demo();
+    ensure(!chart_hover(b, 68, 120, true, false), "denied hover");
+    ensure(chart_scene_hover(457, 280, true) && chart_cursor(b) == 12, "last band hover");
+    ensure(chart_selected(b) == 7 && !chart_scene_hover(428, 120, true), "preview changed pin or flickered");
+    ensure(chart_scene_hover(458, 120, true) && chart_cursor(b) == 7, "exit failed to restore pin");
+    ensure(chart_scene_hover(68, 120, true) && chart_scene_hover(68, 120, false), "pointer leave");
+    chart_rejected(chart_scene_key("c", false), 1);
+    chart_rejected(chart_series(b, 1, false), 1);
+    chart_rejected(chart_series(b, 2, true), 2);
+    ensure(chart_active(b) == 0 && chart_guides(b), "denied series or guide change");
+    chart_ok(chart_scene_key("down", true), 7);
+    chart_scene_paint();
+    ensure(chart_active(b) == 1 && chart_level_y(b) == 206, "west cursor");
+    ensure(chart_pixel(293, 206) == ivory() && chart_pixel(68, 206) == chart_color(1, true), "west guide");
+    chart_ok(chart_scene_key("c", true), 7);
+    chart_scene_paint();
+    ensure(!chart_guides(b) && chart_pixel(68, 206) == rgb(25, 25, 27), "guide still visible");
+    chart_ok(chart_scene_key("c", true), 7);
+    ensure(chart_scene_hover(173, 160, true) && !chart_has_level(b), "gap has level");
+    chart_scene_paint();
+    ensure(chart_pixel(173, 160) == chart_color(1, true), "missing vertical guide on gap");
+    chart_ok(chart_scene_key("right", true), 8);
+    ensure(chart_hovered(b) == chart_none() && chart_active(b) == 1, "pin navigation");
+    chart_ok(chart_scene_tap(174, 90, true), 8);
+    ensure(chart_active(b) == 0, "legend selection");
+    chart_ok(chart_scene_tap(290, 90, true), 8);
+    chart_ok(chart_scene_key("press", true), 8);
+    chart_scene_paint();
+    ensure(chart_pixel(323, 200) == chart_color(1, false), "west bar");
+    chart_ok(chart_scene_key("up", true), 8);
+    ensure(chart_active(b) == 0 && chart_scene_hover(143, 200, true), "preview after series change");
+    chart_ok(chart_scene_key("escape", true), chart_none());
+    ensure(chart_cursor(b) == chart_none() && !chart_scene_tick(9000), "escape left a preview");
+    chart_ok(chart_scene_tap(82, 340, true), 0);
+    chart_ok(chart_scene_tap(188, 340, true), 0);
+    chart_ok(chart_scene_tap(260, 340, true), 0);
+    chart_ok(chart_scene_tap(398, 340, true), chart_none());
+    ensure(chart_active(b) == 1 && !chart_guides(b) && chart_cursor(b) == chart_none(), "touch controls")
+}
+
+fn chart_test_styles() -> unit needs { native } {
+    chart_scene_setup();
+    let b = chart_demo();
+    chart_rejected(chart_set_style(b, 3, false), 1);
+    chart_rejected(chart_set_style(b, 4, true), 2);
+    ensure(chart_style(b) == 0 && chart_max(b) == 400, "invalid style mutated chart");
+    chart_ok(chart_scene_tap(196, 18, true), 7);
+    chart_scene_paint();
+    ensure(chart_style(b) == 2 && chart_pixel(158, 234) == amber(), "step did not hold previous reading");
+    ensure(chart_pixel(158, 269) != chart_color(1, false), "step bridged a gap");
+    chart_ok(chart_scene_tap(266, 18, true), 7);
+    ensure(chart_style(b) == 3 && chart_max(b) == 600 && chart_total(b, 7) == 553, "stacked scale");
+    chart_scene_paint();
+    ensure(chart_pixel(293, 182) == amber() && chart_pixel(293, 181) == chart_color(1, false), "stack seam");
+    chart_ok(chart_scene_key("down", true), 7);
+    ensure(chart_level_y(b) == chart_y(b, 553), "upper stack guide measured segment height");
+    chart_ok(chart_scene_key("t", true), 7);
+    ensure(chart_style(b) == 2 && chart_max(b) == 400 && chart_active(b) == 1, "restore step");
+    chart_ok(chart_scene_key("s", true), 7);
+    chart_ok(chart_scene_key("press", true), 7);
+    ensure(chart_style(b) == 0 && chart_max(b) == 400, "restore line")
+}
+
+fn chart_test_pairs() -> unit needs { native } {
+    surface(496, 368, 0);
+    let b = 44000;
+    ensure(chart_init(48972, 1, 68, 44, 192, 84, false), "single tail");
+    ensure(!chart_pair(48972, "A", "B"), "pair overflow");
+    ensure(chart_init(b, 4, 68, 44, 192, 84, false), "compact pair");
+    ensure(!chart_pair(b, "A", "A") && !chart_pair(b, "LONGER", "B"), "invalid names");
+    ensure(!chart_add_pair(b, "A", 1, 2) && chart_count(b) == 0, "unconfigured pair");
+    ensure(chart_pair(b, "FIRST", "OTHER") && !chart_pair(b, "A", "B"), "pair setup");
+    ensure(!chart_add_pair(b, "BAD", 0, 4294967297) && chart_count(b) == 0, "bad second sample");
+    ensure(chart_scale(b, 10, 2) && chart_add_pair(b, "ONE", 11, 12), "fixed data");
+    chart_rejected(chart_set_style(b, 3, true), 2);
+    ensure(chart_style(b) == 0 && chart_max(b) == 20 && chart_scale(b, 5, 5), "rejected stack changed scale");
+    chart_ok(chart_set_style(b, 3, true), chart_none());
+    ensure(!chart_add_pair(b, "TWO", 20, 6) && chart_count(b) == 1, "fixed stack overflow");
+    ensure(chart_add_pair(b, "TWO", chart_gap(), 15) && chart_total(b, 1) == 15, "missing base");
+    chart_auto(b);
+    ensure(chart_add_pair(b, "THREE", 4294967295, 1), "sentinel sum");
+    chart_ok(chart_series(b, 1, true), chart_none());
+    chart_ok(chart_select(b, 2, true), 2);
+    ensure(chart_has_level(b) && chart_level(b, 2, 1) == chart_gap(), "sum mistaken for gap");
+    ensure(chart_add_pair(b, "12345678901234", 4294967295, 4294967295), "maximum stack");
+    chart_ok(chart_select(b, 3, true), 3);
+    ensure(chart_total(b, 3) == 8589934590 && chart_max(b) == 9000000000, "stack overflow");
+    chart_paint(b);
+    ensure(chart_pixel(236, 60) == chart_color(1, false) && chart_pixel(236, 120) == amber(), "compact stack");
+    ensure(chart_pixel(260, 8) == 0 && chart_pixel(67, 20) == 0, "compact readout overflow")
+}
+
 fn main() -> unit needs { native } {
     chart_test_scale();
     chart_test_bands();
-    chart_test_scene()
+    chart_test_scene();
+    chart_test_cursor();
+    chart_test_styles();
+    chart_test_pairs()
 }
