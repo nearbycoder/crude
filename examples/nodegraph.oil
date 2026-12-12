@@ -1,0 +1,95 @@
+// A four-module audio patch. Every port carries type 1 (audio).
+fn nodegraph_demo_link(a: u64, z: u64) -> unit needs { native } {
+    match nodegraph_connect(41000, a, z, true) {
+        ok(id) {}
+        err(code) { let failed = fault("initial patch", code); }
+    }
+}
+
+fn nodegraph_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(15, 21, 33));
+    let b = 41000;
+    nodegraph_init(b);
+    nodegraph_add_node(b, 1, "Pulse", 26, 81, 104, 80, rgb(92, 225, 195));
+    nodegraph_add_node(b, 2, "Noise", 26, 221, 104, 80, rgb(175, 151, 255));
+    nodegraph_add_node(b, 3, "Mixer", 194, 135, 108, 112, rgb(113, 187, 255));
+    nodegraph_add_node(b, 4, "Output", 366, 105, 106, 80, rgb(255, 152, 111));
+    nodegraph_add_port(b, 6, true, 1, 65, "Wave");
+    nodegraph_add_port(b, 11, true, 1, 65, "Pink");
+    nodegraph_add_port(b, 16, false, 1, 1, "A");
+    nodegraph_add_port(b, 17, false, 1, 1, "B");
+    nodegraph_add_port(b, 18, true, 1, 65, "Sum");
+    nodegraph_add_port(b, 21, false, 1, 1, "Main");
+    nodegraph_demo_link(6, 16);
+    nodegraph_demo_link(11, 17);
+    nodegraph_demo_link(18, 21);
+    nodegraph_activate(b, 15)
+}
+
+fn nodegraph_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if allowed && equal(key, "r") && nodegraph_phase(41000) == 0 {
+        nodegraph_scene_setup(); ok(0)
+    } else { nodegraph_key(41000, key, allowed) }
+}
+
+fn nodegraph_canvas(x: u64, y: u64) -> bool { x < 496 && y >= 56 && y < 328 }
+
+fn nodegraph_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 400 && x < 476 && y >= 13 && y < 43 { nodegraph_scene_key("r", true) } else {
+            if nodegraph_canvas(x, y) { nodegraph_tap(41000, x, y, true) } else { err(2) }
+        }
+    }
+}
+
+fn nodegraph_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(phase, "down") && !nodegraph_canvas(x, y) { err(2) } else {
+            nodegraph_pointer(41000, phase, x, y, true)
+        }
+    }
+}
+
+fn nodegraph_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn nodegraph_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(15, 21, 33));
+    nodegraph_paint(41000);
+    let bar = rgb(23, 31, 45);
+    let muted = rgb(168, 184, 207);
+    panel(0, 0, 496, 56, 0, bar);
+    panel(0, 328, 496, 40, 0, bar);
+    for i in range(5) {
+        let h = minus(byte_or("59746", i, 48), 48);
+        panel(plus(20, times(6, i)), minus(28, h), 3, times(2, h), 1, rgb(92, 225, 195))
+    };
+    text(62, 21, "PATCH BAY", 2, ivory());
+    let start = number_right(324, 24, nodegraph_edges(41000), 1, muted);
+    text(332, 24, "CABLES", 1, muted);
+    panel(400, 13, 76, 30, 7, rgb(49, 62, 81));
+    text(412, 24, "R / RESET", 1, ivory());
+    let error = cell(41015);
+    if error > 0 {
+        text(20, 345, if error == 9 { "ALREADY CONNECTED" } else {
+            if error == 10 { "PORT FULL" } else { "INCOMPATIBLE PORTS" }
+        }, 1, rgb(255, 133, 122));
+        text(336, 345, "ESC / CLEAR", 1, muted)
+    } else {
+        if nodegraph_phase(41000) == 3 || cell(41007) != 0 {
+            text(20, 345, "CHOOSE A SECOND PORT", 1, amber());
+            text(336, 345, "ESC / CANCEL", 1, muted)
+        } else {
+            text(20, 345, "DRAG CANVAS / PAN", 1, muted);
+            text(183, 345, "DRAG PORT / LINK", 1, muted);
+            text(338, 345, "DEL / CUT SELECTION", 1, amber())
+        }
+    }
+}
+
+fn nodegraph_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Patch bay\",\"children\":[");
+    write("{\"role\":\"button\",\"key\":\"reset\",\"label\":\"Reset\",\"bounds\":[400,13,76,30]},");
+    write("{\"role\":\"group\",\"key\":\"graph\",\"label\":\"Audio graph\",\"bounds\":[0,56,496,272]");
+    nodegraph_dump(41000);
+    print("}]}")
+}
