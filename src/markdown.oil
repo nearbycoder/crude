@@ -1,0 +1,542 @@
+// Caller-owned document. Header: capacity, length, finished, rows, stable
+// prefix (bytes and rows), match count and active index. Three columns per
+// input byte (source, style, match) and at most one four-cell row per byte.
+fn markdown_cells(cap: u64) -> u64 {
+    if cap == 0 || cap > 1141 { 0 } else { plus(8, times(cap, 7)) }
+}
+
+fn markdown_init(b: u64, cap: u64) -> unit needs { native } {
+    let n = markdown_cells(cap);
+    ensure(n > 0 && b >= 41000 && plus(b, n) <= 49000, "markdown storage");
+    set_cell(b, cap);
+    for i in range(7) { set_cell(plus(b, plus(i, 1)), 0) }
+}
+
+fn markdown_length(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn markdown_finished(b: u64) -> bool needs { native } { cell(plus(b, 2)) != 0 }
+fn markdown_rows(b: u64) -> u64 needs { native } { cell(plus(b, 3)) }
+fn markdown_matches(b: u64) -> u64 needs { native } { cell(plus(b, 6)) }
+fn markdown_active(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
+
+fn markdown_slot(b: u64, col: u64, i: u64) -> u64 needs { native } {
+    plus(plus(b, 8), plus(times(cell(b), col), i))
+}
+
+fn markdown_byte(b: u64, i: u64) -> u64 needs { native } {
+    if i < markdown_length(b) { cell(markdown_slot(b, 0, i)) } else { 0 }
+}
+
+fn markdown_style(b: u64, i: u64) -> u64 needs { native } {
+    if i < markdown_length(b) { cell(markdown_slot(b, 1, i)) & 255 } else { 0 }
+}
+
+fn markdown_hit(b: u64, i: u64) -> u64 needs { native } {
+    if i < markdown_length(b) { cell(markdown_slot(b, 2, i)) } else { 0 }
+}
+
+fn markdown_row(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i < markdown_rows(b), "markdown row");
+    markdown_slot(b, 3, times(i, 4))
+}
+
+fn markdown_start(b: u64, i: u64) -> u64 needs { native } { cell(markdown_row(b, i)) }
+fn markdown_end(b: u64, i: u64) -> u64 needs { native } { cell(plus(markdown_row(b, i), 1)) }
+fn markdown_kind(b: u64, i: u64) -> u64 needs { native } { cell(plus(markdown_row(b, i), 2)) }
+fn markdown_meta(b: u64, i: u64) -> u64 needs { native } { cell(plus(markdown_row(b, i), 3)) }
+
+fn markdown_add(b: u64, s: u64, e: u64, kind: u64, meta: u64) -> unit needs { native } {
+    let n = markdown_rows(b);
+    set_cell(plus(b, 3), plus(n, 1));
+    let p = markdown_row(b, n);
+    set_cell(p, s);
+    set_cell(plus(p, 1), e);
+    set_cell(plus(p, 2), kind);
+    set_cell(plus(p, 3), meta)
+}
+
+fn markdown_skip(b: u64, s: u64, e: u64, c: u64) -> u64 needs { native } {
+    fold i in range(minus(e, s)) with p = s {
+        if p == plus(s, i) && markdown_byte(b, p) == c { plus(p, 1) } else { p }
+    }
+}
+
+fn markdown_trim(b: u64, s: u64, e: u64) -> u64 needs { native } {
+    fold i in range(minus(e, s)) with last = s {
+        let p = plus(s, i);
+        if markdown_byte(b, p) == 32 { last } else { plus(p, 1) }
+    }
+}
+
+fn markdown_mark(b: u64, s: u64, e: u64, flag: u64) -> unit needs { native } {
+    for j in range(minus(e, s)) {
+        let p = markdown_slot(b, 1, plus(s, j));
+        if flag == 0 || cell(p) != 0 { set_cell(p, if flag == 0 { 0 } else { cell(p) | flag }) }
+    }
+}
+
+// Hidden and escaped characters, destinations and literal code cannot
+// start or end further spans. The private escape flag is stripped on read.
+fn markdown_token(b: u64, p: u64, e: u64) -> u64 needs { native } {
+    if p < e && cell(markdown_slot(b, 1, p)) & 393 == 1 { markdown_byte(b, p) } else { 0 }
+}
+
+fn markdown_seek(b: u64, s: u64, e: u64, c: u64, width: u64) -> u64 needs { native } {
+    fold j in range(minus(e, s)) with stop = e {
+        let p = plus(s, j);
+        if stop == e && markdown_token(b, p, e) == c &&
+            (width == 1 || markdown_token(b, plus(p, 1), e) == c) { p } else { stop }
+    }
+}
+
+fn markdown_word(c: u64) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn markdown_link(b: u64, p: u64, e: u64, live: bool) -> unit needs { native } {
+    let s = plus(p, 1);
+    let end = markdown_seek(b, s, e, 93, 1);
+    let after = plus(end, 1);
+    let url = markdown_token(b, after, e) == 40;
+    let close = if url { markdown_seek(b, plus(after, 1), e, 41, 1) } else { e };
+    if close < e || (live && (url || after >= e)) {
+        markdown_mark(b, p, s, 0);
+        markdown_mark(b, s, end, 16);
+        markdown_mark(b, end, minimum(e, plus(close, 1)), 0);
+        if url {
+            for i in range(minus(close, plus(after, 1))) {
+                set_cell(markdown_slot(b, 1, plus(plus(after, 1), i)), 128)
+            }
+        }
+    }
+}
+
+fn markdown_span(b: u64, p: u64, e: u64, c: u64, width: u64, flag: u64, live: bool) -> unit needs { native } {
+    let s = plus(p, width);
+    let end = markdown_seek(b, s, e, c, width);
+    if end < e || live {
+        let half = end == e && width == 2 && markdown_token(b, minus(e, 1), e) == c;
+        let stop = if half { minus(e, 1) } else { end };
+        markdown_mark(b, p, s, 0);
+        markdown_mark(b, s, stop, flag);
+        if flag == 8 && end < e && markdown_byte(b, s) == 32 && markdown_byte(b, minus(stop, 1)) == 32 &&
+            markdown_skip(b, s, stop, 32) < stop {
+            markdown_mark(b, s, plus(s, 1), 0);
+            markdown_mark(b, minus(stop, 1), stop, 0)
+        };
+        markdown_mark(b, stop, minimum(e, plus(end, width)), 0)
+    }
+}
+
+fn markdown_inline(b: u64, s: u64, e: u64, live: bool) -> unit needs { native } {
+    let n = minus(e, s);
+    for i in range(n) { set_cell(markdown_slot(b, 1, plus(s, i)), 1) };
+    for j in range(n) {
+        let p = plus(s, j);
+        let c = markdown_token(b, p, e);
+        let next = markdown_token(b, plus(p, 1), e);
+        if c == 92 && next > 32 && !markdown_word(next) {
+            markdown_mark(b, p, plus(p, 1), 0);
+            markdown_mark(b, plus(p, 1), plus(p, 2), 256)
+        };
+        if c == 96 { markdown_span(b, p, e, c, if next == c { 2 } else { 1 }, 8, live) }
+    };
+    for k in range(n) {
+        let p = plus(s, k);
+        if markdown_token(b, p, e) == 91 && (p == s || !markdown_word(markdown_byte(b, minus(p, 1)))) {
+            markdown_link(b, p, e, live)
+        }
+    };
+    for m in range(n) {
+        let p = plus(s, m);
+        let c = markdown_token(b, p, e);
+        let pair = markdown_token(b, plus(p, 1), e) == c;
+        let w = if pair { 2 } else { 1 };
+        if (c == 42 || c == 95 || (c == 126 && pair)) && markdown_byte(b, plus(p, w)) != 32 &&
+            (p == s || !markdown_word(markdown_byte(b, minus(p, 1)))) {
+            let flag = if c == 126 { 32 } else { if pair { 4 } else { 2 } };
+            markdown_span(b, p, e, c, w, flag, live)
+        }
+    };
+    if live {
+        let stop = fold i in range(n) with last = s {
+            let p = plus(s, i);
+            if markdown_style(b, p) & 1 == 1 && markdown_byte(b, p) != 32 { plus(p, 1) } else { last }
+        };
+        for i in range(minus(e, stop)) {
+            let p = plus(stop, i);
+            if markdown_byte(b, p) == 32 { set_cell(markdown_slot(b, 1, p), 0) }
+        }
+    }
+}
+
+// Task states 0 open, 1 active, 2 done. 3 means no marker here.
+fn markdown_task(b: u64, p: u64) -> u64 needs { native } {
+    let c = markdown_byte(b, plus(p, 1));
+    if markdown_byte(b, p) != 91 || markdown_byte(b, plus(p, 2)) != 93 { 3 } else {
+        if c == 32 { 0 } else { if c == 126 { 1 } else { if c == 120 || c == 88 { 2 } else { 3 } } }
+    }
+}
+
+fn markdown_prose(b: u64, s: u64, e: u64, live: bool) -> unit needs { native } {
+    let c = markdown_byte(b, s);
+    let marks = markdown_skip(b, s, e, 35);
+    let digits = fold i in range(minimum(9, minus(e, s))) with p = s {
+        let d = markdown_byte(b, p);
+        if d >= 48 && d <= 57 { plus(p, 1) } else { p }
+    };
+    let ordered = digits > s && (markdown_byte(b, digits) == 46 || markdown_byte(b, digits) == 41);
+    let tail = plus(digits, 1);
+    let bullet = c == 42 || c == 43 || c == 45;
+    if marks > s && minus(marks, s) <= 6 && (marks == e || markdown_byte(b, marks) == 32) {
+        let start = markdown_skip(b, marks, e, 32);
+        markdown_inline(b, start, e, live);
+        markdown_add(b, s, e, plus(1, minus(marks, s)), 0)
+    } else {
+        if (ordered || bullet) && (tail == e || markdown_byte(b, tail) == 32) {
+            let p = markdown_skip(b, tail, e, 32);
+            if markdown_task(b, p) < 3 && (plus(p, 3) == e || markdown_byte(b, plus(p, 3)) == 32) {
+                markdown_inline(b, markdown_skip(b, plus(p, 3), e, 32), e, live);
+                markdown_add(b, s, e, 10, p)
+            } else {
+                let num = fold i in range(minus(digits, s)) with v = 0 {
+                    plus(times(v, 10), minus(markdown_byte(b, plus(s, i)), 48))
+                };
+                markdown_inline(b, p, e, live);
+                markdown_add(b, s, e, if ordered { 9 } else { 8 }, num)
+            }
+        } else {
+            markdown_inline(b, s, e, live);
+            markdown_add(b, s, e, 1, 0)
+        }
+    }
+}
+
+fn markdown_pipe(b: u64, p: u64) -> bool needs { native } {
+    markdown_byte(b, p) == 124 && (p == 0 || markdown_byte(b, minus(p, 1)) != 92)
+}
+
+// Leading pipe required. Interior separators have a distinct non-text style
+// so both layout and find can work directly on source offsets.
+fn markdown_columns(b: u64, s: u64, e: u64) -> u64 needs { native } {
+    fold j in range(minus(e, s)) with count = 0 {
+        let p = plus(s, j);
+        if plus(p, 1) < e && markdown_pipe(b, p) { plus(count, 1) } else { count }
+    }
+}
+
+fn markdown_table(b: u64, s: u64, e: u64, kind: u64, cols: u64, live: bool) -> unit needs { native } {
+    markdown_add(b, s, e, kind, cols);
+    // Low 11 bits hold the cell's start. Ignore excess body cells.
+    let rest = fold j in range(minus(e, s)) with scan = plus(s, 1) {
+        let start = scan & 2047;
+        let col = scan / 2048;
+        let p = plus(plus(s, 1), j);
+        if col < cols && (p == e || markdown_pipe(b, p)) {
+            let left = markdown_skip(b, start, p, 32);
+            markdown_inline(b, left, markdown_trim(b, left, p), live && p == e);
+            if plus(p, 1) < e && plus(col, 1) < cols { set_cell(markdown_slot(b, 1, p), 64) };
+            plus(plus(p, 1), times(plus(col, 1), 2048))
+        } else { scan }
+    };
+}
+
+fn markdown_rule(b: u64, s: u64, e: u64) -> bool needs { native } {
+    let left = markdown_skip(b, s, e, 32);
+    let start = if markdown_byte(b, left) == 58 { plus(left, 1) } else { left };
+    let dashes = markdown_skip(b, start, e, 45);
+    let stop = if markdown_byte(b, dashes) == 58 { plus(dashes, 1) } else { dashes };
+    dashes > start && markdown_skip(b, stop, e, 32) == e
+}
+
+// A header and its delimiter are one decision. Before the delimiter
+// arrives, hold a single cell and show two or more as a provisional table.
+fn markdown_header(b: u64, s: u64, e: u64, next: u64, live: bool) -> u64 needs { native } {
+    let n = markdown_length(b);
+    let cols = markdown_columns(b, s, e);
+    let end = fold j in range(minus(n, next)) with stop = n {
+        let p = plus(next, j);
+        if stop == n && markdown_byte(b, p) == 10 { p } else { stop }
+    };
+    let a = markdown_skip(b, next, end, 32);
+    let z = markdown_trim(b, a, end);
+    let valid = fold i in range(minus(z, a)) with start = plus(a, 1) {
+        let p = plus(plus(a, 1), i);
+        if start > n { start } else {
+            if p == z || markdown_pipe(b, p) {
+                if start == z || markdown_rule(b, start, p) { plus(p, 1) } else { plus(n, 2) }
+            } else { start }
+        }
+    };
+    let rule = cols > 0 && markdown_byte(b, a) == 124 && valid == plus(z, 1) && markdown_columns(b, a, z) == cols;
+    let pending = !markdown_finished(b) && end == n && (a == z || markdown_byte(b, a) == 124) &&
+        fold i in range(minus(z, a)) with good = true {
+            let c = markdown_byte(b, plus(a, i));
+            good && (c == 124 || c == 58 || c == 45 || c == 32)
+        };
+    if rule || pending {
+        if rule || cols >= 2 { markdown_table(b, s, e, 12, cols, live) };
+        plus(2048, cols)
+    } else {
+        markdown_prose(b, s, e, live);
+        0
+    }
+}
+
+// State 0 prose, 1..1141 fence opener + 1, 2048 + columns delimiter
+// due, 4096 + columns table body. A blank line only commits outside code.
+fn markdown_line(b: u64, start: u64, end: u64, state: u64) -> u64 needs { native } {
+    let s = markdown_skip(b, start, end, 32);
+    let e = markdown_trim(b, s, end);
+    let c = markdown_byte(b, s);
+    let live = !markdown_finished(b) && end == markdown_length(b);
+    let extent = if c == 96 || c == 126 { minus(markdown_skip(b, s, e, c), s) } else { 0 };
+    if state > 0 && state < 2048 {
+        let op = minus(state, 1);
+        let marker = markdown_byte(b, op);
+        if c == marker && plus(s, extent) == e && extent >= minus(markdown_skip(b, op, plus(op, plus(extent, 1)), marker), op) {
+            0
+        } else {
+            for j in range(minus(end, start)) { set_cell(markdown_slot(b, 1, plus(start, j)), 9) };
+            markdown_add(b, start, end, 11, op);
+            state
+        }
+    } else {
+        if state >= 2048 && state < 4096 { plus(state, 2048) } else {
+            if s == e { 0 } else {
+                if extent >= 3 { plus(s, 1) } else {
+                    if c == 124 {
+                        if state >= 4096 {
+                            markdown_table(b, s, e, 13, minus(state, 4096), live);
+                            state
+                        } else { markdown_header(b, s, e, minimum(plus(end, 1), markdown_length(b)), live) }
+                    } else {
+                        markdown_prose(b, s, e, live);
+                        0
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn markdown_parse(b: u64) -> unit needs { native } {
+    let n = markdown_length(b);
+    let offset = cell(plus(b, 4));
+    set_cell(plus(b, 3), cell(plus(b, 5)));
+    markdown_mark(b, offset, n, 0);
+    // The low 11 bits carry the next line start.
+    let rest = fold j in range(plus(minus(n, offset), 1)) with scan = offset {
+        let p = plus(offset, j);
+        let s = scan & 2047;
+        if (p == n && s < n) || markdown_byte(b, p) == 10 {
+            let state = markdown_line(b, s, p, scan / 2048);
+            if state == 0 && p < n && (s == p || (scan / 2048 > 0 && scan / 2048 < 2048)) {
+                set_cell(plus(b, 4), plus(p, 1));
+                set_cell(plus(b, 5), markdown_rows(b))
+            };
+            plus(plus(p, 1), times(state, 2048))
+        } else { scan }
+    };
+    if markdown_matches(b) > 0 {
+        for i in range(n) { set_cell(markdown_slot(b, 2, i), 0) }
+    };
+    set_cell(plus(b, 6), 0);
+    set_cell(plus(b, 7), 0)
+}
+
+fn markdown_append(b: u64, offset: u64, chunk: bytes, finish: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = plus(offset, len(chunk));
+        if offset != markdown_length(b) || markdown_finished(b) { err(2) } else {
+            if n > cell(b) { err(4) } else {
+                let valid = fold i in range(len(chunk)) with good = true {
+                    let c = byte_or(chunk, i, 0);
+                    good && (c == 10 || (c >= 32 && c <= 126))
+                };
+                if !valid { err(3) } else {
+                    for j in range(len(chunk)) {
+                        set_cell(markdown_slot(b, 0, plus(offset, j)), byte_or(chunk, j, 0));
+                        set_cell(markdown_slot(b, 2, plus(offset, j)), 0)
+                    };
+                    set_cell(plus(b, 1), n);
+                    if finish { set_cell(plus(b, 2), 1) };
+                    if finish || n != offset { markdown_parse(b) };
+                    ok(n & 2047)
+                }
+            }
+        }
+    }
+}
+
+fn markdown_toggle(b: u64, p: u64, cycle: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let old = markdown_task(b, p);
+        let task = fold i in range(markdown_rows(b)) with found = false {
+            found || (markdown_kind(b, i) == 10 && markdown_meta(b, i) == p)
+        };
+        if old == 3 || !task { err(2) } else {
+            let next = if cycle { plus(old, 1) % 3 } else { if old == 2 { 0 } else { 2 } };
+            set_cell(markdown_slot(b, 0, plus(p, 1)), byte_or(" ~x", next, 32));
+            // Only a hidden marker changed. Rows and hits remain valid.
+            ok(next)
+        }
+    }
+}
+
+fn markdown_fold(c: u64, exact: bool) -> u64 {
+    if !exact && c >= 65 && c <= 90 { plus(c, 32) } else { c }
+}
+
+// Compare visible bytes, ending at row or cell boundaries. Hits on
+// either side of markup share an ordinal but never include hidden bytes.
+fn markdown_until(b: u64, s: u64, e: u64, q: bytes, exact: bool) -> u64 needs { native } {
+    let n = len(q);
+    let scan = fold j in range(minus(e, s)) with k = 0 {
+        let p = plus(s, j);
+        if k >= n { k } else {
+            let style = markdown_style(b, p);
+            if style == 64 { 2048 } else {
+                if style & 1 == 0 { k } else {
+                    if markdown_fold(markdown_byte(b, p), exact) != markdown_fold(byte_or(q, k, 0), exact) { 2048 } else {
+                        if plus(k, 1) == n { plus(2049, p) } else { plus(k, 1) }
+                    }
+                }
+            }
+        }
+    };
+    minus(scan, 2048)
+}
+
+fn markdown_find(b: u64, q: bytes, exact: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        for j in range(markdown_length(b)) { set_cell(markdown_slot(b, 2, j), 0) };
+        set_cell(plus(b, 6), 0);
+        set_cell(plus(b, 7), 0);
+        if len(q) > 0 {
+            for i in range(markdown_rows(b)) {
+                let s = markdown_start(b, i);
+                let e = markdown_end(b, i);
+                let rest = fold k in range(minus(e, s)) with next = s {
+                    let p = plus(s, k);
+                    if p < next || markdown_style(b, p) & 1 == 0 || len(q) > minus(e, p) ||
+                        markdown_fold(markdown_byte(b, p), exact) != markdown_fold(byte_or(q, 0, 0), exact) { next } else {
+                        let end = markdown_until(b, p, e, q, exact);
+                        if end > p {
+                            let id = plus(markdown_matches(b), 1);
+                            set_cell(plus(b, 6), id);
+                            for m in range(minus(end, p)) {
+                                let pos = plus(p, m);
+                                if markdown_style(b, pos) & 1 == 1 { set_cell(markdown_slot(b, 2, pos), id) }
+                            }
+                        };
+                        end
+                    }
+                };
+            }
+        };
+        ok(markdown_matches(b) & 2047)
+    }
+}
+
+fn markdown_next(b: u64, back: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = markdown_matches(b);
+        if n == 0 { err(2) } else {
+            let i = plus(markdown_active(b), if back { minus(n, 1) } else { 1 }) % n;
+            set_cell(plus(b, 7), i);
+            ok(i & 2047)
+        }
+    }
+}
+
+// Fixed-pitch row painter. Clip at whole glyphs. Equal-width table
+// columns are laid out from the same separators used by find.
+fn markdown_ink() -> u64 { rgb(23, 57, 54) }
+fn markdown_teal() -> u64 { rgb(9, 109, 95) }
+fn markdown_paper() -> u64 { rgb(249, 247, 234) }
+fn markdown_gold() -> u64 { rgb(255, 193, 71) }
+
+fn markdown_glyph(b: u64, p: u64, x: u64, y: u64, scale: u64, ink: u64) -> unit needs { native } {
+    let st = markdown_style(b, p);
+    let hit = markdown_hit(b, p);
+    let w = times(scale, 6);
+    let h = times(scale, 7);
+    if hit > 0 || st & 8 != 0 {
+        let fill = if hit == 0 { rgb(207, 231, 218) } else {
+            if hit == plus(markdown_active(b), 1) { markdown_gold() } else { rgb(251, 226, 156) }
+        };
+        panel(minus(x, 1), minus(y, 3), w, plus(h, 6), 0, fill)
+    };
+    let tone = if hit > 0 || st & 8 != 0 { markdown_ink() } else {
+        if ink == markdown_paper() { ink } else {
+            if st & 16 != 0 { rgb(24, 87, 165) } else { if st & 6 != 0 { markdown_teal() } else { ink } }
+        }
+    };
+    let c = markdown_byte(b, p);
+    letter(x, y, c, scale, tone);
+    if st & 4 != 0 { letter(plus(x, 1), y, c, scale, tone) };
+    if st & 16 != 0 { panel(x, plus(y, plus(h, 2)), w, 1, 0, tone) };
+    if st & 32 != 0 { panel(x, plus(y, h / 2), w, 2, 0, tone) }
+}
+
+fn markdown_box(x: u64, y: u64, state: u64, focus: bool) -> unit needs { native } {
+    if focus { panel(minus(x, 4), minus(y, 4), 26, 26, 7, markdown_gold()) };
+    panel(x, y, 18, 18, 4, markdown_teal());
+    if state < 2 {
+        panel(plus(x, 2), plus(y, 2), 14, 14, 2, markdown_paper());
+        if state == 1 { circle(plus(x, 9), plus(y, 9), 4, markdown_teal()) }
+    } else {
+        for j in range(11) {
+            panel(plus(x, plus(3, j)), plus(y, minus(11, distance(j, 4))), 2, 3, 0, markdown_paper())
+        }
+    }
+}
+
+fn markdown_paint_row(b: u64, i: u64, x: u64, y: u64, w: u64, focus: bool) -> unit needs { native } {
+    let kind = markdown_kind(b, i);
+    let meta = markdown_meta(b, i);
+    let scale = if kind == 2 { 3 } else { 2 };
+    let table = kind >= 12;
+    let col = if table { if meta > 0 { w / meta } else { w } } else { w };
+    let digits = fold j in range(if kind == 9 { 9 } else { 0 }) with n = 0 {
+        let c = markdown_byte(b, plus(markdown_start(b, i), n));
+        if c >= 48 && c <= 57 { plus(n, 1) } else { n }
+    };
+    let inset = if table || kind == 11 { 10 } else {
+        if kind == 9 { plus(24, times(digits, 12)) } else { if kind == 8 || kind == 10 { 28 } else { 0 } }
+    };
+    let ink = if kind == 12 { markdown_paper() } else { markdown_ink() };
+    if kind == 8 { circle(plus(x, 9), plus(y, 7), 4, markdown_teal()) };
+    if kind == 9 && inset <= w {
+        let dot = plus(x, times(digits, 12));
+        let left = number_right(dot, y, meta, 2, markdown_teal());
+        letter(dot, y, 46, 2, markdown_teal())
+    };
+    if kind == 10 { markdown_box(x, minus(y, 2), markdown_task(b, meta), focus) };
+    if table || kind == 11 {
+        let bg = if kind == 12 { markdown_teal() } else {
+            if kind == 11 { rgb(207, 231, 218) } else { rgb(232, 236, 222) }
+        };
+        panel(x, minus(y, 6), w, 26, 2, bg);
+        if table {
+            for j in range(minus(meta, 1)) {
+                panel(plus(x, times(col, plus(j, 1))), minus(y, 3), 1, 20, 0, rgb(154, 189, 169))
+            }
+        }
+    };
+    let s = markdown_start(b, i);
+    let rest = fold j in range(minus(markdown_end(b, i), s)) with pos = 0 {
+        let p = plus(s, j);
+        let st = markdown_style(b, p);
+        let left = plus(inset, times(pos & 2047, times(scale, 6)));
+        let start = times(col, pos / 2048);
+        if st == 64 { times(plus(pos / 2048, 1), 2048) } else {
+            if st & 1 == 0 { pos } else {
+                if plus(left, times(scale, 6)) <= col && start < w {
+                    markdown_glyph(b, p, plus(x, plus(start, left)), y, scale, ink)
+                };
+                plus(pos, 1)
+            }
+        }
+    };
+}
