@@ -146,7 +146,7 @@ fn picker_scene_test() -> unit needs { native } {
     picker_err(picker_scene_pointer("down", 188, 210, false), 1);
     picker_ok(picker_scene_pointer("down", 188, 210, true), 1);
     picker_ok(picker_scene_pointer("move", 700, 122, true), 32);
-    for j in range(214) { set_cell(plus(44000, j), cell(plus(41000, j))) };
+    for j in range(217) { set_cell(plus(44000, j), cell(plus(41000, j))) };
     picker_err(picker_scene_pointer("move", 300, 10, false), 1);
     picker_err(picker_scene_pointer("up", 300, 10, false), 1);
     picker_err(picker_scene_pointer("cancel", 0, 0, false), 1);
@@ -156,7 +156,7 @@ fn picker_scene_test() -> unit needs { native } {
     picker_err(picker_scene_key("right", true), 3);
     picker_err(picker_scene_tap(300, 90, true), 3);
     picker_scene_paint();
-    for j in range(214) { ensure(cell(plus(44000, j)) == cell(plus(41000, j)), "denied or paint changed state") };
+    for j in range(217) { ensure(cell(plus(44000, j)) == cell(plus(41000, j)), "denied or paint changed state") };
     picker_ok(picker_scene_key("escape", true), 512);
     ensure(picker_selected(m) == 30 && picker_focus(41000) == 0, "cancel restores focus");
     picker_ok(picker_scene_pointer("down", 76, 254, true), 0);
@@ -210,9 +210,214 @@ fn picker_scene_test() -> unit needs { native } {
     ensure(picker_selected(h) == 7 && picker_selected(m) == 30 && cell(41210) == 0, "revisit reset")
 }
 
+fn picker_cycle_test() -> unit needs { native } {
+    picker_scene_setup();
+    let h = picker_column(41000, 0);
+    let m = picker_column(41000, 1);
+    picker_err(picker_time_cycle(41000, 41200, true, false), 1);
+    ensure(!picker_twelve() && !picker_carry(), "24 hour defaults");
+    for hour in range(24) {
+        picker_land(h, hour);
+        picker_ok(picker_scene_key("h", true), 512);
+        let display = if hour % 12 == 0 { 12 } else { hour % 12 };
+        ensure(cell(h) == 12 && picker_display(h, picker_selected(h)) == display &&
+            picker_is_pm() == (hour >= 12) && picker_hour(h) == hour, "12 hour projection");
+        picker_ok(picker_scene_tap(60, 345, true), 512);
+        ensure(cell(h) == 24 && picker_selected(h) == hour && picker_selected(m) == 30, "cycle round trip")
+    };
+    picker_ok(picker_scene_key("2", true), 1);
+    picker_ok(picker_scene_key("h", true), 512);
+    ensure(cell(41200) == 0 && picker_hour(h) == 23, "format discards incompatible draft");
+    picker_ok(picker_scene_pointer("down", 76, 210, true), 0);
+    picker_err(picker_time_cycle(41000, 41200, false, true), 3);
+    picker_err(picker_period(41000, 41200, false, true), 3);
+    picker_err(picker_rollover(41000, true, true), 3);
+    picker_ok(picker_scene_key("escape", true), 512)
+}
+
+fn picker_period_test() -> unit needs { native } {
+    picker_scene_setup();
+    let h = picker_column(41000, 0);
+    picker_err(picker_period(41000, 41200, true, true), 3);
+    picker_ok(picker_scene_key("h", true), 512);
+    picker_ok(picker_scene_key("end", true), 512);
+    picker_err(picker_period(41000, 41200, true, false), 1);
+    ensure(picker_hour(h) == 0, "12 AM");
+    picker_ok(picker_scene_tap(420, 344, true), 512);
+    ensure(picker_hour(h) == 12 && picker_selected(h) == 11, "12 PM");
+    picker_ok(picker_scene_key("down", true), 512);
+    ensure(picker_hour(h) == 13, "hour wraps within PM");
+    picker_ok(picker_scene_key("right", true), 512);
+    picker_ok(picker_scene_key("right", true), 512);
+    picker_ok(picker_scene_key("up", true), 512);
+    ensure(cell(41211) == 13 && picker_hour(h) == 1, "period via arrows");
+    picker_ok(picker_scene_key("down", true), 512);
+    picker_scene_paint();
+    ensure(cell(pixel_index(382, 340)) == picker_gold(), "PM highlighted");
+    picker_ok(picker_scene_key("left", true), 512);
+    picker_ok(picker_scene_key("tab", true), 512);
+    ensure(cell(41211) == 13 && picker_hour(h) == 13, "period tab focus");
+    picker_ok(picker_scene_key("h", true), 512);
+    ensure(cell(41211) == 512 && picker_hour(h) == 13, "hidden period lost focus")
+}
+
+fn picker_draft_test() -> unit needs { native } {
+    picker_scene_setup();
+    let h = picker_column(41000, 0);
+    let m = picker_column(41000, 1);
+    picker_disable(h, 12, true);
+    picker_ok(picker_scene_key("h", true), 512);
+    picker_err(picker_scene_key("2", true), 2);
+    picker_err(picker_scene_tap(370, 100, true), 1);
+    picker_ok(picker_scene_key("0", true), 1);
+    picker_err(picker_scene_key("0", true), 2);
+    picker_err(picker_time_key(41000, 41200, "enter", true), 2);
+    picker_ok(picker_scene_key("backspace", true), 1);
+    picker_ok(picker_scene_key("1", true), 1);
+    picker_err(picker_scene_key("3", true), 2);
+    for i in range(10) { ensure(picker_time_digit(41200, i) == (i <= 2), "10 to 12 only") };
+    picker_ok(picker_scene_key("2", true), 1);
+    picker_err(picker_scene_key("6", true), 2);
+    picker_ok(picker_scene_key("0", true), 1);
+    picker_ok(picker_scene_key("0", true), 2);
+    picker_err(picker_scene_key("9", true), 2);
+    picker_ok(picker_scene_key("p", true), 512);
+    picker_err(picker_scene_key("enter", true), 2);
+    ensure(!picker_available(12) && picker_is_pm() && picker_hour(h) == 7 && picker_selected(m) == 30 &&
+        cell(41200) == 4, "disabled noon rejected atomically");
+    picker_ok(picker_scene_key("a", true), 512);
+    picker_disable(m, 0, true);
+    picker_err(picker_scene_key("enter", true), 2);
+    ensure(picker_hour(h) == 7 && picker_selected(m) == 30 && cell(41200) == 4, "disabled minute");
+    picker_disable(m, 0, false);
+    picker_err(picker_scene_key("enter", false), 1);
+    picker_ok(picker_scene_tap(370, 300, true), 4);
+    ensure(picker_hour(h) == 0 && picker_selected(m) == 0, "midnight keypad");
+    picker_err(picker_scene_key("p", true), 2);
+    picker_ok(picker_scene_key("h", true), 512);
+    picker_disable(h, 12, false);
+    picker_ok(picker_scene_key("h", true), 512);
+    picker_ok(picker_scene_key("1", true), 1);
+    picker_ok(picker_scene_key("2", true), 1);
+    picker_ok(picker_scene_key("5", true), 1);
+    picker_ok(picker_scene_key("9", true), 2);
+    picker_ok(picker_scene_tap(410, 345, true), 512);
+    ensure(picker_hour(h) == 0 && picker_selected(m) == 0, "period staged");
+    picker_ok(picker_scene_key("enter", true), 4);
+    ensure(picker_hour(h) == 12 && picker_selected(m) == 59 && cell(41200) == 0, "noon keypad");
+    picker_ok(picker_scene_key("0", true), 1);
+    picker_ok(picker_scene_key("9", true), 1);
+    picker_ok(picker_scene_key("0", true), 1);
+    picker_ok(picker_scene_key("0", true), 2);
+    picker_ok(picker_scene_key("enter", true), 4);
+    ensure(picker_hour(h) == 21 && picker_selected(m) == 0, "inherits PM")
+}
+
+fn picker_rollover_test() -> unit needs { native } {
+    picker_scene_setup();
+    let h = picker_column(41000, 0);
+    let m = picker_column(41000, 1);
+    picker_land(h, 23);
+    picker_ok(picker_scene_key("right", true), 512);
+    picker_ok(picker_scene_key("end", true), 512);
+    picker_err(picker_rollover(41000, true, false), 1);
+    picker_ok(picker_scene_key("down", true), 512);
+    ensure(picker_hour(h) == 23 && picker_selected(m) == 0, "independent minutes");
+    picker_ok(picker_scene_tap(166, 342, true), 512);
+    picker_ok(picker_scene_key("end", true), 512);
+    ensure(picker_hour(h) == 23, "absolute end");
+    picker_ok(picker_scene_key("increment", true), 512);
+    ensure(picker_hour(h) == 0 && picker_selected(m) == 0, "carry midnight");
+    picker_ok(picker_scene_key("decrement", true), 512);
+    ensure(picker_hour(h) == 23 && picker_selected(m) == 59, "borrow midnight");
+    picker_land(h, 11);
+    picker_ok(picker_scene_key("h", true), 512);
+    picker_ok(picker_scene_key("pagedown", true), 512);
+    ensure(picker_is_pm() && picker_hour(h) == 12 && picker_selected(m) == 4, "page noon");
+    picker_ok(picker_scene_key("pageup", true), 512);
+    ensure(!picker_is_pm() && picker_hour(h) == 11 && picker_selected(m) == 59, "page before noon");
+    picker_ok(picker_scene_tap(188, 254, true), 0);
+    ensure(picker_hour(h) == 12, "tap carries");
+    picker_ok(picker_scene_pointer("down", 188, 210, true), 1);
+    picker_ok(picker_scene_pointer("move", 188, 254, true), 59);
+    ensure(picker_hour(h) == 11, "live reverse carry");
+    picker_ok(picker_scene_key("escape", true), 512);
+    ensure(picker_hour(h) == 12 && picker_selected(m) == 0, "drag rollback");
+    picker_land(m, 57);
+    picker_ok(picker_scene_pointer("down", 188, 210, true), 1);
+    ensure(!picker_scene_tick(100), "press");
+    picker_ok(picker_scene_pointer("up", 188, 122, true), 3);
+    ensure(picker_scene_tick(1100) && picker_hour(h) == 13 && picker_selected(m) == 3, "fling carry once");
+    picker_disable(m, 0, true);
+    picker_land(m, 59);
+    picker_ok(picker_scene_key("down", true), 512);
+    ensure(picker_hour(h) == 14 && picker_selected(m) == 1, "disabled seam");
+    picker_ok(picker_scene_key("r", true), 512);
+    picker_ok(picker_scene_key("up", true), 512);
+    ensure(picker_hour(h) == 14 && picker_selected(m) == 59, "carry off");
+    picker_configure(41000, 1, 60, 59, true, 44, 121);
+    picker_ok(picker_scene_key("r", true), 512);
+    picker_ok(picker_scene_key("pagedown", true), 512);
+    ensure(picker_hour(h) == 17 && picker_selected(m) == 0, "three forward crossings");
+    picker_ok(picker_scene_key("pageup", true), 512);
+    ensure(picker_hour(h) == 14 && picker_selected(m) == 59, "three reverse crossings");
+    picker_ok(picker_set(m, picker_row(0), true, 1100, true), 0);
+    ensure(picker_scene_tick(1120) && picker_scene_tick(2200) && picker_hour(h) == 14, "absolute glide");
+    picker_configure(41000, 1, 60, 0, false, 44, 5);
+    picker_ok(picker_scene_key("r", true), 512);
+    picker_ok(picker_scene_key("up", true), 512);
+    ensure(picker_selected(m) == 0 && picker_hour(h) == 14, "clamped wheel never borrows")
+}
+
+fn picker_repeat_test() -> unit needs { native } {
+    picker_scene_setup();
+    picker_err(picker_scene_pointer("down", 443, 250, true), 1);
+    picker_ok(picker_scene_key("1", true), 1);
+    picker_ok(picker_scene_key("2", true), 1);
+    picker_ok(picker_scene_key("3", true), 1);
+    picker_ok(picker_scene_key("4", true), 2);
+    ensure(!picker_scene_tick(100), "before press");
+    picker_err(picker_scene_pointer("down", 443, 250, false), 1);
+    picker_ok(picker_scene_pointer("down", 443, 250, true), 11);
+    picker_err(picker_scene_pointer("down", 76, 210, true), 3);
+    picker_err(picker_scene_key("h", true), 3);
+    picker_err(picker_scene_pointer("cancel", 0, 0, false), 1);
+    ensure(!picker_scene_tick(499) && cell(41200) == 4, "no early repeat");
+    ensure(picker_scene_tick(500) && cell(41200) == 3, "first deadline");
+    ensure(!picker_scene_tick(500) && !picker_scene_tick(499) && !picker_scene_tick(579), "no duplicate");
+    ensure(picker_scene_tick(660) && cell(41200) == 1, "sparse repeat");
+    picker_ok(picker_scene_pointer("up", 443, 250, true), 512);
+    ensure(!picker_scene_tick(999) && cell(41200) == 1, "no trailing tap");
+    picker_ok(picker_scene_pointer("down", 443, 250, true), 11);
+    picker_ok(picker_scene_pointer("move", 411, 250, true), 512);
+    picker_ok(picker_scene_pointer("move", 443, 250, true), 512);
+    ensure(!picker_scene_tick(2000), "drag off cancels");
+    picker_ok(picker_scene_pointer("up", 443, 250, true), 512);
+    picker_ok(picker_scene_pointer("down", 443, 250, true), 11);
+    picker_ok(picker_scene_key("escape", true), 512);
+    ensure(!picker_scene_tick(2500) && cell(41200) == 1, "escape cancels");
+    picker_ok(picker_scene_pointer("down", 443, 250, true), 11);
+    picker_ok(picker_scene_pointer("up", 443, 250, true), 1);
+    ensure(cell(41200) == 0 && !picker_held(), "short press deletes on release");
+    picker_ok(picker_scene_key("0", true), 1);
+    picker_ok(picker_scene_pointer("down", 443, 250, true), 11);
+    ensure(picker_scene_tick(1000000) && cell(41200) == 0 && !picker_scene_tick(2000000), "bounded catch-up");
+    picker_ok(picker_scene_pointer("up", 443, 250, true), 512);
+    ensure(picker_hour(picker_column(41000, 0)) == 7, "repeat never commits");
+    picker_hold_begin(42000, 100);
+    ensure(picker_hold_tick(42000, 10000) == 32 && picker_hold_tick(42000, 10000) == 0, "repeat burst cap");
+    picker_hold_cancel(42000);
+    ensure(picker_hold_tick(42000, 11000) == 0 && !picker_hold_end(42000), "cancel during repeat")
+}
+
 fn main() -> unit needs { native } {
     picker_rows_test();
     picker_drag_test();
     picker_pad_test();
-    picker_scene_test()
+    picker_scene_test();
+    picker_cycle_test();
+    picker_period_test();
+    picker_draft_test();
+    picker_rollover_test();
+    picker_repeat_test()
 }
