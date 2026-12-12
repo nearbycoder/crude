@@ -12,6 +12,48 @@ fn gallery_character(symbol: u64) -> bytes needs { native } {
     }
 }
 
+// Preserve named navigation chords as well as printable shortcuts.
+// The longest modifier sequence and key fit below the scalar scratch.
+fn gallery_chord(symbol: u64, ctrl: bool, alt: bool, shift: bool) -> bytes needs { native } {
+    let prefix = if ctrl {
+        if alt { "ctrl+alt+" } else { "ctrl+" }
+    } else { if alt { "alt+" } else { "" } };
+    let extra = if shift { "shift+" } else { "" };
+    let length = plus(len(prefix), len(extra));
+    let named = if symbol == 65289 { "tab" } else {
+        if symbol >= 65360 && symbol <= 65367 { x_key() } else { "" }
+    };
+    let printable = symbol >= 33 && symbol <= 126;
+    let n = plus(length, if printable { 1 } else { len(named) });
+    if n == length || bytes_remaining() <= n { "" } else {
+        for j in range(len(prefix)) { set_cell(plus(63600, j), byte_or(prefix, j, 0)) };
+        for k in range(len(extra)) { set_cell(plus(plus(63600, len(prefix)), k), byte_or(extra, k, 0)) };
+        let start = plus(63600, length);
+        if printable { set_cell(start, symbol) } else {
+            for i in range(len(named)) { set_cell(plus(start, i), byte_or(named, i, 0)) }
+        };
+        bytes_from_cells(63600, n)
+    }
+}
+
+fn gallery_special(symbol: u64, scene: bytes, shift: bool) -> bytes needs { native } {
+    let space = gallery_has_text(cell(80)) || equal(scene, "combo") || equal(scene, "datetime");
+    let enter = equal(scene, "picker") || equal(scene, "sidebar") || equal(scene, "richtext");
+    if symbol == 32 && space { "space" } else {
+        if symbol == 65293 && enter { "enter" } else {
+            if symbol == 65470 { "f1" } else {
+                if symbol == 65471 { "f2" } else {
+                    if symbol == 65479 && shift { "shift+f10" } else {
+                        if symbol == 65288 { "backspace" } else {
+                            if symbol == 65535 { "delete" } else { x_key() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Use the server's first two keyboard levels. Unbound modifiers must not
 // accidentally insert a letter in the editor or a filter.
 fn gallery_key_name() -> bytes needs { native } {
@@ -20,44 +62,14 @@ fn gallery_key_name() -> bytes needs { native } {
     let shift = (x_short(28) & 1) != 0;
     let ctrl = (x_short(28) & 4) != 0;
     let alt = (x_short(28) & 8) != 0;
-    if ctrl || alt {
-        let prefix = if ctrl {
-            if alt { "ctrl+alt+" } else { "ctrl+" }
-        } else { "alt+" };
-        let extra = if shift { "shift+" } else { "" };
-        let length = plus(len(prefix), len(extra));
-        if symbol == 65289 && ctrl && !alt && !shift { "ctrl+tab" } else {
-            if symbol < 33 || symbol > 126 || bytes_remaining() <= plus(length, 1) { "" } else {
-                for j in range(len(prefix)) { set_cell(plus(63600, j), byte_or(prefix, j, 0)) };
-                for k in range(len(extra)) { set_cell(plus(plus(63600, len(prefix)), k), byte_or(extra, k, 0)) };
-                set_cell(plus(63600, length), symbol);
-                bytes_from_cells(63600, plus(length, 1))
-            }
-        }
-    } else {
+    let scene = gallery_name(cell(80));
+    let range = gallery_has_text(cell(80)) || equal(scene, "spreadsheet") ||
+        equal(scene, "nodegraph") || equal(scene, "timeline") || equal(scene, "diffview");
+    let select = shift && range && cell(84) == 0 && symbol >= 65360 && symbol <= 65367;
+    if ctrl || alt || select { gallery_chord(symbol, ctrl, alt, shift) } else {
         let upper = cell(plus(63256, code));
         let key = gallery_character(if shift && upper != 0 { upper } else { symbol });
-        let scene = gallery_name(cell(80));
-        let editor = gallery_has_text(cell(80));
-        if len(key) > 0 { key } else {
-            if symbol == 32 && (editor || equal(scene, "combo")) { "space" } else {
-                if symbol == 65470 { "f1" } else {
-                    if symbol == 65288 { "backspace" } else {
-                        if symbol == 65535 { "delete" } else {
-                            if shift && editor && cell(84) == 0 {
-                                if symbol == 65361 { "shift+left" } else {
-                                    if symbol == 65363 { "shift+right" } else {
-                                        if symbol == 65360 { "shift+home" } else {
-                                            if symbol == 65367 { "shift+end" } else { x_key() }
-                                        }
-                                    }
-                                }
-                            } else { x_key() }
-                        }
-                    }
-                }
-            }
-        }
+        if len(key) > 0 { key } else { gallery_special(symbol, scene, shift) }
     }
 }
 

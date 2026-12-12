@@ -6,7 +6,7 @@ not silently change the target. Crude uses freestanding Oil throughout.
 The checks below compare Crude runs across inputs and CPU architectures.
 They do not establish pixel equality with Rune.
 
-[The interactive gallery](gallery.md) packages 37 independently testable
+[The interactive gallery](gallery.md) packages 67 independently testable
 examples. Each module documents what it implements and where it differs
 from the reference. The gallery is also available as a fixed-size X11 window. Individual scenes can open directly, including a resizable mixer.
 
@@ -21,7 +21,8 @@ from the reference. The gallery is also available as a fixed-size X11 window. In
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
-| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 37 replays and inspect composed scenes |
+| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 67 replays and inspect composed scenes |
+| Captured gestures and pointer hover | [Input tests](../tests/scene_input.py) exercise 15 drag routes, coordinate translation, cancellation, hover deadlines and name lookup |
 | Unicode 17 extended grapheme clusters and UTF-8 editing | [Conformance checks](../tests/grapheme.sh) cover all 766 official break cases and the full property map. [Gallery tests](../tests/gallery.sh) exercise typed and pasted text. |
 | Keyed forms and delayed validation | [Team settings](forms.md) rejects stale responses, restores committed values and reports errors to the accessibility tree |
 | Reversal, reduced motion and gesture dismissal | [North Head](transition.md) checks blended RGB and compares 10,001 samples with Rune’s pinned ease-in-out curve when `RUNE_EASING` is set |
@@ -29,18 +30,47 @@ from the reference. The gallery is also available as a fixed-size X11 window. In
 | Control states, layout, lists, motion and drawing primitives | [Module index](gallery.md#scene-index) links each implementation to its example, tests and limits |
 | Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
 | Timed frame strips and pixel crops | [Strip tests](../tests/strip.py) check sampled motion, text, scene changes, padding and cross-target PNGs |
-| Persistent JSON-RPC inspection | [Inspector checks](../tests/inspector.py) compare all gallery trees and exercise queries, revision guards, virtual time, batched input, cropped PNGs and private Unix sockets |
+| Persistent JSON-RPC inspection | [Inspector checks](../tests/inspector.py) reconstruct semantic snapshots from deltas and exercise queries, revision guards, virtual time, batched input, cropped PNGs and private Unix sockets |
 | Sampled geometry and RGB changes | [Trace tests](../tests/trace.py) reconstruct element updates and compare counts and bounds with independently sampled frames |
 | PNG assets and RGB regression checks | [Decode tests](../tests/image.py) and [pixel comparisons](../tests/pixeldiff.py) check formats, tolerance and outlier bounds |
 | Generation-checked accessibility actions and variable-height lists | [Studio](semantics.md) and [Build History](virtuallist.md) use shared state for inspection and painting |
 
 Playback's integer slider API requires valid initial bounds and a positive
 aligned step. It rejects off-grid initial values. [Pitch Lab](precision.md)
-supports signed millionths and clamps and snaps initial values. Fractional
-range sliders, normalization of invalid ranges and custom callbacks remain open.
+supports signed millionths and clamps and snaps initial values. [Loop Cut](rangepair.md)
+adds a normalized two-thumb range with signed fractional steps, minimum separation
+and right-to-left input. Custom callbacks remain open.
 Crude's accessibility JSON is a headless inspection format. It uses
 explicit control keys or falls back to column indices. Bounds describe
 a row. The standalone semantics group supports custom value text. Native accessibility adapters remain open.
+
+## Reference checks
+
+Run [the comparison suite](../tests/rune.sh) from Crude with a clean
+checkout of the pinned Rune revision. It uses Python 3, Git, a Rust
+toolchain with edition 2024 support, Cargo and the Oil compiler. Cargo may
+need to fetch build dependencies for editor checks. All generated Rust
+and Oil executables live in temporary directories.
+
+```sh
+git clone https://github.com/anomalyco/rune ../rune
+git -C ../rune checkout --detach d14c95174d9eaa414724c7c3fc16035a522790fd
+tests/rune.sh ../rune
+```
+
+These tests compare individual functions, fixtures and state transitions
+from the pinned sources. They do not run the complete Rune renderer. Some
+checks isolate the relevant Rust code with test adapters. See the linked
+modules for the scope of each comparison.
+
+| Area | Sample evidence |
+|---|---|
+| [Docking](dock.md), [tabs](tabstrip.md) and [sidebar](sidebar.md) | 400 docking operations, 4,690 drop zones, 80 tab closures, 10,256 tab drag samples and 4,830 sidebar drag samples |
+| [Spreadsheets](spreadsheet.md) and [keyed views](keyed.md) | 2,000 navigation events, sort and width decisions, 20 paths and 64 focus recovery cases |
+| [Fractional ranges](rangepair.md), [number fields](numberfield.md) and [pickers](picker.md) | 28,858 range results, 1,026 number field cases, 250 picker row decisions and 320 motion samples |
+| [Rich text](richtext.md), [code editing](codeedit.md) and [diffs](diffview.md) | 30,000 text and formatting events, 1,728 edits with selection and 7,200 diff cases |
+| [Swipe rows](swiperow.md), [sheets](sheet.md) and [tooltips](tooltip.md) | 30,784 swipe samples, 8,192 sheet releases, 1,200 placements and 1,200 tooltip or card state transitions |
+| [Spring motion](springs.md), [layers](fxlayer.md) and [zoom](zoompan.md) | 2,802 spring samples, CPU kernel and shadow comparisons, and 1,000 zoom geometry cases with explicit error tolerances |
 
 ## Remaining work
 
@@ -53,11 +83,11 @@ observable check before it can be counted as working.
 | Area | Next checks |
 |---|---|
 | Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
-| App model and layout | Extend keyed state across nested views. Add fractional layout, flex shrink and adaptive overlays. |
-| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video, tree diffs, desktop attachment and window selection. |
-| Motion, graphics and media | Compare sampled curves and raster output directly against Rune. Add spring-driven transitions, effects, video and GPU presentation. |
+| App model and layout | Connect keyed reconciliation to the live gallery. Add fractional layout, flex shrink and adaptive overlays. |
+| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video, desktop attachment and window selection. Extend semantic identity beyond the current tree-order fallback. |
+| Motion, graphics and media | Compare complete frames directly against Rune. Extend spring-driven transitions and compositing. Add video and GPU presentation. |
 | Text and accessibility | Extend grapheme editing to shaped text, bidirectional runs, IME and system clipboard input. Inspect native accessibility actions. |
-| Components and tooling | Complete the remaining controls, arbitrary content slots, general form adapters, shell, rich editors, project scaffolding and live reload. |
+| Components and tooling | Extend custom content slots, form adapters, multi-pane shells, rich editing and language services. Add project scaffolding and live reload. |
 
 ## Freestanding Oil dependencies
 
@@ -84,6 +114,8 @@ The inspector uses [stdout capture](https://github.com/nearbycoder/oil/commit/1d
 to frame tree responses, [local listeners](https://github.com/nearbycoder/oil/commit/9277a6811d5bb2f4ad68df1f33e994a5f0e7ce88)
 to accept a client and [exclusive binary output](https://github.com/nearbycoder/oil/commit/0b8d549dec97914ab3a0c39ccb91df1f76f02f5e)
 to save PNGs without redirecting JSON replies.
+The expanded gallery was verified with [Oil 678e855](https://github.com/nearbycoder/oil/commit/678e855f82c2246c74d7b802522757a5820cb4eb),
+which accepts 4 MiB of combined source and 1,048,576 token slots.
 Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
 include fractional layout beyond the slider model, typed
 records and callback values, multiple independent buffers and executable

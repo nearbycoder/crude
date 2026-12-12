@@ -240,7 +240,7 @@ def gallery_replays():
         steps = Path(f"tests/{scene}.replay").read_text().split()
         pending = iter(steps)
         ms = 0
-        commands = []
+        commands = [request("tree.diff")]
         for action in pending:
             if action == "at":
                 until = int(next(pending))
@@ -252,7 +252,8 @@ def gallery_replays():
                 commands.append(request("input", {"type": "type", "text": action}))
             else:
                 commands.append(request("input", key(action)))
-        commands += [TREE, request("snap", {"path": "scene.png"}), TREE]
+        commands += [request("tree.diff", {"sinceRevision": 1}), request("tree.diff"),
+                     TREE, request("snap", {"path": "scene.png"}), TREE]
         expected = tree(scene, *steps)
         pixels = subprocess.check_output([*HOST, "png", scene, *steps], timeout=10)
         for prefix in TARGETS:
@@ -261,6 +262,20 @@ def gallery_replays():
                                                   "--inspect-dir", tmp], input=b"".join(commands), timeout=30)
                 rows = [json.loads(line) for line in output.splitlines()]
                 assert len(rows) == len(commands) and all("result" in row for row in rows), (scene, rows[:5])
+                delta, current = rows[-5]["result"], rows[-4]["result"]
+                assert not delta["full"] and delta["baseRevision"] == 1, scene
+                nodes = {n["id"]: n for n in rows[0]["result"]["nodes"]}
+                for i in delta["removed"]:
+                    del nodes[i]
+                for n in delta["added"]:
+                    assert n["id"] not in nodes, scene
+                    nodes[n["id"]] = n
+                for update in delta["updated"]:
+                    n = update["node"]
+                    assert n["id"] in nodes and update["changedFields"], scene
+                    nodes[n["id"]] = n
+                assert len(nodes) == len(current["nodes"]), scene
+                assert nodes == {n["id"]: n for n in current["nodes"]}, scene
                 assert rows[-3] == rows[-1] and rows[-1]["result"]["tree"] == expected, scene
                 assert (Path(tmp) / "scene.png").read_bytes() == pixels, scene
 

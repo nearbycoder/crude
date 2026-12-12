@@ -59,6 +59,7 @@ fn gallery_capture(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs 
                 match gallery_control_pointer(scene, phase, sx, sy) {
                     ok(index) {
                         if start {
+                            set_cell(118, 0);
                             set_cell(84, 0);
                             set_cell(114, 1);
                             set_cell(115, x);

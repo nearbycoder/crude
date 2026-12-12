@@ -44,7 +44,10 @@ steps=()
 for scene in "${scenes[@]}"; do
     extra=()
     if [[ $scene == grapheme ]]; then extra=(src/utf8.oil src/grapheme_data.oil); fi
-    if [[ $scene == precision ]]; then
+    if [[ $scene == richtext ]]; then extra=(src/utf8.oil src/grapheme_data.oil src/grapheme.oil); fi
+    if [[ $scene == diffview ]]; then extra=(src/utf8.oil); fi
+    if [[ $scene == sidebar || $scene == numberfield ]]; then extra=(src/editor.oil); fi
+    if [[ $scene == precision || $scene == rangepair ]]; then
         fixed=${OIL_HOME:-../oil}/bootstrap/lib/fixed
         extra=("$fixed/fixed.oil" "$fixed/decimal.oil")
     fi
@@ -239,3 +242,4 @@ if (( ${#arm[@]} )); then
     "$QEMU_AARCH64" "$d/json-arm"
 fi
 python3 tests/inspector.py "$app" "${arm[@]}"
+python3 tests/scene_input.py "$app" "${arm[@]}"

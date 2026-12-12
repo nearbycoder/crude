@@ -39,7 +39,7 @@ fn gallery_browser_test(direct: bool, notes: bool, name: bytes) -> unit needs { 
 }
 
 // Exercise the live event loop on the private display used by window.sh.
-fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
+fn gallery_existing_windows() -> unit needs { args, native, local, stdin, stdout, clock } {
     let direct = equal(arg(1), "direct");
     let unicode = equal(arg(1), "grapheme");
     let forms = equal(arg(1), "forms");
@@ -97,4 +97,56 @@ fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
         read_window()
     };
     x_close()
+}
+
+fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout, clock } {
+    if equal(scene, "spreadsheet") {
+        test_modified_key(65367, 4);
+        test_modified_key(65362, 1);
+        test_modified_key(65360, 5)
+    };
+    if equal(scene, "sidebar") {
+        test_modified_key(65364, 8);
+        test_key(65471);
+        test_modified_key(97, 4);
+        test_modified_key(97, 1);
+        test_key(32);
+        test_key(112);
+        test_key(65293)
+    };
+    if equal(scene, "richtext") {
+        test_modified_key(65361, 1);
+        test_modified_key(98, 4);
+        test_key(65293);
+        test_key(113)
+    };
+    if equal(scene, "codeedit") {
+        test_modified_key(65364, 1);
+        test_modified_key(47, 4);
+        test_key(65367);
+        test_modified_key(65360, 1)
+    };
+    if equal(scene, "rangepair") {
+        test_event(4, 1, 123, 218);
+        test_event(6, 0, 198, 100);
+        test_event(5, 1, 210, 100)
+    };
+    if equal(scene, "tooltip") {
+        test_event(6, 0, 120, 292);
+        test_event(8, 0, 0, 0);
+        test_event(6, 0, 360, 292)
+    };
+    test_modified_key(113, 4);
+    gallery_loop();
+    if equal(scene, "rangepair") { read_window() } else { gallery_dump() };
+    x_close()
+}
+
+fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
+    let scene = arg(1);
+    if equal(scene, "spreadsheet") || equal(scene, "sidebar") || equal(scene, "richtext") ||
+        equal(scene, "codeedit") || equal(scene, "rangepair") || equal(scene, "tooltip") {
+        gallery_open(arg(0), true, scene);
+        gallery_input_test(scene)
+    } else { gallery_existing_windows() }
 }

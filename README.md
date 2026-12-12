@@ -25,15 +25,16 @@ cd crude
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil 0b8d549](https://github.com/nearbycoder/oil/tree/0b8d549dec97914ab3a0c39ccb91df1f76f02f5e/bootstrap)
+Use [Oil 678e855](https://github.com/nearbycoder/oil/tree/678e855f82c2246c74d7b802522757a5820cb4eb/bootstrap)
 or a compatible newer seed. See its verification and provenance notes before
 running a prebuilt compiler. Output binary paths must be new.
 
 ## Component gallery
 
-[Explore 37 examples](docs/gallery.md) covering controls, layout, data views,
-editing, motion and graphics. Use the arrows and Enter to explore the desktop
-gallery, then F1 to return to the list. Headless commands run the same scenes.
+[Explore 67 examples](docs/gallery.md) covering controls, workspaces, data
+views, editing, motion and graphics. Type a scene name or use the arrows
+to browse. Enter activates the preview and F1 returns to the list.
+Headless commands run the same scenes.
 
 ```sh
 mkdir -p out
@@ -41,6 +42,11 @@ tools/build-gallery.sh out/gallery
 out/gallery --list-scenes --json
 out/gallery --inspect-socket stdin --scene semantics < examples/inspect.jsonl
 out/gallery tree calendar right
+out/gallery tree gallery d o c k enter
+out/gallery tree rangepair grab 123 218 move 198 100 release 210 100
+out/gallery tree tooltip move 360 292 at 300
+out/gallery png spreadsheet grab 194 106 release 25 158 > out/selection.png
+out/gallery png fxlayer right right > out/radio.png
 out/gallery tree grapheme ctrl+a paste "é🇯🇵👩🏽‍💻" shift+left
 out/gallery --scene adaptive --size 296x368 --snap out/mixer.png
 out/gallery png vector right > out/fox.png
@@ -98,6 +104,8 @@ additional JSON checks. The library and examples run entirely in Oil.
 It checks the tree and PNG against checked-in outputs and compares equivalent
 keyboard and pointer actions. Set `OIL` to override the compiler path.
 An optional `QEMU_AARCH64` executable enables ARM64 comparisons on x64.
+For optional [comparisons with pinned Rune sources](docs/rune.md#reference-checks),
+run `tests/rune.sh /path/to/rune`. These separate tests use Rust and Cargo.
 
 ## Keyboard list
 

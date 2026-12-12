@@ -32,6 +32,11 @@ tools/build-gallery.sh "$d/gallery"
 "$d/gallery" tree grapheme ctrl+a é space 雪 shift+left >"$d/grapheme"
 "$d/gallery" tree forms ctrl+a J space a tab up >"$d/forms"
 "$d/gallery" rgb transition press at 300 grab 300 180 move 400 180 release 550 180 >"$d/transition"
+"$d/gallery" tree spreadsheet ctrl+end shift+up ctrl+shift+home >"$d/spreadsheet"
+"$d/gallery" tree sidebar alt+down f2 ctrl+a A space p enter >"$d/sidebar"
+"$d/gallery" tree richtext shift+left ctrl+b enter q >"$d/richtext"
+"$d/gallery" tree codeedit shift+down ctrl+/ end shift+home >"$d/codeedit"
+"$d/gallery" rgb rangepair grab 123 218 move 198 100 release 210 100 >"$d/rangepair"
 "$d/gallery" --scene adaptive --size 296x368 --rgb - --script - >"$d/adaptive" <<'JSON'
 [{"type":"key","name":"2"},{"type":"key","name":"tab"},{"type":"key","name":"press"},
  {"type":"key","name":"pagedown"},{"type":"tap","x":200,"y":200}]
@@ -72,9 +77,16 @@ check_window() {
     head -c "$bytes" "$d/tiles" | cmp - <(tail -c "$bytes" "$d/tiles")
     tools/build-gallery.sh "$d/gallery-$target" "$target" window-test
     local gallery=(timeout 30 "$@" "$d/gallery-$target" "$socket")
-    for scene in layers mixer notes drag direct grapheme forms transition adaptive; do
+    for scene in layers mixer notes drag direct grapheme forms transition adaptive \
+                 spreadsheet sidebar richtext codeedit rangepair; do
         "${gallery[@]}" "$scene" <"$d/hex" | cmp - "$d/$scene"
     done
+    # Hover time is wall-clock dependent. Check the targets independently
+    # of whether the card has reached its opening deadline.
+    "${gallery[@]}" tooltip <"$d/hex" | python3 -c '
+import json, sys
+nodes = json.load(sys.stdin)["children"]
+assert not nodes[1]["hovered"] and nodes[2]["hovered"]'
     echo "Verified $target gallery keyboard, pointer, shortcuts and text input"
     echo "Verified $target X11 window readback, input, cancellation and close"
 }

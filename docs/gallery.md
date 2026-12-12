@@ -43,6 +43,17 @@ in `src/`, `examples/` and `tests/` use the scene name.
 | Tune signed gain, pitch and pan, or resize a three-channel mixer | [precision](precision.md), [adaptive](adaptive.md) |
 | Edit grapheme clusters or validate a team settings form | [grapheme](grapheme.md), [forms](forms.md) |
 | Crossfade a lighthouse at sunset and drag its station log closed | [transition](transition.md) |
+| Dock panels, follow routes, reorder tabs or rename a sidebar entry | [dock](dock.md), [navigation](navigation.md), [tabstrip](tabstrip.md), [sidebar](sidebar.md) |
+| Filter a file tree or select a rectangle in a sheet with frozen columns | [filetree](filetree.md), [spreadsheet](spreadsheet.md) |
+| Reorder tracks, swipe a card or pull a sheet between stops | [sortable](sortable.md), [swiperow](swiperow.md), [sheet](sheet.md) |
+| Pan a depth chart, hover over a station or expand a trail guide | [zoompan](zoompan.md), [tooltip](tooltip.md), [disclosure](disclosure.md) |
+| Switch image filters, choose film stock or pick a color palette | [segmented](segmented.md), [select](select.md), [palette](palette.md) |
+| Edit date and time segments, scrub a number, trim a range or spin a clock wheel | [datetime](datetime.md), [numberfield](numberfield.md), [rangepair](rangepair.md), [picker](picker.md) |
+| Format a selection, edit code or stream Markdown | [richtext](richtext.md), [codeedit](codeedit.md), [markdown](markdown.md) |
+| Compare two files or follow a log with ANSI escape sequences | [diffview](diffview.md), [ansilog](ansilog.md) |
+| Connect graph ports and trim clips on a timeline | [nodegraph](nodegraph.md), [timeline](timeline.md) |
+| Adjust layered effects, explore path fills and joins or animate a queue | [fxlayer](fxlayer.md), [pathdraw](pathdraw.md), [springs](springs.md) |
+| Move items and inspect which views retain their state | [keyed](keyed.md) |
 
 ## Input and output
 
@@ -59,7 +70,8 @@ workspace and relative clock. Returning focus with F1 preserves the scene.
 - Use named keys such as `right`, `press`, `tab` and `back`, a single
   printable character, `tap X Y` or `at MS`. The [decimal sliders](precision.md)
   also accept `set N`. Use `paste TEXT` to replace a selection in the
-  grapheme, editor or forms scene in a single operation. Times are absolute integer
+  grapheme, editor, forms, sidebar, numberfield, richtext or codeedit
+  scene in a single operation when an editable field accepts it. Times are absolute integer
   milliseconds and must never decrease. See [the editor replay](../tests/editor.replay).
 - `denied` submits the same input without permission. Ticks still run.
   `paint-tree` checks the semantic state after painting.
@@ -98,11 +110,14 @@ and JSON escapes, including paired UTF-16 surrogates, up to 128 decoded
 bytes. NUL and invalid UTF-8 are rejected. The active scene decides which
 characters it accepts. Other strings take at most 63 plain ASCII bytes
 without escapes. Bad input fails before opening the output.
-Buttons, split dividers, scroll thumbs, color controls, decimal sliders and the station log
-accept pointer capture. Use `grab X Y`, `move X Y`, `release X Y` or
+Buttons, dividers, range thumbs, sortable rows, docks, text selections
+and timeline clips are among the targets that accept pointer capture.
+Use `grab X Y`, `move X Y`, `release X Y` or
 `escape` on the command line. The browser routes captured input outside
 the preview until release, Escape or loss of focus. Dragging uses the same
 curve in [frame strips](strip.md) and single snapshots.
+For [Tide Watch](tooltip.md), use `move 360 292 at 300` to open the pier
+card without pressing a button. Follow with `pointer-leave at 500` to close it.
 
 ## Desktop
 
@@ -121,11 +136,15 @@ after `--cookie` to open a scene directly. Use `--image PATH` with
 resizable Soundcheck window. Other scenes and the browser have fixed sizes.
 
 In the browser, click a scene or browse with arrows, Page Up, Page Down, Home and End.
+Type a scene name while the list has focus to jump there. The header shows
+the current prefix for one second after the last key. Repeat a single
+initial to cycle matches. Backspace shortens the prefix and Escape clears
+it. Try `out/gallery tree gallery r i c h enter` to focus the rich editor.
 Enter activates the preview. F1 switches between preview and list.
 Use Ctrl+Q or the window close button to exit and print the final tree.
 The mouse wheel sends Up or Down to the current focus. The host uses the
 first two X11 keyboard levels, including Latin-1 and Unicode KeySyms.
-Both editors support Shift selection. Composed dead keys, IME, the system
+Editors and the spreadsheet support Shift selection. Composed dead keys, IME, the system
 clipboard and desktop shortcut registration are outside this host.
 
 ## Adding and checking a scene
