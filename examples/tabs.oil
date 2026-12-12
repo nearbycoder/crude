@@ -3,18 +3,52 @@
 fn tabs_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     tabs_init(41000, 4, 24, 66, 448, 256, false, false, true);
-    tabs_add(41000, "HALO", "Ringed giant. Orbit 420 days. 12 moons.", false);
-    tabs_add(41000, "EMBER", "Basalt world. Orbit 86 days. 2 moons.", false);
-    tabs_add(41000, "TIDE", "Ocean world. Orbit 207 days. 1 moon.", false);
+    tabs_add_item(41000, "HALO", "Ringed giant. Orbit 420 days. 12 moons.", false, true);
+    tabs_add_item(41000, "EMBER", "Basalt world. Orbit 86 days. 2 moons.", false, true);
+    tabs_add_item(41000, "TIDE", "Ocean world. Orbit 207 days. 1 moon.", false, true);
     tabs_add(41000, "MIST", "Survey pending.", true)
 }
 
+fn tabs_planet(i: u64) -> bytes {
+    if i == 0 { "HALO" } else { if i == 1 { "EMBER" } else { "TIDE" } }
+}
+
+fn tabs_scan(allowed: bool) -> result needs { native } {
+    let i = tabs_selected(41000);
+    if !allowed { err(1) } else {
+        if i == 4 { err(2) } else {
+            tabs_set_value(41000, minimum(99, plus(tabs_value(41000, i), 1)), true)
+        }
+    }
+}
+
 fn tabs_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-    tabs_key(41000, key, allowed)
+    if !allowed { err(1) } else {
+        if equal(key, "s") { tabs_scan(true) } else {
+            if equal(key, "d") { tabs_set_disabled(41000, tabs_cursor(41000), true, true) } else {
+                if equal(key, "e") {
+                    let first = fold i in range(3) with found = 4 {
+                        if found == 4 && tabs_open(41000, i) && tabs_disabled(41000, i) { i } else { found }
+                    };
+                    tabs_set_disabled(41000, first, false, true)
+                } else { tabs_key(41000, key, true) }
+            }
+        }
+    }
+}
+
+fn tabs_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    tabs_pointer(41000, phase, x, y, allowed)
 }
 
 fn tabs_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    tabs_tap(41000, x, y, allowed)
+    if x >= 330 && x < 472 && y >= 19 && y < 55 {
+        tabs_restore(41000, allowed)
+    } else {
+        if x >= 353 && x < 445 && y >= 140 && y < 168 {
+            tabs_scan(allowed)
+        } else { tabs_tap(41000, x, y, allowed) }
+    }
 }
 
 fn tabs_scene_tick(ms: u64) -> bool needs { native } {
@@ -81,12 +115,12 @@ fn tabs_globe(i: u64) -> unit needs { native } {
     }
 }
 
-fn tabs_scene_paint() -> unit needs { native } {
-    surface(496, 368, rgb(12, 13, 15));
-    text(26, 26, "STAR ATLAS", 3, ivory());
-    text(404, 34, "SECTOR 04", 1, amber());
-    tabs_paint(41000);
-    let i = tabs_selected(41000);
+fn tabs_planet_panel(i: u64) -> unit needs { native } {
+    let scans = tabs_value(41000, i);
+    panel(353, 140, 92, 28, 9, rgb(40, 44, 51));
+    text(366, 151, "+ SCAN", 1, ivory());
+    letter(417, 151, plus(48, scans / 10), 1, amber());
+    letter(423, 151, plus(48, scans % 10), 1, amber());
     for j in range(50) {
         let x = plus(43, times(j, 73) % 195);
         let y = plus(140, plus(times(j, j), times(j, 13)) % 161);
@@ -98,22 +132,65 @@ fn tabs_scene_paint() -> unit needs { native } {
     tabs_star(89, 277, 2, ivory());
     tabs_globe(i);
     text(265, 154, if i == 0 { "01 / 04" } else { if i == 1 { "02 / 04" } else { "03 / 04" } }, 1, dim());
-    text(264, 176, if i == 0 { "HALO" } else { if i == 1 { "EMBER" } else { "TIDE" } }, 4, ivory());
+    text(264, 176, tabs_planet(i), 4, ivory());
     text(265, 217, if i == 0 { "RINGED GIANT" } else { if i == 1 { "BASALT WORLD" } else { "OCEAN WORLD" } }, 2, amber());
     panel(265, 248, 178, 1, 0, rgb(58, 60, 68));
     text(265, 264, "ORBIT", 1, dim());
     text(265, 282, if i == 2 { "MOON" } else { "MOONS" }, 1, dim());
     text(353, 264, if i == 0 { "420 DAYS" } else { if i == 1 { "86 DAYS" } else { "207 DAYS" } }, 1, ivory());
-    text(353, 282, if i == 0 { "12" } else { if i == 1 { "2" } else { "1" } }, 1, ivory());
-    if tabs_in_panel(41000) {
-        text(26, 342, "TAB   RETURN TO PLANETS", 1, dim())
+    text(353, 282, if i == 0 { "12" } else { if i == 1 { "2" } else { "1" } }, 1, ivory())
+}
+
+fn tabs_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    text(26, 26, "STAR ATLAS", 3, ivory());
+    let last = tabs_last_closed(41000);
+    if last < 4 {
+        panel(330, 19, 142, 36, 11, rgb(47, 38, 26));
+        text(348, 34, "R  RESTORE", 1, amber());
+        text(420, 34, tabs_planet(last), 1, ivory())
+    } else { text(404, 34, "SECTOR 04", 1, amber()) };
+    tabs_paint(41000);
+    let i = tabs_selected(41000);
+    if i < 4 {
+        tabs_planet_panel(i);
+        if tabs_in_panel(41000) {
+            text(26, 334, "TAB   RETURN TO PLANETS", 1, dim())
+        } else {
+            text(26, 334, "LEFT / RIGHT   FOCUS", 1, dim());
+            text(205, 334, "ENTER   OPEN", 1, dim());
+            text(400, 334, "TAB   PANEL", 1, dim());
+            text(248, 351, "DEL   CLOSE", 1, dim())
+        };
+        text(26, 351, "D   DISABLE     E   ENABLE", 1, dim());
+        text(417, 351, "S   SCAN", 1, dim())
     } else {
-        text(26, 342, "LEFT / RIGHT   FOCUS", 1, dim());
-        text(208, 342, "ENTER   OPEN", 1, dim());
-        text(398, 342, "TAB   PANEL", 1, dim())
+        panel(24, 122, 448, 200, 16, rgb(23, 24, 29));
+        tabs_star(248, 182, 8, amber());
+        text(140, 214, "NO PLANET SELECTED", 2, ivory());
+        text(149, 248, "RESTORE OR ENABLE A PLANET TO VIEW", 1, dim());
+        if tabs_open_count(41000) > 1 { text(26, 342, "E   ENABLE PLANET", 1, amber()) }
     }
 }
 
 fn tabs_scene_tree() -> unit needs { native, stdout } {
-    tabs_tree(41000, "Star atlas / Sector 04")
+    write("{\"role\":\"group\",\"children\":[");
+    tabs_tree_children(41000, "Star atlas / Sector 04");
+    let last = tabs_last_closed(41000);
+    if last < 4 {
+        write(",{\"role\":\"button\",\"key\":\"atlas-restore\",\"label\":\"Restore ");
+        write(tabs_planet(last));
+        write("\",\"bounds\":[330,19,142,36]}")
+    };
+    let i = tabs_selected(41000);
+    if i < 4 {
+        write(",{\"role\":\"button\",\"key\":\"atlas-scan\",\"label\":\"Scan ");
+        write(tabs_planet(i));
+        write("\",\"value\":");
+        write(tabs_value(41000, i));
+        write(",\"bounds\":[353,140,92,28]}")
+    } else {
+        write(",{\"role\":\"status\",\"label\":\"No planet selected. Restore or enable a planet to view.\",\"bounds\":[24,122,448,200]}")
+    };
+    print("]}")
 }
