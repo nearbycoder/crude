@@ -81,7 +81,7 @@ fn colorpicker_drags() -> unit needs { native } {
 
 fn colorpicker_scene_checks() -> unit needs { native } {
     let b = 41000;
-    for i in range(22) { set_cell(plus(41100, i), colorpicker_get(b, i)) };
+    for i in range(36) { set_cell(plus(41100, i), colorpicker_get(b, i)) };
     colorpicker_reject(colorpicker_scene_key("tab", false), 1);
     colorpicker_reject(colorpicker_scene_key("unknown", false), 1);
     colorpicker_reject(colorpicker_scene_key("unknown", true), 3);
@@ -93,7 +93,7 @@ fn colorpicker_scene_checks() -> unit needs { native } {
     colorpicker_reject(colorpicker_pointer(b, "grab", 81, 298, true), 3);
     ensure(!colorpicker_scene_tick(5000), "static picker tick");
     colorpicker_scene_paint();
-    for i in range(22) { ensure(colorpicker_get(b, i) == cell(plus(41100, i)), "unexpected mutation") };
+    for i in range(36) { ensure(colorpicker_get(b, i) == cell(plus(41100, i)), "unexpected mutation") };
     ensure(cell(pixel_index(24, 104)) == 16777215 && cell(pixel_index(471, 233)) == 0, "white and black");
     ensure(cell(pixel_index(471, 254)) == rgb(255, 0, 0), "strip red");
     ensure(cell(pixel_index(21, 120)) == amber(), "focus frame");
@@ -126,9 +126,119 @@ fn colorpicker_scene_checks() -> unit needs { native } {
     ensure(cell(pixel_index(356, 45)) == rgb(230, 230, 230), "updated preview")
 }
 
+fn colorpicker_alpha_checks() -> unit needs { native } {
+    colorpicker_scene_setup();
+    let b = 41000;
+    let start = colorpicker_color(b);
+    colorpicker_reject(colorpicker_scene_pointer("down", 208, 64, false), 1);
+    colorpicker_accept(colorpicker_scene_pointer("down", 208, 64, true), 14);
+    ensure(colorpicker_get(b, 22) == 0 && colorpicker_color(b) == start, "alpha start");
+    colorpicker_reject(colorpicker_scene_key("right", true), 3);
+    colorpicker_reject(colorpicker_scene_pointer("up", 327, 64, false), 1);
+    colorpicker_reject(colorpicker_scene_pointer("cancel", 0, 0, false), 1);
+    ensure(colorpicker_get(b, 22) == 0, "denied release");
+    colorpicker_accept(colorpicker_scene_pointer("move", 264, 300, true), 14);
+    ensure(colorpicker_get(b, 22) == 120, "alpha capture");
+    colorpicker_accept(colorpicker_scene_pointer("cancel", 0, 0, true), 14);
+    ensure(colorpicker_get(b, 22) == 255 && colorpicker_get(b, 27) == 0, "cancel omitted from recent");
+    colorpicker_accept(colorpicker_scene_pointer("down", 327, 64, true), 14);
+    colorpicker_accept(colorpicker_scene_pointer("up", 1, 320, true), 14);
+    ensure(colorpicker_get(b, 22) == 0 && colorpicker_get(b, 27) == 1, "clamp on release");
+    colorpicker_scene_paint();
+    ensure(cell(pixel_index(350, 24)) == rgb(232, 232, 232) &&
+        cell(pixel_index(356, 24)) == rgb(152, 152, 152), "transparent checker");
+    colorpicker_accept(colorpicker_scene_tap(400, 50, true), 15);
+    colorpicker_accept(colorpicker_scene_text("#ff000080", true), 15);
+    colorpicker_scene_paint();
+    ensure(cell(pixel_index(350, 24)) == rgb(244, 116, 116) &&
+        cell(pixel_index(350, 30)) == rgb(204, 76, 76), "half red over checker");
+    ensure(cell(pixel_index(208, 54)) == rgb(232, 232, 232) &&
+        cell(pixel_index(327, 54)) == rgb(255, 0, 0), "ramp endpoints")
+}
+
+fn colorpicker_edit_checks() -> unit needs { native } {
+    colorpicker_scene_setup();
+    let b = 41000;
+    colorpicker_accept(colorpicker_parse_rgba("fff"), 4294967295);
+    colorpicker_accept(colorpicker_parse_rgba("#000000"), 255);
+    colorpicker_accept(colorpicker_parse_rgba("0000"), 0);
+    colorpicker_accept(colorpicker_parse_rgba("#fffFfFfF"), 4294967295);
+    colorpicker_reject(colorpicker_parse_rgba("#fffggfff"), 3);
+    colorpicker_reject(colorpicker_parse_rgba("000000000"), 3);
+    colorpicker_reject(colorpicker_scene_text("0000", true), 3);
+    colorpicker_accept(colorpicker_scene_tap(355, 40, true), 15);
+    let before = colorpicker_rgba(b);
+    colorpicker_accept(colorpicker_scene_key("#", true), 15);
+    colorpicker_accept(colorpicker_scene_key("0", true), 15);
+    colorpicker_accept(colorpicker_scene_key("F", true), 15);
+    colorpicker_reject(colorpicker_scene_key("enter", true), 3);
+    colorpicker_reject(colorpicker_scene_key("x", true), 3);
+    colorpicker_reject(colorpicker_scene_text("00000000", false), 1);
+    colorpicker_reject(colorpicker_scene_text("#nope", true), 3);
+    ensure(colorpicker_hex_size() == 2 && colorpicker_hex_char(0) == 48 && colorpicker_rgba(b) == before, "draft preserved");
+    colorpicker_accept(colorpicker_scene_key("a", true), 15);
+    colorpicker_accept(colorpicker_scene_key("backspace", true), 15);
+    colorpicker_accept(colorpicker_scene_key("0", true), 15);
+    colorpicker_accept(colorpicker_scene_key("8", true), 15);
+    colorpicker_accept(colorpicker_scene_key("enter", true), 15);
+    ensure(colorpicker_color(b) == rgb(0, 255, 0) && colorpicker_get(b, 22) == 136, "expanded RGBA");
+    colorpicker_accept(colorpicker_scene_key("delete", true), 15);
+    colorpicker_accept(colorpicker_scene_key("escape", true), 15);
+    ensure(colorpicker_hex_size() == 8 && colorpicker_hex_char(7) == 56, "draft restored");
+    colorpicker_accept(colorpicker_scene_text("AabbCc", true), 15);
+    ensure(colorpicker_color(b) == rgb(170, 187, 204) && colorpicker_get(b, 22) == 255, "opaque paste")
+}
+
+fn colorpicker_history_checks() -> unit needs { native } {
+    colorpicker_scene_setup();
+    let b = 41000;
+    colorpicker_reject(colorpicker_scene_tap(90, 340, true), 2);
+    colorpicker_reject(colorpicker_scene_tap(42, 340, false), 1);
+    for i in range(5) {
+        colorpicker_set_rgba(b, i);
+        colorpicker_accept(colorpicker_scene_tap(40, 340, true), 16);
+        colorpicker_accept(colorpicker_scene_key("press", true), 16)
+    };
+    ensure(colorpicker_get(b, 26) == 4 && colorpicker_get(b, 31) == 1, "unique saved limit");
+    colorpicker_accept(colorpicker_scene_key("tab", true), 17);
+    colorpicker_accept(colorpicker_scene_key("enter", true), 17);
+    colorpicker_accept(colorpicker_scene_tap(216, 341, true), 20);
+    ensure(colorpicker_rgba(b) == 1 && colorpicker_get(b, 27) == 2, "saved alpha");
+    colorpicker_accept(colorpicker_scene_tap(373, 341, true), 21);
+    ensure(colorpicker_rgba(b) == 4 && colorpicker_get(b, 32) == 4 && colorpicker_get(b, 33) == 1, "recent promotion");
+    colorpicker_accept(colorpicker_scene_key("tab", true), 22);
+    colorpicker_accept(colorpicker_scene_key("tab", true), 1);
+    colorpicker_accept(colorpicker_scene_key("back", true), 22);
+    colorpicker_accept(colorpicker_scene_tap(90, 300, true), 3);
+    ensure(colorpicker_color(b) == amber() && colorpicker_get(b, 22) == 4, "suggestion retains alpha")
+}
+
+fn colorpicker_channel_checks() -> unit needs { native } {
+    colorpicker_scene_setup();
+    let b = 41000;
+    colorpicker_accept(colorpicker_scene_key("tab", true), 11);
+    colorpicker_reject(colorpicker_scene_key("end", false), 1);
+    colorpicker_accept(colorpicker_scene_key("up", true), 11);
+    colorpicker_accept(colorpicker_scene_key("tab", true), 12);
+    colorpicker_accept(colorpicker_scene_key("pagedown", true), 12);
+    colorpicker_accept(colorpicker_scene_key("tab", true), 13);
+    colorpicker_accept(colorpicker_scene_key("home", true), 13);
+    colorpicker_accept(colorpicker_scene_key("left", true), 13);
+    colorpicker_accept(colorpicker_scene_key("tab", true), 14);
+    colorpicker_accept(colorpicker_scene_key("pagedown", true), 14);
+    ensure(colorpicker_color(b) == rgb(66, 195, 0) && colorpicker_get(b, 22) == 245, "independent channels");
+    colorpicker_accept(colorpicker_scene_key("end", true), 14);
+    colorpicker_accept(colorpicker_scene_key("right", true), 14);
+    ensure(colorpicker_get(b, 22) == 255 && colorpicker_get(b, 27) == 4, "channel clamp and recent limit")
+}
+
 fn main() -> unit needs { native } {
     colorpicker_scene_setup();
     colorpicker_conversions();
     colorpicker_drags();
-    colorpicker_scene_checks()
+    colorpicker_scene_checks();
+    colorpicker_alpha_checks();
+    colorpicker_edit_checks();
+    colorpicker_history_checks();
+    colorpicker_channel_checks()
 }

@@ -1,6 +1,6 @@
 fn colorpicker_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
-    colorpicker_init(41000, 24, 104, 448, 130, rgb(65, 205, 178));
+    colorpicker_init_rgba(41000, 24, 104, 448, 130, plus(times(rgb(65, 205, 178), 256), 255));
     colorpicker_swatch(41000, rgb(255, 108, 92));
     colorpicker_swatch(41000, amber());
     colorpicker_swatch(41000, rgb(194, 221, 89));
@@ -11,18 +11,65 @@ fn colorpicker_scene_setup() -> unit needs { native } {
     colorpicker_swatch(41000, rgb(252, 118, 180))
 }
 
+// One layout for tool hits, focus outlines and accessible bounds.
+fn colorpicker_tool_x(area: u64) -> u64 {
+    if area <= 13 { plus(24, times(minus(area, 11), 56)) } else {
+        if area == 14 { 208 } else { if area == 15 { 348 } else {
+            if area == 16 { 24 } else {
+                plus(if area < 21 { 88 } else { 320 }, times(minus(area, 17) % 4, 40))
+            }
+        } }
+    }
+}
+
+fn colorpicker_tool_y(area: u64) -> u64 {
+    if area < 15 { 54 } else { if area == 15 { 22 } else { 334 } }
+}
+
+fn colorpicker_tool_w(area: u64) -> u64 {
+    if area < 14 { 48 } else { if area == 14 { 120 } else {
+        if area == 15 { 124 } else { if area == 16 { 56 } else { 32 } }
+    } }
+}
+
+fn colorpicker_tool_h(area: u64) -> u64 {
+    if area == 15 { 57 } else { if area < 15 { 24 } else { 20 } }
+}
+
+fn colorpicker_tool_hit(x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(14) with hit = 10 {
+        let area = plus(i, 11);
+        let left = colorpicker_tool_x(area);
+        let top = colorpicker_tool_y(area);
+        if x >= left && x < plus(left, colorpicker_tool_w(area)) &&
+            y >= top && y < plus(top, colorpicker_tool_h(area)) && colorpicker_available(41000, area) { area } else { hit }
+    }
+}
+
 fn colorpicker_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
-    if equal(phase, "cancel") { colorpicker_key(41000, "escape", allowed) } else {
-        colorpicker_pointer(41000, control_phase(phase), x, y, allowed)
+    if equal(phase, "cancel") { colorpicker_rgba_key(41000, "escape", allowed) } else {
+        let p = control_phase(phase);
+        let area = if equal(p, "grab") || equal(p, "tap") { colorpicker_tool_hit(x, y) } else { colorpicker_get(41000, 7) };
+        if area == 14 {
+            colorpicker_alpha_pointer(41000, p, minus(x, colorpicker_tool_x(14)), minus(colorpicker_tool_w(14), 1), allowed)
+        } else {
+            if area > 10 && equal(p, "tap") { colorpicker_activate(41000, area, allowed) } else {
+                colorpicker_rgba_pointer(41000, p, x, y, allowed)
+            }
+        }
     }
 }
 
 fn colorpicker_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-    colorpicker_key(41000, key, allowed)
+    colorpicker_rgba_key(41000, key, allowed)
+}
+
+fn colorpicker_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    colorpicker_text(41000, value, allowed)
 }
 
 fn colorpicker_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    colorpicker_pointer(41000, "tap", x, y, allowed)
+    colorpicker_scene_pointer("tap", x, y, allowed)
 }
 
 fn colorpicker_scene_tick(ms: u64) -> bool needs { native } { false }
@@ -33,43 +80,90 @@ fn colorpicker_preview_ink(r: u64, g: u64, blue: u64) -> u64 {
     if light >= times(205, 65025) { 0 } else { rgb(255, 255, 255) }
 }
 
-fn colorpicker_preview(color: u64) -> unit needs { native } {
-    let r = color / 65536;
-    let g = (color / 256) % 256;
-    let blue = color % 256;
-    let ink = colorpicker_preview_ink(r, g, blue);
-    panel(348, 22, 124, 57, 12, rgb(66, 66, 69));
-    panel(349, 23, 122, 55, 11, color);
-    for i in range(2) {
-        panel(plus(371, times(5, i)), 44, 2, 14, 0, ink);
-        panel(368, plus(47, times(6, i)), 12, 2, 0, ink)
-    };
-    for i in range(6) {
-        letter(plus(383, times(12, i)), 44, colorpicker_digit(color, i), 2, ink)
-    };
-    for i in range(6) {
-        let x = plus(plus(24, times(i, 50)), if i >= 3 { 10 } else { 0 });
-        let n = if i < 3 { slider_round(colorpicker_get(41000, plus(4, i)), 100) } else {
-            if i == 3 { r } else { if i == 4 { g } else { blue } }
-        };
-        letter(x, 65, byte_or("HSVRGB", i, 0), 1, if i < 3 { amber() } else { dim() });
-        let left = number_right(plus(x, 30), 65, n, 1, ivory());
+fn colorpicker_hex_size() -> u64 needs { native } {
+    let draft = colorpicker_get(41000, 24);
+    if draft > 0 { minus(draft, 1) } else {
+        if colorpicker_get(41000, 22) == 255 && colorpicker_get(41000, 7) != 15 { 6 } else { 8 }
     }
+}
+
+fn colorpicker_hex_char(i: u64) -> u64 needs { native } {
+    let draft = colorpicker_get(41000, 24) > 0;
+    let value = if draft { colorpicker_get(41000, 25) } else { colorpicker_rgba(41000) };
+    let n = if draft { colorpicker_hex_size() } else { 8 };
+    byte_or("0123456789abcdef", colorpicker_nth(value, n, i), 0)
+}
+
+fn colorpicker_preview(rgba: u64) -> unit needs { native } {
+    let color = rgba / 256;
+    let edit = colorpicker_get(41000, 7) == 15;
+    let n = colorpicker_hex_size();
+    let x = if edit || n == 8 { 356 } else { 368 };
+    let ink = if edit || rgba % 256 < 255 { ivory() } else {
+        colorpicker_preview_ink(color / 65536, (color / 256) % 256, color % 256)
+    };
+    colorpicker_checker(349, 23, 122, 55, rgba, false);
+    if edit || rgba % 256 < 255 { panel(352, 38, 116, 26, 5, rgb(22, 23, 26)) };
+    for i in range(2) {
+        panel(plus(plus(x, 3), times(5, i)), 44, 2, 14, 0, ink);
+        panel(x, plus(47, times(6, i)), 12, 2, 0, ink)
+    };
+    for i in range(n) {
+        letter(plus(plus(x, 15), times(12, i)), 44, colorpicker_hex_char(i), 2, ink)
+    };
+    if edit {
+        let draft = colorpicker_get(41000, 24) != 0;
+        if draft { panel(plus(370, times(12, n)), 43, 1, 16, 0, amber()) };
+        text(348, 10, if draft && !colorpicker_complete(n) { "3 4 6 OR 8 DIGITS" } else { "ENTER / APPLY HEX" }, 1, amber())
+    } else { text(348, 10, "HEX / EDIT", 1, dim()) }
 }
 
 fn colorpicker_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
-    text(24, 24, "COLOR PICKER", 3, ivory());
-    colorpicker_preview(colorpicker_color(41000));
+    let rgba = colorpicker_rgba(41000);
+    text(24, 17, "COLOR PICKER", 2, ivory());
+    for i in range(3) {
+        let x = plus(192, times(i, 48));
+        letter(x, 21, byte_or("HSV", i, 0), 1, amber());
+        let left = number_right(plus(x, 31), 21, slider_round(colorpicker_get(41000, plus(4, i)), 100), 1, ivory());
+    };
     colorpicker_paint(41000);
-    text(24, 342, "TAB / FOCUS", 1, dim());
-    text(183, 342, "ARROWS / ADJUST", 1, dim());
-    text(388, 342, "PRESS / SWATCH", 1, amber())
+    for i in range(14) {
+        let area = plus(i, 11);
+        let x = colorpicker_tool_x(area);
+        let y = colorpicker_tool_y(area);
+        let w = colorpicker_tool_w(area);
+        let h = colorpicker_tool_h(area);
+        if colorpicker_get(41000, 7) == area {
+            panel(minus(x, 4), minus(y, 4), plus(w, 8), plus(h, 8), 6, amber());
+            panel(minus(x, 2), minus(y, 2), plus(w, 4), plus(h, 4), 4, 0)
+        };
+        panel(x, y, w, h, 3, rgb(41, 43, 49));
+        if area < 14 {
+            letter(plus(x, 7), 62, byte_or("RGB", i, 0), 1, amber());
+            let left = number_right(plus(x, 41), 62, colorpicker_byte(rgba, area), 1, ivory());
+        };
+        if area >= 17 && colorpicker_available(41000, area) {
+            colorpicker_checker(x, y, w, h, colorpicker_get(41000, plus(11, area)), false)
+        }
+    };
+    let focus = colorpicker_get(41000, 7);
+    text(24, 40, if focus >= 11 && focus <= 14 { "ARROWS / 1   PAGE / 10" } else { "TAB / CHANNELS" }, 1, dim());
+    text(208, 40, "ALPHA", 1, dim());
+    let left = number_right(328, 40, rgba % 256, 1, ivory());
+    colorpicker_checker(208, 54, 120, 24, rgba, true);
+    colorpicker_ring(plus(208, colorpicker_scale(rgba % 256, 255, 119)), 66, rgba / 256);
+    colorpicker_preview(rgba);
+    text(34, 341, "+ SAVE", 1, amber());
+    text(261, 341, "RECENT", 1, dim())
 }
 
-fn colorpicker_print_hex(color: u64) -> unit needs { native, stdout } {
+fn colorpicker_print_rgba(rgba: u64) -> unit needs { native, stdout } {
     write("\"");
-    colorpicker_write_hex(color);
+    colorpicker_write_hex(rgba / 256);
+    if rgba % 256 != 255 {
+        for i in range(2) { let sent = emit_byte(colorpicker_digit(rgba, plus(4, i))); }
+    };
     write("\"")
 }
 
@@ -77,13 +171,13 @@ fn colorpicker_describe(area: u64) -> unit needs { native, stdout } {
     write(",\"focused\":");
     write(if colorpicker_get(41000, 7) == area { "true" } else { "false" });
     write(",\"bounds\":[");
-    write(colorpicker_left(41000, area));
+    write(if area < 10 { colorpicker_left(41000, area) } else { colorpicker_tool_x(area) });
     write(",");
-    write(colorpicker_top(41000, area));
+    write(if area < 10 { colorpicker_top(41000, area) } else { colorpicker_tool_y(area) });
     write(",");
-    write(colorpicker_width(41000, area));
+    write(if area < 10 { colorpicker_width(41000, area) } else { colorpicker_tool_w(area) });
     write(",");
-    write(colorpicker_height(41000, area));
+    write(if area < 10 { colorpicker_height(41000, area) } else { colorpicker_tool_h(area) });
     write("]}")
 }
 
@@ -92,7 +186,7 @@ fn colorpicker_scene_tree() -> unit needs { native, stdout } {
     let sat = slider_round(colorpicker_get(41000, 5), 100);
     let bright = slider_round(colorpicker_get(41000, 6), 100);
     write("{\"role\":\"group\",\"label\":\"Color picker\",\"value\":");
-    colorpicker_print_hex(color);
+    colorpicker_print_rgba(colorpicker_rgba(41000));
     write(",\"children\":[{\"role\":\"slider\",\"label\":\"Saturation and brightness\",\"min\":0,\"max\":100,\"value\":");
     write(sat);
     write(",\"valueText\":\"Saturation ");
@@ -109,10 +203,41 @@ fn colorpicker_scene_tree() -> unit needs { native, stdout } {
         if i > 0 { write(",") };
         let swatch = colorpicker_get(41000, plus(13, i));
         write("{\"role\":\"radio\",\"label\":");
-        colorpicker_print_hex(swatch);
+        colorpicker_print_rgba(plus(times(swatch, 256), 255));
         write(",\"checked\":");
         write(if color == swatch { "true" } else { "false" });
         colorpicker_describe(plus(2, i))
     };
-    print("]}]}")
+    write("]}");
+    for j in range(4) {
+        let area = plus(11, j);
+        write(",{\"role\":");
+        write(if j == 3 { "\"slider\"" } else { "\"spinbutton\"" });
+        write(",\"label\":\"");
+        write(if j == 0 { "Red" } else { if j == 1 { "Green" } else { if j == 2 { "Blue" } else { "Alpha" } } });
+        write("\",\"min\":0,\"max\":255,\"value\":");
+        write(colorpicker_byte(colorpicker_rgba(41000), area));
+        colorpicker_describe(area)
+    };
+    write(",{\"role\":\"textbox\",\"label\":\"Hex\",\"description\":\"Preview over checkerboard. Enter applies typed hex.\",\"value\":\"#");
+    for k in range(colorpicker_hex_size()) { let sent = emit_byte(colorpicker_hex_char(k)); };
+    write("\",\"invalid\":");
+    write(if colorpicker_complete(colorpicker_hex_size()) { "false" } else { "true" });
+    colorpicker_describe(15);
+    write(",{\"role\":\"button\",\"label\":\"Save color\"");
+    colorpicker_describe(16);
+    for group in range(2) {
+        write(",{\"role\":\"group\",\"label\":\"");
+        write(if group == 0 { "Saved colors" } else { "Recent colors" });
+        write("\",\"children\":[");
+        for slot in range(colorpicker_get(41000, plus(26, group))) {
+            if slot != 0 { write(",") };
+            let area = plus(plus(17, times(group, 4)), slot);
+            write("{\"role\":\"button\",\"label\":");
+            colorpicker_print_rgba(colorpicker_get(41000, plus(11, area)));
+            colorpicker_describe(area)
+        };
+        write("]}")
+    };
+    print("]}")
 }

@@ -22,10 +22,13 @@ fn colorpicker_rgb(hue: u64, saturation: u64, brightness: u64) -> u64 {
     }
 }
 
+fn colorpicker_nth(raw: u64, n: u64, i: u64) -> u64 {
+    let power = fold j in range(minus(minus(n, 1), i)) with p = 1 { times(16, p) };
+    if power > 0 { (raw / power) % 16 } else { 0 }
+}
+
 fn colorpicker_digit(color: u64, i: u64) -> u64 {
-    let power = fold n in range(minus(5, i)) with p = 1 { times(16, p) };
-    let d = if power > 0 { (color / power) % 16 } else { 0 };
-    byte_or("0123456789abcdef", d, 0)
+    byte_or("0123456789abcdef", colorpicker_nth(color, 6, i), 0)
 }
 
 fn colorpicker_write_hex(color: u64) -> unit needs { native, stdout } {
@@ -40,25 +43,43 @@ fn colorpicker_nibble(c: u64) -> u64 {
     }
 }
 
-// Accept #rgb and #rrggbb, with or without the leading hash.
-fn colorpicker_parse(code: bytes) -> result {
+// Keep the length separate from packed nibbles so leading zeroes survive edits.
+fn colorpicker_complete(n: u64) -> bool {
+    n == 3 || n == 4 || n == 6 || n == 8
+}
+
+fn colorpicker_expand(raw: u64, n: u64) -> u64 {
+    let full = if n <= 4 {
+        fold i in range(n) with c = 0 {
+            plus(times(c, 256), times(colorpicker_nth(raw, n, i), 17))
+        }
+    } else { raw };
+    if n == 3 || n == 6 { plus(times(full, 256), 255) } else { full }
+}
+
+fn colorpicker_decode(code: bytes, alpha: bool) -> result {
     let start = if byte_or(code, 0, 0) == 35 { 1 } else { 0 };
-    let count = minus(len(code), start);
-    if count != 3 && count != 6 { err(3) } else {
-        let color = fold i in range(count) with c = 0 {
+    let n = minus(len(code), start);
+    if !colorpicker_complete(n) || (!alpha && n != 3 && n != 6) { err(3) } else {
+        let raw = fold i in range(n) with c = 0 {
             let d = colorpicker_nibble(byte_or(code, plus(i, start), 0));
-            if d > 15 || c > 16777215 { 16777216 } else {
-                if count == 3 { plus(times(c, 256), times(d, 17)) } else { plus(times(c, 16), d) }
-            }
+            if d > 15 || c > 4294967295 { 4294967296 } else { plus(times(c, 16), d) }
         };
-        if color > 16777215 { err(3) } else { ok(color & 16777215) }
+        if raw > 4294967295 { err(3) } else {
+            let rgba = colorpicker_expand(raw, n);
+            if alpha { ok(rgba & 4294967295) } else { ok((rgba / 256) & 16777215) }
+        }
     }
 }
+
+fn colorpicker_parse(code: bytes) -> result { colorpicker_decode(code, false) }
+
+fn colorpicker_parse_rgba(code: bytes) -> result { colorpicker_decode(code, true) }
 
 // 22 caller-owned cells: x, y, plane width and height, HSV, focus,
 // dragging, saved HSV, palette length, eight RGB entries, palette cursor.
 fn colorpicker_slot(base: u64, i: u64) -> u64 needs { native } {
-    ensure(base >= 41000 && base <= 48978 && i < 22, "invalid color picker storage");
+    ensure(base >= 41000 && base <= 48978 && i < 36 && plus(base, i) < 49000, "invalid color picker storage");
     plus(base, i)
 }
 
@@ -281,13 +302,15 @@ fn colorpicker_paint(b: u64) -> unit needs { native } {
     let hue = colorpicker_get(b, 4);
     let focused = colorpicker_get(b, 7);
     let selected = colorpicker_color(b);
-    let fx = colorpicker_left(b, focused);
-    let fy = colorpicker_top(b, focused);
-    let fw = colorpicker_width(b, focused);
-    let fh = colorpicker_height(b, focused);
-    let radius = if focused < 2 { 4 } else { 10 };
-    panel(minus(fx, 4), minus(fy, 4), plus(fw, 8), plus(fh, 8), radius, amber());
-    panel(minus(fx, 2), minus(fy, 2), plus(fw, 4), plus(fh, 4), minus(radius, 2), rgb(12, 13, 15));
+    if focused < 10 {
+        let fx = colorpicker_left(b, focused);
+        let fy = colorpicker_top(b, focused);
+        let fw = colorpicker_width(b, focused);
+        let fh = colorpicker_height(b, focused);
+        let radius = if focused < 2 { 4 } else { 10 };
+        panel(minus(fx, 4), minus(fy, 4), plus(fw, 8), plus(fh, 8), radius, amber());
+        panel(minus(fx, 2), minus(fy, 2), plus(fw, 4), plus(fh, 4), minus(radius, 2), rgb(12, 13, 15));
+    };
     let strip = colorpicker_top(b, 1);
     let span = minus(w, 1);
     let last = minus(h, 1);
@@ -315,6 +338,245 @@ fn colorpicker_paint(b: u64) -> unit needs { native } {
             let center = plus(left, sw / 2);
             circle(center, plus(top, 12), 5, 0);
             circle(center, plus(top, 12), 4, ivory())
+        }
+    }
+}
+
+// Optional 36-cell model. Offsets 22..25 hold byte alpha, its drag
+// snapshot, draft length + 1 (0 means synced), and packed draft digits.
+// 26..27 count the four saved and four recent RGBA entries at 28..35.
+fn colorpicker_init_rgba(b: u64, x: u64, y: u64, w: u64, h: u64, rgba: u64) -> unit needs { native } {
+    ensure(b <= 48964 && rgba <= 4294967295, "invalid RGBA picker");
+    colorpicker_init(b, x, y, w, h, rgba / 256);
+    for i in range(14) { colorpicker_put(b, plus(22, i), 0) };
+    colorpicker_put(b, 22, rgba % 256)
+}
+
+fn colorpicker_rgba(b: u64) -> u64 needs { native } {
+    plus(times(colorpicker_color(b), 256), colorpicker_get(b, 22))
+}
+
+fn colorpicker_set_rgba(b: u64, rgba: u64) -> unit needs { native } {
+    ensure(colorpicker_get(b, 8) == 0, "finish color drag");
+    if colorpicker_color(b) != rgba / 256 { colorpicker_set_rgb(b, rgba / 256) };
+    colorpicker_put(b, 22, rgba % 256);
+    colorpicker_put(b, 24, 0)
+}
+
+// Move an exact match to the front or evict the oldest entry.
+fn colorpicker_remember(b: u64, saved: bool) -> unit needs { native } {
+    let at = if saved { 28 } else { 32 };
+    let count = if saved { 26 } else { 27 };
+    let n = colorpicker_get(b, count);
+    let rgba = colorpicker_rgba(b);
+    let last = fold i in range(n) with found = n {
+        if colorpicker_get(b, plus(at, i)) == rgba { i } else { found }
+    };
+    for j in range(minimum(last, 3)) {
+        let to = minus(plus(at, minimum(last, 3)), j);
+        colorpicker_put(b, to, colorpicker_get(b, minus(to, 1)))
+    };
+    colorpicker_put(b, at, rgba);
+    if last == n && n < 4 { colorpicker_put(b, count, plus(n, 1)) }
+}
+
+// Additional areas: 11..14 RGBA, 15 hex, 16 save, 17..20 saved, 21..24 recent.
+fn colorpicker_available(b: u64, area: u64) -> bool needs { native } {
+    if area < 17 { area >= 11 } else {
+        let first = if area < 21 { 17 } else { 21 };
+        minus(area, first) < colorpicker_get(b, if first == 17 { 26 } else { 27 })
+    }
+}
+
+fn colorpicker_activate(b: u64, area: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if colorpicker_get(b, 8) != 0 || !colorpicker_available(b, area) { err(3) } else {
+            colorpicker_put(b, 7, area);
+            colorpicker_put(b, 24, 0);
+            if area == 16 { colorpicker_remember(b, true) };
+            if area >= 17 {
+                colorpicker_set_rgba(b, colorpicker_get(b, plus(11, area)));
+                colorpicker_remember(b, false);
+                if area >= 21 { colorpicker_put(b, 7, 21) }
+            };
+            ok(colorpicker_get(b, 7) & 31)
+        }
+    }
+}
+
+fn colorpicker_alpha_pointer(b: u64, phase: bytes, pos: u64, span: u64, allowed: bool) -> result needs { native } {
+    let start = equal(phase, "grab") || equal(phase, "tap");
+    let release = equal(phase, "release");
+    if !allowed { err(1) } else {
+        if span == 0 || span > 2048 || start == (colorpicker_get(b, 8) != 0) ||
+            (!start && (colorpicker_get(b, 7) != 14 || !(release || equal(phase, "move")))) { err(3) } else {
+            if start {
+                colorpicker_put(b, 7, 14);
+                colorpicker_put(b, 24, 0);
+                colorpicker_put(b, 23, colorpicker_get(b, 22))
+            };
+            colorpicker_put(b, 22, colorpicker_scale(pos, span, 255));
+            let commit = release || equal(phase, "tap");
+            colorpicker_put(b, 8, if commit { 0 } else { 1 });
+            if commit { colorpicker_remember(b, false) };
+            ok(14)
+        }
+    }
+}
+
+fn colorpicker_rgba_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if allowed && colorpicker_get(b, 8) != 0 && colorpicker_get(b, 7) == 14 { err(3) } else {
+        match colorpicker_pointer(b, phase, x, y, allowed) {
+            ok(area) {
+                colorpicker_put(b, 24, 0);
+                if colorpicker_get(b, 8) == 0 { colorpicker_remember(b, false) };
+                ok(area)
+            }
+            err(e) { err(e) }
+        }
+    }
+}
+
+fn colorpicker_text(b: u64, value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if colorpicker_get(b, 7) != 15 || colorpicker_get(b, 8) != 0 { err(3) } else {
+            match colorpicker_parse_rgba(value) {
+                ok(rgba) {
+                    colorpicker_set_rgba(b, rgba);
+                    colorpicker_remember(b, false);
+                    ok(15)
+                }
+                err(e) { err(e) }
+            }
+        }
+    }
+}
+
+fn colorpicker_hex_key(b: u64, key: bytes) -> result needs { native } {
+    let length = colorpicker_get(b, 24);
+    let n = minus(length, 1);
+    let raw = colorpicker_get(b, 25);
+    let digit = colorpicker_nibble(byte_or(key, 0, 0));
+    if equal(key, "enter") || equal(key, "press") {
+        if length != 0 && !colorpicker_complete(n) { err(3) } else {
+            if length != 0 {
+                colorpicker_set_rgba(b, colorpicker_expand(raw, n));
+                colorpicker_remember(b, false)
+            };
+            ok(15)
+        }
+    } else {
+        if equal(key, "escape") || equal(key, "#") || equal(key, "backspace") || equal(key, "delete") {
+            let erase = equal(key, "backspace") && n > 0;
+            colorpicker_put(b, 25, if erase { raw / 16 } else { 0 });
+            colorpicker_put(b, 24, if erase { n } else { if equal(key, "escape") { 0 } else { 1 } });
+            ok(15)
+        } else {
+            if len(key) != 1 || digit > 15 || n == 8 { err(3) } else {
+                colorpicker_put(b, 25, plus(times(if n == 0 { 0 } else { raw }, 16), digit));
+                colorpicker_put(b, 24, plus(n, 2));
+                ok(15)
+            }
+        }
+    }
+}
+
+fn colorpicker_factor(area: u64) -> u64 {
+    if area == 11 { 16777216 } else { if area == 12 { 65536 } else { if area == 13 { 256 } else { 1 } } }
+}
+
+fn colorpicker_byte(rgba: u64, area: u64) -> u64 {
+    let factor = colorpicker_factor(area);
+    if factor > 0 { (rgba / factor) % 256 } else { 0 }
+}
+
+fn colorpicker_step(b: u64, area: u64, key: bytes) -> result needs { native } {
+    let page = equal(key, "pageup") || equal(key, "pagedown");
+    let up = equal(key, "right") || equal(key, "up") || equal(key, "pageup");
+    let down = equal(key, "left") || equal(key, "down") || equal(key, "pagedown");
+    let home = equal(key, "home");
+    let end = equal(key, "end");
+    if !(up || down || home || end) { err(3) } else {
+        let factor = colorpicker_factor(area);
+        let rgba = colorpicker_rgba(b);
+        let old = colorpicker_byte(rgba, area);
+        let step = if page { 10 } else { 1 };
+        let next = if home { 0 } else { if end { 255 } else {
+            if up { minimum(plus(old, step), 255) } else { minus(old, step) }
+        } };
+        if old != next {
+            if area == 14 { colorpicker_put(b, 22, next) } else {
+                colorpicker_set_rgba(b, plus(minus(rgba, times(factor, old)), times(factor, next)))
+            };
+            colorpicker_remember(b, false)
+        };
+        ok(area & 31)
+    }
+}
+
+fn colorpicker_rgba_next(b: u64, area: u64, back: bool) -> u64 needs { native } {
+    // Insert the tools between the plane and hue. Skip empty slots.
+    if area >= 11 || (area == 0 && !back) || (area == 1 && back) {
+        let start = if area < 2 { if back { 25 } else { 10 } } else { area };
+        fold i in range(14) with found = if back { 0 } else { 1 } {
+            let candidate = if back { minus(start, plus(i, 1)) } else { plus(start, plus(i, 1)) };
+            if found < 2 && colorpicker_available(b, candidate) { candidate } else { found }
+        }
+    } else { colorpicker_next(b, back) }
+}
+
+fn colorpicker_rgba_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    let area = colorpicker_get(b, 7);
+    let back = equal(key, "back");
+    if !allowed { err(1) } else {
+        if colorpicker_get(b, 8) != 0 {
+            if area != 14 { colorpicker_key(b, key, true) } else {
+                if !equal(key, "escape") { err(3) } else {
+                    colorpicker_put(b, 22, colorpicker_get(b, 23));
+                    colorpicker_put(b, 8, 0);
+                    ok(14)
+                }
+            }
+        } else {
+            if back || equal(key, "tab") {
+                let next = colorpicker_rgba_next(b, area, back);
+                colorpicker_put(b, 24, 0);
+                colorpicker_put(b, 7, next);
+                ok(next & 31)
+            } else {
+                if area < 10 {
+                    match colorpicker_adjust(b, key) {
+                        ok(i) { colorpicker_remember(b, false); ok(i) }
+                        err(e) { err(e) }
+                    }
+                } else {
+                    if area < 15 { colorpicker_step(b, area, key) } else {
+                        if area == 15 { colorpicker_hex_key(b, key) } else {
+                            if equal(key, "press") || equal(key, "enter") { colorpicker_activate(b, area, true) } else { err(3) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn colorpicker_over(c: u64, a: u64, gray: u64) -> u64 {
+    let base = times(minus(255, a), gray);
+    rgb(slider_round(plus(times(c / 65536, a), base), 255),
+        slider_round(plus(times((c / 256) % 256, a), base), 255),
+        slider_round(plus(times(c % 256, a), base), 255))
+}
+
+// Straight sRGB over alternating neutral tiles. A ramp shows the full
+// alpha range independently of the currently selected opacity.
+fn colorpicker_checker(x: u64, y: u64, w: u64, h: u64, rgba: u64, ramp: bool) -> unit needs { native } {
+    for i in range(w) {
+        let a = if ramp { colorpicker_scale(i, minus(w, 1), 255) } else { rgba % 256 };
+        let light = colorpicker_over(rgba / 256, a, 232);
+        let dark = colorpicker_over(rgba / 256, a, 152);
+        for j in range(h) {
+            pixel(plus(x, i), plus(y, j), if plus(i / 6, j / 6) % 2 == 0 { light } else { dark })
         }
     }
 }
