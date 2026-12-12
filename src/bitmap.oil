@@ -18,42 +18,115 @@ fn bitmap_divide(n: u64, d: u64) -> u64 {
     if d > 0 { n / d } else { 0 }
 }
 
-// Map a local destination pixel centre along one axis. A value equal to
-// src means a miss. All products are bounded by 2 * 8192 * 8192.
-fn bitmap_axis(p: u64, dst: u64, src: u64, cross_dst: u64, cross_src: u64, mode: u64) -> u64 {
+// Extra placements accept a tile size or a symmetric border on each axis.
+// Ordinary placements use 0 / 1 / 2 for start / centre / end.
+fn bitmap_layout(mode: bytes) -> u64 {
+    if equal(mode, "tile") { 5 } else {
+        if equal(mode, "mirror") { 6 } else {
+            if equal(mode, "nine") { 7 } else { bitmap_mode(mode) }
+        }
+    }
+}
+
+// One value keeps the clipped draw within Oil's 16-argument limit.
+// Four low bits for mode and filter, then 14 bits per axis.
+fn bitmap_options(mode: bytes, ax: u64, ay: u64, linear: bool) -> u64 {
+    let fit = bitmap_layout(mode);
+    if fit == 0 || ax > 8192 || ay > 8192 { 0 } else {
+        fit | (if linear { 8 } else { 0 }) | times(ax, 16) | times(ay, 262144)
+    }
+}
+
+fn bitmap_valid(sw: u64, sh: u64, w: u64, h: u64, fit: u64, ax: u64, ay: u64) -> bool {
+    bitmap_size(sw, sh) && bitmap_size(w, h) && fit > 0 &&
+    if fit == 7 {
+        ax <= minus(minimum(sw, w), 1) / 2 && ay <= minus(minimum(sh, h), 1) / 2
+    } else {
+        if fit >= 5 { bitmap_size(ax, ay) } else { ax <= 2 && ay <= 2 }
+    }
+}
+
+fn bitmap_share(space: u64, anchor: u64) -> u64 {
+    plus(times(space, anchor), 1) / 2
+}
+
+// 16.16 source coordinates measured from the leading edge. Keeping the
+// fraction until sampling also gives nearest hits the same pixel centres.
+fn bitmap_scale(i: u64, dst: u64, src: u64) -> u64 {
+    bitmap_divide(times(times(plus(times(2, i), 1), src), 32768), dst)
+}
+
+fn bitmap_slice(p: u64, dst: u64, src: u64, edge: u64) -> u64 {
+    if p < edge { plus(times(p, 65536), 32768) } else {
+        if p >= minus(dst, edge) { plus(times(minus(src, minus(dst, p)), 65536), 32768) } else {
+            let borders = times(edge, 2);
+            let middle = minus(src, borders);
+            let at = bitmap_scale(minus(p, edge), minus(dst, borders), middle);
+            // Clamp within the centre patch so filtering cannot pull in a border.
+            let last = minus(times(middle, 65536), 32768);
+            plus(times(edge, 65536), if at < 32768 { 32768 } else { minimum(at, last) })
+        }
+    }
+}
+
+fn bitmap_place_axis(p: u64, dst: u64, src: u64, cross_dst: u64, cross_src: u64, mode: u64, anchor: u64) -> u64 {
     let long = times(src, cross_dst);
     let short = times(dst, cross_src);
-    if p >= dst { src } else {
-        if mode == 2 && long > short {
-            // The centred cover window can begin partway through a texel.
-            let offset = times(plus(times(2, p), 1), cross_src);
-            bitmap_divide(plus(minus(long, short), offset), times(2, cross_dst))
-        } else {
-            let span = if mode == 4 { src } else {
-                if mode == 1 && long < short {
-                    let scaled = bitmap_divide(plus(long, cross_src / 2), cross_src);
-                    if scaled == 0 { 1 } else { scaled }
-                } else { dst }
-            };
-            let start = plus(minus(dst, span), 1) / 2;
-            let i = plus(minus(p, start), plus(minus(span, dst), 1) / 2);
-            if p < start || i >= span { src } else {
-                bitmap_divide(times(plus(times(2, i), 1), src), times(2, span))
+    if mode == 2 && long > short {
+        let offset = times(plus(times(2, p), 1), cross_src);
+        bitmap_divide(times(plus(times(minus(long, short), anchor), offset), 32768), cross_dst)
+    } else {
+        let span = if mode == 4 { src } else {
+            if mode == 1 && long < short {
+                let scaled = bitmap_divide(plus(long, cross_src / 2), cross_src);
+                if scaled == 0 { 1 } else { scaled }
+            } else { dst }
+        };
+        let start = bitmap_share(minus(dst, span), anchor);
+        let i = plus(minus(p, start), bitmap_share(minus(span, dst), anchor));
+        if p < start || i >= span { times(src, 65536) } else { bitmap_scale(i, span, src) }
+    }
+}
+
+fn bitmap_position(p: u64, dst: u64, src: u64, cross_dst: u64, cross_src: u64, mode: u64, a: u64) -> u64 {
+    let miss = times(src, 65536);
+    if p >= dst { miss } else {
+        if mode == 7 { bitmap_slice(p, dst, src, a) } else {
+            if mode >= 5 {
+                if a > 0 {
+                    let local = p % a;
+                    let reverse = mode == 6 && (p / a) % 2 == 1;
+                    bitmap_scale(if reverse { minus(minus(a, 1), local) } else { local }, a, src)
+                } else { miss }
+            } else {
+                bitmap_place_axis(p, dst, src, cross_dst, cross_src, mode, a)
             }
         }
     }
 }
 
+fn bitmap_axis(p: u64, dst: u64, src: u64, cross_dst: u64, cross_src: u64, mode: u64) -> u64 {
+    bitmap_position(p, dst, src, cross_dst, cross_src, mode, 1) / 65536
+}
+
 // Return the zero-based texel index within the crop, before adding any
 // source origin or row padding. Both input coordinates are box-local.
-fn bitmap_source(px: u64, py: u64, sw: u64, sh: u64, w: u64, h: u64, mode: bytes) -> result {
-    let fit = bitmap_mode(mode);
-    if !bitmap_size(sw, sh) || !bitmap_size(w, h) || fit == 0 { err(3) } else {
-        let sx = bitmap_axis(px, w, sw, h, sh, fit);
-        let sy = bitmap_axis(py, h, sh, w, sw, fit);
+fn bitmap_lookup(px: u64, py: u64, sw: u64, sh: u64, w: u64, h: u64, options: u64) -> result {
+    let fit = options & 7;
+    let ax = (options / 16) & 16383;
+    let ay = options / 262144;
+    if !bitmap_valid(sw, sh, w, h, fit, ax, ay) { err(3) } else {
+        let sx = bitmap_position(px, w, sw, h, sh, fit, ax) / 65536;
+        let sy = bitmap_position(py, h, sh, w, sw, fit, ay) / 65536;
         if sx >= sw || sy >= sh { err(2) } else {
             ok(plus(times(sy, sw), sx) & 67108863)
         }
+    }
+}
+
+fn bitmap_source(px: u64, py: u64, sw: u64, sh: u64, w: u64, h: u64, mode: bytes) -> result {
+    if bitmap_mode(mode) == 0 { err(3) } else {
+        bitmap_lookup(px, py, sw, sh, w, h, bitmap_options(mode, 1, 1, false))
     }
 }
 
@@ -68,34 +141,90 @@ fn bitmap_buffer(base: u64, length: u64, stride: u64) -> bool needs { native } {
     } else { false }
 }
 
+// Move the origin to the first texel centre. Repeat bridges opposite
+// edges, while mirror and ordinary placements clamp to the crop.
+fn bitmap_linear_coordinate(pos: u64, size: u64, repeat: bool) -> u64 {
+    if repeat && pos < 32768 { minus(plus(pos, times(size, 65536)), 32768) } else {
+        minus(pos, 32768)
+    }
+}
+
+fn bitmap_neighbor(i: u64, size: u64, repeat: bool) -> u64 {
+    if plus(i, 1) < size { plus(i, 1) } else { if repeat { 0 } else { i } }
+}
+
+fn bitmap_mix(a: u64, b: u64, weight: u64) -> u64 {
+    plus(times(a, minus(65536, weight)), times(b, weight))
+}
+
+// Round only once after combining both axes. Products fit in 40 bits.
+fn bitmap_channel(a: u64, b: u64, c: u64, d: u64, fx: u64, fy: u64) -> u64 {
+    let upper = bitmap_mix(a & 255, b & 255, fx);
+    let lower = bitmap_mix(c & 255, d & 255, fx);
+    plus(bitmap_mix(upper, lower, fy), 2147483648) / 4294967296
+}
+
+fn bitmap_linear(start: u64, stride: u64, sw: u64, sh: u64, u: u64, v: u64, repeat: bool) -> u64 needs { native } {
+    let x = bitmap_linear_coordinate(u, sw, repeat);
+    let y = bitmap_linear_coordinate(v, sh, repeat);
+    let left = x / 65536;
+    let right = bitmap_neighbor(left, sw, repeat);
+    let top = plus(start, times(y / 65536, stride));
+    let bottom = plus(start, times(bitmap_neighbor(y / 65536, sh, repeat), stride));
+    let a = cell(plus(top, left));
+    let b = cell(plus(top, right));
+    let c = cell(plus(bottom, left));
+    let d = cell(plus(bottom, right));
+    let fx = x % 65536;
+    let fy = y % 65536;
+    rgb(bitmap_channel(a / 65536, b / 65536, c / 65536, d / 65536, fx, fy),
+        bitmap_channel(a / 256, b / 256, c / 256, d / 256, fx, fy),
+        bitmap_channel(a, b, c, d, fx, fy))
+}
+
 // Intersect the box with an independent scissors rectangle and the surface
 // before looping. Clipping never moves or rescales the sampling window.
-fn bitmap_clip(base: u64, length: u64, stride: u64, sx: u64, sy: u64, sw: u64, sh: u64,
-               x: u64, y: u64, w: u64, h: u64, mode: bytes,
-               cx: u64, cy: u64, cw: u64, ch: u64) -> bool needs { native } {
-    let fit = bitmap_mode(mode);
-    if !bitmap_buffer(base, length, stride) || !bitmap_size(sw, sh) || !bitmap_size(w, h) ||
-       plus(sx, sw) > stride || plus(sy, sh) > bitmap_divide(length, stride) || fit == 0 {
+fn bitmap_render(base: u64, length: u64, stride: u64, sx: u64, sy: u64, sw: u64, sh: u64,
+                 x: u64, y: u64, w: u64, h: u64, options: u64,
+                 cx: u64, cy: u64, cw: u64, ch: u64) -> bool needs { native } {
+    let fit = options & 7;
+    let ax = (options / 16) & 16383;
+    let ay = options / 262144;
+    let linear = (options & 8) != 0;
+    if !bitmap_buffer(base, length, stride) || !bitmap_valid(sw, sh, w, h, fit, ax, ay) ||
+       plus(sx, sw) > stride || plus(sy, sh) > bitmap_divide(length, stride) {
         false
     } else {
         let left = if x > cx { x } else { cx };
         let top = if y > cy { y } else { cy };
         let right = minimum(width(), minimum(plus(x, w), plus(cx, cw)));
         let bottom = minimum(height(), minimum(plus(y, h), plus(cy, ch)));
+        let start = plus(plus(base, sx), times(sy, stride));
         for j in range(minus(bottom, top)) {
             let dy = plus(top, j);
-            let row = bitmap_axis(minus(dy, y), h, sh, w, sw, fit);
-            if row < sh {
-                let start = plus(plus(base, sx), times(plus(sy, row), stride));
+            let v = bitmap_position(minus(dy, y), h, sh, w, sw, fit, ay);
+            if v / 65536 < sh {
+                let row = plus(start, times(v / 65536, stride));
                 for i in range(minus(right, left)) {
                     let dx = plus(left, i);
-                    let col = bitmap_axis(minus(dx, x), w, sw, h, sh, fit);
-                    if col < sw { pixel(dx, dy, cell(plus(start, col)) & 16777215) }
+                    let u = bitmap_position(minus(dx, x), w, sw, h, sh, fit, ax);
+                    if u / 65536 < sw {
+                        pixel(dx, dy, if linear { bitmap_linear(start, stride, sw, sh, u, v, fit == 5) } else {
+                            cell(plus(row, u / 65536)) & 16777215
+                        })
+                    }
                 }
             }
         };
         true
     }
+}
+
+fn bitmap_clip(base: u64, length: u64, stride: u64, sx: u64, sy: u64, sw: u64, sh: u64,
+               x: u64, y: u64, w: u64, h: u64, mode: bytes,
+               cx: u64, cy: u64, cw: u64, ch: u64) -> bool needs { native } {
+    bitmap_mode(mode) != 0 && bitmap_render(base, length, stride, sx, sy, sw, sh, x, y, w, h,
+                                           bitmap_options(mode, 1, 1, false), cx, cy, cw, ch)
 }
 
 fn bitmap_blit(base: u64, length: u64, stride: u64, sx: u64, sy: u64, sw: u64, sh: u64,

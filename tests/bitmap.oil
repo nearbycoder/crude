@@ -101,9 +101,88 @@ fn bitmap_scene_tests() -> unit needs { native } {
     ensure(cell(41000) == 1 && cell(41001) == 0 && cell(41002) == 0 && cell(41003) == 0, "reset scene")
 }
 
+fn bitmap_filter_tests() -> unit needs { native } {
+    surface(8, 8, 19);
+    // Four texels inside a padded source with deliberately bright neighbours.
+    for i in range(16) { set_cell(plus(41000, i), 16777215) };
+    set_cell(41005, 16777216);
+    set_cell(41006, rgb(255, 0, 0));
+    set_cell(41009, rgb(0, 255, 0));
+    set_cell(41010, rgb(0, 0, 255));
+    let linear = bitmap_options("stretch", 1, 1, true);
+    ensure(bitmap_render(41000, 16, 4, 1, 1, 2, 2, 1, 1, 3, 3, linear, 0, 0, 8, 8), "linear");
+    ensure(bitmap_at(1, 1) == 0 && bitmap_at(3, 3) == 255, "clamp crop edges");
+    ensure(bitmap_at(2, 1) == rgb(128, 0, 0) && bitmap_at(2, 2) == rgb(64, 64, 64), "four neighbours");
+    ensure(bitmap_render(41000, 16, 4, 1, 1, 2, 2, 0, 0, 4, 4, linear, 1, 1, 1, 1), "fractional clip");
+    ensure(bitmap_at(1, 1) == rgb(48, 48, 16) && bitmap_at(0, 0) == 19, "quarter weights");
+    let wrap = bitmap_options("tile", 4, 1, true);
+    ensure(bitmap_render(41000, 16, 4, 1, 1, 2, 1, 0, 4, 7, 1, wrap, 0, 0, 8, 8), "smooth repeat");
+    ensure(bitmap_at(3, 4) == rgb(191, 0, 0) && bitmap_at(4, 4) == rgb(64, 0, 0), "smooth seam");
+    let mirror = bitmap_options("mirror", 4, 1, true);
+    ensure(bitmap_render(41000, 16, 4, 1, 1, 2, 1, 0, 5, 7, 1, mirror, 0, 0, 8, 8), "smooth mirror");
+    ensure(bitmap_at(3, 5) == rgb(255, 0, 0) && bitmap_at(4, 5) == bitmap_at(3, 5), "mirror edge")
+}
+
+fn bitmap_pattern_tests() -> unit needs { native } {
+    surface(9, 8, 0);
+    for i in range(25) { set_cell(plus(41000, i), plus(i, 1)) };
+    let tile = bitmap_options("tile", 3, 2, false);
+    ensure(bitmap_render(41000, 25, 5, 1, 1, 3, 2, 1, 1, 8, 5, tile, 3, 2, 6, 5), "partial tiles");
+    ensure(bitmap_at(2, 2) == 0 && bitmap_at(3, 2) == 14 && bitmap_at(4, 3) == 7 && bitmap_at(8, 5) == 8, "tile phase");
+    let mirror = bitmap_options("mirror", 3, 2, false);
+    ensure(bitmap_render(41000, 25, 5, 1, 1, 3, 2, 1, 1, 8, 5, mirror, 0, 0, 9, 8), "mirrored tiles");
+    ensure(bitmap_at(4, 3) == 14 && bitmap_at(6, 4) == 7 && bitmap_at(7, 4) == 7, "both axes reflect");
+    bitmap_accept(bitmap_lookup(3, 2, 3, 2, 8, 5, mirror), 5);
+    bitmap_accept(bitmap_lookup(3, 2, 3, 2, 8, 5, tile), 0);
+    bitmap_reject(bitmap_lookup(8, 2, 3, 2, 8, 5, tile), 2);
+    bitmap_reject(bitmap_lookup(0, 0, 3, 2, 8, 5, bitmap_options("tile", 0, 8, false)), 3);
+    let nine = bitmap_options("nine", 2, 1, true);
+    ensure(bitmap_render(41000, 25, 5, 0, 0, 5, 5, 0, 0, 9, 7, nine, 0, 0, 9, 8), "nine slice");
+    ensure(bitmap_at(1, 0) == 2 && bitmap_at(7, 0) == 4 && bitmap_at(8, 6) == 25, "fixed corners");
+    ensure(bitmap_at(2, 0) == 3 && bitmap_at(6, 6) == 23 && bitmap_at(0, 3) == 11, "stretched edges");
+    ensure(bitmap_at(2, 1) == 8 && bitmap_at(6, 5) == 18 && bitmap_at(4, 3) == 13, "isolated centre");
+    bitmap_accept(bitmap_lookup(7, 6, 5, 5, 9, 7, nine), 23);
+    ensure(!bitmap_render(41000, 25, 5, 0, 0, 5, 5, 0, 0, 4, 7, nine, 0, 0, 9, 8), "no destination centre");
+    bitmap_reject(bitmap_lookup(1, 1, 4, 5, 9, 7, nine), 3);
+    ensure(bitmap_at(2, 1) == 8, "invalid slice wrote pixels")
+}
+
+fn bitmap_tool_tests() -> unit needs { native } {
+    bitmap_accept(bitmap_lookup(0, 0, 4, 2, 2, 2, bitmap_options("fill", 0, 1, false)), 0);
+    bitmap_accept(bitmap_lookup(0, 0, 4, 2, 2, 2, bitmap_options("fill", 2, 1, false)), 2);
+    bitmap_reject(bitmap_lookup(0, 0, 4, 2, 2, 2, bitmap_options("fill", 3, 1, false)), 3);
+    bitmap_scene_setup();
+    bitmap_reject(bitmap_scene_key("b", false), 1);
+    bitmap_reject(bitmap_scene_tap(427, 25, false), 1);
+    ensure(cell(41000) == 1 && cell(41007) == 0, "denied tool");
+    ensure(bitmap_scene_hover(390, 26, true) && bitmap_scene_hover(390, 26, false), "swatch hover");
+    bitmap_accept(bitmap_scene_tap(390, 26, true), 4);
+    bitmap_accept(bitmap_scene_key("t", true), 3);
+    bitmap_accept(bitmap_scene_key("down", true), 6);
+    bitmap_accept(bitmap_scene_key("m", true), 4);
+    bitmap_accept(bitmap_scene_tap(164, 141, true), 3);
+    ensure(cell(41002) == 56 && cell(41003) == 34, "tap reflected tile");
+    bitmap_accept(bitmap_scene_key("n", true), 5);
+    for i in range(8) { bitmap_accept(bitmap_scene_key("up", true), 6) };
+    ensure(lookout_inset() == 16, "crop limits inset");
+    bitmap_accept(bitmap_scene_key("c", true), 0);
+    ensure(cell(41002) == 22 && lookout_width() == 68, "square centre");
+    bitmap_accept(bitmap_scene_key("x", true), 5);
+    bitmap_reject(bitmap_scene_tap(247, 56, true), 2);
+    bitmap_scene_paint();
+    ensure(cell(41002) == 44 && bitmap_at(248, 56) == cell(41144), "end aligned square");
+    bitmap_scene_bind(41100, 1, 1);
+    bitmap_accept(bitmap_scene_key("n", true), 5);
+    bitmap_scene_paint();
+    ensure(lookout_inset() == 0 && bitmap_at(471, 279) == cell(41100), "single pixel source")
+}
+
 fn main() -> unit needs { native } {
     bitmap_placement_tests();
     bitmap_invalid_tests();
     bitmap_pixels_tests();
-    bitmap_scene_tests()
+    bitmap_scene_tests();
+    bitmap_filter_tests();
+    bitmap_pattern_tests();
+    bitmap_tool_tests()
 }

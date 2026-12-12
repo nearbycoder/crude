@@ -156,6 +156,8 @@ fn lookout_landscape() -> unit needs { native } {
 }
 
 // Cells 41000..41003 hold placement and crop, 41004..41006 the bitmap.
+// 41007..41013 hold filter, tile scale, inset, X/Y anchors, hover and
+// the radio selection to restore on leaving a special placement.
 fn bitmap_scene_bind(start: u64, w: u64, h: u64) -> unit needs { native } {
     ensure(bitmap_size(w, h) && bitmap_buffer(start, times(w, h), w), "bad bitmap source");
     set_cell(41001, 0);
@@ -163,19 +165,50 @@ fn bitmap_scene_bind(start: u64, w: u64, h: u64) -> unit needs { native } {
     set_cell(41003, 0);
     set_cell(41004, start);
     set_cell(41005, w);
-    set_cell(41006, h)
+    set_cell(41006, h);
+    set_cell(41007, 0);
+    set_cell(41008, 6);
+    set_cell(41009, 12);
+    set_cell(41010, 1);
+    set_cell(41011, 1);
+    set_cell(41012, 0);
+    set_cell(41013, if cell(41000) < 3 { cell(41000) } else { 1 })
 }
 
 fn lookout_mode(index: u64) -> bytes {
-    if index == 0 { "fit" } else { if index == 1 { "fill" } else { "stretch" } }
+    if index < 3 {
+        if index == 0 { "fit" } else { if index == 1 { "fill" } else { "stretch" } }
+    } else {
+        if index == 3 { "tile" } else { if index == 4 { "mirror" } else { "nine" } }
+    }
 }
 
-fn lookout_width() -> u64 needs { native } {
-    if cell(41001) == 0 { cell(41005) } else { plus(1, cell(41005)) / 2 }
+fn lookout_side(size: u64) -> u64 needs { native } {
+    if cell(41001) == 2 { minimum(cell(41005), cell(41006)) } else {
+        if cell(41001) == 0 { size } else { plus(1, size) / 2 }
+    }
 }
 
-fn lookout_height() -> u64 needs { native } {
-    if cell(41001) == 0 { cell(41006) } else { plus(1, cell(41006)) / 2 }
+fn lookout_width() -> u64 needs { native } { lookout_side(cell(41005)) }
+fn lookout_height() -> u64 needs { native } { lookout_side(cell(41006)) }
+
+fn lookout_limit() -> u64 needs { native } {
+    minus(minimum(224, minimum(lookout_width(), lookout_height())), 1) / 2
+}
+
+fn lookout_inset() -> u64 needs { native } {
+    minimum(cell(41009), lookout_limit())
+}
+
+fn lookout_options() -> u64 needs { native } {
+    let index = cell(41000);
+    let mode = lookout_mode(index);
+    let linear = cell(41007) == 1;
+    if index < 3 { bitmap_options(mode, cell(41010), cell(41011), linear) } else {
+        if index == 5 { bitmap_options(mode, lookout_inset(), lookout_inset(), linear) } else {
+            bitmap_options(mode, times(28, cell(41008)), times(17, cell(41008)), linear)
+        }
+    }
 }
 
 fn bitmap_scene_setup() -> unit needs { native } {
@@ -187,7 +220,8 @@ fn bitmap_scene_setup() -> unit needs { native } {
 
 fn lookout_select(index: u64) -> result needs { native } {
     set_cell(41000, index);
-    ok(index & 3)
+    if index < 3 { set_cell(41013, index) };
+    ok(index & 7)
 }
 
 fn lookout_zoom(sx: u64, sy: u64) -> result needs { native } {
@@ -198,15 +232,83 @@ fn lookout_zoom(sx: u64, sy: u64) -> result needs { native } {
     ok(3)
 }
 
+fn lookout_square() -> unit needs { native } {
+    set_cell(41002, bitmap_share(minus(cell(41005), lookout_width()), cell(41010)));
+    set_cell(41003, bitmap_share(minus(cell(41006), lookout_height()), cell(41011)))
+}
+
+fn lookout_tool(i: u64) -> result needs { native } {
+    if i == 1 {
+        set_cell(41007, minus(1, cell(41007)));
+        ok(4)
+    } else {
+        if i == 5 {
+            let square = cell(41001) != 2;
+            set_cell(41001, if square { 2 } else { 0 });
+            lookout_square();
+            if square { lookout_select(0) } else { ok(3) }
+        } else {
+            let mode = plus(i, 1);
+            lookout_select(if cell(41000) == mode { cell(41013) } else { mode })
+        }
+    }
+}
+
+fn lookout_shortcut(key: bytes) -> u64 {
+    if len(key) != 1 { 0 } else {
+        fold i in range(5) with tool = 0 {
+            if byte_or("btmnc", i, 0) == byte_or(key, 0, 0) { plus(i, 1) } else { tool }
+        }
+    }
+}
+
+fn lookout_adjust(key: bytes) -> result needs { native } {
+    if equal(key, "x") || equal(key, "y") {
+        let at = if equal(key, "x") { 41010 } else { 41011 };
+        set_cell(at, plus(cell(at), 1) % 3);
+        if cell(41001) == 2 { lookout_square() };
+        ok(5)
+    } else {
+        let up = equal(key, "up");
+        if cell(41000) >= 3 && (up || equal(key, "down")) {
+            if cell(41000) == 5 {
+                let edge = lookout_inset();
+                set_cell(41009, if up { minimum(lookout_limit(), plus(edge, 1)) } else { minus(edge, 1) })
+            } else {
+                let scale = cell(41008);
+                set_cell(41008, if up { minimum(12, plus(scale, 1)) } else { plus(minus(scale, 2), 1) })
+            };
+            ok(6)
+        } else { err(3) }
+    }
+}
+
 fn bitmap_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let index = cell(41000);
-        if equal(key, "press") { lookout_zoom(cell(41005) / 2, cell(41006) / 2) } else {
-            if equal(key, "left") || equal(key, "back") { lookout_select(plus(index, 2) % 3) } else {
-                if equal(key, "right") || equal(key, "tab") { lookout_select(plus(index, 1) % 3) } else { err(3) }
+        let index = cell(41013);
+        let tool = lookout_shortcut(key);
+        if tool != 0 { lookout_tool(tool) } else {
+            if equal(key, "press") { lookout_zoom(cell(41005) / 2, cell(41006) / 2) } else {
+                if equal(key, "left") || equal(key, "back") { lookout_select(plus(index, 2) % 3) } else {
+                    if equal(key, "right") || equal(key, "tab") { lookout_select(plus(index, 1) % 3) } else {
+                        lookout_adjust(key)
+                    }
+                }
             }
         }
     }
+}
+
+fn lookout_swatch(x: u64, y: u64) -> u64 {
+    let px = minus(x, 386);
+    if x >= 386 && x < 472 && y >= 23 && y < 37 && px % 18 < 14 { plus(1, px / 18) } else { 0 }
+}
+
+fn bitmap_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let tool = if inside { lookout_swatch(x, y) } else { 0 };
+    let changed = tool != cell(41012);
+    set_cell(41012, tool);
+    changed
 }
 
 fn bitmap_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
@@ -214,7 +316,7 @@ fn bitmap_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
         if x < 24 || x >= 472 { err(2) } else {
             let local = minus(x, 24);
             if y >= 56 && y < 280 {
-                match bitmap_source(local, minus(y, 56), lookout_width(), lookout_height(), 448, 224, lookout_mode(cell(41000))) {
+                match bitmap_lookup(local, minus(y, 56), lookout_width(), lookout_height(), 448, 224, lookout_options()) {
                     ok(i) {
                         let w = lookout_width();
                         if w > 0 { lookout_zoom(i % w, i / w) } else { err(2) }
@@ -222,7 +324,10 @@ fn bitmap_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
                     err(code) { err(code) }
                 }
             } else {
-                if y >= 296 && y < 334 && local % 152 < 144 { lookout_select(local / 152) } else { err(2) }
+                let tool = lookout_swatch(x, y);
+                if tool > 0 { lookout_tool(tool) } else {
+                    if y >= 296 && y < 334 && local % 152 < 144 { lookout_select(local / 152) } else { err(2) }
+                }
             }
         }
     }
@@ -230,13 +335,76 @@ fn bitmap_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
 
 fn bitmap_scene_tick(ms: u64) -> bool needs { native } { false }
 
+fn lookout_anchor(a: u64) -> bytes {
+    if a == 0 { "start" } else { if a == 1 { "center" } else { "end" } }
+}
+
+fn lookout_filter() -> bytes needs { native } {
+    if cell(41007) == 1 { "bilinear" } else { "nearest" }
+}
+
+fn lookout_hint(tool: u64) -> bytes {
+    if tool == 1 { "B  BILINEAR FILTER" } else {
+        if tool == 2 { "T  TILE" } else {
+            if tool == 3 { "M  MIRROR TILES" } else {
+                if tool == 4 { "N  NINE SLICE" } else { "C  SQUARE CROP AND FIT" }
+            }
+        }
+    }
+}
+
+fn lookout_active(tool: u64) -> bool needs { native } {
+    if tool == 1 { cell(41007) == 1 } else {
+        if tool == 5 { cell(41001) == 2 } else { cell(41000) == plus(tool, 1) }
+    }
+}
+
+fn lookout_status(index: u64) -> unit needs { native } {
+    for i in range(5) {
+        let tool = plus(i, 1);
+        let x = plus(386, times(i, 18));
+        if lookout_active(tool) { panel(x, 40, 14, 2, 1, amber()) };
+        if cell(41012) == tool { panel(x, 18, 14, 2, 1, ivory()) }
+    };
+    if cell(41012) > 0 && !lookout_active(cell(41012)) {
+        text(24, 347, lookout_hint(cell(41012)), 1, amber());
+        text(310, 347, "TAP SWATCH OR USE SHORTCUT", 1, dim())
+    } else {
+        if index < 3 && cell(41007) == 0 && cell(41001) != 2 && cell(41010) == 1 && cell(41011) == 1 {
+            text(24, 347, "LEFT / RIGHT  CHANGE MODE", 1, dim());
+            text(328, 347, "PRESS OR TAP IMAGE  ZOOM", 1, dim())
+        } else {
+            text(24, 347, lookout_filter(), 1, amber());
+            text(108, 347, lookout_mode(index), 1, ivory());
+            if index < 3 {
+                text(270, 347, "X", 1, dim());
+                text(288, 347, lookout_anchor(cell(41010)), 1, ivory());
+                text(390, 347, "Y", 1, dim());
+                text(408, 347, lookout_anchor(cell(41011)), 1, ivory())
+            } else {
+                if index == 5 {
+                    text(168, 347, "SLICE   INSET", 1, ivory());
+                    let inset = number_right(278, 347, lookout_inset(), 1, amber());
+                } else {
+                    let w = number_right(218, 347, times(28, cell(41008)), 1, amber());
+                    text(230, 347, "X", 1, dim());
+                    let h = number_right(266, 347, times(17, cell(41008)), 1, amber());
+                };
+                text(352, 347, "UP / DOWN  ADJUST", 1, dim())
+            }
+        }
+    }
+}
+
 fn bitmap_scene_paint() -> unit needs { native } {
     let dark = rgb(12, 13, 15);
     surface(496, 368, dark);
     let size = times(cell(41005), cell(41006));
     if cell(41004) == 41100 {
         text(24, 23, "FIRE LOOKOUT", 2, ivory());
-        text(275, 27, if cell(41001) == 0 { "112 X 68  /  1X" } else { " 56 X 34  /  2X" }, 1, dim());
+        text(275, 27, if cell(41001) == 2 { " 68 X 68 / CROP" } else {
+            if cell(41001) == 0 { "112 X 68  /  1X" } else { " 56 X 34  /  2X" }
+        }, 1, dim());
         panel(386, 23, 14, 14, 2, rgb(62, 40, 80));
         panel(404, 23, 14, 14, 2, rgb(133, 74, 118));
         panel(422, 23, 14, 14, 2, rgb(210, 98, 105));
@@ -247,7 +415,7 @@ fn bitmap_scene_paint() -> unit needs { native } {
         let left = number_right(235, 26, lookout_width(), 1, dim());
         text(242, 26, "X", 1, dim());
         let right = number_right(279, 26, lookout_height(), 1, dim());
-        text(297, 26, if cell(41001) == 0 { "1X" } else { "2X" }, 1, dim());
+        text(297, 26, if cell(41001) == 2 { "CROP" } else { if cell(41001) == 0 { "1X" } else { "2X" } }, 1, dim());
         for swatch in range(5) {
             let sample = times(minus(size, 1), plus(1, swatch)) / 6;
             panel(plus(386, times(swatch, 18)), 23, 14, 14, 2, cell(plus(cell(41004), sample)))
@@ -255,8 +423,8 @@ fn bitmap_scene_paint() -> unit needs { native } {
     };
     let index = cell(41000);
     panel(24, 56, 448, 224, 0, rgb(27, 28, 30));
-    ensure(bitmap_blit(cell(41004), size, cell(41005), cell(41002), cell(41003), lookout_width(), lookout_height(),
-        24, 56, 448, 224, lookout_mode(index)), "bad image");
+    ensure(bitmap_render(cell(41004), size, cell(41005), cell(41002), cell(41003), lookout_width(), lookout_height(),
+        24, 56, 448, 224, lookout_options(), 0, 0, width(), height()), "bad image");
     for i in range(3) {
         let x = plus(24, times(i, 152));
         let label = lookout_mode(i);
@@ -264,8 +432,7 @@ fn bitmap_scene_paint() -> unit needs { native } {
         panel(x, 296, 144, 38, 8, if index == i { amber() } else { rgb(34, 34, 38) });
         text(minus(plus(x, 73), times(6, len(label))), 308, label, 2, tone)
     };
-    text(24, 347, "LEFT / RIGHT  CHANGE MODE", 1, dim());
-    text(328, 347, "PRESS OR TAP IMAGE  ZOOM", 1, dim())
+    lookout_status(index)
 }
 
 fn bitmap_scene_tree() -> unit needs { native, stdout } {
@@ -276,7 +443,7 @@ fn bitmap_scene_tree() -> unit needs { native, stdout } {
     write("\",\"bounds\":[24,56,448,224],\"mode\":\"");
     write(lookout_mode(cell(41000)));
     write("\",\"zoom\":");
-    write(plus(cell(41001), 1));
+    write(if cell(41001) == 1 { 2 } else { 1 });
     write(",\"source\":[");
     write(cell(41002));
     write(",");
@@ -285,7 +452,25 @@ fn bitmap_scene_tree() -> unit needs { native, stdout } {
     write(lookout_width());
     write(",");
     write(lookout_height());
-    write("]}");
+    write("],\"filter\":\"");
+    write(lookout_filter());
+    write("\",\"anchor\":[\"");
+    write(lookout_anchor(cell(41010)));
+    write("\",\"");
+    write(lookout_anchor(cell(41011)));
+    write("\"]");
+    if cell(41000) == 5 {
+        write(",\"inset\":");
+        write(lookout_inset())
+    };
+    if cell(41000) == 3 || cell(41000) == 4 {
+        write(",\"tileSize\":[");
+        write(times(28, cell(41008)));
+        write(",");
+        write(times(17, cell(41008)));
+        write("]")
+    };
+    write("}");
     for i in range(3) {
         write(",{\"role\":\"radio\",\"label\":\"");
         write(lookout_mode(i));
@@ -294,6 +479,16 @@ fn bitmap_scene_tree() -> unit needs { native, stdout } {
         write(",\"bounds\":[");
         write(plus(24, times(i, 152)));
         write(",296,144,38]}")
+    };
+    for i in range(5) {
+        let tool = plus(i, 1);
+        write(",{\"role\":\"button\",\"label\":\"");
+        write(lookout_hint(tool));
+        write("\",\"pressed\":");
+        write(if lookout_active(tool) { "true" } else { "false" });
+        write(",\"bounds\":[");
+        write(plus(386, times(i, 18)));
+        write(",23,14,14]}")
     };
     print("]}")
 }
