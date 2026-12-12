@@ -1,0 +1,257 @@
+// Loop Queue. Focus and Dusk's last index precede the scene at 41002.
+// 41500..48987 holds two RGB pixels per cell during a card fade.
+fn springs_name(key: u64) -> bytes {
+    if key == 1 { "TIDE" } else {
+        if key == 2 { "DUSK" } else { if key == 3 { "PINE" } else { "NOVA" } }
+    }
+}
+
+fn springs_color(key: u64) -> u64 {
+    if key == 1 { rgb(130, 202, 255) } else {
+        if key == 2 { rgb(255, 147, 122) } else {
+            if key == 3 { rgb(115, 225, 181) } else { rgb(208, 172, 255) }
+        }
+    }
+}
+
+fn springs_ground() -> u64 { rgb(17, 20, 28) }
+fn springs_muted() -> u64 { rgb(166, 177, 198) }
+
+fn springs_left(i: u64, count: u64) -> u64 {
+    if count == 4 { plus(24, times(i, 115)) } else { plus(82, times(i, 115)) }
+}
+
+fn springs_order(key: u64, index: u64, count: u64, animate: bool) -> unit needs { native } {
+    match springs_put(41002, key, index, springs_left(index, count), 99, 103, 144, animate, true) {
+        ok(i) {}
+        err(code) { let failed = fault("queue insertion", code); }
+    }
+}
+
+fn springs_scene_setup() -> unit needs { native } {
+    surface(496, 368, springs_ground());
+    set_cell(41000, 0);
+    set_cell(41001, 1);
+    springs_init(41002, 4);
+    for i in range(4) { springs_order(plus(i, 1), i, 4, false) };
+    for j in range(7488) { set_cell(plus(41500, j), 0) }
+}
+
+fn springs_apply(action: u64, reverse: bool) -> unit needs { native } {
+    let b = 41002;
+    let n = springs_count(b);
+    if action == 0 {
+        let source = if reverse { minus(n, 1) } else { 0 };
+        let dest = if reverse { 0 } else { minus(n, 1) };
+        springs_order(cell(springs_at(b, source)), dest, n, true)
+    };
+    if action == 1 {
+        if n == 4 {
+            for i in range(n) {
+                if cell(springs_at(b, i)) == 2 { set_cell(41001, i) }
+            };
+            let removed = springs_remove(b, 2, true);
+        } else { springs_order(2, cell(41001), 4, true) }
+    };
+    if action == 2 {
+        let changed = springs_reduce(b, !springs_reduced(b), true);
+        // Land existing travel too, including a departing card.
+        if springs_reduced(b) { let landed = springs_land_layout(b, true); }
+    };
+    let count = springs_count(b);
+    for i in range(count) {
+        springs_frame(b, springs_at(b, i), springs_left(i, count), 99, 103, 144, true)
+    }
+}
+
+fn springs_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "tab") || equal(key, "back") {
+            set_cell(41000, plus(cell(41000), if equal(key, "tab") { 1 } else { 2 }) % 3);
+            ok(512)
+        } else {
+            let left = equal(key, "left");
+            let arrow = left || equal(key, "right");
+            if arrow || equal(key, "press") || equal(key, "space") || equal(key, "enter") {
+                let action = if arrow { 0 } else { cell(41000) };
+                springs_apply(action, left);
+                ok(action & 3)
+            } else { err(3) }
+        }
+    }
+}
+
+fn springs_button_x(i: u64) -> u64 {
+    if i == 0 { 24 } else { if i == 1 { 160 } else { 320 } }
+}
+
+fn springs_button_w(i: u64) -> u64 {
+    if i == 0 { 128 } else { 152 }
+}
+
+fn springs_label(i: u64) -> bytes needs { native } {
+    if i == 0 { "ROTATE" } else {
+        if i == 1 { if springs_count(41002) == 4 { "HIDE DUSK" } else { "ADD DUSK" } } else { "REDUCE" }
+    }
+}
+
+fn springs_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let hit = fold i in range(3) with found = 3 {
+            let left = springs_button_x(i);
+            if x >= left && x < plus(left, springs_button_w(i)) && y >= 265 && y < 317 { i } else { found }
+        };
+        if hit == 3 { err(2) } else {
+            set_cell(41000, hit);
+            springs_apply(hit, false);
+            ok(hit & 3)
+        }
+    }
+}
+
+fn springs_scene_tick(ms: u64) -> bool needs { native } { springs_tick(41002, ms) }
+
+fn springs_mix(a: u64, b: u64, alpha: u64) -> u64 {
+    plus(plus(times(a, minus(springs_one(), alpha)), times(b, alpha)), 500000000) / 1000000000
+}
+
+fn springs_blend(a: u64, b: u64, alpha: u64) -> u64 {
+    rgb(springs_mix(a / 65536, b / 65536, alpha),
+        springs_mix(a / 256 % 256, b / 256 % 256, alpha), springs_mix(a % 256, b % 256, alpha))
+}
+
+// Composite the record over whatever is currently sliding underneath.
+// The odd final column occupies one scratch cell by itself.
+fn springs_under(x: u64, alpha: u64, restore: bool) -> unit needs { native } {
+    for y in range(144) {
+        let row = pixel_index(x, plus(y, 99));
+        for j in range(52) {
+            let a = plus(row, times(2, j));
+            let b = if j == 51 { a } else { plus(a, 1) };
+            let s = plus(41500, plus(times(y, 52), j));
+            if restore {
+                set_cell(a, springs_blend(cell(s) % 16777216, cell(a), alpha));
+                if a != b { set_cell(b, springs_blend(cell(s) / 16777216, cell(b), alpha)) }
+            } else { set_cell(s, plus(cell(a), times(cell(b), 16777216))) }
+        }
+    }
+}
+
+fn springs_card(p: u64) -> unit needs { native } {
+    let x = springs_pixel(p, 0);
+    let a = springs_alpha(p);
+    let key = cell(p);
+    let tone = springs_color(key);
+    let ink = rgb(22, 25, 36);
+    let cx = plus(x, 51);
+    if a < springs_one() { springs_under(x, a, false) };
+    panel(x, 99, 103, 144, 10, tone);
+    circle(cx, 148, 38, ink);
+    for i in range(4) {
+        let r = minus(35, times(i, 5));
+        circle(cx, 148, r, rgb(52, 55, 68));
+        circle(cx, 148, minus(r, 1), ink)
+    };
+    for i in range(15) {
+        let d = plus(11, i);
+        let span = plus(1, i / 3);
+        let glint = rgb(75, 77, 87);
+        panel(minus(cx, d), minus(148, d), span, 1, 0, glint);
+        panel(minus(plus(cx, d), span), plus(148, d), span, 1, 0, glint)
+    };
+    circle(cx, 148, 13, tone);
+    circle(cx, 148, 4, ink);
+    text(plus(x, 29), 196, springs_name(key), 2, ink);
+    for j in range(21) {
+        let h = plus(1, times(plus(j, key), plus(times(key, 5), j)) % 7);
+        panel(plus(plus(x, 11), times(j, 4)), minus(225, h), 2, times(2, h), 1, ink)
+    };
+    if a < springs_one() { springs_under(x, a, true) }
+}
+
+fn springs_controls(i: u64) -> unit needs { native } {
+    let x = springs_button_x(i);
+    let w = springs_button_w(i);
+    let label = springs_label(i);
+    let tone = springs_color(3);
+    if cell(41000) == i {
+        panel(x, 265, w, 52, 13, tone);
+        panel(plus(x, 2), 267, minus(w, 4), 48, 11, springs_ground())
+    };
+    panel(plus(x, 5), 270, minus(w, 10), 42, 9, rgb(44, 50, 65));
+    let padding = minus(w, times(12, len(label))) / 2;
+    text(plus(x, if i == 2 { 20 } else { plus(padding, 1) }), 284, label, 2,
+        if i == 1 { springs_color(2) } else { ivory() });
+    if i == 2 {
+        let on = springs_reduced(41002);
+        panel(419, 282, 33, 18, 9, if on { tone } else { rgb(100, 111, 131) });
+        circle(if on { 442 } else { 428 }, 291, 6, if on { springs_ground() } else { ivory() })
+    }
+}
+
+fn springs_scene_paint() -> unit needs { native } {
+    surface(496, 368, springs_ground());
+    let n = springs_count(41002);
+    for i in range(5) {
+        let h = minus(byte_or("69375", i, 48), 47);
+        panel(plus(25, times(6, i)), minus(37, h), 4, times(h, 2), 2, springs_color(3))
+    };
+    text(68, 27, "LOOP QUEUE", 3, ivory());
+    let left = number_right(390, 31, n, 2, springs_color(3));
+    text(401, 31, "TRACKS", 2, springs_muted());
+    panel(24, 64, 448, 1, 0, rgb(53, 60, 76));
+    for i in range(n) {
+        let x = springs_left(i, n);
+        let tone = springs_color(cell(springs_at(41002, i)));
+        letter(plus(x, 2), 81, 48, 1, springs_muted());
+        letter(plus(x, 8), 81, plus(49, i), 1, springs_muted());
+        panel(plus(x, 21), 84, 81, 2, 1, tone)
+    };
+    for j in range(4) {
+        let p = springs_slot(41002, j);
+        if springs_phase(p) == 3 { springs_card(p) }
+    };
+    for k in range(n) { springs_card(springs_at(41002, k)) };
+    for m in range(3) { springs_controls(m) };
+    text(25, 338, "LEFT / RIGHT  ROTATE", 1, springs_muted());
+    text(202, 338, "TAB  FOCUS", 1, springs_muted());
+    text(353, 338, "SPACE  ACTIVATE", 1, springs_muted())
+}
+
+fn springs_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Loop queue\",\"children\":[{\"role\":\"list\",\"label\":\"Tracks\",\"children\":[");
+    for i in range(springs_count(41002)) {
+        let p = springs_at(41002, i);
+        if i > 0 { write(",") };
+        write("{\"role\":\"listitem\",\"key\":");
+        write(cell(p));
+        write(",\"label\":\"");
+        write(springs_name(cell(p)));
+        write("\",\"phase\":\"");
+        write(if springs_phase(p) == 1 { "entering" } else { "present" });
+        write("\",\"opacityMillionths\":");
+        write(springs_alpha(p) / 1000);
+        write(",\"bounds\":[");
+        write(springs_pixel(p, 0));
+        write(",99,103,144]}")
+    };
+    write("]}");
+    for j in range(3) {
+        write(",{\"role\":\"");
+        write(if j == 2 { "switch" } else { "button" });
+        write("\",\"label\":\"");
+        write(if j == 2 { "Reduce motion" } else { springs_label(j) });
+        write("\",\"focused\":");
+        write(if cell(41000) == j { "true" } else { "false" });
+        if j == 2 {
+            write(",\"checked\":");
+            write(if springs_reduced(41002) { "true" } else { "false" })
+        };
+        write(",\"bounds\":[");
+        write(springs_button_x(j));
+        write(",265,");
+        write(springs_button_w(j));
+        write(",52]}")
+    };
+    print("]}")
+}

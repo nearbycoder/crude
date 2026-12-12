@@ -1,0 +1,320 @@
+// Scales are unsigned millionths. Signed coordinates use Oil fixed's
+// encoding, 10^12 + millionths. Dimensions and pointer samples are pixels.
+fn zoompan_zero() -> u64 { 1000000000000 }
+fn zoompan_pos(px: u64) -> u64 { plus(zoompan_zero(), times(minimum(px, 1000000), 1000000)) }
+fn zoompan_neg(px: u64) -> u64 { minus(zoompan_zero(), times(minimum(px, 1000000), 1000000)) }
+
+fn zoompan_max(a: u64, b: u64) -> u64 { if a > b { a } else { b } }
+
+// Origin + (point - pivot) * n/d. Split the product to retain precision
+// across zoom ratios up to 32000. Round ties away from the pivot.
+fn zoompan_map(origin: u64, point: u64, pivot: u64, n: u64, d: u64) -> u64 {
+    let span = distance(minimum(point, 2000000000000), pivot);
+    let delta = if d > 0 {
+        plus(times(span / d, n), plus(times(span % d, n), d / 2) / d)
+    } else { 0 };
+    if point < pivot { minus(origin, delta) } else { minimum(plus(origin, delta), 2000000000000) }
+}
+
+// 0..8 geometry, 9..11 raw view (scale 0 means Fit), 12..14 gesture
+// and last applied pointer position, 15..17 pre-drag view for cancel.
+fn zoompan_cells() -> u64 { 18 }
+fn zoompan_fitted(b: u64) -> bool needs { native } { cell(plus(b, 9)) == 0 }
+fn zoompan_captured(b: u64) -> bool needs { native } { cell(plus(b, 12)) != 0 }
+fn zoompan_panning(b: u64) -> bool needs { native } { cell(plus(b, 12)) == 2 }
+
+fn zoompan_stationary(b: u64, x: u64, y: u64) -> bool needs { native } {
+    cell(plus(b, 12)) == 1 && x == cell(plus(b, 13)) && y == cell(plus(b, 14))
+}
+
+fn zoompan_measure(b: u64, w: u64, h: u64, vw: u64, vh: u64, padding: u64) -> unit needs { native } {
+    ensure(w > 0 && h > 0 && w <= 16384 && h <= 16384 && vw <= 16384 && vh <= 16384 &&
+        padding <= 16384, "bad zoom geometry");
+    set_cell(b, w);
+    set_cell(plus(b, 1), h);
+    set_cell(plus(b, 2), vw);
+    set_cell(plus(b, 3), vh);
+    set_cell(plus(b, 4), padding)
+}
+
+fn zoompan_limits(b: u64, lo: u64, hi: u64, grows: bool) -> unit needs { native } {
+    ensure(lo >= 1000 && lo <= 32000000 && hi <= 32000000, "bad zoom limits");
+    set_cell(plus(b, 5), lo);
+    set_cell(plus(b, 6), zoompan_max(lo, hi));
+    set_cell(plus(b, 7), if grows { 1 } else { 0 })
+}
+
+fn zoompan_view(b: u64, scale: u64, x: u64, y: u64) -> unit needs { native } {
+    set_cell(plus(b, 9), scale);
+    set_cell(plus(b, 10), if scale == 0 { zoompan_zero() } else { x });
+    set_cell(plus(b, 11), if scale == 0 { zoompan_zero() } else { y })
+}
+
+fn zoompan_fit(b: u64) -> unit needs { native } {
+    zoompan_view(b, 0, zoompan_zero(), zoompan_zero())
+}
+
+fn zoompan_init(b: u64, w: u64, h: u64, vw: u64, vh: u64, unbounded: bool) -> unit needs { native } {
+    ensure(b >= 41000 && plus(b, zoompan_cells()) <= 49000, "bad zoom storage");
+    for i in range(zoompan_cells()) { set_cell(plus(b, i), 0) };
+    zoompan_measure(b, w, h, vw, vh, 0);
+    zoompan_limits(b, 250000, 8000000, false);
+    if unbounded { set_cell(plus(b, 8), 1) };
+    zoompan_view(b, if unbounded { 1000000 } else { 0 }, zoompan_zero(), zoompan_zero())
+}
+
+fn zoompan_extent(b: u64, axis: u64) -> u64 needs { native } {
+    cell(plus(plus(b, 2), axis))
+}
+
+fn zoompan_room(b: u64, axis: u64) -> u64 needs { native } {
+    zoompan_max(1, minus(zoompan_extent(b, axis), times(2, cell(plus(b, 4)))))
+}
+
+fn zoompan_clamp(b: u64, scale: u64) -> u64 needs { native } {
+    minimum(cell(plus(b, 6)), zoompan_max(cell(plus(b, 5)), scale))
+}
+
+fn zoompan_ratio(b: u64, axis: u64, size: u64) -> u64 needs { native } {
+    let span = times(1000000, zoompan_room(b, axis));
+    if size > 0 { span / size } else { span }
+}
+
+fn zoompan_contain(b: u64, w: u64, h: u64) -> u64 needs { native } {
+    let fit = minimum(zoompan_ratio(b, 0, w), zoompan_ratio(b, 1, h));
+    zoompan_clamp(b, if cell(plus(b, 7)) == 0 { minimum(1000000, fit) } else { fit })
+}
+
+fn zoompan_scale(b: u64) -> u64 needs { native } {
+    if zoompan_fitted(b) { zoompan_contain(b, cell(b), cell(plus(b, 1))) } else {
+        zoompan_clamp(b, cell(plus(b, 9)))
+    }
+}
+
+fn zoompan_excess(b: u64, axis: u64, scale: u64) -> u64 needs { native } {
+    minus(times(cell(plus(b, axis)), scale), times(zoompan_room(b, axis), 1000000))
+}
+
+fn zoompan_overflows(b: u64) -> bool needs { native } {
+    let s = zoompan_scale(b);
+    cell(plus(b, 8)) != 0 || zoompan_excess(b, 0, s) > 500000 || zoompan_excess(b, 1, s) > 500000
+}
+
+fn zoompan_bound(b: u64, axis: u64, scale: u64, pan: u64) -> u64 needs { native } {
+    let limit = if cell(plus(b, 8)) != 0 { 500000000000 } else { zoompan_excess(b, axis, scale) / 2 };
+    minimum(plus(zoompan_zero(), limit), zoompan_max(minus(zoompan_zero(), limit), pan))
+}
+
+fn zoompan_pan(b: u64, axis: u64) -> u64 needs { native } {
+    zoompan_bound(b, axis, zoompan_scale(b), cell(plus(plus(b, 10), axis)))
+}
+
+// Drawn length in unsigned millionths of a viewport pixel.
+fn zoompan_content_size(b: u64, axis: u64) -> u64 needs { native } {
+    times(cell(plus(b, axis)), zoompan_scale(b))
+}
+
+// Resolve raw values lazily. Enlarging the viewport may temporarily
+// constrain a held pan without destroying it on the next resize.
+fn zoompan_origin(b: u64, axis: u64) -> u64 needs { native } {
+    let center = plus(zoompan_pan(b, axis), times(zoompan_extent(b, axis), 500000));
+    minus(center, zoompan_content_size(b, axis) / 2)
+}
+
+fn zoompan_screen_to_world(b: u64, axis: u64, at: u64) -> u64 needs { native } {
+    zoompan_map(zoompan_zero(), at, zoompan_origin(b, axis), 1000000, zoompan_scale(b))
+}
+
+fn zoompan_world_to_screen(b: u64, axis: u64, at: u64) -> u64 needs { native } {
+    zoompan_map(zoompan_origin(b, axis), at, zoompan_zero(), zoompan_scale(b), 1000000)
+}
+
+// Source interval [start, end] clipped to finite content, in unsigned
+// millionths. Intersect with the entire viewport, including its padding.
+fn zoompan_source(b: u64, axis: u64, end: bool) -> u64 needs { native } {
+    let at = if end { zoompan_pos(zoompan_extent(b, axis)) } else { zoompan_zero() };
+    let world = zoompan_screen_to_world(b, axis, at);
+    minimum(times(cell(plus(b, axis)), 1000000), minus(world, zoompan_zero()))
+}
+
+fn zoompan_visible_size(b: u64, axis: u64) -> u64 needs { native } {
+    minus(zoompan_source(b, axis, true), zoompan_source(b, axis, false))
+}
+
+fn zoompan_hold(b: u64, scale: u64, x: u64, y: u64, force: bool) -> bool needs { native } {
+    let s = zoompan_clamp(b, scale);
+    let px = zoompan_bound(b, 0, s, x);
+    let py = zoompan_bound(b, 1, s, y);
+    let changed = s != zoompan_scale(b) || px != zoompan_pan(b, 0) || py != zoompan_pan(b, 1);
+    if force || changed { zoompan_view(b, s, px, py) };
+    changed
+}
+
+// Fill is a centered Held preset. Round up so neither axis falls short.
+fn zoompan_cover(b: u64, axis: u64) -> u64 needs { native } {
+    let size = cell(plus(b, axis));
+    let room = times(zoompan_room(b, axis), 1000000);
+    if size > 0 { plus(room, minus(size, 1)) / size } else { 0 }
+}
+
+fn zoompan_fill_scale(b: u64) -> u64 needs { native } {
+    zoompan_clamp(b, zoompan_max(zoompan_cover(b, 0), zoompan_cover(b, 1)))
+}
+
+fn zoompan_fill(b: u64) -> unit needs { native } {
+    let changed = zoompan_hold(b, zoompan_fill_scale(b), zoompan_zero(), zoompan_zero(), true);
+}
+
+fn zoompan_rect_pan(size: u64, start: u64, span: u64, scale: u64) -> u64 {
+    let center = plus(start, times(span, 500000));
+    zoompan_map(zoompan_zero(), plus(zoompan_zero(), times(size, 500000)), center, scale, 1000000)
+}
+
+fn zoompan_fit_rect(b: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    ensure(x <= 2000000000000 && y <= 2000000000000 && w <= 1000000 && h <= 1000000, "bad zoom rectangle");
+    let s = zoompan_contain(b, w, h);
+    let changed = zoompan_hold(b, s, zoompan_rect_pan(cell(b), x, w, s),
+        zoompan_rect_pan(cell(plus(b, 1)), y, h, s), true);
+}
+
+fn zoompan_pan_by(b: u64, dx: u64, dy: u64) -> bool needs { native } {
+    let x = minus(plus(zoompan_pan(b, 0), dx), zoompan_zero());
+    let y = minus(plus(zoompan_pan(b, 1), dy), zoompan_zero());
+    zoompan_hold(b, zoompan_scale(b), x, y, false)
+}
+
+fn zoompan_anchor(b: u64, axis: u64, scale: u64, at: u64) -> u64 needs { native } {
+    let pivot = minus(at, times(zoompan_extent(b, axis), 500000));
+    zoompan_map(pivot, zoompan_pan(b, axis), pivot, scale, zoompan_scale(b))
+}
+
+fn zoompan_zoom_at(b: u64, target: u64, x: u64, y: u64) -> bool needs { native } {
+    ensure(x <= 2000000000000 && y <= 2000000000000, "bad zoom anchor");
+    let s = zoompan_clamp(b, target);
+    zoompan_hold(b, s, zoompan_anchor(b, 0, s, x), zoompan_anchor(b, 1, s, y), false)
+}
+
+fn zoompan_target(b: u64, factor: u64) -> u64 needs { native } {
+    plus(times(zoompan_scale(b), minimum(factor, 32000000000)), 500000) / 1000000
+}
+
+fn zoompan_center(b: u64, s: u64) -> bool needs { native } {
+    zoompan_zoom_at(b, s, plus(zoompan_zero(), times(zoompan_extent(b, 0), 500000)),
+        plus(zoompan_zero(), times(zoompan_extent(b, 1), 500000)))
+}
+
+fn zoompan_zoom_by(b: u64, factor: u64) -> bool needs { native } {
+    zoompan_center(b, zoompan_target(b, factor))
+}
+
+// exp(-clamp(delta, -30, 30) / 100). Sum positive terms in
+// billionths and take the reciprocal for positive browser deltas.
+fn zoompan_wheel_factor(delta: u64) -> u64 {
+    let t = minimum(30000000, distance(delta, zoompan_zero()));
+    let sum = fold i in range(8) with acc = 1000000000 {
+        let divisor = times(minus(8, i), 100000000);
+        if divisor > 0 { plus(1000000000, times(t, acc) / divisor) } else { acc }
+    };
+    if delta > zoompan_zero() {
+        if sum > 0 { plus(1000000000000000, sum / 2) / sum } else { 1000000 }
+    } else { plus(sum, 500) / 1000 }
+}
+
+fn zoompan_magnify(b: u64, delta: u64, x: u64, y: u64) -> unit needs { native } {
+    let factor = zoompan_max(10000, minus(plus(delta, 1000000), zoompan_zero()));
+    let changed = zoompan_zoom_at(b, zoompan_target(b, factor), x, y);
+}
+
+// Returns whether the event was consumed. A touch pan keeps ownership
+// even at an edge. A plain mouse wheel there can bubble to a parent.
+fn zoompan_wheel(b: u64, dx: u64, dy: u64, x: u64, y: u64,
+                 command: bool, alt: bool, touch: bool) -> bool needs { native } {
+    if command && !alt {
+        let factor = zoompan_wheel_factor(minus(2000000000000, dy));
+        let changed = zoompan_zoom_at(b, zoompan_target(b, factor), x, y);
+        true
+    } else { zoompan_pan_by(b, dx, dy) || touch }
+}
+
+fn zoompan_step(scale: u64, up: bool) -> u64 {
+    plus(times(scale, if up { 1414213562 } else { 707106781 }), 500000000) / 1000000000
+}
+
+fn zoompan_shortcut(key: bytes) -> u64 {
+    if equal(key, "+") || equal(key, "=") || equal(key, "ctrl++") || equal(key, "ctrl+=") ||
+        equal(key, "cmd++") || equal(key, "cmd+=") { 1 } else {
+        if equal(key, "-") || equal(key, "_") || equal(key, "ctrl+-") || equal(key, "ctrl+_") ||
+            equal(key, "cmd+-") || equal(key, "cmd+_") { 2 } else {
+            if equal(key, "0") || equal(key, "ctrl+0") || equal(key, "cmd+0") { 3 } else { 0 }
+        }
+    }
+}
+
+fn zoompan_cancel(b: u64) -> unit needs { native } {
+    if zoompan_panning(b) {
+        for i in range(3) { set_cell(plus(plus(b, 9), i), cell(plus(plus(b, 15), i))) }
+    };
+    set_cell(plus(b, 12), 0)
+}
+
+fn zoompan_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if zoompan_captured(b) {
+            if equal(key, "escape") { zoompan_cancel(b); ok(0) } else { err(3) }
+        } else {
+            let action = zoompan_shortcut(key);
+            if action == 0 { err(3) } else {
+                if action == 3 { zoompan_fit(b) } else {
+                    let s = zoompan_step(zoompan_scale(b), action == 1);
+                    let changed = zoompan_center(b, s);
+                };
+                ok(0)
+            }
+        }
+    }
+}
+
+// Before threshold, the stored position remains the press. Once panning,
+// advance it even at a clamped edge so reversing direction works at once.
+fn zoompan_move(b: u64, x: u64, y: u64) -> unit needs { native } {
+    let last_x = cell(plus(b, 13));
+    let last_y = cell(plus(b, 14));
+    let dx = distance(last_x, x);
+    let dy = distance(last_y, y);
+    if zoompan_panning(b) || plus(times(dx, dx), times(dy, dy)) >= 9 {
+        let changed = zoompan_pan_by(b, if x < last_x { zoompan_neg(dx) } else { zoompan_pos(dx) },
+            if y < last_y { zoompan_neg(dy) } else { zoompan_pos(dy) });
+        set_cell(plus(b, 12), 2);
+        set_cell(plus(b, 13), x);
+        set_cell(plus(b, 14), y)
+    }
+}
+
+fn zoompan_pointer(b: u64, phase: bytes, left: u64, top: u64, x: u64, y: u64,
+                   clicks: u64, allowed: bool) -> result needs { native } {
+    let down = equal(phase, "down");
+    let up = equal(phase, "up");
+    let cancel = equal(phase, "cancel");
+    if !allowed { err(1) } else {
+        if down == zoompan_captured(b) || !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+            if down && (x < left || y < top || x >= plus(left, zoompan_extent(b, 0)) ||
+                y >= plus(top, zoompan_extent(b, 1))) { err(2) } else {
+                if down {
+                    for i in range(3) { set_cell(plus(plus(b, 15), i), cell(plus(plus(b, 9), i))) };
+                    set_cell(plus(b, 12), 1);
+                    set_cell(plus(b, 13), minimum(x, 1000000));
+                    set_cell(plus(b, 14), minimum(y, 1000000))
+                } else {
+                    if cancel { zoompan_cancel(b) } else {
+                        zoompan_move(b, minimum(x, 1000000), minimum(y, 1000000));
+                        if up {
+                            if clicks == 2 && !zoompan_panning(b) { zoompan_fit(b) };
+                            set_cell(plus(b, 12), 0)
+                        }
+                    }
+                };
+                ok(0)
+            }
+        }
+    }
+}

@@ -1,0 +1,520 @@
+// Signed Q8 coordinates, packed with an 8192 px bias for ordered comparisons.
+// Public points stay within +/-4096 px. Stroke expansion uses the spare range.
+fn pathdraw_neg(x: u64) -> u64 { wrap_sub(0, x) }
+fn pathdraw_abs(x: u64) -> u64 { minimum(x, pathdraw_neg(x)) }
+fn pathdraw_x(v: u64) -> u64 { v & 4194303 }
+fn pathdraw_y(v: u64) -> u64 { (v / 4194304) & 4194303 }
+fn pathdraw_pack(x: u64, y: u64) -> u64 { x | times(y, 4194304) }
+fn pathdraw_valid(v: u64) -> bool {
+    v < 17592186044416 && distance(pathdraw_x(v), 2097152) <= 1048576 &&
+        distance(pathdraw_y(v), 2097152) <= 1048576
+}
+
+fn pathdraw_point(x: u64, y: u64) -> u64 {
+    if pathdraw_abs(x) > 1048576 || pathdraw_abs(y) > 1048576 { 0 } else {
+        pathdraw_pack(wrap_add(x, 2097152), wrap_add(y, 2097152))
+    }
+}
+
+fn pathdraw_xy(x: u64, y: u64) -> u64 {
+    if x > 4096 || y > 4096 { 0 } else { pathdraw_point(times(x, 256), times(y, 256)) }
+}
+
+fn pathdraw_div(x: u64, d: u64) -> u64 {
+    if d == 0 { 0 } else {
+        let a = pathdraw_abs(x);
+        let q = plus(a, d / 2) / d;
+        if a == x { q } else { pathdraw_neg(q) }
+    }
+}
+
+fn pathdraw_sq(x: u64) -> u64 { times(x, x) }
+
+// Integer Newton iteration from the next power of two above the root.
+fn pathdraw_root(n: u64) -> u64 {
+    let count = minus(65, leading_zeros(n)) / 2;
+    let high = fold j in range(count) with v = 1 { times(v, 2) };
+    fold i in range(7) with r = high {
+        if r == 0 { 0 } else { minimum(r, plus(r, n / r) / 2) }
+    }
+}
+
+// A tagged length, then 224 vertices. Bits 44 and 45 mark move and close.
+fn pathdraw_init(p: u64) -> bool needs { native } {
+    if p < 41000 || p > 48775 { false } else { set_cell(p, 8192); true }
+}
+
+fn pathdraw_count(p: u64) -> u64 needs { native } {
+    if p < 41000 || p > 48775 { 225 } else {
+        let h = cell(p);
+        if h < 8192 || h > 8416 { 225 } else { minus(h, 8192) }
+    }
+}
+
+fn pathdraw_vertex(i: u64) -> u64 needs { native } { cell(i) & 17592186044415 }
+
+fn pathdraw_check(p: u64, n: u64) -> bool needs { native } {
+    if n > 224 { false } else {
+        let bad = fold i in range(n) with errors = 0 {
+            let k = plus(plus(p, 1), i);
+            let tag = cell(k) / 17592186044416;
+            if tag > 3 || !pathdraw_valid(pathdraw_vertex(k)) ||
+                ((i == 0 || cell(minus(k, 1)) >= 35184372088832) && tag % 2 == 0) {
+                1
+            } else { errors }
+        };
+        bad == 0
+    }
+}
+
+fn pathdraw_move_to(p: u64, v: u64) -> bool needs { native } {
+    let n = pathdraw_count(p);
+    if n > 224 || !pathdraw_valid(v) { false } else {
+        let replace = n > 0 && cell(plus(p, n)) / 17592186044416 == 1;
+        let k = if replace { n } else { plus(n, 1) };
+        if k > 224 { false } else {
+            set_cell(plus(p, k), v | 17592186044416);
+            set_cell(p, plus(8192, k));
+            true
+        }
+    }
+}
+
+fn pathdraw_close(p: u64) -> bool needs { native } {
+    let n = pathdraw_count(p);
+    if n > 224 { false } else {
+        let k = plus(p, n);
+        if n > 0 { set_cell(k, cell(k) | 35184372088832) };
+        true
+    }
+}
+
+// Distance in 1/65536 px. Largest squared diagonal times 65536 is 2^59.
+fn pathdraw_len(a: u64, b: u64) -> u64 {
+    let x = distance(pathdraw_x(a), pathdraw_x(b));
+    let y = distance(pathdraw_y(a), pathdraw_y(b));
+    pathdraw_root(times(plus(pathdraw_sq(x), pathdraw_sq(y)), 65536))
+}
+
+// Rune segments = ceil(sqrt(length / 0.1) / 2). Compare 2*n*n >= 5*length.
+fn pathdraw_steps(a: u64, b: u64, c: u64, d: u64, cubic: bool) -> u64 {
+    let l = plus(pathdraw_len(a, b), if cubic {
+        plus(pathdraw_len(b, c), pathdraw_len(c, d))
+    } else { pathdraw_len(b, d) });
+    plus(1, fold i in range(255) with n = 0 {
+        if times(131072, pathdraw_sq(plus(i, 1))) < times(5, l) { plus(n, 1) } else { n }
+    })
+}
+
+fn pathdraw_axis(a: u64, b: u64, c: u64, d: u64, u: u64, t: u64, cubic: bool) -> u64 {
+    let n = plus(u, t);
+    let middle = if cubic { times(3, plus(times(u, b), times(t, c))) } else { times(2, b) };
+    let left = times(times(pathdraw_sq(u), a), if cubic { u } else { 1 });
+    let right = times(times(pathdraw_sq(t), d), if cubic { t } else { 1 });
+    pathdraw_div(plus(plus(left, right), times(times(u, t), middle)),
+        times(pathdraw_sq(n), if cubic { n } else { 1 }))
+}
+
+fn pathdraw_add(p: u64, b: u64, c: u64, d: u64, degree: u64) -> bool needs { native } {
+    let n = pathdraw_count(p);
+    if n >= 224 || !pathdraw_valid(b) || !pathdraw_valid(c) || !pathdraw_valid(d) { false } else {
+        let k = plus(p, n);
+        let a = if n == 0 { pathdraw_xy(0, 0) } else { pathdraw_vertex(k) };
+        let start = n == 0 || cell(k) >= 35184372088832;
+        let at = if start { plus(k, 1) } else { k };
+        let cubic = degree == 3;
+        let steps = if degree == 1 { 1 } else { pathdraw_steps(a, b, c, d, cubic) };
+        let size = minus(plus(at, steps), p);
+        if size > 224 || !pathdraw_valid(a) { false } else {
+            if start { set_cell(at, a | 17592186044416) };
+            for i in range(minus(steps, 1)) {
+                let t = plus(i, 1);
+                let u = minus(steps, t);
+                let x = pathdraw_axis(pathdraw_x(a), pathdraw_x(b), pathdraw_x(c), pathdraw_x(d), u, t, cubic);
+                let y = pathdraw_axis(pathdraw_y(a), pathdraw_y(b), pathdraw_y(c), pathdraw_y(d), u, t, cubic);
+                set_cell(plus(at, t), pathdraw_pack(x, y))
+            };
+            set_cell(plus(at, steps), d);
+            set_cell(p, plus(8192, size));
+            true
+        }
+    }
+}
+
+fn pathdraw_line_to(p: u64, v: u64) -> bool needs { native } { pathdraw_add(p, v, v, v, 1) }
+fn pathdraw_quad_to(p: u64, b: u64, v: u64) -> bool needs { native } { pathdraw_add(p, b, b, v, 2) }
+fn pathdraw_cubic_to(p: u64, b: u64, c: u64, v: u64) -> bool needs { native } { pathdraw_add(p, b, c, v, 3) }
+
+fn pathdraw_cross(a: u64, b: u64, y: u64) -> u64 {
+    plus(times(pathdraw_x(a), distance(y, pathdraw_y(b))),
+        times(pathdraw_x(b), distance(y, pathdraw_y(a))))
+}
+
+// Cast a ray toward +x, comparing before division. The low ten bits hold
+// 512 + winding. The upper bits remember the contour start for closure.
+fn pathdraw_contains(p: u64, v: u64, even_odd: bool) -> bool needs { native } {
+    let n = pathdraw_count(p);
+    if !pathdraw_valid(v) || !pathdraw_check(p, n) { false } else {
+        let y = pathdraw_y(v);
+        let state = fold i in range(n) with z = 512 {
+            let k = plus(plus(p, 1), i);
+            let first = if (cell(k) & 17592186044416) != 0 { k } else { z / 1024 };
+            let end = k == plus(p, n) || (cell(plus(k, 1)) & 17592186044416) != 0;
+            let a = pathdraw_vertex(k);
+            let b = pathdraw_vertex(if end { first } else { plus(k, 1) });
+            let ay = pathdraw_y(a);
+            let by = pathdraw_y(b);
+            let w = z % 1024;
+            plus(times(first, 1024), if (ay <= y) != (by <= y) &&
+                pathdraw_cross(a, b, y) > times(pathdraw_x(v), distance(ay, by)) {
+                if by > ay { plus(w, 1) } else { minus(w, 1) }
+            } else { w })
+        };
+        if even_odd { state % 2 == 1 } else { state % 1024 != 512 }
+    }
+}
+
+fn pathdraw_map(v: u64, a: u64, b: u64, t: u64) -> u64 {
+    let x = wrap_sub(pathdraw_x(v), 2097152);
+    let y = wrap_sub(pathdraw_y(v), 2097152);
+    wrap_add(t, pathdraw_div(wrap_add(times(x, a), times(y, b)), 256))
+}
+
+// Row-major affine, all six entries signed Q8. Check every result before committing.
+fn pathdraw_transform(p: u64, a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64) -> bool needs { native } {
+    let n = pathdraw_count(p);
+    if !pathdraw_check(p, n) || pathdraw_abs(a) > 16384 || pathdraw_abs(b) > 16384 ||
+        pathdraw_abs(c) > 16384 || pathdraw_abs(d) > 16384 ||
+        pathdraw_abs(tx) > 1048576 || pathdraw_abs(ty) > 1048576 { false } else {
+        let valid = fold pass in range(2) with good = 1 {
+            fold j in range(n) with ready = good {
+                let i = plus(plus(p, 1), j);
+                let v = pathdraw_vertex(i);
+                let next = pathdraw_point(pathdraw_map(v, a, b, tx), pathdraw_map(v, c, d, ty));
+                if ready == 0 || next == 0 { 0 } else {
+                    if pass == 1 { set_cell(i, (cell(i) ^ v) | next) };
+                    1
+                }
+            }
+        };
+        valid == 1
+    }
+}
+
+// Scratch layout: 16 scalars, 1792 edge pairs, 1792 crossings,
+// 2048 coverage deltas, 256 linear-light channel values.
+fn pathdraw_bound(s: u64, x: u64, y: u64) -> unit needs { native } {
+    let px = minus(x, 2097152);
+    let py = minus(y, 2097152);
+    set_cell(plus(s, 1), minimum(cell(plus(s, 1)), px / 256));
+    set_cell(plus(s, 2), minimum(cell(plus(s, 2)), py / 256));
+    if px > cell(plus(s, 3)) { set_cell(plus(s, 3), px) };
+    if py > cell(plus(s, 4)) { set_cell(plus(s, 4), py) }
+}
+
+// A second word below 2^22 denotes a disk radius rather than an endpoint.
+fn pathdraw_edge(s: u64, a: u64, b: u64) -> unit needs { native } {
+    let k = plus(plus(s, 16), times(2, cell(s)));
+    let x = pathdraw_x(a);
+    let y = pathdraw_y(a);
+    let disk = b < 4194304;
+    if disk || y != pathdraw_y(b) {
+        set_cell(k, a);
+        set_cell(plus(k, 1), b);
+        set_cell(s, plus(cell(s), 1));
+        if disk {
+            pathdraw_bound(s, minus(x, b), minus(y, b));
+            pathdraw_bound(s, plus(x, b), plus(y, b))
+        } else {
+            pathdraw_bound(s, x, y);
+            pathdraw_bound(s, pathdraw_x(b), pathdraw_y(b))
+        }
+    }
+}
+
+fn pathdraw_quad(s: u64, a: u64, b: u64, c: u64, d: u64) -> unit needs { native } {
+    pathdraw_edge(s, a, b);
+    pathdraw_edge(s, b, c);
+    pathdraw_edge(s, c, d);
+    pathdraw_edge(s, d, a)
+}
+
+fn pathdraw_shift(v: u64, x: u64, y: u64) -> u64 {
+    pathdraw_pack(wrap_add(pathdraw_x(v), x), wrap_add(pathdraw_y(v), y))
+}
+
+// Right-hand unit normal in Q14, packed like a point.
+fn pathdraw_normal(a: u64, b: u64) -> u64 {
+    let l = pathdraw_len(a, b);
+    pathdraw_point(pathdraw_div(times(wrap_sub(pathdraw_y(b), pathdraw_y(a)), 4194304), l),
+        pathdraw_div(times(wrap_sub(pathdraw_x(a), pathdraw_x(b)), 4194304), l))
+}
+
+fn pathdraw_nx(v: u64) -> u64 { wrap_sub(pathdraw_x(v), 2097152) }
+fn pathdraw_ny(v: u64) -> u64 { wrap_sub(pathdraw_y(v), 2097152) }
+fn pathdraw_offset(v: u64, n: u64, r: u64) -> u64 {
+    pathdraw_shift(v, pathdraw_div(times(pathdraw_nx(n), r), 16384),
+        pathdraw_div(times(pathdraw_ny(n), r), 16384))
+}
+
+fn pathdraw_join(s: u64, v: u64, a: u64, b: u64, r: u64, join: u64, limit: u64) -> unit needs { native } {
+    if join == 1 { pathdraw_edge(s, v, r) } else {
+        let cross = wrap_sub(times(pathdraw_nx(a), pathdraw_ny(b)), times(pathdraw_ny(a), pathdraw_nx(b)));
+        if cross != 0 {
+            let turn = cross == pathdraw_abs(cross);
+            let h = if turn { r } else { pathdraw_neg(r) };
+            let u = pathdraw_offset(v, if turn { a } else { b }, h);
+            let w = pathdraw_offset(v, if turn { b } else { a }, h);
+            let x = wrap_add(pathdraw_nx(a), pathdraw_nx(b));
+            let y = wrap_add(pathdraw_ny(a), pathdraw_ny(b));
+            let norm = plus(pathdraw_sq(x), pathdraw_sq(y));
+            // Miter ratio = 2 / |n1+n2|. Clamp before dividing on hairpins.
+            let tip = if join == 0 && times(norm, pathdraw_sq(limit)) >= 70368744177664 {
+                let k = times(h, 32768);
+                pathdraw_shift(v, pathdraw_div(times(k, x), norm), pathdraw_div(times(k, y), norm))
+            } else { u };
+            pathdraw_quad(s, v, u, tip, w)
+        }
+    }
+}
+
+fn pathdraw_cap(s: u64, v: u64, n: u64, r: u64, cap: u64, start: bool) -> unit needs { native } {
+    if cap == 1 { pathdraw_edge(s, v, r) };
+    if cap == 2 {
+        let h = if start { pathdraw_neg(r) } else { r };
+        let tip = pathdraw_shift(v, pathdraw_div(times(pathdraw_neg(pathdraw_ny(n)), h), 16384),
+            pathdraw_div(times(pathdraw_nx(n), h), 16384));
+        pathdraw_quad(s, pathdraw_offset(v, n, h), pathdraw_offset(tip, n, h),
+            pathdraw_offset(tip, n, pathdraw_neg(h)), pathdraw_offset(v, n, pathdraw_neg(h)))
+    }
+}
+
+// Closed contours use at most 8 edges per vertex. An open contour uses
+// at most 4*(n-1) bar edges, 4*(n-2) join edges and 8 cap edges.
+fn pathdraw_contour(s: u64, first: u64, last: u64, r: u64, cap: u64, join: u64, limit: u64) -> unit needs { native } {
+    let origin = pathdraw_vertex(first);
+    let closed = r == 0 || cell(last) >= 35184372088832;
+    let count = minus(last, first);
+    let prev = fold j in range(if closed { plus(count, 1) } else { count }) with old = 0 {
+        let k = plus(first, j);
+        let a = pathdraw_vertex(k);
+        let b = if k == last { origin } else { pathdraw_vertex(plus(k, 1)) };
+        if a == b { old } else {
+            if r == 0 { pathdraw_edge(s, a, b); 0 } else {
+                let n = pathdraw_normal(a, b);
+                if old == 0 { set_cell(plus(s, 5), n) } else { pathdraw_join(s, a, old, n, r, join, limit) };
+                let back = pathdraw_neg(r);
+                pathdraw_quad(s, pathdraw_offset(a, n, r), pathdraw_offset(b, n, r),
+                    pathdraw_offset(b, n, back), pathdraw_offset(a, n, back));
+                n
+            }
+        }
+    };
+    if r > 0 && count > 0 {
+        if prev == 0 {
+            if cap == 1 { pathdraw_edge(s, origin, r) };
+            if cap == 2 {
+                let m = pathdraw_neg(r);
+                pathdraw_quad(s, pathdraw_shift(origin, m, m), pathdraw_shift(origin, r, m),
+                    pathdraw_shift(origin, r, r), pathdraw_shift(origin, m, r))
+            }
+        } else {
+            let n = cell(plus(s, 5));
+            if closed { pathdraw_join(s, origin, prev, n, r, join, limit) } else {
+                pathdraw_cap(s, origin, n, r, cap, true);
+                pathdraw_cap(s, pathdraw_vertex(last), prev, r, cap, false)
+            }
+        }
+    }
+}
+
+// Insertion-sort crossings left to right. Upward edges enter a positive
+// contour. Disks emit two crossings, still within the 8*n bound.
+fn pathdraw_hit(s: u64, x: u64, up: bool) -> unit needs { native } {
+    let base = plus(s, 3600);
+    let end = plus(s, 6);
+    let i = plus(s, 7);
+    let hit = plus(times(2, minus(x, 2097152)), if up { 1 } else { 0 });
+    set_cell(i, cell(end));
+    while cell(i) > base && cell(minus(cell(i), 1)) > hit {
+        let prev = minus(cell(i), 1);
+        set_cell(cell(i), cell(prev));
+        set_cell(i, prev)
+    };
+    set_cell(cell(i), hit);
+    set_cell(end, plus(cell(end), 1))
+}
+
+fn pathdraw_scan(s: u64, y: u64, odd: bool, right: u64) -> unit needs { native } {
+    let base = plus(s, 3600);
+    set_cell(plus(s, 6), base);
+    for j in range(cell(s)) {
+        let k = plus(plus(s, 16), times(j, 2));
+        let a = cell(k);
+        let b = cell(plus(k, 1));
+        let ay = pathdraw_y(a);
+        let by = pathdraw_y(b);
+        if b < 4194304 {
+            let dy = distance(y, ay);
+            if dy < b {
+                let dx = pathdraw_root(minus(pathdraw_sq(b), pathdraw_sq(dy)));
+                pathdraw_hit(s, minus(pathdraw_x(a), dx), true);
+                pathdraw_hit(s, plus(pathdraw_x(a), dx), false)
+            }
+        } else {
+            if (ay <= y) != (by <= y) {
+                let h = distance(ay, by);
+                let num = pathdraw_cross(a, b, y);
+                if h > 0 { pathdraw_hit(s, plus(num, h / 2) / h, ay > by) }
+            }
+        }
+    };
+    // A transition at x contributes the remaining fraction of that pixel,
+    // then one full pixel thereafter. Coincident transitions cancel.
+    let wind = fold j in range(minus(cell(plus(s, 6)), base)) with w = 0 {
+        let hit = cell(plus(base, j));
+        let next = if hit % 2 == 1 { wrap_add(w, 1) } else { wrap_sub(w, 1) };
+        let inside = if odd { w % 2 == 1 } else { w != 0 };
+        if (odd || inside != (next != 0)) && hit / 512 < right {
+            let k = plus(plus(s, 5392), hit / 512);
+            let f = (hit / 2) % 256;
+            let portion = minus(256, f);
+            set_cell(k, if inside { wrap_sub(cell(k), portion) } else { wrap_add(cell(k), portion) });
+            if plus(hit / 512, 1) < right {
+                let l = plus(k, 1);
+                set_cell(l, if inside { wrap_sub(cell(l), f) } else { wrap_add(cell(l), f) })
+            }
+        };
+        next
+    };
+}
+
+// Decode sRGB to 16-bit linear intensity. Five decimal digits per byte.
+fn pathdraw_decode(base: u64, table: bytes) -> unit needs { native } {
+    for i in range(16) {
+        let v = fold j in range(5) with n = 0 {
+            plus(times(n, 10), minus(byte_or(table, plus(times(i, 5), j), 48), 48))
+        };
+        set_cell(plus(base, i), v)
+    }
+}
+
+// round(65535 * (v/12.92 if v <= .04045 else ((v+.055)/1.055)^2.4)), v = byte/255.
+fn pathdraw_table(base: u64) -> unit needs { native } {
+    pathdraw_decode(plus(base, 0), "00000000200004000060000800009900119001390015900179001990021900241002640028800313");
+    pathdraw_decode(plus(base, 16), "00340003670039600427004580049100526005620059900637006770071800761008050085100898");
+    pathdraw_decode(plus(base, 32), "00947009970104801101011560121201270013300139101453015170158301651017200179001863");
+    pathdraw_decode(plus(base, 48), "01937020130209002170022500233302418025040259202681027730286602961030580315703258");
+    pathdraw_decode(plus(base, 64), "03360034640357003678037880390004014041290424704366044880461104736048640499305124");
+    pathdraw_decode(plus(base, 80), "05257053920553005669058100595306099062460639506547067000685607014071740733507500");
+    pathdraw_decode(plus(base, 96), "07666078340800408177083520852808708088890907209258094450963509828100221021910417");
+    pathdraw_decode(plus(base, 112), "10619108221102811235114461165811873120901230912530127541298013209134401367313909");
+    pathdraw_decode(plus(base, 128), "14146143871462914874151221537115623158781613516394166561692017187174561772718001");
+    pathdraw_decode(plus(base, 144), "18277185561883719121194071969619987202812057720876211772148121787220962240722721");
+    pathdraw_decode(plus(base, 160), "23038233572367824002243292465824990253252566226001263442668827036273862773928094");
+    pathdraw_decode(plus(base, 176), "28452288132917629542299113028230656310333141231794321793256732957333503374534143");
+    pathdraw_decode(plus(base, 192), "34544349483535535764361763659137008374293785238278387063913839572400094044940891");
+    pathdraw_decode(plus(base, 208), "41337417854223642690431474360644069445344500245473459474642346903473854787148359");
+    pathdraw_decode(plus(base, 224), "48850493444984150341508445134951858523695288453401539215444554971555005603256567");
+    pathdraw_decode(plus(base, 240), "57105576465819058737592875984060396609556151762082626506322163795643726495265535")
+}
+
+fn pathdraw_step(j: u64) -> u64 {
+    if j < 4 {
+        if j < 2 { if j == 0 { 128 } else { 64 } } else { if j == 2 { 32 } else { 16 } }
+    } else {
+        if j < 6 { if j == 4 { 8 } else { 4 } } else { if j == 6 { 2 } else { 1 } }
+    }
+}
+
+fn pathdraw_channel(base: u64, a: u64, b: u64, weight: u64) -> u64 needs { native } {
+    let back = cell(plus(base, a & 255));
+    let ink = cell(plus(base, b & 255));
+    let target = plus(times(back, minus(522240, weight)), times(ink, weight));
+    // Compare against midpoints of adjacent table entries.
+    fold j in range(8) with lo = 0 {
+        let mid = plus(times(lo, 2), 1);
+        let k = plus(base, times(mid, pathdraw_step(j)));
+        if target >= times(261120, plus(cell(k), cell(minus(k, 1)))) { mid } else { minus(mid, 1) }
+    }
+}
+
+fn pathdraw_render(s: u64, odd: bool, color: u64, alpha: u64, r: u64) -> unit needs { native } {
+    let left = cell(plus(s, 1));
+    let top = cell(plus(s, 2));
+    let right = minimum(width(), plus(cell(plus(s, 3)), 255) / 256);
+    let bottom = minimum(height(), plus(cell(plus(s, 4)), 255) / 256);
+    let base = plus(s, 7440);
+    let row = plus(plus(s, 5392), left);
+    // Extra vertical samples keep subpixel horizontal strokes visible.
+    let rate = if r == 0 || r >= 128 { 1 } else { if r < 16 { 32 } else { 4 } };
+    if right > left && bottom > top && alpha > 0 && rate > 0 {
+        let stride = 32 / rate;
+        for i in range(minus(right, left)) { set_cell(plus(row, i), 0) };
+        for j in range(minus(bottom, top)) {
+            let y = plus(top, j);
+            for t in range(times(8, rate)) {
+                let sub = plus(stride / 2, times(stride, t));
+                pathdraw_scan(s, plus(plus(2097152, times(256, y)), sub), odd, right)
+            };
+            let area = fold i in range(minus(right, left)) with sum = 0 {
+                let k = plus(row, i);
+                let cov = wrap_add(sum, cell(k));
+                set_cell(k, 0);
+                let weight = plus(times(cov, alpha), rate / 2) / rate;
+                if weight > 0 {
+                    let at = pixel_index(plus(left, i), y);
+                    let back = cell(at);
+                    set_cell(at, if weight == 522240 { color } else {
+                        rgb(pathdraw_channel(base, back / 65536, color / 65536, weight),
+                            pathdraw_channel(base, back / 256, color / 256, weight),
+                            pathdraw_channel(base, back, color, weight))
+                    })
+                };
+                cov
+            };
+        }
+    }
+}
+
+fn pathdraw_reset(s: u64) -> unit needs { native } {
+    set_cell(s, 0);
+    set_cell(plus(s, 1), width());
+    set_cell(plus(s, 2), height());
+    set_cell(plus(s, 3), 0);
+    set_cell(plus(s, 4), 0)
+}
+
+fn pathdraw_draw(p: u64, s: u64, r: u64, cap: u64, join: u64, limit: u64, odd: bool, color: u64, alpha: u64) -> bool needs { native } {
+    let n = pathdraw_count(p);
+    if !pathdraw_check(p, n) || s < 41000 || s > 41304 || (p < plus(s, 7696) && s < plus(p, 225)) ||
+        color > 16777215 || alpha > 255 || r > 16384 || cap > 2 || join > 2 || limit > 4096 { false } else {
+        // Rune fills compound contours together, but strokes each subpath
+        // as a separate paint operation. Validate them all before the first.
+        pathdraw_table(plus(s, 7440));
+        pathdraw_reset(s);
+        let next = fold j in range(n) with first = plus(p, 1) {
+            let k = plus(plus(p, 1), j);
+            if k == plus(p, n) || (cell(plus(k, 1)) & 17592186044416) != 0 {
+                pathdraw_contour(s, first, k, r, cap, join, limit);
+                if r > 0 {
+                    pathdraw_render(s, false, color, alpha, r);
+                    pathdraw_reset(s)
+                };
+                plus(k, 1)
+            } else { first }
+        };
+        if r == 0 { pathdraw_render(s, odd, color, alpha, 0) };
+        true
+    }
+}
+
+fn pathdraw_fill(p: u64, s: u64, even_odd: bool, color: u64, alpha: u64) -> bool needs { native } {
+    pathdraw_draw(p, s, 0, 0, 0, 0, even_odd, color, alpha)
+}
+
+// Cap: butt 0, round 1, square 2. Join: miter 0, round 1, bevel 2.
+fn pathdraw_stroke(p: u64, s: u64, thickness: u64, cap: u64, join: u64, limit: u64, color: u64, alpha: u64) -> bool needs { native } {
+    thickness > 0 && thickness <= 32768 && limit >= 256 &&
+        pathdraw_draw(p, s, plus(thickness, 1) / 2, cap, join, limit, false, color, alpha)
+}
