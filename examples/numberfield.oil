@@ -1,0 +1,234 @@
+// Color Grade. The editor, scrub handle and stepper buttons share one
+// model per row. 41320..41340 are reserved for JSON formatting.
+fn numberfield_row(i: u64) -> u64 { plus(41000, times(i, 160)) }
+fn numberfield_top(i: u64) -> u64 { plus(186, times(i, 74)) }
+fn numberfield_name(i: u64) -> bytes { if i == 0 { "Exposure" } else { "Warmth" } }
+
+fn numberfield_active() -> u64 needs { native } {
+    if editor_focused(numberfield_editor(41000)) { 0 } else { 1 }
+}
+
+fn numberfield_captured() -> u64 needs { native } {
+    if numberfield_phase(41000) != 0 { 0 } else {
+        if numberfield_phase(41160) != 0 { 1 } else { 2 }
+    }
+}
+
+fn numberfield_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(16, 18, 23));
+    numberfield_init(41000, 2, "-4", "4", "0.25", "-0.50", true, false);
+    numberfield_options(41000, 4, 4, false, true);
+    numberfield_init(41160, 0, "-100", "100", "5", "20", false, false);
+    for i in range(21) { set_cell(plus(41320, i), 0) };
+    let focus = numberfield_focus(41000, true, true, true);
+}
+
+fn numberfield_switch(i: u64, select: bool) -> result needs { native } {
+    let blur = numberfield_focus(numberfield_row(minus(1, i)), false, false, true);
+    numberfield_focus(numberfield_row(i), true, select, true)
+}
+
+fn numberfield_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let capture = numberfield_captured();
+        if capture < 2 { numberfield_key(numberfield_row(capture), key, true) } else {
+            if equal(key, "tab") || equal(key, "back") {
+                numberfield_switch(minus(1, numberfield_active()), true)
+            } else { numberfield_key(numberfield_row(numberfield_active()), key, true) }
+        }
+    }
+}
+
+fn numberfield_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if numberfield_captured() < 2 { err(3) } else {
+            numberfield_text(numberfield_row(numberfield_active()), value, true)
+        }
+    }
+}
+
+fn numberfield_hit(y: u64) -> u64 {
+    let i = if y < numberfield_top(1) { 0 } else { 1 };
+    if y >= numberfield_top(i) && minus(y, numberfield_top(i)) < 64 { i } else { 2 }
+}
+
+fn numberfield_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let i = numberfield_hit(y);
+        if numberfield_captured() < 2 { err(3) } else {
+            if i == 2 || x < 24 || x >= 472 { err(2) } else {
+                let b = numberfield_row(i);
+                if x < 162 {
+                    if i == numberfield_active() { ok(2) } else { numberfield_switch(i, false) }
+                } else {
+                    if x >= 168 && x < 352 {
+                        let blur = numberfield_focus(numberfield_row(minus(1, i)), false, false, true);
+                        editor_point(numberfield_editor(b), 168, numberfield_top(i), x, y, false, true)
+                    } else {
+                        let up = x >= 418;
+                        if x < 358 || (x >= 412 && !up) { err(2) } else {
+                            if numberfield_limit(b, up) { err(1) } else {
+                                let focus = numberfield_switch(i, false);
+                                numberfield_step(b, up, 1, true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn numberfield_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let down = equal(phase, "down");
+        let captured = numberfield_captured();
+        let i = if down { numberfield_hit(y) } else { captured };
+        if down != (captured == 2) { err(3) } else {
+            if down && (i == 2 || x < 24 || x >= 162) { err(2) } else {
+                // A one-shot gallery drag can carry its only motion in up.
+                let b = numberfield_row(i);
+                if equal(phase, "up") && x <= 4294967295 && y <= 4294967295 {
+                    let sampled = numberfield_pointer(b, "move", x, y, false, false, true);
+                };
+                match numberfield_pointer(b, phase, x, y, false, false, true) {
+                    ok(action) {
+                        if action == 2 {
+                            let blur = numberfield_focus(numberfield_row(minus(1, i)), false, false, true);
+                        };
+                        ok(action)
+                    }
+                    err(code) { err(code) }
+                }
+            }
+        }
+    }
+}
+
+fn numberfield_scene_tick(ms: u64) -> bool needs { native } { false }
+
+// Stepped dunes and sunset. Grade the palette once per band.
+fn numberfield_tone(r: u64, g: u64, b: u64) -> u64 needs { native } {
+    let light = minus(numberfield_value(41000), minus(numberfield_zero(), 400));
+    let warm = minus(numberfield_value(41160), minus(numberfield_zero(), 100));
+    let gain = plus(350, times(light, 2));
+    let red = times(times(r, gain), plus(150, warm)) / 250000;
+    let blue = times(times(b, gain), minus(350, warm)) / 250000;
+    rgb(minimum(255, red), minimum(255, times(g, gain) / 1000), minimum(255, blue))
+}
+
+fn numberfield_landscape() -> unit needs { native } {
+    for i in range(28) {
+        let color = numberfield_tone(plus(72, times(i, 8)), plus(90, times(i, 4)), minus(171, times(i, 2)));
+        panel(24, plus(58, times(i, 4)), 448, 4, 0, color)
+    };
+    circle(356, 110, 32, numberfield_tone(255, 232, 164));
+    circle(356, 110, 29, numberfield_tone(255, 253, 204));
+    let mist = numberfield_tone(241, 173, 146);
+    panel(279, 102, 66, 2, 0, mist);
+    panel(371, 112, 75, 3, 0, mist);
+    panel(382, 117, 32, 1, 0, mist);
+    let far = numberfield_tone(180, 101, 114);
+    let mid = numberfield_tone(106, 67, 100);
+    let near = numberfield_tone(52, 46, 79);
+    let front = numberfield_tone(26, 28, 52);
+    for i in range(224) {
+        let x = plus(24, times(i, 2));
+        let a = plus(28, minus(38, distance(i, 41)));
+        let h = plus(a, minus(19, distance(i, 90)));
+        let j = plus(13, plus(minus(34, distance(i, 8) / 2), minus(30, distance(i, 215) / 2)));
+        let k = plus(6, minus(27, distance(i, 85) / 3));
+        let f = plus(2, distance(i, 132) / 5);
+        panel(x, minus(170, h), 2, h, 0, far);
+        panel(x, minus(170, j), 2, j, 0, mid);
+        panel(x, minus(170, k), 2, k, 0, near);
+        panel(x, minus(170, f), 2, f, 0, front)
+    }
+}
+
+fn numberfield_controls(i: u64) -> unit needs { native } {
+    let b = numberfield_row(i);
+    let e = numberfield_editor(b);
+    let y = numberfield_top(i);
+    let cy = plus(y, 32);
+    let active = numberfield_phase(b) != 0;
+    let tone = if active { amber() } else { ivory() };
+    let button = rgb(40, 44, 54);
+    panel(24, y, 138, 64, 10, if active { rgb(76, 57, 37) } else { button });
+    text(36, plus(y, 13), numberfield_name(i), 2, tone);
+    text(65, plus(y, 42), if i == 0 { "-4 TO 4 EV" } else { "-100 TO 100" }, 1, dim());
+    panel(36, plus(y, 45), 20, 2, 0, amber());
+    for j in range(5) {
+        let h = times(minus(5, j), 2);
+        let top = plus(plus(y, 41), j);
+        panel(minus(40, j), top, 1, h, 0, amber());
+        panel(plus(51, j), top, 1, h, 0, amber())
+    };
+    editor_paint(e, 168, y, true);
+    if numberfield_invalid(b) {
+        panel(182, plus(y, 57), 156, 3, 1, rgb(255, 108, 97))
+    };
+    for j in range(2) {
+        let x = plus(358, times(j, 60));
+        let disabled = numberfield_limit(b, j == 1);
+        let ink = if disabled { rgb(87, 90, 99) } else { ivory() };
+        panel(x, y, 54, 64, 10, if disabled { rgb(30, 33, 40) } else { button });
+        panel(plus(x, 17), minus(cy, 2), 20, 4, 1, ink);
+        if j == 1 { panel(plus(x, 25), minus(cy, 10), 4, 20, 1, ink) }
+    }
+}
+
+fn numberfield_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(16, 18, 23));
+    text(24, 20, "COLOR GRADE", 3, ivory());
+    text(375, 28, "01 / DUSK RIDGE", 1, dim());
+    numberfield_landscape();
+    for i in range(2) { numberfield_controls(i) };
+    if numberfield_invalid(numberfield_row(numberfield_active())) {
+        text(24, 343, "INVALID DRAFT    ENTER TO CLAMP OR REVERT    ESC TO RESTORE", 1, rgb(255, 133, 116))
+    } else {
+        text(24, 343, "DRAG LABEL / SCRUB", 1, amber());
+        text(170, 343, "UP DOWN / STEP", 1, dim());
+        text(299, 343, "TAB / NEXT", 1, dim());
+        text(389, 343, "ENTER / APPLY", 1, dim())
+    }
+}
+
+fn numberfield_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Color grade\",\"children\":[");
+    for i in range(2) {
+        let b = numberfield_row(i);
+        if i > 0 { write(",") };
+        write("{\"role\":\"spin-button\",\"key\":\"");
+        write(if i == 0 { "exposure" } else { "warmth" });
+        write("\",\"label\":\"");
+        write(numberfield_name(i));
+        write("\",\"name\":\"");
+        write(numberfield_name(i));
+        write("\",\"bounds\":[168,");
+        write(numberfield_top(i));
+        write(",184,64],\"scrubBounds\":[24,");
+        write(numberfield_top(i));
+        write(",138,64]");
+        numberfield_properties(b, 41320);
+        write(",\"children\":[");
+        for j in range(2) {
+            if j != 0 { write(",") };
+            write("{\"role\":\"button\",\"key\":\"");
+            write(if i == 0 { "exposure" } else { "warmth" });
+            write(if j == 0 { "-dec" } else { "-inc" });
+            write("\",\"label\":\"");
+            write(if j == 0 { "Decrease " } else { "Increase " });
+            write(numberfield_name(i));
+            write("\",\"disabled\":");
+            write(if numberfield_limit(b, j == 1) { "true" } else { "false" });
+            write(",\"bounds\":[");
+            write(plus(358, times(j, 60)));
+            write(",");
+            write(numberfield_top(i));
+            write(",54,64]}")
+        };
+        write("]}")
+    };
+    print("]}")
+}
