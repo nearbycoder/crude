@@ -6,9 +6,22 @@ to pick a control. Left and Right cycle its value. Press, Enter or a tap
 advances it. The [replay](../tests/pathdraw.replay) switches to nonzero fill,
 round joins and square caps.
 
+The lower row changes the coral stroke. Pick solid, dash, dot or dash-dot.
+Phase shifts the pattern by 12 or 24 pixels in either direction and selects
+dash if the stroke was solid. A faint centerline shows the gaps. Butt caps
+make zero-length dots disappear. Changing the miter limit selects miter
+joins. Width cycles through 22, 8 and 14 pixels. Turn rotates about the
+preview center in 15° steps up to ±30°.
+
 ```sh
 out/gallery tree pathdraw right tab right tap 400 290
 out/gallery png pathdraw tab left tab left > bevel.png
+out/gallery tree pathdraw tap 45 345 right right      # dash-dot
+out/gallery tree pathdraw tap 45 345 tab left         # phase -12 px
+out/gallery tree pathdraw tap 45 345 right tap 400 290  # square dots
+out/gallery tree pathdraw tap 45 345 tap 240 345      # 2x miter limit
+out/gallery tree pathdraw back right right            # clockwise 30 degrees
+out/gallery png pathdraw tap 45 345 tab right tab right tab right tab left > tilted.png
 ```
 
 ## Drawing a path
@@ -52,6 +65,10 @@ ensure(pathdraw_fill(p, s, false, rgb(86, 230, 190), 160) &&
   Coefficient magnitudes may reach 64 and translations 4096 pixels.
   Out-of-bounds results fail before any vertex changes. Stroke widths
   are applied in device pixels after transformation.
+- `pathdraw_turn(p, pivot, stop)` rotates about a packed point, clockwise
+  by `stop % 24` increments of 15° using rounded Q8 sines and cosines.
+  Stop 6 is a quarter turn, 23 is −15°. Rebuild from the original path
+  to avoid accumulating rounding error.
 - `pathdraw_fill(p, s, even_odd, color, alpha)` closes open contours for
   filling. False selects nonzero winding. `pathdraw_contains(p, v, even_odd)`
   tests a geometric point with the same rules, independent of the surface.
@@ -64,10 +81,37 @@ ensure(pathdraw_fill(p, s, false, rgb(86, 230, 190), 160) &&
   ticks (1..16). Rune's default style is `1, 1, 1024`. Longer miters
   become bevels. Only open ends get caps. A repeated point alone gives
   an empty, circular or square mark according to cap.
-- Both paint calls take RGB24 plus alpha 0..255 and clip to the current
+- All paint calls take RGB24 plus alpha 0..255 and clip to the current
   surface. Invalid parameters or overlapping storage return false before
   painting. Each fill and each individual stroked subpath blends once,
   including overlaps. Separate stroked subpaths layer in path order.
+
+## Dashed strokes
+
+`pathdraw_stroke_dashed` adds a pattern address before the color. Reserve
+`2 + count` separate cells in 41000..48999 for the count, signed phase
+and alternating on/off lengths. Phase and lengths use 256 ticks per pixel.
+
+```oil
+let d = 48921;
+set_cell(d, 2);
+set_cell(48922, pathdraw_neg(512));
+set_cell(48923, 3072);
+set_cell(48924, 2048);
+ensure(pathdraw_stroke_dashed(p, s, 1024, 1, 0, 1024, d, rgb(248, 244, 228), 255), "12 on, 8 off")
+```
+
+Positive offsets advance into the pattern. Phase wraps over the period
+and restarts at each move. Lengths follow the transformed, flattened
+centerline. Caps apply at each dash end, including tangent-aligned square
+dots. Unbroken runs use the selected join across corners and closed seams.
+
+As in [Rune's dash walker](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-core/src/shape/stroke/dash.rs),
+odd arrays repeat twice. Empty arrays, negative lengths, all-zero gaps
+or more than 64 normalized entries select solid. Lengths and phase clamp
+to a magnitude of 1,048,576 pixels. Invalid storage returns false. Oil
+falls back to solid for a subpath exceeding 4,096 interval transitions
+or 1,792 potential scanline crossings, counting each disk twice.
 
 ## Reference checks and limits
 
@@ -101,5 +145,5 @@ Very narrow filled features can fall between samples. A 16-bit linear-light
 table approximates sRGB blending. Round joins and caps use disks, which can
 extend past nearby butt ends on very short segments. Curves flatten before
 scaling. Dense crossings increase the cost of sorting each sample row.
-The API covers solid paints and solid strokes. SVG parsing, elliptical arc
-commands, dashes, gradient paints and layer transforms are outside this module.
+Paint colors are solid. SVG parsing, elliptical arc commands, gradients
+and transforms on composited layers are outside this module.

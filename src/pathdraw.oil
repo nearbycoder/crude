@@ -181,11 +181,11 @@ fn pathdraw_map(v: u64, a: u64, b: u64, t: u64) -> u64 {
 }
 
 // Row-major affine, all six entries signed Q8. Check every result before committing.
-fn pathdraw_transform(p: u64, a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64) -> bool needs { native } {
+fn pathdraw_apply(p: u64, a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64) -> bool needs { native } {
     let n = pathdraw_count(p);
     if !pathdraw_check(p, n) || pathdraw_abs(a) > 16384 || pathdraw_abs(b) > 16384 ||
         pathdraw_abs(c) > 16384 || pathdraw_abs(d) > 16384 ||
-        pathdraw_abs(tx) > 1048576 || pathdraw_abs(ty) > 1048576 { false } else {
+        pathdraw_abs(tx) > 3145728 || pathdraw_abs(ty) > 3145728 { false } else {
         let valid = fold pass in range(2) with good = 1 {
             fold j in range(n) with ready = good {
                 let i = plus(plus(p, 1), j);
@@ -199,6 +199,29 @@ fn pathdraw_transform(p: u64, a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64) 
         };
         valid == 1
     }
+}
+
+fn pathdraw_transform(p: u64, a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64) -> bool needs { native } {
+    pathdraw_abs(tx) <= 1048576 && pathdraw_abs(ty) <= 1048576 &&
+        pathdraw_apply(p, a, b, c, d, tx, ty)
+}
+
+// Clockwise turns in 15-degree steps. Reflect one quadrant of Q8 sines.
+fn pathdraw_sine(stop: u64) -> u64 {
+    let j = minimum(stop % 12, minus(12, stop % 12));
+    let v = if j == 0 { 0 } else { if j == 1 { 66 } else { if j == 2 { 128 } else {
+        if j == 3 { 181 } else { if j == 4 { 222 } else { if j == 5 { 247 } else { 256 } } }
+    } } };
+    if stop % 24 < 12 { v } else { pathdraw_neg(v) }
+}
+
+fn pathdraw_turn(p: u64, pivot: u64, stop: u64) -> bool needs { native } {
+    let a = pathdraw_sine(plus(stop % 24, 6));
+    let c = pathdraw_sine(stop);
+    let b = pathdraw_neg(c);
+    let tx = wrap_sub(wrap_sub(pathdraw_x(pivot), 2097152), pathdraw_map(pivot, a, b, 0));
+    let ty = wrap_sub(wrap_sub(pathdraw_y(pivot), 2097152), pathdraw_map(pivot, c, a, 0));
+    pathdraw_valid(pivot) && pathdraw_apply(p, a, b, c, a, tx, ty)
 }
 
 // Scratch layout: 16 scalars, 1792 edge pairs, 1792 crossings,
@@ -218,7 +241,11 @@ fn pathdraw_edge(s: u64, a: u64, b: u64) -> unit needs { native } {
     let x = pathdraw_x(a);
     let y = pathdraw_y(a);
     let disk = b < 4194304;
-    if disk || y != pathdraw_y(b) {
+    // Each disk can intersect a scanline twice. Stop before either scratch
+    // array overflows and let the dash walker retry this contour as solid.
+    let cost = plus(s, 15);
+    if disk || y != pathdraw_y(b) { set_cell(cost, plus(cell(cost), if disk { 2 } else { 1 })) };
+    if (disk || y != pathdraw_y(b)) && cell(cost) <= 1792 {
         set_cell(k, a);
         set_cell(plus(k, 1), b);
         set_cell(s, plus(cell(s), 1));
@@ -289,6 +316,12 @@ fn pathdraw_cap(s: u64, v: u64, n: u64, r: u64, cap: u64, start: bool) -> unit n
     }
 }
 
+fn pathdraw_bar(s: u64, a: u64, b: u64, n: u64, r: u64) -> unit needs { native } {
+    let back = pathdraw_neg(r);
+    pathdraw_quad(s, pathdraw_offset(a, n, r), pathdraw_offset(b, n, r),
+        pathdraw_offset(b, n, back), pathdraw_offset(a, n, back))
+}
+
 // Closed contours use at most 8 edges per vertex. An open contour uses
 // at most 4*(n-1) bar edges, 4*(n-2) join edges and 8 cap edges.
 fn pathdraw_contour(s: u64, first: u64, last: u64, r: u64, cap: u64, join: u64, limit: u64) -> unit needs { native } {
@@ -303,9 +336,7 @@ fn pathdraw_contour(s: u64, first: u64, last: u64, r: u64, cap: u64, join: u64, 
             if r == 0 { pathdraw_edge(s, a, b); 0 } else {
                 let n = pathdraw_normal(a, b);
                 if old == 0 { set_cell(plus(s, 5), n) } else { pathdraw_join(s, a, old, n, r, join, limit) };
-                let back = pathdraw_neg(r);
-                pathdraw_quad(s, pathdraw_offset(a, n, r), pathdraw_offset(b, n, r),
-                    pathdraw_offset(b, n, back), pathdraw_offset(a, n, back));
+                pathdraw_bar(s, a, b, n, r);
                 n
             }
         }
@@ -482,21 +513,162 @@ fn pathdraw_reset(s: u64) -> unit needs { native } {
     set_cell(plus(s, 1), width());
     set_cell(plus(s, 2), height());
     set_cell(plus(s, 3), 0);
-    set_cell(plus(s, 4), 0)
+    set_cell(plus(s, 4), 0);
+    set_cell(plus(s, 15), 0)
 }
 
-fn pathdraw_draw(p: u64, s: u64, r: u64, cap: u64, join: u64, limit: u64, odd: bool, color: u64, alpha: u64) -> bool needs { native } {
+// A dash block holds the raw count, signed offset, then lengths in Q8.
+// Walk in Q16 like pathdraw_len. Odd arrays repeat with reversed parity.
+fn pathdraw_interval(d: u64, i: u64) -> u64 needs { native } {
+    let count = cell(d);
+    if count == 0 { 0 } else {
+        times(256, minimum(cell(plus(plus(d, 2), i % count)), 268435456))
+    }
+}
+
+// Return 0 for solid, 1 for dashed, 2 for invisible butt dots.
+// Save the initial interval and remainder so every subpath restarts there.
+fn pathdraw_prepare(s: u64, d: u64, cap: u64) -> u64 needs { native } {
+    let size = if d == 0 { 0 } else { cell(d) };
+    let count = if size % 2 == 0 { size } else { times(2, size) };
+    if count == 0 || count > 64 { 0 } else {
+        let ink = fold j in range(count / 2) with sum = 0 {
+            plus(sum, pathdraw_interval(d, times(2, j)))
+        };
+        let gap = fold j in range(count / 2) with sum = 0 {
+            plus(sum, pathdraw_interval(d, plus(1, times(2, j))))
+        };
+        let invalid = fold i in range(size) with bad = 0 {
+            if cell(plus(plus(d, 2), i)) > 9223372036854775807 { 1 } else { bad }
+        };
+        let period = plus(ink, gap);
+        if period > 0 {
+            let raw = cell(plus(d, 1));
+            let shift = times(256, minimum(pathdraw_abs(raw), 268435456)) % period;
+            let phase = if raw == pathdraw_abs(raw) || shift == 0 { shift } else { minus(period, shift) };
+            let index = plus(s, 13);
+            let left = plus(s, 14);
+            set_cell(index, 0);
+            set_cell(left, phase);
+            while cell(left) > 0 && cell(left) >= pathdraw_interval(d, cell(index)) {
+                set_cell(left, minus(cell(left), pathdraw_interval(d, cell(index))));
+                set_cell(index, plus(cell(index), 1))
+            };
+            set_cell(left, minus(pathdraw_interval(d, cell(index)), cell(left)));
+            if invalid == 1 || gap == 0 { 0 } else { if ink == 0 && cap == 0 { 2 } else { 1 } }
+        } else { 0 }
+    }
+}
+
+fn pathdraw_lerp(a: u64, b: u64, t: u64, len: u64) -> u64 {
+    pathdraw_shift(a, pathdraw_div(times(wrap_sub(pathdraw_x(b), pathdraw_x(a)), t), len),
+        pathdraw_div(times(wrap_sub(pathdraw_y(b), pathdraw_y(a)), t), len))
+}
+
+fn pathdraw_dot(s: u64, v: u64, n: u64, r: u64, cap: u64) -> unit needs { native } {
+    pathdraw_cap(s, v, n, r, cap, true);
+    if cap == 2 { pathdraw_cap(s, v, n, r, cap, false) }
+}
+
+// Stream all pieces into one winding pass. Defer the first cap until we
+// know whether ink continues through a closed seam. Zero gaps keep the join.
+fn pathdraw_dashes(s: u64, first: u64, last: u64, r: u64, cap: u64, join: u64, limit: u64, d: u64) -> unit needs { native } {
+    let closed = cell(last) >= 35184372088832;
+    let origin = pathdraw_vertex(first);
+    let start = plus(s, 5);
+    let index = plus(s, 8);
+    let left = plus(s, 9);
+    let walked = plus(s, 10);
+    let prev = plus(s, 11);
+    let steps = plus(s, 12);
+    set_cell(start, 0);
+    set_cell(index, cell(plus(s, 13)));
+    set_cell(left, cell(plus(s, 14)));
+    set_cell(prev, 0);
+    set_cell(steps, 0);
+    let tangent = fold j in range(plus(minus(last, first), if closed { 1 } else { 0 })) with old = 0 {
+        let k = plus(first, j);
+        let a = pathdraw_vertex(k);
+        let b = if k == last { origin } else { pathdraw_vertex(plus(k, 1)) };
+        if a == b { old } else {
+            let len = pathdraw_len(a, b);
+            let n = pathdraw_normal(a, b);
+            set_cell(walked, 0);
+            while cell(walked) < len && cell(steps) <= 4096 && cell(plus(s, 15)) <= 1792 {
+                let pos = cell(walked);
+                let v = pathdraw_lerp(a, b, pos, len);
+                let span = minimum(cell(left), minus(len, pos));
+                if cell(index) % 2 == 0 {
+                    if span == 0 {
+                        if cell(prev) == 0 { pathdraw_dot(s, v, n, r, cap) }
+                    } else {
+                        if cell(prev) != 0 {
+                            if pos == 0 { pathdraw_join(s, v, cell(prev), n, r, join, limit) }
+                        } else {
+                            if old == 0 && pos == 0 { set_cell(start, n) } else {
+                                pathdraw_cap(s, v, n, r, cap, true)
+                            }
+                        };
+                        pathdraw_bar(s, v, pathdraw_lerp(a, b, plus(pos, span), len), n, r);
+                        set_cell(prev, n)
+                    }
+                } else {
+                    if span > 0 && cell(prev) != 0 {
+                        pathdraw_cap(s, v, cell(prev), r, cap, false);
+                        set_cell(prev, 0)
+                    }
+                };
+                set_cell(walked, plus(pos, span));
+                if span == cell(left) {
+                    set_cell(index, plus(cell(index), 1));
+                    set_cell(left, pathdraw_interval(d, cell(index)));
+                    set_cell(steps, plus(cell(steps), 1))
+                } else { set_cell(left, minus(cell(left), span)) }
+            };
+            n
+        }
+    };
+    let end = if closed { origin } else { pathdraw_vertex(last) };
+    if tangent == 0 {
+        if first != last && cell(index) % 2 == 0 { pathdraw_dot(s, origin, pathdraw_point(0, 16384), r, cap) }
+    } else {
+        let ends_at_gap = cell(index) % 2 == 1 && cell(left) > 0;
+        if closed && cell(start) != 0 && cell(prev) != 0 && !ends_at_gap {
+            pathdraw_join(s, origin, cell(prev), cell(start), r, join, limit)
+        } else {
+            if cell(start) != 0 { pathdraw_cap(s, origin, cell(start), r, cap, true) };
+            if cell(prev) != 0 { pathdraw_cap(s, end, cell(prev), r, cap, false) };
+            if !closed && cell(index) % 2 == 0 && cell(left) == 0 { pathdraw_dot(s, end, tangent, r, cap) }
+        }
+    };
+    if cell(steps) > 4096 || cell(plus(s, 15)) > 1792 {
+        pathdraw_reset(s);
+        pathdraw_contour(s, first, last, r, cap, join, limit)
+    }
+}
+
+fn pathdraw_pattern_valid(p: u64, s: u64, d: u64) -> bool needs { native } {
+    if d < 41000 || d > 48998 { false } else {
+        let end = plus(plus(d, 2), cell(d));
+        end <= 49000 && (end <= s || d >= plus(s, 7696)) && (end <= p || d >= plus(p, 225))
+    }
+}
+
+fn pathdraw_paint(p: u64, s: u64, r: u64, cap: u64, join: u64, limit: u64, odd: bool, color: u64, alpha: u64, d: u64) -> bool needs { native } {
     let n = pathdraw_count(p);
     if !pathdraw_check(p, n) || s < 41000 || s > 41304 || (p < plus(s, 7696) && s < plus(p, 225)) ||
-        color > 16777215 || alpha > 255 || r > 16384 || cap > 2 || join > 2 || limit > 4096 { false } else {
+        (d != 0 && !pathdraw_pattern_valid(p, s, d)) || color > 16777215 || alpha > 255 ||
+        r > 16384 || cap > 2 || join > 2 || limit > 4096 { false } else {
         // Rune fills compound contours together, but strokes each subpath
         // as a separate paint operation. Validate them all before the first.
+        let style = pathdraw_prepare(s, d, cap);
         pathdraw_table(plus(s, 7440));
         pathdraw_reset(s);
         let next = fold j in range(n) with first = plus(p, 1) {
             let k = plus(plus(p, 1), j);
             if k == plus(p, n) || (cell(plus(k, 1)) & 17592186044416) != 0 {
-                pathdraw_contour(s, first, k, r, cap, join, limit);
+                if style == 0 { pathdraw_contour(s, first, k, r, cap, join, limit) };
+                if style == 1 { pathdraw_dashes(s, first, k, r, cap, join, limit, d) };
                 if r > 0 {
                     pathdraw_render(s, false, color, alpha, r);
                     pathdraw_reset(s)
@@ -509,6 +681,10 @@ fn pathdraw_draw(p: u64, s: u64, r: u64, cap: u64, join: u64, limit: u64, odd: b
     }
 }
 
+fn pathdraw_draw(p: u64, s: u64, r: u64, cap: u64, join: u64, limit: u64, odd: bool, color: u64, alpha: u64) -> bool needs { native } {
+    pathdraw_paint(p, s, r, cap, join, limit, odd, color, alpha, 0)
+}
+
 fn pathdraw_fill(p: u64, s: u64, even_odd: bool, color: u64, alpha: u64) -> bool needs { native } {
     pathdraw_draw(p, s, 0, 0, 0, 0, even_odd, color, alpha)
 }
@@ -517,4 +693,9 @@ fn pathdraw_fill(p: u64, s: u64, even_odd: bool, color: u64, alpha: u64) -> bool
 fn pathdraw_stroke(p: u64, s: u64, thickness: u64, cap: u64, join: u64, limit: u64, color: u64, alpha: u64) -> bool needs { native } {
     thickness > 0 && thickness <= 32768 && limit >= 256 &&
         pathdraw_draw(p, s, plus(thickness, 1) / 2, cap, join, limit, false, color, alpha)
+}
+
+fn pathdraw_stroke_dashed(p: u64, s: u64, thickness: u64, cap: u64, join: u64, limit: u64, d: u64, color: u64, alpha: u64) -> bool needs { native } {
+    d != 0 && thickness > 0 && thickness <= 32768 && limit >= 256 &&
+        pathdraw_paint(p, s, plus(thickness, 1) / 2, cap, join, limit, false, color, alpha, d)
 }

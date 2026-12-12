@@ -193,6 +193,143 @@ fn pathdraw_test_bounds() -> unit needs { native } {
     ensure(!pathdraw_fill(p, s, true, 1, 255) && !pathdraw_close(p), "bad length")
 }
 
+// A 4-on/2-off stroke with a split inside the first run, then a fresh move.
+fn pathdraw_test_phase() -> unit needs { native } {
+    let p = 41000;
+    let s = 41225;
+    let d = 48921;
+    ensure(pathdraw_init(p) && pathdraw_move_to(p, pathdraw_xy(0, 5)) &&
+        pathdraw_line_to(p, pathdraw_xy(3, 5)) && pathdraw_line_to(p, pathdraw_xy(17, 5)) &&
+        pathdraw_move_to(p, pathdraw_xy(0, 9)) && pathdraw_line_to(p, pathdraw_xy(18, 9)), "phase path");
+    set_cell(d, 2);
+    set_cell(48923, 1024);
+    set_cell(48924, 512);
+    for i in range(4) {
+        surface(20, 12, 0);
+        let phase = if i == 0 { 0 } else { if i == 1 { 3 } else { 4 } };
+        let offset = if i == 3 { pathdraw_neg(512) } else { times(plus(phase, 12), 256) };
+        set_cell(48922, offset);
+        ensure(pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, d, 255, 255), "dash phase");
+        for x in range(18) {
+            let ink = if plus(x, phase) % 6 < 4 { 255 } else { 0 };
+            ensure(pathdraw_at(x, 9) == ink && (x == 17 || pathdraw_at(x, 5) == ink), "phase or move restart")
+        };
+        ensure(pathdraw_count(p) == 5 && cell(48922) == offset, "preserve input")
+    };
+    surface(20, 12, 0);
+    set_cell(d, 3);
+    set_cell(48922, 0);
+    set_cell(48925, 256);
+    ensure(pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, d, 255, 255), "odd dash");
+    for x in range(18) {
+        let k = x % 14;
+        ensure((pathdraw_at(x, 9) == 255) == (k < 4 || k == 6 || k == 11 || k == 12), "odd parity")
+    };
+    surface(20, 12, 0);
+    set_cell(d, 2);
+    set_cell(48922, 128);
+    ensure(pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, d, 255, 255) &&
+        pathdraw_at(3, 9) == 188 && pathdraw_at(4, 9) == 0 && pathdraw_at(5, 9) == 188, "subpixel phase")
+}
+
+fn pathdraw_test_dash_caps() -> unit needs { native } {
+    let p = 41000;
+    let s = 41225;
+    let d = 48921;
+    let white = 16777215;
+    ensure(pathdraw_init(p) && pathdraw_move_to(p, pathdraw_xy(8, 8)) &&
+        pathdraw_line_to(p, pathdraw_xy(24, 8)), "dot line");
+    set_cell(d, 2);
+    set_cell(48922, 0);
+    set_cell(48923, 0);
+    set_cell(48924, 2048);
+    for cap in range(3) {
+        surface(32, 32, 0);
+        ensure(pathdraw_stroke_dashed(p, s, 1024, cap, 0, 1024, d, white, 255), "dots");
+        for i in range(3) {
+            let x = plus(8, times(i, 8));
+            ensure((pathdraw_at(x, 8) == white) == (cap != 0) &&
+                (pathdraw_at(plus(x, 1), 9) == white) == (cap == 2) && pathdraw_at(plus(x, 4), 8) == 0,
+                "butt, round or square dot including exact end")
+        }
+    };
+    surface(32, 32, 0);
+    set_cell(48923, 1024);
+    set_cell(48924, 512);
+    ensure(pathdraw_stroke_dashed(p, s, 1024, 2, 1, 1024, d, white, 128) &&
+        pathdraw_at(13, 8) == rgb(188, 188, 188) && pathdraw_at(25, 6) == rgb(188, 188, 188),
+        "overlapping square ends blend once");
+    surface(32, 32, 0);
+    set_cell(48923, 0);
+    set_cell(48924, 8192);
+    ensure(pathdraw_init(p) && pathdraw_move_to(p, pathdraw_xy(8, 8)) &&
+        pathdraw_line_to(p, pathdraw_xy(24, 24)) &&
+        pathdraw_stroke_dashed(p, s, 2048, 2, 1, 1024, d, white, 255) &&
+        pathdraw_at(11, 11) == 0 && pathdraw_at(12, 8) > 0, "square follows tangent")
+}
+
+fn pathdraw_test_dash_joins() -> unit needs { native } {
+    let p = 41000;
+    let s = 41225;
+    let d = 48921;
+    ensure(pathdraw_init(p), "seam");
+    pathdraw_box(p, 2048, 4608, false);
+    set_cell(d, 2);
+    set_cell(48922, 1280);
+    set_cell(48923, 2560);
+    set_cell(48924, 2560);
+    for i in range(4) {
+        surface(32, 32, 0);
+        ensure(pathdraw_stroke_dashed(p, s, 2048, 0, i % 3, if i == 3 { 256 } else { 1024 }, d, 255, 255) &&
+            (pathdraw_at(4, 4) == 255) == (i == 0) && (pathdraw_at(5, 5) > 0) == (i < 2) &&
+            (pathdraw_at(21, 21) == 255) == (i == 0) && pathdraw_at(18, 8) == 0, "wrapped join and limit")
+    };
+    surface(32, 32, 0);
+    set_cell(48922, 0);
+    set_cell(48923, 25600);
+    ensure(pathdraw_stroke_dashed(p, s, 2048, 0, 0, 1024, d, 255, 255) &&
+        pathdraw_at(4, 4) == 255 && pathdraw_at(21, 4) == 255, "dash longer than perimeter")
+}
+
+fn pathdraw_test_dash_bounds() -> unit needs { native } {
+    let p = 41000;
+    let s = 41225;
+    let d = 48921;
+    surface(40, 40, 0);
+    ensure(pathdraw_init(p) && pathdraw_move_to(p, pathdraw_xy(0, 12)) &&
+        pathdraw_line_to(p, pathdraw_xy(36, 12)), "bounds path");
+    set_cell(d, 80);
+    ensure(!pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, d, 255, 255) &&
+        !pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, p, 255, 255) &&
+        !pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, s, 255, 255) &&
+        pathdraw_pixels(0) == 1600, "dash storage bounds");
+    set_cell(48922, 0);
+    for i in range(5) {
+        surface(40, 40, 0);
+        set_cell(d, if i == 0 { 0 } else { if i == 1 { 33 } else { 2 } });
+        set_cell(48923, if i == 2 { pathdraw_neg(512) } else { 1 });
+        set_cell(48924, if i == 3 { 0 } else { 1 });
+        ensure(pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, d, 255, 255) &&
+            pathdraw_pixels(255) == 72, "invalid or excessive dash fallback")
+    };
+    surface(40, 40, 0);
+    set_cell(48923, 0);
+    ensure(pathdraw_stroke_dashed(p, s, 512, 0, 1, 1024, d, 255, 255) &&
+        pathdraw_pixels(0) == 1600, "tiny butt dots stay empty")
+}
+
+fn pathdraw_test_turn() -> unit needs { native } {
+    let p = 41000;
+    let pivot = pathdraw_xy(20, 20);
+    ensure(pathdraw_init(p) && pathdraw_move_to(p, pivot) &&
+        pathdraw_line_to(p, pathdraw_xy(30, 20)) && pathdraw_close(p) &&
+        pathdraw_turn(p, pivot, 30) && pathdraw_vertex(41001) == pivot &&
+        pathdraw_vertex(41002) == pathdraw_xy(20, 30) && cell(41002) >= 35184372088832 &&
+        pathdraw_turn(p, pivot, 18) && pathdraw_vertex(41002) == pathdraw_xy(30, 20), "pivot rotation");
+    ensure(!pathdraw_turn(p, 0, 6) && !pathdraw_turn(p, pathdraw_xy(4096, 0), 12) &&
+        pathdraw_vertex(41001) == pivot && pathdraw_vertex(41002) == pathdraw_xy(30, 20), "turn atomic")
+}
+
 fn pathdraw_reject(event: result, expected: u64) -> unit needs { native } {
     match event {
         ok(i) { ensure(false, "unexpected event") }
@@ -231,11 +368,55 @@ fn pathdraw_test_scene() -> unit needs { native } {
         cell(48924) == 1 && cell(41000) == 0, "scene reset")
 }
 
+fn pathdraw_test_controls() -> unit needs { native } {
+    pathdraw_scene_setup();
+    pathdraw_reject(pathdraw_scene_tap(45, 345, false), 1);
+    pathdraw_reject(pathdraw_scene_tap(110, 345, true), 2);
+    pathdraw_reject(pathdraw_scene_tap(475, 363, true), 2);
+    ensure(cell(48921) == 0 && cell(48925) == 0, "denied pattern");
+    let dash = pathdraw_scene_tap(45, 345, true);
+    pathdraw_scene_paint();
+    ensure(pathdraw_at(337, 85) == pathdraw_coral() && pathdraw_at(378, 220) != pathdraw_coral() &&
+        equal(pathdraw_value(3), "DASH"), "dash crosses first corner");
+    let limit = pathdraw_scene_tap(240, 345, true);
+    pathdraw_scene_paint();
+    ensure(pathdraw_at(337, 85) != pathdraw_coral() && equal(pathdraw_value(5), "2X"), "clipped dash miter");
+    let phase = pathdraw_scene_key("back", true);
+    let shift = pathdraw_scene_key("left", true);
+    pathdraw_scene_paint();
+    ensure(pathdraw_at(286, 173) != pathdraw_coral() && equal(pathdraw_value(4), "-12 PX") &&
+        cell(48931) == pathdraw_neg(3072), "shifted start");
+    let dots = pathdraw_scene_tap(45, 345, true);
+    let square = pathdraw_scene_tap(400, 290, true);
+    pathdraw_scene_paint();
+    let blocks = pathdraw_pixels(pathdraw_coral());
+    let thin = pathdraw_scene_tap(320, 345, true);
+    pathdraw_scene_paint();
+    ensure(equal(pathdraw_value(3), "DOT") && equal(pathdraw_value(2), "SQUARE") &&
+        equal(pathdraw_value(6), "8 PX") && pathdraw_pixels(pathdraw_coral()) < blocks, "dot width");
+    pathdraw_scene_setup();
+    let turn = pathdraw_scene_key("back", true);
+    let rotate = pathdraw_scene_key("enter", true);
+    let again = pathdraw_scene_key("right", true);
+    pathdraw_scene_paint();
+    ensure(cell(48921) == 7 && equal(pathdraw_value(7), "+30 DEG") &&
+        pathdraw_at(286, 173) != pathdraw_coral() && pathdraw_at(361, 153) == pathdraw_coral(), "pivot preview");
+    let start = pathdraw_scene_key("tab", true);
+    ensure(cell(48921) == 0 && cell(48925) == 0 && cell(48926) == 0 && cell(48927) == 0 &&
+        cell(48928) == 0 && !pathdraw_scene_tick(2500), "reset and wrap")
+}
+
 fn main() -> unit needs { native } {
     pathdraw_test_fill();
     pathdraw_test_caps();
     pathdraw_test_joins();
     pathdraw_test_curves();
     pathdraw_test_bounds();
-    pathdraw_test_scene()
+    pathdraw_test_phase();
+    pathdraw_test_dash_caps();
+    pathdraw_test_dash_joins();
+    pathdraw_test_dash_bounds();
+    pathdraw_test_turn();
+    pathdraw_test_scene();
+    pathdraw_test_controls()
 }
