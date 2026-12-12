@@ -81,8 +81,115 @@ fn calendar_bound_tests() -> unit needs { native } {
     calendar_expect(calendar_key(b, "pagedown", true), 99991231)
 }
 
+fn calendar_range_tests() -> unit needs { native } {
+    let b = 41000;
+    calendar_scene_setup();
+    calendar_reject(calendar_scene_key("shift+left", true), 3);
+    calendar_reject(calendar_scene_tap(22, 298, false), 1);
+    ensure(!calendar_range_mode(b) && calendar_enabled(b, 20240214), "single by default");
+    calendar_expect(calendar_scene_tap(22, 298, true), 20240229);
+    ensure(calendar_range_mode(b) && calendar_range_start(b) == 0, "empty range");
+    ensure(!calendar_scene_hover(270, 185, true), "idle hover");
+    calendar_expect(calendar_scene_key("enter", true), 20240229);
+    ensure(calendar_anchor(b) == 20240229 && calendar_role(b, 20240229) == 4, "anchor");
+    ensure(calendar_scene_hover(270, 185, true) && !calendar_scene_hover(270, 185, true), "hover repaint");
+    ensure(calendar_target(b) == 20240213 && calendar_focus(b) == 20240229, "hover moved focus");
+    ensure(calendar_role(b, 20240213) == 1 && calendar_role(b, 20240214) == 2 &&
+           calendar_role(b, 20240229) == 3 && calendar_role(b, 20240301) == 0, "reverse preview");
+    ensure(!calendar_hover(b, 396, 256, true, false), "denied hover");
+    calendar_reject(calendar_scene_key("escape", false), 1);
+    calendar_reject(calendar_scene_key("shift+right", false), 1);
+    calendar_reject(calendar_scene_key("r", false), 1);
+    calendar_reject(calendar_scene_tap(312, 185, true), 2);
+    ensure(calendar_target(b) == 20240213 && calendar_range_start(b) == 0, "preview corrupted");
+    calendar_scene_paint();
+    ensure(cell(pixel_index(270, 170)) == calendar_preview_color(), "preview fill");
+    ensure(calendar_scene_hover(312, 185, true) && calendar_target(b) == 20240229, "disabled hover");
+    calendar_expect(calendar_scene_key("left", true), 20240228);
+    ensure(calendar_scene_hover(396, 256, true) && calendar_active_end(b) == 20240301, "trailing hover");
+    ensure(calendar_scene_hover(0, 0, false) && calendar_target(b) == 20240228, "restore focus preview");
+    ensure(calendar_scene_hover(396, 256, true), "hover again");
+    calendar_expect(calendar_scene_key("left", true), 20240227);
+    ensure(calendar_target(b) == 20240227, "keyboard clears hover");
+    calendar_expect(calendar_scene_tap(270, 185, true), 20240213);
+    ensure(calendar_range_start(b) == 20240213 && calendar_range_end(b) == 20240229 &&
+           calendar_anchor(b) == 0 && calendar_selected(b) == 20240229, "normalized commit");
+    calendar_scene_paint();
+    ensure(cell(pixel_index(270, 170)) == amber(), "committed fill");
+    calendar_expect(calendar_scene_tap(396, 256, true), 20240301);
+    calendar_expect(calendar_scene_tap(411, 49, true), 20240401);
+    ensure(calendar_scene_hover(270, 112, true), "paged hover");
+    calendar_expect(calendar_scene_key("escape", true), 20240213);
+    ensure(calendar_anchor(b) == 0 && calendar_active_start(b) == 20240213 &&
+           calendar_active_end(b) == 20240229 && calendar_target(b) == 0, "restore selection and view");
+    calendar_expect(calendar_scene_key("shift+left", true), 20240212);
+    ensure(calendar_anchor(b) == 20240229, "extend leading edge");
+    calendar_expect(calendar_scene_key("r", true), 20240213);
+    ensure(!calendar_range_mode(b) && calendar_selected(b) == 20240229, "restore single mode");
+    calendar_expect(calendar_scene_key("r", true), 20240213);
+    ensure(calendar_anchor(b) == 0 && calendar_range_start(b) == 20240213, "discard pending edit");
+    calendar_expect(calendar_scene_key("press", true), 20240213);
+    calendar_expect(calendar_scene_key("space", true), 20240213);
+    ensure(calendar_role(b, 20240213) == 4 && calendar_role(b, 20240214) == 0, "one day")
+}
+
+fn calendar_extension_tests() -> unit needs { native } {
+    let b = 41000;
+    calendar_scene_setup();
+    calendar_expect(calendar_scene_key("r", true), 20240229);
+    calendar_expect(calendar_scene_key("shift+right", true), 20240301);
+    calendar_expect(calendar_scene_key("shift+right", true), 20240302);
+    ensure(!calendar_enabled(b, 20240302) && calendar_target(b) == 20240229, "disabled focus");
+    calendar_scene_paint();
+    calendar_reject(calendar_scene_key("enter", true), 2);
+    calendar_reject(calendar_scene_text("2024-03-03", true), 2);
+    calendar_reject(calendar_scene_text("2024-03-05", false), 1);
+    calendar_reject(calendar_scene_text("2024.03.05", true), 3);
+    calendar_reject(calendar_scene_text("2024-02-30", true), 3);
+    ensure(calendar_anchor(b) == 20240229 && calendar_focus(b) == 20240302, "rejected endpoint");
+    calendar_expect(calendar_scene_key("shift+right", true), 20240303);
+    calendar_expect(calendar_scene_key("shift+right", true), 20240304);
+    calendar_expect(calendar_scene_key("enter", true), 20240304);
+    ensure(calendar_range_start(b) == 20240229 && calendar_range_end(b) == 20240304, "cross-month commit");
+    calendar_expect(calendar_scene_key("shift+pagedown", true), 20240404);
+    ensure(calendar_anchor(b) == 20240229 && calendar_active_end(b) == 20240404, "extend trailing edge");
+    calendar_expect(calendar_scene_key("shift+pageup", true), 20240304);
+    calendar_expect(calendar_scene_key("shift+up", true), 20240226);
+    ensure(calendar_active_start(b) == 20240226 && calendar_active_end(b) == 20240229, "cross anchor");
+    calendar_expect(calendar_scene_key("escape", true), 20240304);
+    calendar_expect(calendar_scene_text("2024-01-01", true), 20240101);
+    calendar_expect(calendar_scene_text("2023-12-29", true), 20231229);
+    ensure(calendar_range_start(b) == 20231229 && calendar_range_end(b) == 20240101, "pasted endpoints");
+    calendar_expect(calendar_scene_key("right", true), 20231230);
+    calendar_reject(calendar_scene_key("press", true), 2);
+    calendar_reject(calendar_scene_key("shift+right", true), 2);
+    ensure(calendar_anchor(b) == 0, "disabled anchor")
+}
+
+fn calendar_range_storage_tests() -> unit needs { native } {
+    let b = 48985;
+    ensure(!calendar_configure_ranges(48992, 0, 0, 0, 0), "range capacity");
+    ensure(calendar_init(b, 20240229, 0, 0, 1, 20240228, 20240301, 0, 0), "small calendar");
+    calendar_reject(calendar_key(b, "r", true), 3);
+    ensure(calendar_configure_ranges(b, 20240301, 20240228, 0, 0), "seed range");
+    calendar_expect(calendar_key(b, "r", true), 20240229);
+    ensure(calendar_get(b, 3) == 1 && calendar_range_start(b) == 20240228, "preserve weekday");
+    ensure(!calendar_configure_ranges(b, 0, 20240229, 0, 0), "half range");
+    ensure(!calendar_configure_ranges(b, 0, 0, 128, 0), "bad mask");
+    ensure(!calendar_configure_ranges(b, 20240228, 20240301, 0, 20240228), "blocked seed");
+    calendar_expect(calendar_key(b, "shift+home", true), 20240228);
+    calendar_expect(calendar_key(b, "shift+end", true), 20240301);
+    calendar_reject(calendar_apply(b, 20240302, true, true), 2);
+    ensure(calendar_anchor(b) == 20240229 && calendar_range_end(b) == 20240301, "clamp preview");
+    ensure(calendar_init(b, 10101, 0, 0, 0, 10101, 99991231, 0, 0), "reset");
+    ensure(!calendar_has_ranges(b) && calendar_range_start(b) == 0, "stale extension")
+}
+
 fn main() -> unit needs { native } {
     calendar_math_tests();
+    calendar_range_tests();
+    calendar_extension_tests();
+    calendar_range_storage_tests();
     calendar_scene_setup();
     calendar_bound_tests();
     calendar_scene_paint();

@@ -1,6 +1,7 @@
 fn calendar_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
-    ensure(calendar_init(41000, 20240229, 20240229, 20240221, 0, 10101, 99991231, 148, 20), "calendar setup")
+    ensure(calendar_init(41000, 20240229, 20240229, 20240221, 0, 10101, 99991231, 148, 20), "calendar setup");
+    ensure(calendar_configure_ranges(41000, 0, 0, 65, 20240214), "calendar range setup")
 }
 
 fn calendar_scene_key(key: bytes, allowed: bool) -> result needs { native } {
@@ -8,7 +9,28 @@ fn calendar_scene_key(key: bytes, allowed: bool) -> result needs { native } {
 }
 
 fn calendar_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    calendar_tap(41000, x, y, allowed)
+    if x >= 20 && x < 132 && y >= 290 && y < 324 {
+        calendar_scene_key("r", allowed)
+    } else { calendar_tap(41000, x, y, allowed) }
+}
+
+fn calendar_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    calendar_hover(41000, x, y, inside, true)
+}
+
+// Paste a distant endpoint in the same ISO form used by the tree.
+fn calendar_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let date = fold i in range(10) with n = 0 {
+            let c = byte_or(value, i, 0);
+            if i == 4 || i == 7 {
+                if c == 45 { n } else { 100000000 }
+            } else {
+                if c < 48 || c > 57 { 100000000 } else { plus(times(n, 10), minus(c, 48)) }
+            }
+        };
+        if len(value) != 10 || !calendar_valid(date) { err(3) } else { calendar_apply(41000, date, true, true) }
+    }
 }
 
 fn calendar_scene_tick(ms: u64) -> bool needs { native } {
@@ -36,22 +58,69 @@ fn calendar_leaf(date: u64) -> unit needs { native } {
     letter(32, 116, plus(48, day / 10), 8, ink);
     letter(80, 116, plus(48, day % 10), 8, ink);
     text(59, 187, calendar_day_name(calendar_weekday(date)), 2, ink);
-    circle(30, 254, 3, amber());
-    text(45, 248, "TODAY", 2, dim());
-    panel(24, 279, 13, 13, 4, amber());
-    panel(26, 281, 9, 9, 2, rgb(12, 13, 15));
-    text(45, 279, "FOCUS", 2, dim())
+    circle(30, 244, 3, amber());
+    text(45, 238, "TODAY", 2, dim());
+    panel(24, 263, 13, 13, 4, amber());
+    panel(26, 265, 9, 9, 2, rgb(12, 13, 15));
+    text(45, 263, "FOCUS", 2, dim())
+}
+
+fn calendar_range_card(y: u64, label: bytes, date: u64, accent: u64) -> unit needs { native } {
+    panel(20, y, 112, 82, 10, rgb(32, 33, 36));
+    text(32, plus(y, 12), label, 1, accent);
+    if date == 0 { text(32, plus(y, 38), "PICK DAY", 2, dim()) } else {
+        let day = date % 100;
+        for i in range(2) {
+            letter(plus(31, times(i, 24)), plus(y, 32), plus(48, if i == 0 { day / 10 } else { day % 10 }), 4, ivory())
+        };
+        let month = calendar_month_name(date / 100 % 100);
+        for j in range(3) { letter(86 + j * 12, plus(y, 30), byte_or(month, j, 32), 2, accent) };
+        for k in range(4) {
+            let year = fold i in range(k) with n = date / 10000 { n / 10 };
+            letter(minus(116, times(k, 9)), plus(y, 54), plus(48, year % 10), 1, dim())
+        }
+    }
+}
+
+fn calendar_range_summary() -> unit needs { native } {
+    let picking = calendar_anchor(41000) != 0;
+    let accent = if picking { calendar_preview_color() } else { amber() };
+    text(20, 26, if picking { "PREVIEW" } else { "RANGE" }, 2, accent);
+    calendar_range_card(58, "FROM", calendar_active_start(41000), accent);
+    calendar_range_card(150, "THROUGH", calendar_active_end(41000), accent);
+    let hint = if !calendar_enabled(41000, calendar_focus(41000)) { "UNAVAILABLE" } else {
+        if picking { "PICK END DATE" } else { "PICK START DATE" }
+    };
+    text(22, 247, hint, 1, ivory());
+    text(22, 265, "WEEKENDS OFF", 1, dim())
 }
 
 fn calendar_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
-    calendar_leaf(calendar_selected(41000));
-    calendar_paint(41000);
-    text(20, 344, "ARROWS  MOVE", 1, dim());
-    text(181, 344, "PAGE UP / DOWN  MONTH", 1, dim());
-    text(399, 344, "ENTER  SELECT", 1, dim())
+    let ranges = calendar_range_mode(41000);
+    if ranges {
+        calendar_range_summary();
+        text(20, 344, "SHIFT + ARROWS  EXTEND", 1, dim());
+        text(224, 344, "ENTER  PICK", 1, dim());
+        text(413, 344, "ESC  CANCEL", 1, dim())
+    } else {
+        calendar_leaf(calendar_selected(41000));
+        text(20, 344, "ARROWS  MOVE", 1, dim());
+        text(181, 344, "PAGE UP / DOWN  MONTH", 1, dim());
+        text(399, 344, "ENTER  SELECT", 1, dim())
+    };
+    panel(20, 290, 112, 34, 9, if ranges { amber() } else { rgb(52, 53, 56) });
+    let ink = if ranges { rgb(29, 24, 18) } else { ivory() };
+    text(31, 304, "R  RANGE", 1, ink);
+    panel(91, 299, 30, 16, 8, if ranges { ink } else { dim() });
+    circle(if ranges { 113 } else { 99 }, 307, 5, if ranges { amber() } else { rgb(29, 24, 18) });
+    calendar_paint(41000)
 }
 
 fn calendar_scene_tree() -> unit needs { native, stdout } {
-    calendar_tree(41000)
+    calendar_tree_open(41000, 20, 20, 456, 304);
+    write(",{\"role\":\"switch\",\"key\":\"range\",\"label\":\"Date range\",\"shortcut\":\"R\",\"checked\":");
+    write(if calendar_range_mode(41000) { "true" } else { "false" });
+    calendar_bounds(20, 290, 112, 34);
+    print("}]}")
 }
