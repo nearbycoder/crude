@@ -260,7 +260,15 @@ fn codeedit_test_find() -> unit needs { native } {
     codeedit_ok(codeedit_init(b, 5, 0, 2, 1, 4, "aaaaa"));
     codeedit_press(b, "ctrl+f");
     codeedit_ok(codeedit_replace(b, "aa", true));
-    ensure(codeedit_matches(b) == 2 && codeedit_match_id(b, 4) == 0, "nonoverlapping matches")
+    ensure(codeedit_matches(b) == 2 && codeedit_match_id(b, 4) == 0, "nonoverlapping matches");
+    codeedit_ok(codeedit_init(b, 5, 0, 3, 1, 4, "\tx"));
+    codeedit_press(b, "ctrl+a");
+    codeedit_press(b, "ctrl+f");
+    surface(108, 24, 0);
+    codeedit_paint(b, 0, 0, false);
+    ensure(codeedit_left(b) == 3 && cell(pixel_index(60, 1)) == rgb(129, 74, 25) &&
+        cell(pixel_index(72, 1)) == rgb(129, 74, 25) && cell(pixel_index(84, 1)) == rgb(32, 49, 69),
+        "highlight clips a partial tab and stops before the caret")
 }
 
 fn codeedit_test_highlights() -> unit needs { native } {
@@ -295,6 +303,50 @@ fn codeedit_test_highlights() -> unit needs { native } {
     ensure(codeedit_top(b) == 0 && codeedit_left(b) == 0, "match scroll back");
     ensure(cell(pixel_index(60, 53)) == rgb(129, 74, 25), "first match");
     ensure(bytes_remaining() == arena, "find paint allocation")
+}
+
+fn codeedit_test_pairs() -> unit needs { native } {
+    let b = 41000;
+    let s = "({[a]} // ) (\n \"x\\\")\" ')' `[(]` /* )) */ )";
+    codeedit_ok(codeedit_init(b, 64, 2, 5, 1, 4, s));
+    ensure(codeedit_mate(b, 0) == 41 && codeedit_mate(b, 41) == 0, "outer pair");
+    ensure(codeedit_mate(b, 1) == 5 && codeedit_mate(b, 4) == 2, "nested pairs");
+    for i in range(35) {
+        ensure(codeedit_mate(b, plus(i, 6)) == len(s), "ignored quote or comment")
+    };
+    codeedit_error(codeedit_key(b, "ctrl+]", false), 1);
+    codeedit_press(b, "ctrl+]");
+    codeedit_check(b, s, 0, 0);
+    codeedit_press(b, "ctrl+]");
+    codeedit_check(b, s, 41, 41);
+    codeedit_press(b, "ctrl+shift+]");
+    codeedit_check(b, s, 42, 0);
+    codeedit_ok(codeedit_select(b, 2, 2, true));
+    codeedit_press(b, "ctrl+shift+]");
+    codeedit_check(b, s, 2, 5);
+    codeedit_press(b, "delete");
+    ensure(codeedit_mate(b, 1) == 2, "reindex after splice");
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, s, 2, 5);
+    ensure(codeedit_mate(b, 1) == 5, "undo pair");
+    codeedit_press(b, "ctrl+y");
+    ensure(codeedit_mate(b, 1) == 2, "redo pair");
+    codeedit_ok(codeedit_init(b, 4, 0, 4, 1, 4, "([)]"));
+    codeedit_press(b, "ctrl+]");
+    codeedit_check(b, "([)]", 4, 4);
+    ensure(codeedit_mate(b, 0) == 4, "crossed pairs");
+    codeedit_ok(codeedit_init(b, 4, 0, 4, 1, 4, "(((("));
+    codeedit_press(b, "ctrl+shift+]");
+    codeedit_check(b, "((((", 4, 4);
+    codeedit_ok(codeedit_init(b, 4, 0, 5, 1, 4, "(())"));
+    codeedit_ok(codeedit_select(b, 1, 1, true));
+    surface(120, 24, 0);
+    codeedit_paint(b, 0, 0, false);
+    ensure(cell(pixel_index(72, 22)) == codeedit_ink(5) &&
+        cell(pixel_index(84, 22)) == codeedit_ink(5), "pair highlight prefers under caret");
+    ensure(cell(pixel_index(60, 22)) != codeedit_ink(5), "no outer highlight");
+    codeedit_press(b, "ctrl+]");
+    codeedit_check(b, "(())", 2, 2)
 }
 
 fn codeedit_test_scene() -> unit needs { native } {
@@ -375,6 +427,7 @@ fn main() -> unit needs { native } {
     codeedit_test_view();
     codeedit_test_find();
     codeedit_test_highlights();
+    codeedit_test_pairs();
     codeedit_test_scene();
     codeedit_test_pan()
 }

@@ -22,7 +22,7 @@ fn codeedit_hi(b: u64) -> u64 needs { native } {
 
 fn codeedit_byte(b: u64, i: u64) -> u64 needs { native } {
     let s = codeedit_slot(b);
-    if i < cell(s) { cell(plus(plus(s, 5), i)) } else { 0 }
+    if i < cell(s) { cell(plus(plus(s, 5), i)) & 127 } else { 0 }
 }
 
 fn codeedit_map(b: u64) -> u64 needs { native } { plus(plus(b, 21), cell(b)) }
@@ -147,6 +147,91 @@ fn codeedit_valid(value: bytes) -> bool {
     }
 }
 
+fn codeedit_letter(c: u64) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+fn codeedit_digit(c: u64) -> bool { c >= 48 && c <= 57 }
+fn codeedit_word(c: u64) -> bool { codeedit_letter(c) || c == 95 || codeedit_digit(c) }
+
+// Scan in source order even for a backward jump. A quote keeps its ASCII
+// value, plus 128 while escaping. 1 = line comment, 2..4 = block comment
+// (opening star, body, closing slash). Leave Rust &'a and <'a lifetimes alone.
+fn codeedit_context(b: u64, i: u64, state: u64) -> u64 needs { native } {
+    let c = codeedit_byte(b, i);
+    let next = codeedit_byte(b, plus(i, 1));
+    if state == 0 {
+        let prev = codeedit_byte(b, minus(i, 1));
+        let lifetime = c == 39 && (prev == 38 || prev == 60) && codeedit_word(next) &&
+            codeedit_byte(b, plus(i, 2)) != 39;
+        if c == 34 || c == 96 || (c == 39 && !lifetime) { c } else {
+            if c == 47 && next == 47 { 1 } else { if c == 47 && next == 42 { 2 } else { 0 } }
+        }
+    } else {
+        if state >= 34 {
+            if state >= 128 { minus(state, 128) } else {
+                if c == state { 0 } else { if c == 92 { plus(state, 128) } else { state } }
+            }
+        } else {
+            if state == 1 { if c == 10 { 0 } else { 1 } } else {
+                if state == 4 { 0 } else { if state == 3 && c == 42 && next == 47 { 4 } else { 3 } }
+            }
+        }
+    }
+}
+
+// Index each new snapshot once. The staging bytes become a stack of open
+// positions. Store mate + 1 above the low seven source bits in each pair.
+fn codeedit_pairs(b: u64) -> unit needs { native } {
+    let stack = plus(b, 21);
+    let bytes_at = plus(codeedit_slot(b), 5);
+    set_cell(plus(b, 16), 0);
+    let last = fold i in range(codeedit_length(b)) with state = 0 {
+        let context = codeedit_context(b, i, state);
+        if state == 0 && context == 0 {
+            let c = codeedit_byte(b, i);
+            let depth = cell(plus(b, 16));
+            if c == 40 || c == 91 || c == 123 {
+                set_cell(plus(stack, depth), i);
+                set_cell(plus(b, 16), plus(depth, 1))
+            };
+            if depth > 0 && (c == 41 || c == 93 || c == 125) {
+                let top = minus(depth, 1);
+                let j = cell(plus(stack, top));
+                let open = codeedit_byte(b, j);
+                if (open == 40 && c == 41) || (open == 91 && c == 93) || (open == 123 && c == 125) {
+                    set_cell(plus(bytes_at, i), times(plus(j, 1), 128) | c);
+                    set_cell(plus(bytes_at, j), times(plus(i, 1), 128) | open);
+                    set_cell(plus(b, 16), top)
+                } else { set_cell(plus(b, 16), 0) }
+            }
+        };
+        context
+    };
+}
+
+// Length is the sentinel for both an unpaired byte and no nearby pair.
+fn codeedit_mate(b: u64, i: u64) -> u64 needs { native } {
+    let n = codeedit_length(b);
+    let link = if i < n { cell(plus(plus(codeedit_slot(b), 5), i)) / 128 } else { 0 };
+    if link == 0 { n } else { minus(link, 1) }
+}
+
+fn codeedit_delimiter(b: u64) -> u64 needs { native } {
+    let n = codeedit_length(b);
+    let i = codeedit_caret(b);
+    if codeedit_mate(b, i) < n { i } else {
+        if i > 0 && codeedit_mate(b, minus(i, 1)) < n { minus(i, 1) } else { n }
+    }
+}
+
+fn codeedit_jump(b: u64, select: bool) -> result needs { native } {
+    let i = codeedit_delimiter(b);
+    let j = codeedit_mate(b, i);
+    if j == codeedit_length(b) { ok(codeedit_caret(b) & 8191) } else {
+        if !select { codeedit_place(b, j, j) } else {
+            if i < j { codeedit_place(b, i, plus(j, 1)) } else { codeedit_place(b, plus(i, 1), j) }
+        }
+    }
+}
+
 fn codeedit_init(b: u64, cap: u64, depth: u64, cols: u64, rows: u64, style: u64, value: bytes) -> result needs { native } {
     let n = len(value);
     if b < 41000 || cap == 0 || cap > 8000 || depth > 8000 || n > cap ||
@@ -162,6 +247,7 @@ fn codeedit_init(b: u64, cap: u64, depth: u64, cols: u64, rows: u64, style: u64,
         set_cell(plus(b, 9), s);
         set_cell(s, n);
         for i in range(n) { set_cell(plus(plus(s, 5), i), byte_or(value, i, 0)) };
+        codeedit_pairs(b);
         codeedit_index(b);
         codeedit_place(b, n, n)
     }
@@ -228,6 +314,7 @@ fn codeedit_commit(b: u64, a: u64, c: u64, typing: bool) -> result needs { nativ
                 let k = plus(i, 5);
                 set_cell(plus(s, k), cell(plus(p, k)))
             };
+            codeedit_pairs(b);
             codeedit_index(b);
             let result_pos = codeedit_place(b, a, c);
             if typing { set_cell(plus(b, 14), 1) };
@@ -243,10 +330,6 @@ fn codeedit_skip(b: u64, start: u64, end: u64) -> u64 needs { native } {
         if p == plus(start, i) && codeedit_white(codeedit_byte(b, p)) { plus(p, 1) } else { p }
     }
 }
-
-fn codeedit_letter(c: u64) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
-fn codeedit_digit(c: u64) -> bool { c >= 48 && c <= 57 }
-fn codeedit_word(c: u64) -> bool { codeedit_letter(c) || c == 95 || codeedit_digit(c) }
 
 // Rune's Linux stops on ASCII: space, line break, word and punctuation.
 // Apostrophes within words and numeric separators belong to their run.
@@ -582,7 +665,11 @@ fn codeedit_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
         if equal(key, "ctrl+f") || equal(key, "f3") || equal(key, "shift+f3") {
             codeedit_open_find(b, !equal(key, "ctrl+f"), equal(key, "shift+f3"))
         } else {
-            if codeedit_finding(b) { codeedit_find_key(b, key) } else { codeedit_source_key(b, key) }
+            if codeedit_finding(b) { codeedit_find_key(b, key) } else {
+                if equal(key, "ctrl+]") || equal(key, "ctrl+shift+]") {
+                    codeedit_jump(b, equal(key, "ctrl+shift+]"))
+                } else { codeedit_source_key(b, key) }
+            }
         }
     }
 }
@@ -686,6 +773,8 @@ fn codeedit_paint(b: u64, x: u64, y: u64, caret: bool) -> unit needs { native } 
     let right = plus(left, cols);
     let lo = codeedit_lo(b);
     let hi = codeedit_hi(b);
+    let near = if lo == hi { codeedit_delimiter(b) } else { codeedit_length(b) };
+    let far = codeedit_mate(b, near);
     let current = codeedit_line(b, codeedit_caret(b));
     let origin = plus(x, 60);
     panel(x, y, w, times(rows, 24), 0, rgb(19, 26, 40));
@@ -716,6 +805,10 @@ fn codeedit_paint(b: u64, x: u64, y: u64, caret: bool) -> unit needs { native } 
                         if hit == codeedit_active(b) { rgb(129, 74, 25) } else { rgb(68, 63, 52) }
                     };
                     panel(px, py, times(span, 12), 24, 0, bg)
+                };
+                if c != 0 && (i == near || i == far) {
+                    panel(px, py, 12, 24, 0, rgb(39, 77, 82));
+                    panel(px, plus(py, 22), 12, 2, 0, codeedit_ink(5))
                 };
                 if c > 32 { codeedit_glyph(plus(px, 1), plus(py, 5), c, codeedit_ink(kind)) };
                 if i == codeedit_caret(b) && caret { panel(minus(px, 1), plus(py, 3), 2, 18, 0, ivory()) }
