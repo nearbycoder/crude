@@ -38,7 +38,8 @@ fn gallery_chord(symbol: u64, ctrl: bool, alt: bool, shift: bool) -> bytes needs
 
 fn gallery_special(symbol: u64, scene: bytes, shift: bool) -> bytes needs { native } {
     let space = gallery_has_text(cell(80)) || equal(scene, "combo") || equal(scene, "datetime");
-    let enter = equal(scene, "picker") || equal(scene, "sidebar") || equal(scene, "richtext");
+    let enter = equal(scene, "picker") || equal(scene, "sidebar") ||
+        equal(scene, "richtext") || equal(scene, "markdown");
     if symbol == 32 && space { "space" } else {
         if symbol == 65293 && enter { "enter" } else {
             if symbol == 65470 { "f1" } else {
