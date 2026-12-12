@@ -163,7 +163,13 @@ fn adaptive_test_state() -> unit needs { native } {
     let next = adaptive_column(b, 0, 10, 0, 0);
     let restored = adaptive_leaf(b, next, 90, 5, 5, 22);
     adaptive_layout(b, 0, 0, 6, 6);
-    ensure(adaptive_value(restored) == 22, "removed key resurrected")
+    ensure(adaptive_value(restored) == 22, "removed key resurrected");
+    adaptive_ok(adaptive_focus(b, 90, true), 90);
+    adaptive_begin(b);
+    let changed = adaptive_column(b, 0, 90, 0, 0);
+    adaptive_target(changed, true);
+    adaptive_layout(b, 0, 0, 30, 20);
+    ensure(adaptive_value(changed) == 0 && adaptive_focus_key(b) == 0, "incompatible key reused state")
 }
 
 fn adaptive_test_capacity() -> unit needs { native } {
@@ -205,11 +211,70 @@ fn adaptive_bad(action: bytes) -> unit needs { native } {
     if equal(action, "full") { let bad = adaptive_column(b, root, 4, 0, 0); }
 }
 
+fn adaptive_test_scene() -> unit needs { native } {
+    let end = plus(adaptive_scene_base(), adaptive_cells(24, 256));
+    set_cell(40999, 13);
+    set_cell(end, 24);
+    adaptive_scene_setup();
+    ensure(adaptive_current() == 10 && adaptive_track() == 0 && !adaptive_scene_tick(10), "scene setup");
+    adaptive_rejected(adaptive_scene_key("tab", false), 1);
+    adaptive_rejected(adaptive_scene_key("w", false), 1);
+    adaptive_rejected(adaptive_scene_key("unknown", true), 3);
+    adaptive_rejected(adaptive_scene_tap(50, 194, false), 1);
+    adaptive_rejected(adaptive_scene_tap(166, 178, false), 1);
+    adaptive_rejected(adaptive_scene_tap(313, 116, true), 2);
+    ensure(adaptive_current() == 10 && !adaptive_stacked() && prop(2, 4) == 65, "denied event changed mix");
+    adaptive_ok(adaptive_scene_tap(50, 194, true), 11);
+    adaptive_ok(adaptive_scene_key("tab", true), 24);
+    adaptive_ok(adaptive_scene_key("press", true), 24);
+    adaptive_ok(adaptive_scene_key("tab", true), 25);
+    adaptive_ok(adaptive_scene_key("tab", true), 26);
+    adaptive_ok(adaptive_scene_key("right", true), 26);
+    ensure(prop(4, 4) == 0 && prop(6, 4) == 55 && cell(5) == 6, "Guitar controls");
+    adaptive_ok(adaptive_scene_key("w", true), 9);
+    ensure(width() == 496 && height() == 368 && adaptive_stacked(), "preview changed host size");
+    adaptive_view(adaptive_part(26), 124, 254, 248, 55);
+    adaptive_rejected(adaptive_scene_tap(300, 339, true), 2);
+    adaptive_ok(adaptive_scene_key("pagedown", true), 5);
+    adaptive_view(adaptive_part(26), 124, 182, 248, 55);
+    adaptive_rejected(adaptive_scene_tap(300, 93, true), 2);
+    adaptive_rejected(adaptive_scene_tap(300, 200, false), 1);
+    adaptive_ok(adaptive_scene_tap(300, 200, true), 26);
+    ensure(prop(6, 4) == 75 && prop(2, 4) == 65, "scrolled slider hit");
+    adaptive_ok(adaptive_scene_tap(378, 335, true), 5);
+    ensure(adaptive_scroll_y(adaptive_part(5)) == 85, "scrollbar end");
+    adaptive_ok(adaptive_scene_tap(378, 94, true), 5);
+    ensure(adaptive_scroll_y(adaptive_part(5)) == 0, "scrollbar start");
+    adaptive_ok(adaptive_scene_tap(328, 25, true), 9);
+    adaptive_scene_resize(240, 180);
+    ensure(adaptive_track() == 1 && adaptive_current() == 26 && prop(6, 4) == 75, "resize lost state");
+    adaptive_view(adaptive_part(26), 20, 104, 200, 55);
+    adaptive_ok(adaptive_scene_key("tab", true), 27);
+    adaptive_ok(adaptive_scene_key("end", true), 27);
+    adaptive_scene_resize(496, 368);
+    ensure(adaptive_current() == 27 && prop(7, 4) == 100 && adaptive_scroll_y(adaptive_part(5)) == 0, "return to split");
+    adaptive_ok(adaptive_scene_key("1", true), 10);
+    adaptive_ok(adaptive_scene_key("right", true), 11);
+    ensure(prop(4, 4) == 0 && prop(6, 4) == 75 && prop(7, 4) == 100, "return to guitar");
+    adaptive_ok(adaptive_scene_key("back", true), 9);
+    adaptive_ok(adaptive_scene_key("back", true), 40);
+    adaptive_rejected(adaptive_scene_key("press", false), 1);
+    ensure(prop(6, 4) == 75, "denied reset");
+    adaptive_ok(adaptive_scene_key("press", true), 40);
+    ensure(prop(4, 4) == 1 && prop(6, 4) == 50 && prop(7, 4) == 25, "reset input");
+    adaptive_scene_paint();
+    ensure(adaptive_current() == 40 && cell(40999) == 13 && cell(end) == 24, "paint or workspace guard");
+    adaptive_scene_setup();
+    ensure(adaptive_track() == 0 && adaptive_current() == 10, "fresh visit")
+}
+
 fn main() -> unit needs { native, args } {
-    adaptive_test_measure();
-    adaptive_test_flow();
-    adaptive_test_clip();
-    adaptive_test_state();
-    adaptive_test_capacity();
-    if argc() > 0 { adaptive_bad(arg(0)) }
+    if argc() > 0 { adaptive_bad(arg(0)) } else {
+        adaptive_test_measure();
+        adaptive_test_flow();
+        adaptive_test_clip();
+        adaptive_test_state();
+        adaptive_test_capacity();
+        adaptive_test_scene()
+    }
 }
