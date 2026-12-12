@@ -3,8 +3,9 @@
 // Header: counts, sequence, rules, pan xy, focus, pending keyboard wire,
 // capture, press xy, cursor xy, moved, snap target, feedback.
 // Insertion order at 16, node records at 40, compact edges at 1960.
-// The trailing 92 cells at 2216 hold only the cancellation snapshot.
-fn nodegraph_slots() -> u64 { 2308 }
+// Cancellation at 2216. History start/cursor/length at 2308, box mode,
+// snap, wheel carries and live group delta at 2311..2316. Eight edits at 2320.
+fn nodegraph_slots() -> u64 { 3808 }
 
 fn nodegraph_get(p: u64, k: u64) -> u64 needs { native } { cell(plus(p, k)) }
 
@@ -40,6 +41,106 @@ fn nodegraph_edge(b: u64, i: u64) -> u64 needs { native } {
 fn nodegraph_edges(b: u64) -> u64 needs { native } { nodegraph_get(b, 1) }
 fn nodegraph_phase(b: u64) -> u64 needs { native } { nodegraph_get(b, 8) }
 
+// Each edit stores two 91-cell frames and a summary. Keep card definitions
+// in place while deleted. Adding/redefining nodes, ports or rules starts a
+// new history, so no frame can refer to a reused definition. The edge ID
+// allocator and camera live outside history, including on a new branch.
+fn nodegraph_clear_history(b: u64) -> unit needs { native } {
+    for i in range(3) { set_cell(plus(plus(b, 2308), i), 0) }
+}
+
+fn nodegraph_undo_count(b: u64) -> u64 needs { native } { nodegraph_get(b, 2309) }
+fn nodegraph_redo_count(b: u64) -> u64 needs { native } { minus(nodegraph_get(b, 2310), nodegraph_undo_count(b)) }
+
+fn nodegraph_edit(b: u64, i: u64) -> u64 needs { native } {
+    plus(plus(b, 2320), times(186, plus(nodegraph_get(b, 2308), i) % 8))
+}
+
+// Card fields, low to high, are ID (5 bits), selection (1), width (12)
+// and two biased axes (17 each). Edge fields are endpoints (7 each),
+// selection (1) and ID (32). Frame order preserves paint and hit order.
+fn nodegraph_save(b: u64, frame: u64, press: bool) -> unit needs { native } {
+    set_cell(frame, cell(b));
+    set_cell(plus(frame, 1), nodegraph_edges(b));
+    set_cell(plus(frame, 2), nodegraph_get(b, if press { 2216 } else { 6 }));
+    for i in range(cell(b)) {
+        let id = nodegraph_id(b, i);
+        let p = nodegraph_node(b, id);
+        let selected = if press { nodegraph_get(plus(b, 2219), i) } else { nodegraph_get(p, 5) };
+        let card = plus(plus(id, times(32, selected)), times(64, nodegraph_get(p, 2)));
+        let xy = plus(wrap_add(32768, cell(p)), times(131072, wrap_add(32768, nodegraph_get(p, 1))));
+        set_cell(plus(plus(frame, 3), i), plus(card, times(262144, xy)))
+    };
+    for i in range(nodegraph_edges(b)) {
+        let e = nodegraph_edge(b, i);
+        let selected = if press { nodegraph_get(plus(b, 2219), plus(cell(b), i)) } else { nodegraph_get(e, 3) };
+        let ends = plus(nodegraph_get(e, 1), times(128, nodegraph_get(e, 2)));
+        set_cell(plus(plus(frame, 27), i), plus(plus(ends, times(16384, selected)), times(32768, cell(e))))
+    }
+}
+
+fn nodegraph_restore(b: u64, frame: u64) -> unit needs { native } {
+    for i in range(cell(b)) { set_cell(plus(nodegraph_node(b, nodegraph_id(b, i)), 2), 0) };
+    set_cell(b, cell(frame));
+    set_cell(plus(b, 1), nodegraph_get(frame, 1));
+    set_cell(plus(b, 6), nodegraph_get(frame, 2));
+    set_cell(plus(b, 7), 0);
+    set_cell(plus(b, 15), 0);
+    for i in range(cell(b)) {
+        let packed = nodegraph_get(plus(frame, 3), i);
+        let id = packed % 32;
+        let p = nodegraph_node(b, id);
+        let xy = packed / 262144;
+        set_cell(plus(plus(b, 16), i), id);
+        set_cell(p, wrap_sub(xy % 131072, 32768));
+        set_cell(plus(p, 1), wrap_sub(xy / 131072, 32768));
+        set_cell(plus(p, 2), (packed / 64) % 4096);
+        set_cell(plus(p, 5), (packed / 32) % 2)
+    };
+    for i in range(nodegraph_edges(b)) {
+        let packed = nodegraph_get(plus(frame, 27), i);
+        let e = nodegraph_edge(b, i);
+        set_cell(e, packed / 32768);
+        set_cell(plus(e, 1), packed % 128);
+        set_cell(plus(e, 2), (packed / 128) % 128);
+        set_cell(plus(e, 3), (packed / 16384) % 2)
+    }
+}
+
+// Reserve only once the operation is known to change the patch.
+fn nodegraph_record(b: u64, kind: u64, count: u64, dx: u64, dy: u64) -> u64 needs { native } {
+    let cursor = nodegraph_undo_count(b);
+    let edit = nodegraph_edit(b, cursor);
+    if cursor == 8 { set_cell(plus(b, 2308), plus(nodegraph_get(b, 2308), 1) % 8) };
+    let next = minimum(8, plus(cursor, 1));
+    set_cell(plus(b, 2309), next);
+    set_cell(plus(b, 2310), next);
+    set_cell(edit, kind);
+    set_cell(plus(edit, 1), count);
+    set_cell(plus(edit, 2), dx);
+    set_cell(plus(edit, 3), dy);
+    // Cable release goes idle before validation, but the travel flag
+    // remains set until pointer cleanup. Both drags undo to press focus.
+    let drag = kind == 1 || (kind == 3 && nodegraph_get(b, 13) == 1);
+    nodegraph_save(b, plus(edit, 4), drag);
+    plus(edit, 95)
+}
+
+fn nodegraph_history(b: u64, redo: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if nodegraph_phase(b) != 0 { err(3) } else {
+            let cursor = nodegraph_undo_count(b);
+            let available = if redo { cursor < nodegraph_get(b, 2310) } else { cursor > 0 };
+            if available {
+                let index = if redo { cursor } else { minus(cursor, 1) };
+                nodegraph_restore(b, plus(nodegraph_edit(b, index), if redo { 95 } else { 4 }));
+                set_cell(plus(b, 2309), if redo { plus(index, 1) } else { index })
+            };
+            ok(0)
+        }
+    }
+}
+
 fn nodegraph_label(p: u64, name: bytes) -> unit needs { native } {
     ensure(len(name) > 0 && len(name) <= 9, "graph label length");
     set_cell(p, len(name));
@@ -63,7 +164,9 @@ fn nodegraph_add_node(b: u64, id: u64, title: bytes, x: u64, y: u64, w: u64, h: 
     let p = nodegraph_node(b, id);
     ensure(nodegraph_phase(b) == 0 && w >= plus(30, times(12, len(title))) &&
         w <= 2048 && h >= 72 && h <= 2016, "graph card");
+    nodegraph_clear_history(b);
     if nodegraph_get(p, 2) == 0 {
+        for k in range(80) { set_cell(plus(p, k), 0) };
         set_cell(plus(plus(b, 16), cell(b)), id);
         set_cell(b, plus(cell(b), 1));
         set_cell(plus(p, 6), fold j in range(id) with bit = 1 { times(bit, 2) })
@@ -82,6 +185,7 @@ fn nodegraph_add_port(b: u64, ep: u64, output: bool, kind: u64, limit: u64, name
     let p = nodegraph_port(b, ep);
     ensure(nodegraph_phase(b) == 0 && nodegraph_get(nodegraph_node(b, ep / 5), 2) != 0 &&
         cell(p) == 0, "missing node or duplicate port");
+    nodegraph_clear_history(b);
     set_cell(p, if output { 2 } else { 1 });
     set_cell(plus(p, 1), kind);
     set_cell(plus(p, 2), limit);
@@ -89,6 +193,7 @@ fn nodegraph_add_port(b: u64, ep: u64, output: bool, kind: u64, limit: u64, name
 }
 
 fn nodegraph_rules(b: u64, cycles: bool, parallel: bool) -> unit needs { native } {
+    nodegraph_clear_history(b);
     set_cell(plus(b, 3), plus(if cycles { 1 } else { 0 }, if parallel { 2 } else { 0 }))
 }
 
@@ -171,6 +276,7 @@ fn nodegraph_connect(b: u64, a: u64, z: u64, allowed: bool) -> result needs { na
         let id = plus(nodegraph_get(b, 2), 1);
         if code != 0 { err(code & 15) } else {
             if n == 64 || id > 4294967295 { err(12) } else {
+                let frame = nodegraph_record(b, 3, 1, 0, 0);
                 let e = nodegraph_edge(b, n);
                 let forward = cell(nodegraph_port(b, a)) == 2;
                 set_cell(e, id);
@@ -179,6 +285,7 @@ fn nodegraph_connect(b: u64, a: u64, z: u64, allowed: bool) -> result needs { na
                 set_cell(plus(e, 3), 0);
                 set_cell(plus(b, 1), plus(n, 1));
                 set_cell(plus(b, 2), id);
+                nodegraph_save(b, frame, false);
                 ok(id & 4294967295)
             }
         }
@@ -200,7 +307,12 @@ fn nodegraph_disconnect(b: u64, id: u64, allowed: bool) -> result needs { native
             if cell(nodegraph_edge(b, i)) == id { i } else { found }
         };
         if nodegraph_phase(b) != 0 { err(3) } else {
-            if index == 64 { err(2) } else { nodegraph_drop_edge(b, index); ok(id & 4294967295) }
+            if index == 64 { err(2) } else {
+                let frame = nodegraph_record(b, 4, 1, 0, 0);
+                nodegraph_drop_edge(b, index);
+                nodegraph_save(b, frame, false);
+                ok(id & 4294967295)
+            }
         }
     }
 }
@@ -235,6 +347,12 @@ fn nodegraph_select(b: u64, id: u64, edge: bool, additive: bool) -> bool needs {
 fn nodegraph_delete_selection(b: u64) -> unit needs { native } {
     ensure(nodegraph_phase(b) == 0, "graph busy");
     let count = nodegraph_edges(b);
+    let selected = fold i in range(plus(cell(b), count)) with n = 0 {
+        plus(n, if i < cell(b) { nodegraph_get(nodegraph_node(b, nodegraph_id(b, i)), 5) } else {
+            nodegraph_get(nodegraph_edge(b, minus(i, cell(b))), 3)
+        })
+    };
+    let frame = if selected > 0 { nodegraph_record(b, 5, selected, 0, 0) } else { 0 };
     for j in range(count) {
         let i = minus(minus(count, 1), j);
         let e = nodegraph_edge(b, i);
@@ -248,7 +366,7 @@ fn nodegraph_delete_selection(b: u64) -> unit needs { native } {
         let id = nodegraph_id(b, i);
         let p = nodegraph_node(b, id);
         if nodegraph_get(p, 5) == 1 {
-            for k in range(80) { set_cell(plus(p, k), 0) };
+            set_cell(plus(p, 2), 0);
             if nodegraph_get(b, 6) / 5 == id { set_cell(plus(b, 6), 0) };
             if nodegraph_get(b, 7) / 5 == id { set_cell(plus(b, 7), 0) };
             n
@@ -257,7 +375,8 @@ fn nodegraph_delete_selection(b: u64) -> unit needs { native } {
             plus(n, 1)
         }
     };
-    set_cell(b, kept)
+    set_cell(b, kept);
+    if frame != 0 { nodegraph_save(b, frame, false) }
 }
 
 // Preview offsets are always relative to the original press. Committed
@@ -273,13 +392,52 @@ fn nodegraph_pan(b: u64, axis: u64) -> u64 needs { native } {
     if nodegraph_phase(b) == 2 { nodegraph_limit(wrap_add(v, nodegraph_delta(b, axis))) } else { v }
 }
 
-fn nodegraph_move(b: u64, dx: u64, dy: u64) -> unit needs { native } {
-    for i in range(cell(b)) {
+// Snap the first selected origin, then constrain one translation against
+// every selected card. Preview and commit use that same translation.
+fn nodegraph_translation(b: u64, axis: u64, raw: u64) -> u64 needs { native } {
+    let anchor = fold i in range(cell(b)) with first = 0 {
         let p = nodegraph_node(b, nodegraph_id(b, i));
-        if nodegraph_get(p, 5) == 1 {
-            set_cell(p, nodegraph_limit(wrap_add(cell(p), dx)));
-            set_cell(plus(p, 1), nodegraph_limit(wrap_add(nodegraph_get(p, 1), dy)))
+        if first == 0 && nodegraph_get(p, 5) == 1 { p } else { first }
+    };
+    if anchor == 0 { 0 } else {
+        let origin = nodegraph_get(anchor, axis);
+        let negative = raw > 9223372036854775807;
+        let bounded = if negative { wrap_sub(0, minimum(65536, wrap_sub(0, raw))) } else { minimum(65536, raw) };
+        let target = wrap_add(origin, bounded);
+        let offset = if nodegraph_get(b, 2312) == 0 { bounded } else {
+            let neg = target > 9223372036854775807;
+            let grid = times(24, plus(if neg { wrap_sub(0, target) } else { target }, 12) / 24);
+            wrap_sub(if neg { wrap_sub(0, grid) } else { grid }, origin)
+        };
+        fold i in range(cell(b)) with delta = offset {
+            let p = nodegraph_node(b, nodegraph_id(b, i));
+            let v = nodegraph_get(p, axis);
+            if nodegraph_get(p, 5) == 0 { delta } else { wrap_sub(nodegraph_limit(wrap_add(v, delta)), v) }
         }
+    }
+}
+
+fn nodegraph_commit_move(b: u64, dx: u64, dy: u64) -> unit needs { native } {
+    if dx != 0 || dy != 0 {
+        let count = fold i in range(cell(b)) with n = 0 {
+            plus(n, nodegraph_get(nodegraph_node(b, nodegraph_id(b, i)), 5))
+        };
+        let frame = nodegraph_record(b, if nodegraph_phase(b) == 1 { 1 } else { 2 }, count, dx, dy);
+        for i in range(cell(b)) {
+            let p = nodegraph_node(b, nodegraph_id(b, i));
+            if nodegraph_get(p, 5) == 1 {
+                set_cell(p, wrap_add(cell(p), dx));
+                set_cell(plus(p, 1), wrap_add(nodegraph_get(p, 1), dy))
+            }
+        };
+        nodegraph_save(b, frame, false)
+    }
+}
+
+fn nodegraph_move(b: u64, dx: u64, dy: u64) -> unit needs { native } {
+    ensure(nodegraph_phase(b) == 0, "graph busy");
+    if dx != 0 || dy != 0 {
+        nodegraph_commit_move(b, nodegraph_translation(b, 0, dx), nodegraph_translation(b, 1, dy))
     }
 }
 
@@ -304,7 +462,7 @@ fn nodegraph_pos(b: u64, ep: u64, axis: u64) -> u64 needs { native } {
     let p = nodegraph_node(b, ep / 5);
     let v = nodegraph_get(p, axis);
     let world = if nodegraph_phase(b) == 1 && nodegraph_get(p, 5) == 1 {
-        nodegraph_limit(wrap_add(v, nodegraph_delta(b, axis)))
+        wrap_add(v, nodegraph_get(b, plus(2315, axis)))
     } else { v };
     let origin = wrap_add(98304, wrap_add(world, nodegraph_pan(b, axis)));
     if ep % 5 == 0 { origin } else { plus(origin, nodegraph_anchor(b, ep, axis)) }
@@ -460,14 +618,59 @@ fn nodegraph_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native
     }
 }
 
+// Modes 1 and 2 box-select intersecting cards. Rebuild each preview
+// from the press snapshot so shrinking the box drops previous hits.
+fn nodegraph_box_hit(b: u64, card: u64, axis: u64) -> bool needs { native } {
+    let a = nodegraph_get(b, plus(9, axis));
+    let z = nodegraph_get(b, plus(11, axis));
+    let lo = plus(98304, minimum(a, z));
+    let pos = nodegraph_pos(b, card, axis);
+    let size = nodegraph_get(nodegraph_node(b, card / 5), plus(2, axis));
+    pos <= plus(lo, distance(a, z)) && plus(pos, size) >= lo
+}
+
+fn nodegraph_marquee(b: u64) -> unit needs { native } {
+    let add = nodegraph_get(b, 2311) == 2;
+    if !add { nodegraph_select_all(b, false) };
+    let focus = fold i in range(cell(b)) with first = 0 {
+        let id = nodegraph_id(b, i);
+        let card = times(5, id);
+        let hit = nodegraph_box_hit(b, card, 0) && nodegraph_box_hit(b, card, 1);
+        let keep = add && nodegraph_get(plus(b, 2219), i) != 0;
+        set_cell(plus(nodegraph_node(b, id), 5), if hit || keep { 1 } else { 0 });
+        if first == 0 && hit { card } else { first }
+    };
+    set_cell(plus(b, 6), if add && focus == 0 { nodegraph_get(b, 2216) } else { focus })
+}
+
+fn nodegraph_outline(b: u64) -> unit needs { native } {
+    let sx = nodegraph_get(b, 9);
+    let sy = nodegraph_get(b, 10);
+    let x = nodegraph_get(b, 11);
+    let y = nodegraph_get(b, 12);
+    let left = minimum(sx, x);
+    let top = minimum(sy, y);
+    let w = plus(distance(sx, x), 1);
+    let h = plus(distance(sy, y), 1);
+    let tone = if nodegraph_get(b, 2311) == 2 { rgb(92, 225, 195) } else { rgb(113, 187, 255) };
+    panel(left, sy, w, 1, 0, tone);
+    panel(left, y, w, 1, 0, tone);
+    panel(sx, top, 1, h, 0, tone);
+    panel(x, top, 1, h, 0, tone)
+}
+
 fn nodegraph_begin(b: u64, x: u64, y: u64) -> unit needs { native } {
     let ep = nodegraph_hit(b, x, y);
-    let phase = if ep == 0 { 2 } else { if ep % 5 == 0 { 1 } else { 3 } };
+    let phase = if ep == 0 { if nodegraph_get(b, 2311) == 0 { 2 } else { 4 } } else {
+        if ep % 5 == 0 { 1 } else { 3 }
+    };
     nodegraph_snapshot(b, false);
+    set_cell(plus(b, 2315), 0);
+    set_cell(plus(b, 2316), 0);
     if phase == 1 && nodegraph_get(nodegraph_node(b, ep / 5), 5) == 0 {
         let changed = nodegraph_select(b, ep / 5, false, false);
     };
-    if phase != 2 { set_cell(plus(b, 6), ep) };
+    if phase == 1 || phase == 3 { set_cell(plus(b, 6), ep) };
     set_cell(plus(b, 7), 0);
     set_cell(plus(b, 8), phase);
     for i in range(2) {
@@ -485,6 +688,13 @@ fn nodegraph_update(b: u64, x: u64, y: u64, up: bool) -> unit needs { native } {
     set_cell(plus(b, 11), x);
     set_cell(plus(b, 12), y);
     if moved { set_cell(plus(b, 13), 1) };
+    if phase == 1 {
+        let changed = moved && (x != sx || y != sy);
+        for i in range(2) {
+            set_cell(plus(plus(b, 2315), i), if changed { nodegraph_translation(b, i, nodegraph_delta(b, i)) } else { 0 })
+        }
+    };
+    if phase == 4 && moved { nodegraph_marquee(b) };
     let source = nodegraph_get(b, 6);
     if phase == 3 {
         let target = nodegraph_nearest(b, source, x, y);
@@ -492,12 +702,12 @@ fn nodegraph_update(b: u64, x: u64, y: u64, up: bool) -> unit needs { native } {
         set_cell(plus(b, 15), if target == 0 { 0 } else { nodegraph_validate(b, source, target) })
     };
     if up {
-        if phase == 1 { nodegraph_move(b, nodegraph_delta(b, 0), nodegraph_delta(b, 1)) };
+        if phase == 1 { nodegraph_commit_move(b, nodegraph_get(b, 2315), nodegraph_get(b, 2316)) };
         if phase == 2 {
             for i in range(2) { set_cell(plus(plus(b, 4), i), nodegraph_pan(b, i)) }
         };
         set_cell(plus(b, 8), 0);
-        if phase == 2 && !moved { let click = nodegraph_tap(b, sx, sy, true); };
+        if (phase == 2 || phase == 4) && !moved { let click = nodegraph_tap(b, sx, sy, true); };
         if phase == 3 {
             if !moved {
                 set_cell(plus(b, 7), nodegraph_get(b, 2217));
@@ -553,40 +763,104 @@ fn nodegraph_arrow(key: bytes, low: bytes, high: bytes, less: bytes, more: bytes
     } }
 }
 
+// wheel_offset scrolls a viewport. Invert the offset so positive
+// gallery deltas move the patch itself to the right and down.
+fn nodegraph_wheel(b: u64, dx: u64, dy: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if nodegraph_phase(b) != 0 { err(3) } else {
+            for axis in range(2) {
+                let at = wrap_sub(32768, nodegraph_pan(b, axis));
+                let next = wheel_offset(plus(plus(b, 2313), axis), at, 65536, 1, if axis == 0 { dx } else { dy });
+                set_cell(plus(plus(b, 4), axis), wrap_sub(32768, next))
+            };
+            ok(0)
+        }
+    }
+}
+
+// Center the selected cards, falling back to the entire patch.
+fn nodegraph_center(b: u64, x: u64, y: u64, reset: bool) -> unit needs { native } {
+    ensure(nodegraph_phase(b) == 0, "graph busy");
+    let selected = fold i in range(cell(b)) with any = false {
+        any || nodegraph_get(nodegraph_node(b, nodegraph_id(b, i)), 5) == 1
+    };
+    for axis in range(2) {
+        let bounds = fold i in range(cell(b)) with span = 131071 {
+            let p = nodegraph_node(b, nodegraph_id(b, i));
+            if selected && nodegraph_get(p, 5) == 0 { span } else {
+                let a = wrap_add(32768, nodegraph_get(p, axis));
+                let z = plus(a, nodegraph_get(p, plus(2, axis)));
+                let hi = if z > span / 131072 { z } else { span / 131072 };
+                plus(minimum(a, span % 131072), times(131072, hi))
+            }
+        };
+        let middle = plus(bounds % 131072, bounds / 131072) / 2;
+        let target = if axis == 0 { x } else { y };
+        let pan = if reset || cell(b) == 0 { 0 } else { nodegraph_limit(wrap_sub(plus(32768, target), middle)) };
+        set_cell(plus(plus(b, 4), axis), pan);
+        set_cell(plus(plus(b, 2313), axis), 0)
+    }
+}
+
+fn nodegraph_edit_key(b: u64, key: bytes) -> result needs { native } {
+    let dx = nodegraph_arrow(key, "left", "right", "shift+left", "shift+right");
+    let dy = nodegraph_arrow(key, "up", "down", "shift+up", "shift+down");
+    let tab = equal(key, "tab") || equal(key, "back");
+    let handled = if dx != 0 || dy != 0 {
+        let focused = nodegraph_get(b, 6);
+        let any = fold i in range(cell(b)) with found = false {
+            found || nodegraph_get(nodegraph_node(b, nodegraph_id(b, i)), 5) == 1
+        };
+        if !any && focused != 0 && focused % 5 == 0 { nodegraph_activate(b, focused) };
+        nodegraph_move(b, dx, dy);
+        true
+    } else {
+        if tab || equal(key, "[") || equal(key, "]") {
+            nodegraph_cycle(b, equal(key, "back") || equal(key, "["), tab); true
+        } else {
+            if equal(key, "delete") || equal(key, "backspace") { nodegraph_delete_selection(b); true } else {
+                if equal(key, "ctrl+a") { nodegraph_select_all(b, true); true } else {
+                    if equal(key, "escape") {
+                        if nodegraph_get(b, 7) == 0 { nodegraph_select_all(b, false) };
+                        set_cell(plus(b, 7), 0); true
+                    } else { false }
+                }
+            }
+        }
+    };
+    if handled { set_cell(plus(b, 15), 0); ok(0) } else {
+        if equal(key, "enter") || equal(key, "space") || equal(key, "press") {
+            nodegraph_activate(b, nodegraph_get(b, 6)); ok(0)
+        } else { err(3) }
+    }
+}
+
+fn nodegraph_tool_keypress(b: u64, key: bytes) -> bool needs { native } {
+    let mode = if equal(key, "m") { 1 } else { if equal(key, "a") { 2 } else { 0 } };
+    let leave = equal(key, "escape") && nodegraph_get(b, 2311) != 0 && nodegraph_get(b, 7) == 0;
+    if mode > 0 || leave {
+        set_cell(plus(b, 2311), if nodegraph_get(b, 2311) == mode { 0 } else { mode });
+        set_cell(plus(b, 15), 0);
+        true
+    } else {
+        if equal(key, "g") {
+            set_cell(plus(b, 2312), minus(1, nodegraph_get(b, 2312))); true
+        } else {
+            if equal(key, "home") || equal(key, "0") {
+                nodegraph_center(b, width() / 2, height() / 2, equal(key, "0")); true
+            } else { false }
+        }
+    }
+}
+
 fn nodegraph_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if nodegraph_phase(b) != 0 {
             if equal(key, "escape") { nodegraph_pointer(b, "cancel", 0, 0, true) } else { err(3) }
         } else {
-            let dx = nodegraph_arrow(key, "left", "right", "shift+left", "shift+right");
-            let dy = nodegraph_arrow(key, "up", "down", "shift+up", "shift+down");
-            let tab = equal(key, "tab") || equal(key, "back");
-            let handled = if dx != 0 || dy != 0 {
-                let focused = nodegraph_get(b, 6);
-                let any = fold i in range(cell(b)) with found = false {
-                    found || nodegraph_get(nodegraph_node(b, nodegraph_id(b, i)), 5) == 1
-                };
-                if !any && focused != 0 && focused % 5 == 0 { nodegraph_activate(b, focused) };
-                nodegraph_move(b, dx, dy);
-                true
-            } else {
-                if tab || equal(key, "[") || equal(key, "]") {
-                    nodegraph_cycle(b, equal(key, "back") || equal(key, "["), tab); true
-                } else {
-                    if equal(key, "delete") || equal(key, "backspace") { nodegraph_delete_selection(b); true } else {
-                        if equal(key, "ctrl+a") { nodegraph_select_all(b, true); true } else {
-                            if equal(key, "escape") {
-                                if nodegraph_get(b, 7) == 0 { nodegraph_select_all(b, false) };
-                                set_cell(plus(b, 7), 0); true
-                            } else { false }
-                        }
-                    }
-                }
-            };
-            if handled { set_cell(plus(b, 15), 0); ok(0) } else {
-                if equal(key, "enter") || equal(key, "space") || equal(key, "press") {
-                    nodegraph_activate(b, nodegraph_get(b, 6)); ok(0)
-                } else { err(3) }
+            let redo = equal(key, "ctrl+y") || equal(key, "ctrl+shift+z");
+            if redo || equal(key, "ctrl+z") { nodegraph_history(b, redo, true) } else {
+                if nodegraph_tool_keypress(b, key) { ok(0) } else { nodegraph_edit_key(b, key) }
             }
         }
     }
@@ -664,6 +938,7 @@ fn nodegraph_paint(b: u64) -> unit needs { native } {
     };
     let drawn = nodegraph_wires(b, true, 0, 0);
     for i in range(cell(b)) { nodegraph_card(b, nodegraph_id(b, i)) };
+    if nodegraph_phase(b) == 4 && nodegraph_get(b, 13) == 1 { nodegraph_outline(b) };
     if nodegraph_phase(b) == 3 {
         let ep = nodegraph_get(b, 6);
         let dest = nodegraph_get(b, 14);
@@ -698,6 +973,38 @@ fn nodegraph_bounds(b: u64, ep: u64, w: u64, h: u64) -> unit needs { native, std
 fn nodegraph_dump(b: u64) -> unit needs { native, stdout } {
     write(",\"pan\":["); nodegraph_signed(nodegraph_pan(b, 0)); write(","); nodegraph_signed(nodegraph_pan(b, 1));
     write("],\"phase\":"); write(nodegraph_phase(b));
+    let cursor = nodegraph_undo_count(b);
+    let edits = nodegraph_get(b, 2310);
+    write(",\"undo\":"); write(cursor);
+    write(",\"redo\":"); write(nodegraph_redo_count(b));
+    write(",\"history\":[");
+    for i in range(edits) {
+        let e = nodegraph_edit(b, i);
+        let kind = cell(e);
+        if i > 0 { write(",") };
+        write("{\"kind\":\"");
+        write(if kind == 1 { "drag" } else { if kind == 2 { "move" } else {
+            if kind == 3 { "connect" } else { if kind == 4 { "disconnect" } else { "delete" } }
+        } });
+        write("\",\"count\":"); write(nodegraph_get(e, 1));
+        if kind <= 2 {
+            write(",\"delta\":["); nodegraph_signed(nodegraph_get(e, 2)); write(",");
+            nodegraph_signed(nodegraph_get(e, 3)); write("]")
+        };
+        write("}")
+    };
+    write("],\"snap\":"); write(if nodegraph_get(b, 2312) == 1 { 24 } else { 0 });
+    write(",\"tool\":\""); write(if nodegraph_get(b, 2311) == 0 { "pan" } else {
+        if nodegraph_get(b, 2311) == 1 { "box" } else { "add" }
+    }); write("\"");
+    if nodegraph_phase(b) == 4 {
+        write(",\"marquee\":[");
+        for i in range(4) {
+            if i != 0 { write(",") };
+            write(nodegraph_get(b, plus(9, i)))
+        };
+        write("]")
+    };
     write(",\"pending\":"); write(nodegraph_get(b, 7));
     write(",\"target\":"); write(nodegraph_get(b, 14));
     if nodegraph_phase(b) == 3 {

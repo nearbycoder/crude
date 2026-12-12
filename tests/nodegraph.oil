@@ -68,7 +68,13 @@ fn nodegraph_validation_checks() -> unit needs { native } {
     ensure(nodegraph_edges(b) == 64 && cell(nodegraph_edge(b, 63)) == 68, "edge storage");
     nodegraph_select_all(b, true);
     nodegraph_delete_selection(b);
-    ensure(cell(b) == 0 && nodegraph_edges(b) == 0, "delete all")
+    ensure(cell(b) == 0 && nodegraph_edges(b) == 0, "delete all");
+    nodegraph_expect(nodegraph_history(b, false, true), 0);
+    ensure(nodegraph_edges(b) == 64 && cell(nodegraph_edge(b, 63)) == 68, "restore full edge table");
+    ensure(nodegraph_get(nodegraph_edge(b, 63), 3) == 1 && nodegraph_missing(b, 124) == 0, "last selection and port");
+    nodegraph_expect(nodegraph_history(b, true, true), 0);
+    nodegraph_add_node(b, 24, "New", 0, 0, 128, 80, ivory());
+    ensure(nodegraph_missing(b, 124) == 5 && nodegraph_undo_count(b) == 0, "reused definition")
 }
 
 fn nodegraph_drag_checks() -> unit needs { native } {
@@ -190,11 +196,143 @@ fn nodegraph_replay_checks() -> unit needs { native } {
     ensure(nodegraph_connection_count(b, 11) == 1 && cell(41002) == 3, "reset")
 }
 
+fn nodegraph_test_key(key: bytes) -> unit needs { native } {
+    nodegraph_expect(nodegraph_scene_key(key, true), 0)
+}
+
+fn nodegraph_test_pointer(phase: bytes, x: u64, y: u64) -> unit needs { native } {
+    nodegraph_expect(nodegraph_scene_pointer(phase, x, y, true), 0)
+}
+
+fn nodegraph_history_checks() -> unit needs { native } {
+    let b = 41000;
+    let pulse = nodegraph_node(b, 1);
+    nodegraph_scene_setup();
+    nodegraph_test_pointer("down", 48, 94);
+    nodegraph_test_pointer("move", 72, 105);
+    nodegraph_test_pointer("move", 86, 130);
+    nodegraph_reject(nodegraph_history(b, false, true), 3);
+    ensure(nodegraph_undo_count(b) == 0, "preview entered history");
+    nodegraph_test_pointer("up", 88, 114);
+    let e = nodegraph_edit(b, 0);
+    ensure(nodegraph_undo_count(b) == 1 && cell(e) == 1 && nodegraph_get(e, 2) == 40, "one drag edit");
+    nodegraph_reject(nodegraph_scene_key("ctrl+z", false), 1);
+    nodegraph_reject(nodegraph_scene_tap(200, 25, false), 1);
+    ensure(cell(pulse) == 66, "denied undo");
+    nodegraph_expect(nodegraph_scene_tap(200, 25, true), 0);
+    ensure(cell(pulse) == 26 && cell(41006) == 15 && nodegraph_get(pulse, 5) == 0, "press state");
+    nodegraph_test_pointer("down", 48, 94);
+    nodegraph_test_pointer("move", 88, 114);
+    nodegraph_test_key("escape");
+    nodegraph_test_pointer("down", 48, 94);
+    nodegraph_test_pointer("move", 88, 114);
+    nodegraph_test_pointer("up", 48, 94);
+    nodegraph_test_pointer("down", 130, 134);
+    nodegraph_test_pointer("up", 194, 193);
+    ensure(nodegraph_redo_count(b) == 1, "cancel, zero move or invalid drop consumed redo");
+    nodegraph_expect(nodegraph_scene_tap(268, 25, true), 0);
+    ensure(cell(pulse) == 66 && nodegraph_get(pulse, 5) == 1 && cell(41015) == 0, "redo drag");
+    nodegraph_test_key("r");
+    nodegraph_test_key("delete");
+    ensure(cell(b) == 3 && nodegraph_edges(b) == 0, "cascade");
+    nodegraph_test_key("ctrl+z");
+    ensure(nodegraph_id(b, 2) == 3 && nodegraph_connection_count(b, 18) == 1 && cell(41006) == 15, "restore mixer");
+    nodegraph_test_key("ctrl+shift+z");
+    ensure(nodegraph_missing(b, 18) == 4, "redo cascade");
+    nodegraph_test_key("ctrl+z");
+    nodegraph_expect(nodegraph_disconnect(b, 1, true), 1);
+    nodegraph_test_pointer("down", 130, 274);
+    nodegraph_test_pointer("up", 194, 193);
+    nodegraph_test_key("ctrl+z");
+    ensure(cell(41006) == 15 && nodegraph_edges(b) == 2, "restore pre-wire focus");
+    nodegraph_test_key("ctrl+y");
+    ensure(cell(nodegraph_edge(b, 2)) == 4 && nodegraph_connection_count(b, 11) == 2, "redo edge id");
+    nodegraph_test_key("ctrl+z");
+    nodegraph_expect(nodegraph_connect(b, 6, 16, true), 5);
+    ensure(nodegraph_redo_count(b) == 0, "branch retained redo");
+    nodegraph_test_key("r");
+    for i in range(10) { nodegraph_test_key("right") };
+    for i in range(9) { nodegraph_test_key("ctrl+z") };
+    ensure(cell(nodegraph_node(b, 3)) == 226 && nodegraph_redo_count(b) == 8, "oldest retained frame");
+    for i in range(8) { nodegraph_test_key("ctrl+y") };
+    ensure(cell(nodegraph_node(b, 3)) == 354 && nodegraph_undo_count(b) == 8, "ring order")
+}
+
+fn nodegraph_box_checks() -> unit needs { native } {
+    let b = 41000;
+    let pulse = nodegraph_node(b, 1);
+    let noise = nodegraph_node(b, 2);
+    nodegraph_scene_setup();
+    nodegraph_expect(nodegraph_scene_tap(162, 164, true), 0);
+    nodegraph_reject(nodegraph_scene_key("m", false), 1);
+    nodegraph_expect(nodegraph_scene_tap(40, 348, true), 0);
+    nodegraph_test_pointer("down", 10, 70);
+    nodegraph_test_pointer("move", 130, 300);
+    nodegraph_scene_paint();
+    ensure(nodegraph_phase(b) == 4 && cell(pixel_index(10, 120)) == rgb(113, 187, 255), "box preview");
+    ensure(nodegraph_get(noise, 5) == 1 && nodegraph_get(nodegraph_edge(b, 0), 3) == 0, "replace cable");
+    nodegraph_test_key("escape");
+    ensure(nodegraph_get(noise, 5) == 0 && nodegraph_get(nodegraph_edge(b, 0), 3) == 1, "restore cable");
+    nodegraph_test_key("a");
+    nodegraph_test_pointer("down", 10, 70);
+    nodegraph_test_pointer("move", 130, 300);
+    nodegraph_test_pointer("up", 26, 81);
+    ensure(nodegraph_get(noise, 5) == 0 && nodegraph_get(pulse, 5) == 1, "shrink to touching corner");
+    ensure(nodegraph_get(nodegraph_edge(b, 0), 3) == 1, "add retained cable");
+    nodegraph_test_key("m");
+    nodegraph_test_pointer("down", 148, 310);
+    nodegraph_test_pointer("up", 10, 70);
+    nodegraph_expect(nodegraph_scene_tap(180, 348, true), 0);
+    nodegraph_test_pointer("down", 50, 240);
+    nodegraph_test_pointer("move", 70, 262);
+    ensure(nodegraph_pos(b, 5, 0) == plus(98304, 48) && nodegraph_pos(b, 10, 1) == plus(98304, 236), "snap preview");
+    nodegraph_test_pointer("up", 70, 262);
+    ensure(cell(pulse) == 48 && nodegraph_get(pulse, 1) == 96 && nodegraph_get(noise, 1) == 236, "shared grid delta");
+    ensure(nodegraph_undo_count(b) == 1 && nodegraph_get(nodegraph_edit(b, 0), 1) == 2, "single group edit");
+    nodegraph_test_key("ctrl+z");
+    ensure(cell(pulse) == 26 && nodegraph_get(noise, 1) == 221, "undo pair");
+    nodegraph_test_key("escape");
+    nodegraph_test_key("g");
+    nodegraph_move(b, 65535, wrap_sub(0, 65535));
+    ensure(cell(pulse) == 32768 && nodegraph_get(noise, 1) == wrap_sub(140, 32768), "rigid at boundary");
+    nodegraph_move(b, 1, wrap_sub(0, 1));
+    ensure(nodegraph_undo_count(b) == 1, "blocked move consumed history")
+}
+
+fn nodegraph_camera_checks() -> unit needs { native } {
+    let b = 41000;
+    let zero = 1000000000000;
+    nodegraph_scene_setup();
+    nodegraph_reject(nodegraph_scene_wheel(90, 80, zero, zero, 0, false), 1);
+    nodegraph_reject(nodegraph_scene_wheel(90, 32, zero, zero, 0, true), 2);
+    for i in range(3) {
+        nodegraph_expect(nodegraph_scene_wheel(90, 80, minus(zero, 200000), plus(zero, 200000), 0, true), 0)
+    };
+    ensure(nodegraph_pan(b, 0) == wrap_sub(0, 1) && nodegraph_pan(b, 1) == 1, "fractional pan");
+    nodegraph_test_key("0");
+    nodegraph_expect(nodegraph_scene_wheel(90, 80, zero, plus(zero, 32000000), 1, true), 0);
+    ensure(nodegraph_hit(b, 162, 134) == 6, "horizontal pan");
+    nodegraph_test_key("m");
+    nodegraph_test_pointer("down", 50, 70);
+    nodegraph_reject(nodegraph_scene_wheel(90, 80, zero, zero, 0, true), 3);
+    nodegraph_test_pointer("up", 58, 81);
+    nodegraph_test_key("right");
+    nodegraph_test_key("home");
+    ensure(nodegraph_pan(b, 0) == 154 && nodegraph_pan(b, 1) == 71, "center panned selection");
+    nodegraph_test_key("ctrl+z");
+    ensure(nodegraph_pan(b, 0) == 154 && cell(nodegraph_node(b, 1)) == 26, "camera independent of undo");
+    nodegraph_test_key("0");
+    ensure(nodegraph_pan(b, 0) == 0 && nodegraph_pan(b, 1) == 0 && nodegraph_redo_count(b) == 1, "reset pan only")
+}
+
 fn main() -> unit needs { native } {
     nodegraph_scene_setup();
     nodegraph_validation_checks();
     ensure(cell(41000) == 4 && nodegraph_edges(41000) == 3, "second graph overwrote first");
     nodegraph_drag_checks();
     nodegraph_wire_checks();
-    nodegraph_replay_checks()
+    nodegraph_replay_checks();
+    nodegraph_history_checks();
+    nodegraph_box_checks();
+    nodegraph_camera_checks()
 }

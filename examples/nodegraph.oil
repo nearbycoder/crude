@@ -23,21 +23,70 @@ fn nodegraph_scene_setup() -> unit needs { native } {
     nodegraph_demo_link(6, 16);
     nodegraph_demo_link(11, 17);
     nodegraph_demo_link(18, 21);
+    nodegraph_clear_history(b);
     nodegraph_activate(b, 15)
 }
 
 fn nodegraph_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-    if allowed && equal(key, "r") && nodegraph_phase(41000) == 0 {
-        nodegraph_scene_setup(); ok(0)
+    if allowed && nodegraph_phase(41000) == 0 && (equal(key, "r") || equal(key, "home")) {
+        if equal(key, "r") { nodegraph_scene_setup() } else { nodegraph_center(41000, 248, 192, false) };
+        ok(0)
     } else { nodegraph_key(41000, key, allowed) }
 }
 
 fn nodegraph_canvas(x: u64, y: u64) -> bool { x < 496 && y >= 56 && y < 328 }
 
+fn nodegraph_tool_key(i: u64) -> bytes {
+    if i == 0 { "ctrl+z" } else { if i == 1 { "ctrl+y" } else {
+        if i == 2 { "m" } else { if i == 3 { "a" } else { if i == 4 { "g" } else { "home" } } }
+    } }
+}
+
+fn nodegraph_tool_label(i: u64) -> bytes {
+    if i == 0 { "Undo" } else { if i == 1 { "Redo" } else {
+        if i == 2 { "M / Box" } else { if i == 3 { "A / Add" } else { if i == 4 { "G / Snap" } else { "Home / Center" } } }
+    } }
+}
+
+fn nodegraph_tool_x(i: u64) -> u64 {
+    if i < 2 { plus(182, times(i, 62)) } else { plus(14, times(minus(i, 2), 72)) }
+}
+fn nodegraph_tool_y(i: u64) -> u64 { if i < 2 { 13 } else { 333 } }
+fn nodegraph_tool_width(i: u64) -> u64 { if i < 2 { 56 } else { if i == 5 { 98 } else { 66 } } }
+
+fn nodegraph_tool_count(i: u64) -> u64 needs { native } {
+    if i == 0 { nodegraph_undo_count(41000) } else { nodegraph_redo_count(41000) }
+}
+
+fn nodegraph_tool_active(i: u64) -> bool needs { native } {
+    if i == 4 { cell(43312) == 1 } else { (i == 2 || i == 3) && cell(43311) == minus(i, 1) }
+}
+
+fn nodegraph_tools() -> u64 needs { native } {
+    if cell(41015) != 0 || cell(41007) != 0 || nodegraph_phase(41000) == 3 { 2 } else { 6 }
+}
+
+fn nodegraph_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !nodegraph_canvas(x, y) { err(2) } else {
+            if (mods & 1) != 0 && dx == 1000000000000 { nodegraph_wheel(41000, dy, dx, true) } else {
+                nodegraph_wheel(41000, dx, dy, true)
+            }
+        }
+    }
+}
+
 fn nodegraph_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if x >= 400 && x < 476 && y >= 13 && y < 43 { nodegraph_scene_key("r", true) } else {
-            if nodegraph_canvas(x, y) { nodegraph_tap(41000, x, y, true) } else { err(2) }
+            let hit = fold i in range(nodegraph_tools()) with found = 6 {
+                if wrap_sub(x, nodegraph_tool_x(i)) < nodegraph_tool_width(i) && wrap_sub(y, nodegraph_tool_y(i)) < 30 {
+                    i
+                } else { found }
+            };
+            if hit < 6 { nodegraph_scene_key(nodegraph_tool_key(hit), true) } else {
+                if nodegraph_canvas(x, y) { nodegraph_tap(41000, x, y, true) } else { err(2) }
+            }
         }
     }
 }
@@ -68,6 +117,18 @@ fn nodegraph_scene_paint() -> unit needs { native } {
     text(332, 24, "CABLES", 1, muted);
     panel(400, 13, 76, 30, 7, rgb(49, 62, 81));
     text(412, 24, "R / RESET", 1, ivory());
+    for i in range(nodegraph_tools()) {
+        let x = nodegraph_tool_x(i);
+        let y = nodegraph_tool_y(i);
+        let active = nodegraph_tool_active(i);
+        let disabled = i < 2 && nodegraph_tool_count(i) == 0;
+        let ink = if disabled { rgb(132, 148, 170) } else { if active { bar } else { ivory() } };
+        panel(x, y, nodegraph_tool_width(i), 30, 6, if active { amber() } else {
+            if disabled { rgb(31, 41, 58) } else { rgb(49, 62, 81) }
+        });
+        text(plus(x, 10), plus(y, 11), nodegraph_tool_label(i), 1, ink);
+        if i < 2 { let n = number_right(plus(x, 47), plus(y, 11), nodegraph_tool_count(i), 1, ink); }
+    };
     let error = cell(41015);
     if error > 0 {
         text(20, 345, if error == 9 { "ALREADY CONNECTED" } else {
@@ -79,9 +140,9 @@ fn nodegraph_scene_paint() -> unit needs { native } {
             text(20, 345, "CHOOSE A SECOND PORT", 1, amber());
             text(336, 345, "ESC / CANCEL", 1, muted)
         } else {
-            text(20, 345, "DRAG CANVAS / PAN", 1, muted);
-            text(183, 345, "DRAG PORT / LINK", 1, muted);
-            text(338, 345, "DEL / CUT SELECTION", 1, amber())
+            text(348, 345, if cell(43311) == 0 { "DRAG CANVAS / PAN" } else {
+                if cell(43311) == 1 { "DRAG TO SELECT" } else { "DRAG TO ADD" }
+            }, 1, muted)
         }
     }
 }
@@ -89,6 +150,18 @@ fn nodegraph_scene_paint() -> unit needs { native } {
 fn nodegraph_scene_tree() -> unit needs { native, stdout } {
     write("{\"role\":\"group\",\"label\":\"Patch bay\",\"children\":[");
     write("{\"role\":\"button\",\"key\":\"reset\",\"label\":\"Reset\",\"bounds\":[400,13,76,30]},");
+    for i in range(nodegraph_tools()) {
+        write("{\"role\":\"button\",\"key\":\""); write(nodegraph_tool_key(i));
+        write("\",\"label\":\""); write(nodegraph_tool_label(i));
+        write("\",\"bounds\":["); write(nodegraph_tool_x(i)); write(","); write(nodegraph_tool_y(i));
+        write(","); write(nodegraph_tool_width(i)); write(",30]");
+        if i < 2 {
+            write(",\"disabled\":"); write(if nodegraph_tool_count(i) == 0 { "true" } else { "false" })
+        } else {
+            if i < 5 { write(",\"pressed\":"); write(if nodegraph_tool_active(i) { "true" } else { "false" }) }
+        };
+        write("},")
+    };
     write("{\"role\":\"group\",\"key\":\"graph\",\"label\":\"Audio graph\",\"bounds\":[0,56,496,272]");
     nodegraph_dump(41000);
     print("}]}")
