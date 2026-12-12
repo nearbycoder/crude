@@ -1,0 +1,42 @@
+// Standalone headless entry point. All events use the gallery scene hooks.
+fn adaptive_input(i: u64) -> u64 needs { native, args } {
+    let key = arg(i);
+    let tap = equal(key, "tap");
+    let resize = equal(key, "resize");
+    let event = if tap || resize {
+        ensure(plus(i, 2) < argc(), "expected two coordinates");
+        let x = coordinate(arg(plus(i, 1)));
+        let y = coordinate(arg(plus(i, 2)));
+        if resize {
+            adaptive_scene_resize(x, y);
+            ok(0)
+        } else { adaptive_scene_tap(x, y, true) }
+    } else { adaptive_scene_key(key, true) };
+    match event {
+        ok(value) { plus(i, if tap || resize { 3 } else { 1 }) }
+        err(code) { fault("soundcheck event rejected at argument", i) }
+    }
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let mode = arg(0);
+    let trace = equal(mode, "trace");
+    let tree = equal(mode, "tree");
+    let check = equal(mode, "paint-tree");
+    ensure(trace || tree || check || equal(mode, "rgb") || equal(mode, "png"), "expected tree, trace, paint-tree, rgb or png");
+    adaptive_scene_setup();
+    if trace { adaptive_scene_tree() };
+    let end = fold i in range(argc()) with cursor = 1 {
+        if i != cursor { cursor } else {
+            let next = adaptive_input(i);
+            if trace { adaptive_scene_tree() };
+            next
+        }
+    };
+    if !trace {
+        if !tree { adaptive_scene_paint() };
+        if tree || check { adaptive_scene_tree() } else {
+            if equal(mode, "png") { png() } else { raw_rgb() }
+        }
+    }
+}

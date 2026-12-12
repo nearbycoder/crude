@@ -1,0 +1,492 @@
+// Soundcheck. The host dimensions and compact preview flag live in
+// 41000..41002. The keyed tree owns selection, focus and scroll. The twelve
+// Crude controls own the mix even while their input is out of view.
+// Keys 1..8 describe the shell, 9 toggles width, 10..12 select inputs,
+// 20..31 address their controls, 40 resets one input and 41..45 label it.
+fn adaptive_scene_base() -> u64 { 41003 }
+
+fn adaptive_part(key: u64) -> u64 needs { native } {
+    adaptive_find(adaptive_scene_base(), key)
+}
+
+fn adaptive_track() -> u64 needs { native } { adaptive_value(adaptive_part(4)) }
+fn adaptive_current() -> u64 needs { native } { adaptive_focus_key(adaptive_scene_base()) }
+fn adaptive_control(track: u64, slot: u64) -> u64 { plus(times(track, 4), slot) }
+fn adaptive_control_key(slot: u64) -> u64 needs { native } {
+    plus(20, adaptive_control(adaptive_track(), slot))
+}
+
+fn adaptive_channel(track: u64) -> bytes {
+    if track == 0 { "VOCAL" } else { if track == 1 { "GUITAR" } else { "ROOM" } }
+}
+
+fn adaptive_title(track: u64) -> bytes {
+    if track == 0 { "LEAD VOCAL" } else { if track == 1 { "ACOUSTIC" } else { "ROOM PAIR" } }
+}
+
+fn adaptive_description(track: u64) -> bytes {
+    if track == 0 { "CLOSE MIC / INPUT 01. USE LOW CUT TO REDUCE STAGE RUMBLE." } else {
+        if track == 1 { "DIRECT BOX / INPUT 02. KEEP THE GAIN LOW FOR A CLEAN STRUM." } else {
+            "STEREO / INPUT 03. ADD A LITTLE REVERB FOR A WIDER ROOM SOUND."
+        }
+    }
+}
+
+fn adaptive_copy(track: u64) -> bytes needs { native } {
+    if cell(41001) >= 240 { adaptive_description(track) } else {
+        if track == 0 { "CLOSE MIC / INPUT 01" } else {
+            if track == 1 { "DIRECT BOX / INPUT 02" } else { "STEREO / INPUT 03" }
+        }
+    }
+}
+
+fn adaptive_control_name(slot: u64) -> bytes {
+    if slot == 0 { "MONITOR" } else {
+        if slot == 1 { "LOW CUT" } else { if slot == 2 { "GAIN" } else { "REVERB" } }
+    }
+}
+
+fn adaptive_default(track: u64, slot: u64) -> u64 {
+    if slot == 0 { if track == 2 { 0 } else { 1 } } else {
+        if slot == 1 { if track == 0 { 1 } else { 0 } } else {
+            if slot == 2 { minus(65, times(track, 15)) } else { plus(15, times(track, 10)) }
+        }
+    }
+}
+
+fn adaptive_scene_width() -> u64 needs { native } {
+    minimum(cell(41000), if cell(41002) == 1 { 296 } else { 760 })
+}
+
+fn adaptive_stacked() -> bool needs { native } { adaptive_scene_width() < 448 || cell(41001) < 272 }
+
+// Recompose the same keyed views when the master list changes axis.
+// The detail panel is the only scrolling region in this shell.
+fn adaptive_compose() -> unit needs { native } {
+    let b = adaptive_scene_base();
+    let w = adaptive_scene_width();
+    let h = minimum(cell(41001), 432);
+    let compact = adaptive_stacked();
+    let small = h < 240;
+    adaptive_begin(b);
+    let pad = if small { 8 } else { if compact { 12 } else { 16 } };
+    let root = adaptive_column(b, 0, 1, if small { 6 } else { 10 }, pad);
+    let head = adaptive_row(b, root, 2, 6, 0, false);
+    adaptive_size(head, 0, 26, 0);
+    let mark = adaptive_column(b, head, 42, 0, 0);
+    adaptive_size(mark, 24, 0, 0);
+    let title = adaptive_column(b, head, 43, 0, 6);
+    adaptive_size(title, 0, 0, 1);
+    let name = adaptive_text(b, title, 44, "SOUNDCHECK", if w < 272 { 1 } else { 2 }, 0);
+    let mode = adaptive_leaf(b, head, 9, 82, 26, 0);
+    let body = if compact { adaptive_column(b, root, 3, if small { 6 } else { 10 }, 0) } else {
+        adaptive_row(b, root, 3, 14, 0, false)
+    };
+    adaptive_size(body, 0, 0, 1);
+    let nav = if compact { adaptive_row(b, body, 4, 6, 0, false) } else { adaptive_column(b, body, 4, 10, 0) };
+    if compact { adaptive_size(nav, 0, 36, 0) } else {
+        adaptive_size(nav, 124, 0, 0);
+        let inputs = adaptive_text(b, nav, 45, "INPUTS / 03", 1, 0);
+    };
+    for i in range(3) {
+        let item = adaptive_leaf(b, nav, plus(10, i), 0, 0, 0);
+        adaptive_size(item, 0, if compact { 36 } else { 0 }, 1)
+    };
+    let track = adaptive_value(nav);
+    let pane = adaptive_column(b, body, 5, if small { 6 } else { 9 }, 12);
+    adaptive_size(pane, 0, 0, 1);
+    let heading = adaptive_text(b, pane, 6, adaptive_title(track), 2, 2);
+    let copy = adaptive_text(b, pane, 7, adaptive_copy(track), 1, 5);
+    let switches_row = adaptive_row(b, pane, 8, 8, 0, true);
+    for i in range(4) {
+        let key = plus(20, adaptive_control(track, i));
+        if i < 2 {
+            let button = adaptive_leaf(b, switches_row, key, 126, 40, 0);
+            adaptive_size(button, 126, 40, 1)
+        } else {
+            let bar = adaptive_leaf(b, pane, key, 0, 55, 0);
+            adaptive_size(bar, 0, 55, 1)
+        }
+    };
+    let reset = adaptive_leaf(b, pane, 40, 0, 30, 0);
+    let help = if compact { "TAB / FOCUS    PG UP/DOWN / SCROLL" } else {
+        "1 2 3 / INPUT    TAB / FOCUS    ARROWS / ADJUST    PGUP/DN / SCROLL"
+    };
+    let hint = adaptive_text(b, root, 41, help, 1, 3);
+    adaptive_layout(b, minus(cell(41000), w) / 2, minus(cell(41001), h) / 2, w, h);
+    // Crude's slider math runs in each leaf's local coordinates.
+    for i in range(4) {
+        let index = adaptive_control(track, i);
+        let leaf = adaptive_part(plus(20, index));
+        assign(index, 0, 0);
+        assign(index, 1, 0);
+        assign(index, 2, adaptive_w(leaf));
+        assign(index, 3, adaptive_h(leaf))
+    }
+}
+
+fn adaptive_choose(key: u64) -> result needs { native } {
+    match adaptive_focus(adaptive_scene_base(), key, true) {
+        ok(id) {
+            set_cell(5, if id >= 20 && id < 32 { minus(id, 20) } else { 512 });
+            ok(id)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn adaptive_reflow() -> unit needs { native } {
+    let key = adaptive_current();
+    let p = adaptive_part(key);
+    let visible = p != 0 && adaptive_width(p) == adaptive_w(p) && adaptive_height(p) == adaptive_h(p);
+    adaptive_compose();
+    if visible {
+        let reveal = adaptive_choose(key);
+    }
+}
+
+fn adaptive_scene_resize(w: u64, h: u64) -> unit needs { native } {
+    ensure(w > 0 && h > 0 && w <= 2048 && h <= 2016, "invalid soundcheck size");
+    set_cell(41000, w);
+    set_cell(41001, h);
+    set_cell(0, w);
+    set_cell(1, h);
+    adaptive_reflow()
+}
+
+fn adaptive_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 13, 15));
+    column(0, 0, 496, 0);
+    for track in range(3) {
+        column_position(0, 0, 496, 0);
+        toggle(adaptive_control_name(0), adaptive_default(track, 0) == 1);
+        toggle(adaptive_control_name(1), adaptive_default(track, 1) == 1);
+        slider(adaptive_control_name(2), 0, 100, 5, adaptive_default(track, 2));
+        slider(adaptive_control_name(3), 0, 100, 5, adaptive_default(track, 3))
+    };
+    set_cell(41000, 496);
+    set_cell(41001, 368);
+    set_cell(41002, 0);
+    adaptive_init(adaptive_scene_base(), 24, 256);
+    adaptive_compose();
+    let selected = adaptive_choose(10);
+}
+
+fn adaptive_pick(track: u64) -> result needs { native } {
+    if track != adaptive_track() {
+        adaptive_set(adaptive_part(4), track);
+        adaptive_compose();
+        adaptive_scroll(adaptive_scene_base(), adaptive_part(5), 0, 0)
+    };
+    adaptive_choose(plus(10, track))
+}
+
+fn adaptive_preview() -> result needs { native } {
+    set_cell(41002, cell(41002) ^ 1);
+    adaptive_reflow();
+    ok(9)
+}
+
+fn adaptive_reset() -> result needs { native } {
+    let track = adaptive_track();
+    for i in range(4) {
+        let index = adaptive_control(track, i);
+        let value = adaptive_default(track, i);
+        if i < 2 {
+            if prop(index, 4) != value { let changed = flip(index, true); }
+        } else { let changed = slider_action(index, "set", value, true); }
+    };
+    adaptive_choose(40)
+}
+
+fn adaptive_order(slot: u64) -> u64 needs { native } {
+    if slot == 0 { plus(10, adaptive_track()) } else {
+        if slot <= 4 { adaptive_control_key(minus(slot, 1)) } else { if slot == 5 { 40 } else { 9 } }
+    }
+}
+
+fn adaptive_tab(back: bool) -> result needs { native } {
+    let key = adaptive_current();
+    let current = fold i in range(7) with pos = 0 {
+        if adaptive_order(i) == key { i } else { pos }
+    };
+    adaptive_choose(adaptive_order(plus(current, if back { 6 } else { 1 }) % 7))
+}
+
+fn adaptive_page(down: bool, edge: bool) -> result needs { native } {
+    let panel_node = adaptive_part(5);
+    let offset = adaptive_scroll_y(panel_node);
+    let step = if edge { adaptive_limit(panel_node, 1) } else { minimum(72, adaptive_h(panel_node)) };
+    adaptive_scroll(adaptive_scene_base(), panel_node, 0, if down { plus(offset, step) } else { minus(offset, step) });
+    ok(5)
+}
+
+fn adaptive_change(key: u64, action: bytes, x: u64) -> result needs { native } {
+    let index = minus(key, 20);
+    let event = if prop(index, 86) == 0 { activate(index, true) } else {
+        if equal(action, "tap") {
+            slider_action(index, "set", slider_at(index, x), true)
+        } else { slider_action(index, action, 0, true) }
+    };
+    match event {
+        ok(i) { adaptive_choose(key) }
+        err(code) { err(code) }
+    }
+}
+
+fn adaptive_handle_key(key: bytes) -> result needs { native } {
+    let current = adaptive_current();
+    let press = equal(key, "press") || equal(key, "enter") || equal(key, "space");
+    let up = equal(key, "up") || equal(key, "left");
+    let down = equal(key, "down") || equal(key, "right");
+    let home = equal(key, "home");
+    let end = equal(key, "end");
+    if current >= 10 && current < 13 {
+        if up || down {
+            adaptive_pick(plus(adaptive_track(), if up { 2 } else { 1 }) % 3)
+        } else {
+            if press { adaptive_choose(adaptive_control_key(0)) } else {
+                if home || end { adaptive_pick(if home { 0 } else { 2 }) } else { err(3) }
+            }
+        }
+    } else {
+        if current == adaptive_control_key(2) || current == adaptive_control_key(3) {
+            if slider_key_name(key) && !equal(key, "escape") { adaptive_change(current, key, 0) } else { err(3) }
+        } else {
+            if press {
+                if current == 9 { adaptive_preview() } else {
+                    if current == 40 { adaptive_reset() } else { adaptive_change(current, "press", 0) }
+                }
+            } else {
+                if up || down || home || end { adaptive_page(down || end, home || end) } else { err(3) }
+            }
+        }
+    }
+}
+
+fn adaptive_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "w") { adaptive_preview() } else {
+            if equal(key, "1") || equal(key, "2") || equal(key, "3") {
+                adaptive_pick(minus(byte_or(key, 0, 49), 49))
+            } else {
+                if equal(key, "tab") || equal(key, "back") { adaptive_tab(equal(key, "back")) } else {
+                    if equal(key, "pageup") || equal(key, "pagedown") {
+                        adaptive_page(equal(key, "pagedown"), false)
+                    } else { adaptive_handle_key(key) }
+                }
+            }
+        }
+    }
+}
+
+fn adaptive_thumb(p: u64) -> u64 needs { native } {
+    let h = adaptive_h(p);
+    let extent = plus(h, adaptive_limit(p, 1));
+    let rail = minus(h, 20);
+    if extent > 0 { minimum(rail, adaptive_max(12, times(rail, h) / extent)) } else { 0 }
+}
+
+fn adaptive_seek(x: u64, y: u64) -> result needs { native } {
+    let p = adaptive_part(5);
+    let limit = adaptive_limit(p, 1);
+    let thumb = adaptive_thumb(p);
+    let travel = minus(minus(adaptive_h(p), 20), thumb);
+    if !adaptive_contains(p, x, y) || adaptive_local_x(p, x) < minus(adaptive_w(p), 12) ||
+        travel == 0 || limit == 0 { err(2) } else {
+        let position = minimum(travel, minus(adaptive_local_y(p, y), plus(10, thumb / 2)));
+        adaptive_scroll(adaptive_scene_base(), p, 0, slider_round(times(position, limit), travel));
+        ok(5)
+    }
+}
+
+fn adaptive_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let key = adaptive_hit(adaptive_scene_base(), x, y);
+        if key == 0 { adaptive_seek(x, y) } else {
+            if key == 9 { adaptive_preview() } else {
+                if key >= 10 && key < 13 { adaptive_pick(minus(key, 10)) } else {
+                    if key == 40 { adaptive_reset() } else {
+                        adaptive_change(key, "tap", adaptive_local_x(adaptive_part(key), x))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn adaptive_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn adaptive_tint(track: u64) -> u64 {
+    if track == 0 { rgb(121, 222, 186) } else {
+        if track == 1 { rgb(255, 177, 113) } else { rgb(172, 163, 255) }
+    }
+}
+
+fn adaptive_frame(p: u64, focus_ring: bool, radius: u64, fill: u64) -> unit needs { native } {
+    let w = adaptive_w(p);
+    let h = adaptive_h(p);
+    if focus_ring {
+        adaptive_panel(p, 0, 0, w, h, radius, amber());
+        adaptive_panel(p, 2, 2, minus(w, 4), minus(h, 4), minus(radius, 2), fill)
+    } else { adaptive_panel(p, 0, 0, w, h, radius, fill) }
+}
+
+fn adaptive_paint_head() -> unit needs { native } {
+    let mark = adaptive_part(42);
+    for i in range(5) {
+        let h = if i == 0 || i == 4 { 8 } else { if i == 1 { 18 } else { if i == 2 { 24 } else { 14 } } };
+        adaptive_panel(mark, times(i, 5), minus(13, h / 2), 3, h, 1, amber())
+    };
+    adaptive_paint_text(adaptive_part(44), ivory());
+    let mode = adaptive_part(9);
+    let preview = cell(41002) == 1;
+    adaptive_frame(mode, adaptive_current() == 9, 6, if preview { rgb(62, 48, 28) } else { rgb(37, 40, 46) });
+    adaptive_label(mode, 14, 10, if preview { "W / FULL" } else { "W / STACK" }, 1, amber())
+}
+
+fn adaptive_paint_nav() -> unit needs { native } {
+    let compact = adaptive_stacked();
+    if !compact { adaptive_paint_text(adaptive_part(45), dim()) };
+    for i in range(3) {
+        let key = plus(10, i);
+        let p = adaptive_part(key);
+        let tint = adaptive_tint(i);
+        let chosen = i == adaptive_track();
+        let live = prop(adaptive_control(i, 0), 4) == 1;
+        let gain = prop(adaptive_control(i, 2), 4);
+        adaptive_frame(p, adaptive_current() == key, 9, if chosen { rgb(43, 45, 50) } else { rgb(25, 27, 32) });
+        if compact {
+            let span = adaptive_span(len(adaptive_channel(i)), 1);
+            let x = minus(adaptive_w(p), span) / 2;
+            adaptive_label(p, x, 14, adaptive_channel(i), 1, if chosen { tint } else { ivory() });
+            if chosen { adaptive_panel(p, x, 26, span, 2, 1, tint) }
+        } else {
+            let cy = adaptive_h(p) / 2;
+            let top = minus(cy, 17);
+            adaptive_label(p, 13, top, adaptive_channel(i), 2, if chosen { tint } else { ivory() });
+            adaptive_panel(p, 102, plus(top, 3), 8, 8, 4, if live { tint } else { rgb(87, 89, 94) });
+            for j in range(14) {
+                let on = live && times(j, 100) < times(gain, 14);
+                adaptive_panel(p, plus(13, times(j, 7)), plus(cy, 8), 5, 9, 1, if on { tint } else { rgb(61, 64, 71) })
+            }
+        }
+    }
+}
+
+fn adaptive_paint_control(slot: u64) -> unit needs { native } {
+    let key = adaptive_control_key(slot);
+    let index = minus(key, 20);
+    let p = adaptive_part(key);
+    let w = adaptive_w(p);
+    let tint = adaptive_tint(adaptive_track());
+    let value = prop(index, 4);
+    adaptive_frame(p, adaptive_current() == key, 7, rgb(40, 43, 49));
+    let top = if slot < 2 { 17 } else { adaptive_h(p) / 5 };
+    adaptive_label(p, 13, top, adaptive_control_name(slot), 1, ivory());
+    if slot < 2 {
+        let left = minus(w, 46);
+        adaptive_panel(p, left, 11, 34, 18, 9, if value == 1 { tint } else { rgb(82, 86, 93) });
+        adaptive_panel(p, plus(left, if value == 1 { 19 } else { 3 }), 14, 12, 12, 6,
+            if value == 1 { rgb(23, 28, 32) } else { ivory() })
+    } else {
+        let knob = slider_x(index);
+        let right = minus(w, 18);
+        if value == 100 { adaptive_letter(p, minus(right, 12), top, 49, 1, tint) };
+        if value >= 10 { adaptive_letter(p, minus(right, 6), top, plus(48, (value / 10) % 10), 1, tint) };
+        adaptive_letter(p, right, top, plus(48, value % 10), 1, tint);
+        let cy = times(adaptive_h(p), 2) / 3;
+        adaptive_panel(p, slider_left(index), minus(cy, 2), slider_width(index), 4, 2, rgb(76, 79, 87));
+        adaptive_panel(p, slider_left(index), minus(cy, 2), minus(knob, slider_left(index)), 4, 2, tint);
+        adaptive_panel(p, minus(knob, 7), minus(cy, 7), 14, 14, 7, ivory())
+    }
+}
+
+fn adaptive_scene_paint() -> unit needs { native } {
+    surface(cell(41000), cell(41001), rgb(13, 15, 19));
+    adaptive_paint_head();
+    adaptive_paint_nav();
+    let pane = adaptive_part(5);
+    adaptive_frame(pane, false, 11, rgb(25, 27, 32));
+    adaptive_paint_text(adaptive_part(6), adaptive_tint(adaptive_track()));
+    adaptive_paint_text(adaptive_part(7), dim());
+    for i in range(4) { adaptive_paint_control(i) };
+    let reset = adaptive_part(40);
+    adaptive_frame(reset, adaptive_current() == 40, 6, rgb(35, 37, 43));
+    adaptive_label(reset, minus(adaptive_w(reset), 65) / 2, 12, "RESET INPUT", 1, ivory());
+    let limit = adaptive_limit(pane, 1);
+    if limit > 0 {
+        let h = minus(adaptive_h(pane), 20);
+        let thumb = adaptive_thumb(pane);
+        let y = plus(10, times(minus(h, thumb), adaptive_scroll_y(pane)) / limit);
+        let x = minus(adaptive_w(pane), 7);
+        adaptive_panel(pane, x, 10, 3, h, 1, rgb(52, 54, 60));
+        adaptive_panel(pane, x, y, 3, thumb, 1, dim())
+    };
+    adaptive_paint_text(adaptive_part(41), dim())
+}
+
+// Bounds are the visible, hit-testable slice in scene coordinates. Include
+// the full size and crop to make partial visibility observable in a trace.
+fn adaptive_dump_part(key: u64, role: bytes, label: bytes) -> unit needs { native, stdout } {
+    let p = adaptive_part(key);
+    write("{\"key\":");
+    write(key);
+    write(",\"role\":\"");
+    write(role);
+    write("\",\"label\":\"");
+    write(label);
+    write("\",\"bounds\":[");
+    write(adaptive_left(p)); write(","); write(adaptive_top(p)); write(",");
+    write(adaptive_width(p)); write(","); write(adaptive_height(p));
+    write("],\"size\":[");
+    write(adaptive_w(p)); write(","); write(adaptive_h(p));
+    write("],\"crop\":[");
+    write(adaptive_crop_x(p)); write(","); write(adaptive_crop_y(p));
+    write("]");
+    if adaptive_interactive(p) {
+        write(",\"focused\":");
+        write(if adaptive_current() == key { "true" } else { "false" })
+    }
+}
+
+fn adaptive_scene_tree() -> unit needs { native, stdout } {
+    let track = adaptive_track();
+    let pane = adaptive_part(5);
+    adaptive_dump_part(1, "application", "Soundcheck");
+    write(",\"viewport\":["); write(cell(41000)); write(","); write(cell(41001));
+    write("],\"layout\":\""); write(if adaptive_stacked() { "stack" } else { "split" });
+    write("\",\"focusedKey\":"); write(adaptive_current());
+    write(",\"children\":[");
+    adaptive_dump_part(9, "button", if cell(41002) == 0 { "Stack" } else { "Full width" });
+    write("},");
+    adaptive_dump_part(4, "listbox", "Inputs");
+    write(",\"children\":[");
+    for i in range(3) {
+        if i != 0 { write(",") };
+        adaptive_dump_part(plus(10, i), "option", adaptive_channel(i));
+        write(",\"selected\":"); write(if i == track { "true" } else { "false" });
+        write(",\"monitor\":"); write(if prop(adaptive_control(i, 0), 4) == 1 { "true" } else { "false" });
+        write(",\"gain\":"); write(prop(adaptive_control(i, 2), 4));
+        write("}")
+    };
+    write("]},");
+    adaptive_dump_part(5, "group", adaptive_title(track));
+    write(",\"scroll\":"); write(adaptive_scroll_y(pane));
+    write(",\"limit\":"); write(adaptive_limit(pane, 1));
+    write(",\"children\":[");
+    adaptive_dump_part(7, "label", adaptive_copy(track));
+    write(",\"lines\":"); write(adaptive_lines(adaptive_part(7))); write("},");
+    for i in range(4) {
+        let value = prop(adaptive_control(track, i), 4);
+        adaptive_dump_part(adaptive_control_key(i), if i < 2 { "switch" } else { "slider" }, adaptive_control_name(i));
+        if i < 2 {
+            write(",\"checked\":"); write(if value == 1 { "true" } else { "false" })
+        } else {
+            write(",\"range\":["); write(value); write(",0,100,5]")
+        };
+        write("},")
+    };
+    adaptive_dump_part(40, "button", "Reset input");
+    print("}]}]}")
+}

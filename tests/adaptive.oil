@@ -1,0 +1,280 @@
+fn adaptive_ok(r: result, want: u64) -> unit needs { native } {
+    match r {
+        ok(value) { ensure(value == want, "unexpected adaptive key") }
+        err(code) { let stopped = fault("adaptive event rejected", code); }
+    }
+}
+
+fn adaptive_rejected(r: result, want: u64) -> unit needs { native } {
+    match r {
+        ok(value) { let stopped = fault("unexpected adaptive success", value); }
+        err(code) { ensure(code == want, "unexpected adaptive error") }
+    }
+}
+
+fn adaptive_box(p: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    ensure(adaptive_x(p) == x && adaptive_y(p) == y && adaptive_w(p) == w && adaptive_h(p) == h, "adaptive local box")
+}
+
+fn adaptive_view(p: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    ensure(adaptive_left(p) == x && adaptive_top(p) == y, "adaptive visible origin");
+    ensure(adaptive_width(p) == w && adaptive_height(p) == h, "adaptive visible size")
+}
+
+fn adaptive_test_measure() -> unit needs { native } {
+    let b = 43000;
+    let end = plus(b, adaptive_cells(6, 22));
+    set_cell(minus(b, 1), 97);
+    set_cell(end, 99);
+    adaptive_init(b, 6, 22);
+    let root = adaptive_column(b, 0, 1, 3, 2);
+    let row = adaptive_row(b, root, 2, 5, 1, false);
+    let title = adaptive_text(b, row, 3, "ABC", 2, 1);
+    let body = adaptive_text(b, root, 4, "ONE TWO THREE", 2, 3);
+    let badge = adaptive_leaf(b, row, 5, 8, 8, 0);
+    let note = adaptive_text(b, root, 6, "AB\n\nC\n", 1, 2);
+    adaptive_layout(b, 7, 5, 86, 110);
+    ensure(adaptive_intrinsic(root) == 158 && adaptive_intrinsic(row) == 49, "intrinsic rows and columns");
+    adaptive_box(row, 2, 2, 82, 16);
+    adaptive_box(title, 1, 1, 34, 14);
+    adaptive_box(badge, 40, 1, 8, 8);
+    adaptive_view(badge, 49, 8, 8, 8);
+    ensure(adaptive_lines(body) == 2 && adaptive_measured(body) == 31, "whole word exact fit");
+    adaptive_box(body, 2, 21, 82, 31);
+    adaptive_box(note, 2, 55, 82, 34);
+    ensure(adaptive_lines(note) == 4, "empty and trailing hard lines");
+    adaptive_layout(b, 7, 5, 85, 110);
+    ensure(adaptive_lines(body) == 3 && adaptive_y(note) == 72, "wrap propagates height");
+    adaptive_layout(b, 7, 5, 38, 110);
+    ensure(adaptive_lines(body) == 4, "long word split");
+    adaptive_layout(b, 7, 5, 86, 110);
+    adaptive_box(body, 2, 21, 82, 31);
+    ensure(adaptive_hit(b, 48, 9) == 0 && adaptive_hit(b, 49, 8) == 5 && adaptive_hit(b, 57, 9) == 0, "half-open hits");
+    adaptive_target(row, true);
+    ensure(adaptive_hit(b, 48, 9) == 2 && adaptive_hit(b, 49, 8) == 5, "child takes precedence");
+    adaptive_target(badge, false);
+    ensure(adaptive_hit(b, 49, 8) == 2, "disabled hit target");
+    ensure(cell(minus(b, 1)) == 97 && cell(end) == 99, "adaptive allocation guards")
+}
+
+fn adaptive_test_flow() -> unit needs { native } {
+    let b = 42000;
+    adaptive_init(b, 7, 0);
+    let root = adaptive_column(b, 0, 1, 2, 1);
+    let flow = adaptive_row(b, root, 2, 3, 2, true);
+    let a = adaptive_leaf(b, flow, 3, 21, 13, 1);
+    let c = adaptive_leaf(b, flow, 4, 25, 8, 2);
+    let d = adaptive_leaf(b, flow, 5, 14, 22, 3);
+    let e = adaptive_leaf(b, root, 6, 0, 0, 4);
+    let f = adaptive_leaf(b, root, 7, 0, 0, 5);
+    adaptive_size(c, 25, 8, 1);
+    adaptive_size(d, 14, 22, 2);
+    adaptive_size(e, 0, 0, 1);
+    adaptive_size(f, 0, 0, 2);
+    adaptive_layout(b, 0, 0, 55, 99);
+    adaptive_box(flow, 1, 1, 53, 42);
+    adaptive_box(a, 2, 2, 21, 13);
+    adaptive_box(c, 26, 2, 25, 8);
+    adaptive_box(d, 2, 18, 49, 22);
+    adaptive_box(e, 1, 45, 53, 17);
+    adaptive_box(f, 1, 64, 53, 34);
+    adaptive_layout(b, 0, 0, 80, 80);
+    adaptive_box(c, 26, 2, 27, 8);
+    adaptive_box(d, 56, 2, 20, 22);
+    adaptive_box(flow, 1, 1, 78, 26);
+    adaptive_box(f, 1, 47, 78, 32);
+    adaptive_layout(b, 0, 0, 0, 0);
+    ensure(adaptive_width(a) == 0 && adaptive_height(f) == 0 && adaptive_hit(b, 0, 0) == 0, "zero viewport");
+    adaptive_layout(b, 0, 0, 55, 99);
+    adaptive_box(d, 2, 18, 49, 22)
+}
+
+fn adaptive_test_clip() -> unit needs { native } {
+    let b = 42100;
+    surface(90, 55, 37);
+    adaptive_init(b, 4, 2);
+    let outer = adaptive_column(b, 0, 1, 0, 0);
+    let inner = adaptive_column(b, outer, 2, 0, 0);
+    adaptive_size(inner, 37, 28, 0);
+    let group = adaptive_column(b, inner, 3, 0, 0);
+    adaptive_size(group, 42, 35, 0);
+    let tag = adaptive_text(b, group, 4, "Ab", 3, 0);
+    adaptive_layout(b, 50, 8, 19, 11);
+    adaptive_scroll(b, outer, 4, 3);
+    adaptive_scroll(b, inner, 2, 4);
+    adaptive_view(tag, 50, 8, 19, 11);
+    ensure(adaptive_crop_x(tag) == 6 && adaptive_crop_y(tag) == 7, "nested crop");
+    adaptive_panel(tag, 0, 0, 33, 21, 10, 43);
+    adaptive_paint_text(tag, 93);
+    panel(0, 0, 33, 21, 10, 43);
+    text(0, 0, "Ab", 3, 93);
+    for y in range(55) {
+        for i in range(45) {
+            let x = plus(45, i);
+            let expected = if x >= 50 && x < 69 && y >= 8 && y < 19 {
+                cell(pixel_index(plus(minus(x, 50), 6), plus(minus(y, 8), 7)))
+            } else { 37 };
+            ensure(cell(pixel_index(x, y)) == expected, "cropped glyph differs from reference")
+        }
+    };
+    adaptive_scroll(b, inner, 999, 999);
+    ensure(adaptive_scroll_x(inner) == 5 && adaptive_scroll_y(inner) == 7, "scroll extent");
+    adaptive_layout(b, 0, 0, 45, 45);
+    ensure(adaptive_scroll_x(outer) == 0 && adaptive_scroll_y(outer) == 0, "resize clamps scroll");
+    adaptive_view(tag, 0, 0, 37, 14)
+}
+
+fn adaptive_test_state() -> unit needs { native } {
+    let b = 41100;
+    adaptive_init(b, 5, 0);
+    let root = adaptive_column(b, 0, 10, 0, 0);
+    let group = adaptive_column(b, root, 20, 0, 0);
+    adaptive_size(group, 80, 55, 0);
+    let a = adaptive_leaf(b, group, 35, 100, 47, 2);
+    let target_node = adaptive_leaf(b, group, 90, 100, 10, 9);
+    adaptive_layout(b, 2, 5, 40, 30);
+    adaptive_scroll(b, group, 18, 1);
+    adaptive_scroll(b, root, 35, 22);
+    adaptive_view(a, 2, 5, 40, 24);
+    ensure(adaptive_hit(b, 2, 29) == 90 && adaptive_hit(b, 2, 35) == 0, "scrolled hit");
+    ensure(adaptive_local_x(a, 3) == 54 && adaptive_local_y(a, 5) == 23, "local coordinates");
+    adaptive_rejected(adaptive_focus(b, 90, false), 1);
+    adaptive_rejected(adaptive_focus(b, 20, true), 2);
+    adaptive_rejected(adaptive_focus(b, 99, true), 2);
+    ensure(adaptive_focus_key(b) == 0 && adaptive_scroll_y(root) == 22, "rejected focus changed scroll");
+    adaptive_ok(adaptive_focus(b, 90, true), 90);
+    adaptive_view(target_node, 2, 25, 40, 10);
+    ensure(adaptive_scroll_y(root) == 25 && adaptive_scroll_y(group) == 2, "reveal through ancestors");
+    adaptive_set(target_node, 71);
+    adaptive_begin(b);
+    let row = adaptive_row(b, 0, 10, 0, 0, false);
+    let moved = adaptive_leaf(b, row, 90, 15, 10, 0);
+    let other = adaptive_column(b, row, 20, 0, 0);
+    adaptive_size(other, 80, 55, 0);
+    let added = adaptive_leaf(b, other, 36, 100, 70, 14);
+    adaptive_layout(b, 0, 0, 110, 100);
+    ensure(adaptive_focus_key(b) == 90 && adaptive_value(moved) == 71, "focus follows reparented key");
+    ensure(adaptive_scroll_y(other) == 2 && adaptive_value(added) == 14 && adaptive_find(b, 35) == 0, "reordered state");
+    adaptive_begin(b);
+    let empty = adaptive_column(b, 0, 10, 0, 0);
+    adaptive_layout(b, 0, 0, 30, 20);
+    ensure(adaptive_focus_key(b) == 0, "removed focus");
+    adaptive_begin(b);
+    let next = adaptive_column(b, 0, 10, 0, 0);
+    let restored = adaptive_leaf(b, next, 90, 5, 5, 22);
+    adaptive_layout(b, 0, 0, 6, 6);
+    ensure(adaptive_value(restored) == 22, "removed key resurrected");
+    adaptive_ok(adaptive_focus(b, 90, true), 90);
+    adaptive_begin(b);
+    let changed = adaptive_column(b, 0, 90, 0, 0);
+    adaptive_target(changed, true);
+    adaptive_layout(b, 0, 0, 30, 20);
+    ensure(adaptive_value(changed) == 0 && adaptive_focus_key(b) == 0, "incompatible key reused state")
+}
+
+fn adaptive_test_capacity() -> unit needs { native } {
+    ensure(adaptive_cells(0, 1) == 0 && adaptive_cells(257, 0) == 0 &&
+        adaptive_cells(256, 65536) == 0, "invalid adaptive capacities");
+    let b = minus(4194304, adaptive_cells(256, 1));
+    let other = minus(b, adaptive_cells(1, 0));
+    adaptive_init(other, 1, 0);
+    let sibling = adaptive_column(other, 0, 1, 0, 0);
+    adaptive_layout(other, 12, 16, 42, 43);
+    adaptive_init(b, 256, 1);
+    let last = fold i in range(255) with parent = 0 {
+        adaptive_column(b, parent, plus(i, 1), 0, 1)
+    };
+    let label = adaptive_text(b, last, 4294967295, "F", 1, 0);
+    adaptive_layout(b, 7, 3, 516, 518);
+    adaptive_view(label, 262, 258, 6, 7);
+    ensure(cell(4194303) == 70, "last text cell");
+    adaptive_view(sibling, 12, 16, 42, 43)
+}
+
+fn adaptive_bad(action: bytes) -> unit needs { native } {
+    let b = 42100;
+    if equal(action, "workspace") { adaptive_init(4194304, 1, 0) };
+    if equal(action, "capacity") { adaptive_init(b, 18446744073709551615, 0) };
+    adaptive_init(b, 3, 1);
+    let root = adaptive_column(b, 0, 1, 1, 0);
+    let leaf = adaptive_leaf(b, root, 2, 9, 9, 0);
+    if equal(action, "duplicate") { let bad = adaptive_column(b, root, 2, 0, 0); };
+    if equal(action, "key") { let bad = adaptive_column(b, root, 0, 0, 0); };
+    if equal(action, "parent") { let bad = adaptive_column(b, leaf, 3, 0, 0); };
+    if equal(action, "foreign") { let bad = adaptive_column(b, plus(root, 1), 3, 0, 0); };
+    if equal(action, "text") { let bad = adaptive_text(b, root, 3, "AB", 1, 0); };
+    if equal(action, "scale") { let bad = adaptive_text(b, root, 3, "A", 0, 0); };
+    if equal(action, "unplaced") { let bad = adaptive_hit(b, 1, 1); };
+    if equal(action, "viewport") { adaptive_layout(b, 0, 0, 65536, 10) };
+    if equal(action, "sealed") { adaptive_layout(b, 0, 0, 10, 10) };
+    let more = adaptive_text(b, root, 3, "A", 1, 0);
+    if equal(action, "full") { let bad = adaptive_column(b, root, 4, 0, 0); }
+}
+
+fn adaptive_test_scene() -> unit needs { native } {
+    let end = plus(adaptive_scene_base(), adaptive_cells(24, 256));
+    set_cell(40999, 13);
+    set_cell(end, 24);
+    adaptive_scene_setup();
+    ensure(adaptive_current() == 10 && adaptive_track() == 0 && !adaptive_scene_tick(10), "scene setup");
+    adaptive_rejected(adaptive_scene_key("tab", false), 1);
+    adaptive_rejected(adaptive_scene_key("w", false), 1);
+    adaptive_rejected(adaptive_scene_key("unknown", true), 3);
+    adaptive_rejected(adaptive_scene_tap(50, 194, false), 1);
+    adaptive_rejected(adaptive_scene_tap(166, 178, false), 1);
+    adaptive_rejected(adaptive_scene_tap(313, 116, true), 2);
+    ensure(adaptive_current() == 10 && !adaptive_stacked() && prop(2, 4) == 65, "denied event changed mix");
+    adaptive_ok(adaptive_scene_tap(50, 194, true), 11);
+    adaptive_ok(adaptive_scene_key("tab", true), 24);
+    adaptive_ok(adaptive_scene_key("press", true), 24);
+    adaptive_ok(adaptive_scene_key("tab", true), 25);
+    adaptive_ok(adaptive_scene_key("tab", true), 26);
+    adaptive_ok(adaptive_scene_key("right", true), 26);
+    ensure(prop(4, 4) == 0 && prop(6, 4) == 55 && cell(5) == 6, "Guitar controls");
+    adaptive_ok(adaptive_scene_key("w", true), 9);
+    ensure(width() == 496 && height() == 368 && adaptive_stacked(), "preview changed host size");
+    adaptive_view(adaptive_part(26), 124, 254, 248, 55);
+    adaptive_rejected(adaptive_scene_tap(300, 339, true), 2);
+    adaptive_ok(adaptive_scene_key("pagedown", true), 5);
+    adaptive_view(adaptive_part(26), 124, 182, 248, 55);
+    adaptive_rejected(adaptive_scene_tap(300, 93, true), 2);
+    adaptive_rejected(adaptive_scene_tap(300, 200, false), 1);
+    adaptive_ok(adaptive_scene_tap(300, 200, true), 26);
+    ensure(prop(6, 4) == 75 && prop(2, 4) == 65, "scrolled slider hit");
+    adaptive_ok(adaptive_scene_tap(378, 335, true), 5);
+    ensure(adaptive_scroll_y(adaptive_part(5)) == 85, "scrollbar end");
+    adaptive_ok(adaptive_scene_tap(378, 94, true), 5);
+    ensure(adaptive_scroll_y(adaptive_part(5)) == 0, "scrollbar start");
+    adaptive_ok(adaptive_scene_tap(328, 25, true), 9);
+    adaptive_scene_resize(240, 180);
+    ensure(adaptive_track() == 1 && adaptive_current() == 26 && prop(6, 4) == 75, "resize lost state");
+    adaptive_view(adaptive_part(26), 20, 104, 200, 55);
+    adaptive_ok(adaptive_scene_key("tab", true), 27);
+    adaptive_ok(adaptive_scene_key("end", true), 27);
+    adaptive_scene_resize(496, 368);
+    ensure(adaptive_current() == 27 && prop(7, 4) == 100 && adaptive_scroll_y(adaptive_part(5)) == 0, "return to split");
+    adaptive_ok(adaptive_scene_key("1", true), 10);
+    adaptive_ok(adaptive_scene_key("right", true), 11);
+    ensure(prop(4, 4) == 0 && prop(6, 4) == 75 && prop(7, 4) == 100, "return to guitar");
+    adaptive_ok(adaptive_scene_key("back", true), 9);
+    adaptive_ok(adaptive_scene_key("back", true), 40);
+    adaptive_rejected(adaptive_scene_key("press", false), 1);
+    ensure(prop(6, 4) == 75, "denied reset");
+    adaptive_ok(adaptive_scene_key("press", true), 40);
+    ensure(prop(4, 4) == 1 && prop(6, 4) == 50 && prop(7, 4) == 25, "reset input");
+    adaptive_scene_paint();
+    ensure(adaptive_current() == 40 && cell(40999) == 13 && cell(end) == 24, "paint or workspace guard");
+    adaptive_scene_setup();
+    ensure(adaptive_track() == 0 && adaptive_current() == 10, "fresh visit")
+}
+
+fn main() -> unit needs { native, args } {
+    if argc() > 0 { adaptive_bad(arg(0)) } else {
+        adaptive_test_measure();
+        adaptive_test_flow();
+        adaptive_test_clip();
+        adaptive_test_state();
+        adaptive_test_capacity();
+        adaptive_test_scene()
+    }
+}
