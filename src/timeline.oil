@@ -1,0 +1,573 @@
+// Frame timeline. Positions and zoom are in 1/10000 px. Record addresses
+// are stable handles, with zero reserved for no selection / no track.
+// 0..9 viewport w,h,fps,scale,offset,y,playhead,snap,ripple,selection
+// 10..16 track count,height, marker begin/end, clip begin/end, limit
+// 17..23 phase,press x/y, saved scroll or head,y,selection,moved
+// 24..31 rejection,snap source/frame/distance,delta,saved rejection,grid,raw
+fn timeline_get(b: u64, k: u64) -> u64 needs { native } { cell(plus(b, k)) }
+fn timeline_put(b: u64, k: u64, n: u64) -> unit needs { native } { set_cell(plus(b, k), n) }
+fn timeline_px(n: u64) -> u64 { times(n, 10000) }
+fn timeline_max(a: u64, b: u64) -> u64 { if a > b { a } else { b } }
+fn timeline_phase(b: u64) -> u64 needs { native } { timeline_get(b, 17) }
+fn timeline_selected(b: u64) -> u64 needs { native } { timeline_get(b, 9) }
+fn timeline_scale(b: u64) -> u64 needs { native } { timeline_get(b, 3) }
+fn timeline_offset(b: u64) -> u64 needs { native } { timeline_get(b, 4) }
+fn timeline_head(b: u64) -> u64 needs { native } { timeline_get(b, 6) }
+fn timeline_count(b: u64) -> u64 needs { native } { minus(timeline_get(b, 15), timeline_get(b, 14)) / 11 }
+
+fn timeline_init(b: u64, cells: u64, tracks: u64, markers: u64, w: u64, h: u64, fps: u64) -> bool needs { native } {
+    let size = plus(32, plus(times(tracks, 3), markers));
+    if b < 41000 || plus(b, cells) > 49000 || tracks > 8000 || size > cells ||
+        w == 0 || h == 0 || w > 2048 || h > 2016 || fps == 0 || fps > 240 { false } else {
+        for i in range(cells) { timeline_put(b, i, 0) };
+        set_cell(b, w);
+        timeline_put(b, 1, h);
+        timeline_put(b, 2, fps);
+        timeline_put(b, 3, 80000);
+        timeline_put(b, 7, 10);
+        timeline_put(b, 30, 1);
+        for i in range(2) {
+            timeline_put(b, plus(12, i), plus(b, minus(size, markers)));
+            timeline_put(b, plus(14, i), plus(b, size))
+        };
+        timeline_put(b, 16, plus(b, cells));
+        true
+    }
+}
+
+// Ripple scopes: off, current track, all unlocked tracks.
+fn timeline_settings(b: u64, snap_px: u64, grid: bool, ripple: u64) -> bool needs { native } {
+    if timeline_phase(b) != 0 || snap_px > 2048 || ripple > 2 { false } else {
+        timeline_put(b, 7, snap_px);
+        timeline_put(b, 30, if grid { 1 } else { 0 });
+        timeline_put(b, 8, ripple);
+        true
+    }
+}
+
+// Track: top, height, flags (lock = 1, allow overlap = 2).
+fn timeline_track(b: u64, i: u64) -> u64 needs { native } {
+    if i >= timeline_get(b, 10) { 0 } else { plus(plus(b, 32), times(i, 3)) }
+}
+
+fn timeline_add_track(b: u64, h: u64, flags: u64) -> u64 needs { native } {
+    let n = timeline_get(b, 10);
+    let t = plus(plus(b, 32), times(n, 3));
+    if t >= timeline_get(b, 12) || h > 2016 || flags > 3 || timeline_phase(b) != 0 { 0 } else {
+        set_cell(t, timeline_get(b, 11));
+        timeline_put(t, 1, timeline_max(h, 16));
+        timeline_put(t, 2, flags);
+        timeline_put(b, 10, plus(n, 1));
+        timeline_put(b, 11, plus(cell(t), timeline_get(t, 1)));
+        t
+    }
+}
+
+fn timeline_marker(b: u64, f: u64) -> bool needs { native } {
+    let m = timeline_get(b, 13);
+    if timeline_phase(b) != 0 || f > 100000000 || m >= timeline_get(b, 14) { false } else {
+        set_cell(m, f);
+        timeline_put(b, 13, plus(m, 1));
+        true
+    }
+}
+
+// Clip: track, start, duration, source in, source length (0 unbounded),
+// minimum duration, lock. Last four cells mirror the first four for preview.
+fn timeline_clip(b: u64, i: u64) -> u64 needs { native } {
+    if i >= timeline_count(b) { 0 } else { plus(timeline_get(b, 14), times(11, i)) }
+}
+
+fn timeline_start(c: u64) -> u64 needs { native } { timeline_get(c, 1) }
+fn timeline_end(c: u64) -> u64 needs { native } { plus(timeline_start(c), timeline_get(c, 2)) }
+
+fn timeline_add_clip(b: u64, track: u64, f: u64, duration: u64, source: u64, length: u64,
+                     min_frames: u64, locked: bool) -> u64 needs { native } {
+    let c = timeline_get(b, 15);
+    let t = timeline_track(b, track);
+    if t == 0 || timeline_phase(b) != 0 || plus(c, 11) > timeline_get(b, 16) ||
+        min_frames == 0 || duration < min_frames || plus(f, duration) > 100000000 ||
+        plus(source, duration) > 100000000 || (length != 0 && plus(source, duration) > length) { 0 } else {
+        set_cell(c, t);
+        timeline_put(c, 1, f);
+        timeline_put(c, 2, duration);
+        timeline_put(c, 3, source);
+        timeline_put(c, 4, length);
+        timeline_put(c, 5, min_frames);
+        timeline_put(c, 6, if locked { 1 } else { 0 });
+        timeline_put(b, 15, plus(c, 11));
+        c
+    }
+}
+
+fn timeline_content_end(b: u64) -> u64 needs { native } {
+    let last = fold i in range(timeline_count(b)) with f = 0 { timeline_max(f, timeline_end(timeline_clip(b, i))) };
+    fold i in range(minus(timeline_get(b, 13), timeline_get(b, 12))) with f = last {
+        timeline_max(f, timeline_get(timeline_get(b, 12), i))
+    }
+}
+
+fn timeline_scroll(b: u64, offset: u64, y: u64) -> unit needs { native } {
+    timeline_put(b, 4, minimum(offset, times(100000000, timeline_scale(b))));
+    timeline_put(b, 5, minimum(y, minus(timeline_get(b, 11), timeline_get(b, 1))))
+}
+
+fn timeline_frame(b: u64, x: u64) -> u64 needs { native } {
+    let p = timeline_scale(b);
+    if p > 0 { minimum(100000000, plus(plus(timeline_offset(b), timeline_px(minimum(x, 100000))), p / 2) / p) } else { 0 }
+}
+
+// Clipped lane coordinate. Hit testing below uses the full, unclipped span.
+fn timeline_x(b: u64, f: u64) -> u64 needs { native } {
+    minimum(cell(b), plus(minus(times(f, timeline_scale(b)), timeline_offset(b)), 5000) / 10000)
+}
+
+fn timeline_zoom(b: u64, scale: u64, x: u64) -> unit needs { native } {
+    let p = timeline_scale(b);
+    let next = timeline_max(500, minimum(scale, 1200000));
+    let a = timeline_px(minimum(x, cell(b)));
+    let v = plus(timeline_offset(b), a);
+    if timeline_phase(b) == 0 {
+        if p > 0 {
+            // Split the quotient to avoid overflowing on long sequences.
+            let pinned = plus(times(v / p, next), plus(times(v % p, next), p / 2) / p);
+            timeline_put(b, 3, next);
+            timeline_scroll(b, minus(pinned, a), timeline_get(b, 5))
+        }
+    }
+}
+
+// Rune's ordered major candidates, then the first clean minor divisor.
+fn timeline_major(p: u64, fps: u64) -> u64 {
+    // Four-digit multiples of fps after the half-second candidate.
+    let multiples = "0001000200050010001500300060012003000600180036007200";
+    // The character following 9 encodes 10 in the short tables.
+    fold i in range(18) with found = 0 {
+        let n = if i < 4 { minus(byte_or("125:", i, 48), 48) } else {
+            if i == 4 { fps / 2 } else {
+                let m = fold j in range(4) with v = 0 {
+                    let k = plus(times(minus(i, 5), 4), j);
+                    plus(times(v, 10), minus(byte_or(multiples, k, 48), 48))
+                };
+                times(fps, m)
+            }
+        };
+        if found == 0 && times(n, p) >= 720000 { n } else { found }
+    }
+}
+
+fn timeline_minor(major: u64, p: u64) -> u64 {
+    let step = fold i in range(7) with found = 0 {
+        let d = minus(byte_or(":865432", i, 48), 48);
+        if d > 0 {
+            if found == 0 && major % d == 0 && times(major / d, p) >= 100000 { major / d } else { found }
+        } else { found }
+    };
+    if p > 0 { if step == 0 { minimum(major, plus(99999, p) / p) } else { step } } else { 1 }
+}
+
+// First tick within two pixels of the left edge. Step in frames.
+fn timeline_first(b: u64, step: u64) -> u64 needs { native } {
+    let stride = times(step, timeline_scale(b));
+    if stride > 0 { times(step, plus(minus(timeline_offset(b), 20000), minus(stride, 1)) / stride) } else { 0 }
+}
+
+fn timeline_ticks(b: u64, first: u64, step: u64) -> u64 needs { native } {
+    let right = plus(timeline_offset(b), timeline_px(plus(cell(b), 2)));
+    let start = times(first, timeline_scale(b));
+    let stride = times(step, timeline_scale(b));
+    if stride > 0 { if right >= start { minimum(512, plus(1, minus(right, start) / stride)) } else { 0 } } else { 0 }
+}
+
+// Inclusive frame bounds, including partially visible boundary frames.
+fn timeline_visible(b: u64, v: u64) -> bool needs { native } {
+    let t = cell(v);
+    let y = timeline_get(b, 5);
+    let p = timeline_scale(b);
+    let off = timeline_offset(b);
+    if p > 0 {
+        plus(cell(t), timeline_get(t, 1)) >= y && cell(t) <= plus(y, timeline_get(b, 1)) &&
+        timeline_end(v) >= off / p && timeline_start(v) <= plus(plus(off, timeline_px(cell(b))), minus(p, 1)) / p
+    } else { false }
+}
+
+fn timeline_at_content_y(b: u64, v: u64) -> u64 needs { native } {
+    fold i in range(timeline_get(b, 10)) with found = 0 {
+        let t = timeline_track(b, i);
+        if v >= cell(t) && v < plus(cell(t), timeline_get(t, 1)) { t } else { found }
+    }
+}
+
+fn timeline_at_y(b: u64, y: u64) -> u64 needs { native } {
+    timeline_at_content_y(b, plus(y, timeline_get(b, 5)))
+}
+
+// Later clips win, including their two-pixel slop. Pack address * 4 + part.
+// 1 body, 2 leading handle, 3 trailing handle. Zero means background.
+fn timeline_hit(b: u64, x: u64, y: u64) -> u64 needs { native } {
+    let t = timeline_at_y(b, y);
+    let p = timeline_scale(b);
+    let pos = plus(timeline_offset(b), timeline_px(minimum(x, 100000)));
+    fold i in range(timeline_count(b)) with found = 0 {
+        let c = timeline_clip(b, i);
+        let l = times(timeline_start(c), p);
+        let r = times(timeline_end(c), p);
+        let w = minus(r, l);
+        let h = minimum(60000, w / 3);
+        if t != cell(c) || plus(pos, 20000) < l || pos > plus(r, 20000) { found } else {
+            let part = if w < 60000 { 1 } else {
+                if pos <= plus(l, h) { 2 } else { if pos >= minus(r, h) { 3 } else { 1 } }
+            };
+            plus(times(4, c), part)
+        }
+    }
+}
+
+// Signed frame deltas use a bias. Compare distances BEFORE rounding, in
+// screen units, so fractional-frame travel cannot enlarge the snap radius.
+fn timeline_zero() -> u64 { 100000000 }
+fn timeline_shift(v: u64, delta: u64) -> u64 { minus(plus(v, delta), timeline_zero()) }
+
+fn timeline_candidate(b: u64, edge: u64, raw: u64, f: u64, source: u64) -> unit needs { native } {
+    let d = distance(raw, times(plus(timeline_zero(), f), timeline_scale(b)));
+    let best = timeline_get(b, 27);
+    if d < best || (d == best && source < timeline_get(b, 25)) {
+        timeline_put(b, 25, source);
+        timeline_put(b, 26, f);
+        timeline_put(b, 27, d);
+        timeline_put(b, 28, minus(plus(timeline_zero(), f), edge))
+    }
+}
+
+fn timeline_snap_edge(b: u64, edge: u64, travel: u64) -> unit needs { native } {
+    let p = timeline_scale(b);
+    let raw = plus(times(edge, p), travel);
+    timeline_candidate(b, edge, raw, timeline_head(b), 1);
+    for j in range(minus(timeline_get(b, 13), timeline_get(b, 12))) {
+        timeline_candidate(b, edge, raw, timeline_get(timeline_get(b, 12), j), 2)
+    };
+    for i in range(timeline_count(b)) {
+        let c = timeline_clip(b, i);
+        if c != timeline_selected(b) {
+            timeline_candidate(b, edge, raw, timeline_start(c), 3);
+            timeline_candidate(b, edge, raw, timeline_end(c), 3)
+        }
+    };
+    if timeline_get(b, 30) != 0 {
+        let major = timeline_major(p, timeline_get(b, 2));
+        let step = timeline_minor(major, p);
+        let first = timeline_first(b, step);
+        if major > 0 {
+            for i in range(timeline_ticks(b, first, step)) {
+                let f = plus(first, times(i, step));
+                if f % major == 0 { timeline_candidate(b, edge, raw, f, 4) }
+            }
+        }
+    }
+}
+
+fn timeline_reject(b: u64, reason: u64) -> unit needs { native } {
+    if timeline_get(b, 24) == 0 { timeline_put(b, 24, reason) }
+}
+
+fn timeline_locked(t: u64) -> bool needs { native } { (timeline_get(t, 2) & 1) != 0 }
+
+fn timeline_copy(to: u64, from: u64) -> unit needs { native } {
+    for j in range(4) { timeline_put(to, j, timeline_get(from, j)) }
+}
+
+fn timeline_view(b: u64, c: u64) -> u64 needs { native } {
+    if timeline_phase(b) >= 1 && timeline_phase(b) <= 3 && timeline_get(b, 23) != 0 { plus(c, 7) } else { c }
+}
+
+// Only changed intervals can create new collisions. End == start is legal.
+fn timeline_check(b: u64, v: u64) -> unit needs { native } {
+    if timeline_get(cell(v), 2) < 2 && timeline_get(b, 24) == 0 {
+        for i in range(timeline_count(b)) {
+            let other = plus(timeline_clip(b, i), 7);
+            if v != other && cell(v) == cell(other) && timeline_start(v) < timeline_end(other) &&
+                timeline_start(other) < timeline_end(v) { timeline_reject(b, 6) }
+        }
+    }
+}
+
+fn timeline_diff(b: u64, target: u64) -> unit needs { native } {
+    let c = timeline_selected(b);
+    let v = plus(c, 7);
+    let mode = timeline_phase(b);
+    let ripple = timeline_get(b, 8);
+    let d = timeline_get(b, 28);
+    let reverse = minus(times(2, timeline_zero()), d);
+    let shift = if mode == 2 { reverse } else { d };
+    timeline_put(b, 24, 0);
+    timeline_copy(v, c);
+    if mode == 1 { set_cell(v, target) };
+    if timeline_get(c, 6) != 0 { timeline_reject(b, 1) };
+    if timeline_locked(cell(c)) || timeline_locked(cell(v)) { timeline_reject(b, 2) };
+    if mode == 1 || (mode == 2 && ripple == 0) {
+        if plus(timeline_start(c), d) < timeline_zero() { timeline_reject(b, 3) };
+        timeline_put(v, 1, timeline_shift(timeline_start(c), d))
+    };
+    if mode != 1 {
+        timeline_put(v, 2, timeline_shift(timeline_get(c, 2), shift));
+        if timeline_get(v, 2) < timeline_get(c, 5) { timeline_reject(b, 4) };
+        if mode == 2 {
+            if plus(timeline_get(c, 3), d) < timeline_zero() { timeline_reject(b, 5) };
+            timeline_put(v, 3, timeline_shift(timeline_get(c, 3), d))
+        };
+        let end = plus(timeline_get(v, 3), timeline_get(v, 2));
+        if end > 100000000 || (timeline_get(c, 4) != 0 && end > timeline_get(c, 4)) { timeline_reject(b, 5) }
+    };
+    if timeline_end(v) > 100000000 { timeline_reject(b, 3) };
+    for i in range(timeline_count(b)) {
+        let a = timeline_clip(b, i);
+        if a != c {
+            timeline_copy(plus(a, 7), a);
+            let scope = if ripple == 2 { !timeline_locked(cell(a)) } else { cell(a) == cell(c) };
+            if scope && ripple != 0 && mode != 1 && d != timeline_zero() && timeline_start(a) >= timeline_end(c) {
+                if timeline_get(a, 6) != 0 { timeline_reject(b, 1) };
+                timeline_put(a, 8, timeline_shift(timeline_start(a), shift));
+                if timeline_end(plus(a, 7)) > 100000000 { timeline_reject(b, 3) }
+            }
+        }
+    };
+    timeline_check(b, v);
+    // A ripple on another track can run into its stationary prefix.
+    if ripple == 2 && mode != 1 {
+        for j in range(timeline_count(b)) {
+            let a = timeline_clip(b, j);
+            if cell(a) != cell(c) && timeline_start(a) != timeline_get(a, 8) { timeline_check(b, plus(a, 7)) }
+        }
+    }
+}
+
+// Travel is an unsigned magnitude in 1/10000 px plus direction. Target
+// is a track index. Invalid targets preserve the previous destination.
+fn timeline_preview(b: u64, travel: u64, left: bool, track: u64, bypass: bool) -> unit needs { native } {
+    let p = timeline_scale(b);
+    let c = timeline_selected(b);
+    let mode = timeline_phase(b);
+    ensure(mode >= 1 && mode <= 3, "no clip drag");
+    let t = timeline_track(b, track);
+    let dest = if t == 0 { cell(timeline_view(b, c)) } else { t };
+    let bias = times(timeline_zero(), p);
+    let magnitude = minimum(travel, bias);
+    let raw = if left { minus(bias, magnitude) } else { plus(bias, magnitude) };
+    let frames = if p > 0 { plus(magnitude, p / 2) / p } else { 0 };
+    let delta = if left { minus(timeline_zero(), frames) } else { plus(timeline_zero(), frames) };
+    timeline_put(b, 23, 1);
+    timeline_put(b, 25, 0);
+    timeline_put(b, 27, plus(timeline_px(timeline_get(b, 7)), 1));
+    timeline_put(b, 28, delta);
+    timeline_put(b, 31, delta);
+    if !bypass && timeline_get(b, 7) > 0 {
+        if mode != 3 { timeline_snap_edge(b, timeline_start(c), raw) };
+        if mode != 2 { timeline_snap_edge(b, timeline_end(c), raw) }
+    };
+    timeline_diff(b, dest)
+}
+
+// The first sample snapshots UI state. The committed clip bank remains
+// untouched until release, even across invalid previews and track changes.
+fn timeline_begin(b: u64, mode: u64, c: u64, x: u64, y: u64) -> unit needs { native } {
+    ensure(timeline_phase(b) == 0 && mode >= 1 && mode <= 5, "invalid capture");
+    if mode <= 3 {
+        ensure(c >= timeline_get(b, 14) && c < timeline_get(b, 15) && minus(c, timeline_get(b, 14)) % 11 == 0, "invalid clip")
+    };
+    timeline_put(b, 17, mode);
+    timeline_put(b, 18, x);
+    timeline_put(b, 19, y);
+    timeline_put(b, 20, if mode == 4 { timeline_head(b) } else { timeline_offset(b) });
+    timeline_put(b, 21, timeline_get(b, 5));
+    timeline_put(b, 22, timeline_selected(b));
+    timeline_put(b, 29, timeline_get(b, 24));
+    timeline_put(b, 23, 0);
+    timeline_put(b, 24, 0);
+    timeline_put(b, 25, 0);
+    timeline_put(b, 28, timeline_zero());
+    timeline_put(b, 31, timeline_zero());
+    if mode == 4 { timeline_put(b, 6, timeline_frame(b, x)) } else {
+        timeline_put(b, 9, if mode == 5 { 0 } else { c })
+    }
+}
+
+fn timeline_finish(b: u64, cancel: bool) -> unit needs { native } {
+    let mode = timeline_phase(b);
+    ensure(mode != 0, "no capture");
+    if cancel {
+        timeline_put(b, 9, timeline_get(b, 22));
+        timeline_put(b, 24, timeline_get(b, 29));
+        if mode == 4 { timeline_put(b, 6, timeline_get(b, 20)) };
+        if mode == 5 { timeline_scroll(b, timeline_get(b, 20), timeline_get(b, 21)) }
+    } else {
+        if mode <= 3 && timeline_get(b, 23) != 0 && timeline_get(b, 24) == 0 {
+            for i in range(timeline_count(b)) {
+                let c = timeline_clip(b, i);
+                timeline_copy(c, plus(c, 7))
+            }
+        }
+    };
+    timeline_put(b, 17, 0);
+    timeline_put(b, 25, 0)
+}
+
+fn timeline_track_index(b: u64, t: u64) -> u64 {
+    if t == 0 { 8000 } else { minus(t, plus(b, 32)) / 3 }
+}
+
+fn timeline_sample(b: u64, x: u64, y: u64, ox: u64, top: u64, bypass: bool) -> unit needs { native } {
+    let mode = timeline_phase(b);
+    let sx = timeline_get(b, 18);
+    let sy = timeline_get(b, 19);
+    let dx = distance(x, sx);
+    let dy = distance(y, sy);
+    if mode == 4 {
+        let f = if x >= ox { timeline_frame(b, minus(x, ox)) } else {
+            let p = timeline_scale(b);
+            if p > 0 { plus(minus(timeline_offset(b), timeline_px(minus(ox, x))), p / 2) / p } else { 0 }
+        };
+        timeline_put(b, 6, f)
+    } else {
+        if timeline_get(b, 23) != 0 || plus(times(dx, dx), times(dy, dy)) >= 9 {
+            if mode == 5 {
+                timeline_put(b, 23, 1);
+                timeline_scroll(b, minus(plus(timeline_get(b, 20), timeline_px(sx)), timeline_px(x)),
+                    minus(plus(timeline_get(b, 21), sy), y))
+            } else {
+                let content = plus(y, timeline_get(b, 5));
+                let t = if content < top { 0 } else { timeline_at_content_y(b, minus(content, top)) };
+                timeline_preview(b, timeline_px(dx), x < sx, timeline_track_index(b, t), bypass)
+            }
+        }
+    }
+}
+
+// Origin is the ruler's top-left. The lanes start 28 px lower.
+fn timeline_pointer(b: u64, phase: bytes, x: u64, y: u64, ox: u64, oy: u64,
+                    bypass: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let top = plus(oy, 28);
+        let tap = equal(phase, "tap");
+        let start = tap || equal(phase, "down");
+        let cancel = equal(phase, "cancel");
+        let up = equal(phase, "up");
+        if start != (timeline_phase(b) == 0) || !(start || cancel || up || equal(phase, "move")) { err(3) } else {
+            if start {
+                if x < ox || y < oy || x >= plus(ox, cell(b)) || y >= plus(top, timeline_get(b, 1)) { err(2) } else {
+                    let hit = timeline_hit(b, minus(x, ox), minus(y, top));
+                    let mode = if y < top { 4 } else { if hit == 0 { 5 } else { hit % 4 } };
+                    timeline_begin(b, mode, hit / 4, if mode == 4 { minus(x, ox) } else { x }, y);
+                    if tap { timeline_finish(b, false) };
+                    ok(mode & 7)
+                }
+            } else {
+                let mode = timeline_phase(b);
+                if !cancel { timeline_sample(b, minimum(x, 100000), minimum(y, 100000), ox, top, bypass) };
+                if cancel || up { timeline_finish(b, cancel) };
+                ok(mode & 7)
+            }
+        }
+    }
+}
+
+fn timeline_cycle(b: u64, back: bool) -> unit needs { native } {
+    let n = timeline_count(b);
+    if n > 0 {
+        let s = timeline_selected(b);
+        let i = minus(s, timeline_get(b, 14)) / 11;
+        let next = if back { plus(i, minus(n, 1)) % n } else { if s == 0 { 0 } else { plus(i, 1) % n } };
+        let c = timeline_clip(b, next);
+        let l = times(timeline_start(c), timeline_scale(b));
+        let t = cell(c);
+        let off = timeline_offset(b);
+        let y = timeline_get(b, 5);
+        let h = timeline_get(b, 1);
+        let bottom = plus(cell(t), timeline_get(t, 1));
+        timeline_put(b, 9, c);
+        timeline_put(b, 24, 0);
+        timeline_scroll(b, if l < off || l >= plus(off, timeline_px(cell(b))) { minus(l, 160000) } else { off },
+            if cell(t) < y { cell(t) } else { timeline_max(y, minus(bottom, h)) })
+    }
+}
+
+fn timeline_nudge(b: u64, key: bytes) -> result needs { native } {
+    let c = timeline_selected(b);
+    let up = equal(key, "w");
+    let down = equal(key, "x");
+    let leading = equal(key, "q") || equal(key, "e");
+    let trailing = equal(key, "z") || equal(key, "c");
+    if c == 0 || !(leading || trailing || up || down || equal(key, "a") || equal(key, "d")) { err(3) } else {
+        let track = timeline_track_index(b, cell(c));
+        let mode = if leading { 2 } else { if trailing { 3 } else { 1 } };
+        timeline_begin(b, mode, c, 0, 0);
+        timeline_preview(b, if up || down { 0 } else { timeline_scale(b) },
+            equal(key, "a") || equal(key, "q") || equal(key, "z"),
+            if up { minus(track, 1) } else { if down { plus(track, 1) } else { track } }, true);
+        timeline_finish(b, false);
+        ok(mode & 7)
+    }
+}
+
+fn timeline_navigation(b: u64, key: bytes) -> result needs { native } {
+    let p = timeline_scale(b);
+    let grow = equal(key, "+") || equal(key, "=");
+    let fit = equal(key, "0");
+    if grow || fit || equal(key, "-") || equal(key, "_") {
+        if fit {
+            let end = timeline_content_end(b);
+            timeline_put(b, 4, 0);
+            timeline_zoom(b, if end > 0 { timeline_px(timeline_max(16, minus(cell(b), 32))) / end } else { 80000 }, 0)
+        } else {
+            timeline_zoom(b, plus(times(p, if grow { 1414214 } else { 707107 }), 500000) / 1000000, cell(b) / 2)
+        };
+        ok(0)
+    } else {
+        let up = equal(key, "up");
+        let down = equal(key, "down");
+        let prev = equal(key, "pageup");
+        let next = equal(key, "pagedown");
+        if up || down || prev || next {
+            let x = timeline_offset(b);
+            let y = timeline_get(b, 5);
+            let step = timeline_px(cell(b) / 2);
+            timeline_scroll(b, if prev { minus(x, step) } else { if next { plus(x, step) } else { x } },
+                if up { minus(y, 48) } else { if down { plus(y, 48) } else { y } });
+            ok(0)
+        } else { timeline_nudge(b, key) }
+    }
+}
+
+fn timeline_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let active = timeline_phase(b) != 0;
+        if equal(key, "escape") {
+            if active { timeline_finish(b, true) } else { timeline_put(b, 9, 0); timeline_put(b, 24, 0) };
+            ok(0)
+        } else {
+            if active { err(3) } else {
+                let big = equal(key, "shiftleft") || equal(key, "shiftright") || equal(key, "shift+left") || equal(key, "shift+right");
+                let left = equal(key, "left") || equal(key, "shiftleft") || equal(key, "shift+left");
+                let n = if big { 10 } else { 1 };
+                if big || left || equal(key, "right") || equal(key, "home") || equal(key, "end") {
+                    let f = if equal(key, "home") { 0 } else { if equal(key, "end") { timeline_content_end(b) } else {
+                        if left { minus(timeline_head(b), n) } else { minimum(100000000, plus(timeline_head(b), n)) }
+                    } };
+                    timeline_put(b, 6, f);
+                    ok(0)
+                } else {
+                    if equal(key, "tab") || equal(key, "back") {
+                        timeline_cycle(b, equal(key, "back"));
+                        ok(0)
+                    } else {
+                        if equal(key, "s") || equal(key, "S") || equal(key, "r") {
+                            let ripple = equal(key, "r");
+                            let slot = if ripple { 8 } else { 7 };
+                            timeline_put(b, slot, if timeline_get(b, slot) > 0 { 0 } else { if ripple { 1 } else { 10 } });
+                            ok(0)
+                        } else { timeline_navigation(b, key) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,279 @@
+fn timeline_ok(r: result) -> unit needs { native } {
+    match r { ok(value) {} err(code) { let ignored = fault("timeline input", code); } }
+}
+
+fn timeline_error(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(value) { let ignored = fault("unexpected success", value); }
+        err(code) { ensure(code == expected, "wrong error") }
+    }
+}
+
+fn timeline_test_layout() -> unit needs { native } {
+    let b = 48920;
+    set_cell(b, 43);
+    ensure(!timeline_init(b, 81, 3, 1, 600, 100, 24), "workspace overflow");
+    ensure(!timeline_init(b, 41, 3, 1, 600, 100, 24), "no marker space");
+    ensure(!timeline_init(b, 80, 3, 1, 600, 100, 0) && cell(b) == 43, "atomic init");
+    ensure(timeline_init(b, 80, 3, 1, 600, 100, 24), "init");
+    for i in range(3) { ensure(timeline_add_track(b, 40, 0) != 0, "track") };
+    ensure(timeline_add_track(b, 16, 0) == 0, "track capacity");
+    ensure(timeline_marker(b, 240) && !timeline_marker(b, 300), "marker capacity");
+    let a = timeline_add_clip(b, 0, 10, 20, 0, 0, 1, false);
+    let c = timeline_add_clip(b, 2, 20, 10, 0, 0, 1, false);
+    timeline_zoom(b, 50000, 0);
+    ensure(timeline_hit(b, 52, 20) == plus(times(4, a), 2), "trim start");
+    ensure(timeline_hit(b, 100, 20) == plus(times(4, a), 1) && timeline_frame(b, 100) == 20, "body");
+    ensure(timeline_hit(b, 148, 20) == plus(times(4, a), 3) && timeline_frame(b, 148) == 30, "trim end");
+    ensure(timeline_hit(b, 200, 20) == 0 && timeline_hit(b, 52, 40) == 0, "empty track");
+    ensure(timeline_hit(b, 47, 20) == 0 && timeline_hit(b, 48, 20) != 0, "slop");
+    timeline_scroll(b, 0, 99);
+    ensure(timeline_get(b, 5) == 20 && timeline_hit(b, 125, 75) / 4 == c, "vertical scrolling");
+    let thin = timeline_add_clip(b, 0, 11, 1, 0, 0, 1, false);
+    ensure(thin != 0 && timeline_hit(b, 55, 0) == plus(times(4, thin), 1), "narrow topmost body");
+    ensure(timeline_add_clip(b, 0, 1, 1, 0, 0, 1, false) == 0 && timeline_count(b) == 3, "clip capacity");
+    ensure(timeline_content_end(b) == 240, "last marker");
+    timeline_zoom(b, 80000, 0);
+    timeline_scroll(b, 16000000, 0);
+    timeline_zoom(b, 120000, 240);
+    ensure(timeline_frame(b, 240) == 230 && timeline_x(b, 230) == 240, "anchor drift");
+    timeline_zoom(b, 9999999, 240);
+    ensure(timeline_scale(b) == 1200000 && timeline_frame(b, 240) == 230, "zoom cap");
+    timeline_zoom(b, 1, 240);
+    ensure(timeline_scale(b) == 500 && timeline_offset(b) == 0, "zoom floor");
+    timeline_ok(timeline_key(b, "0", true));
+    ensure(timeline_x(b, 240) == 568, "fit with margin");
+    ensure(timeline_major(40000, 24) == 24 && timeline_minor(24, 40000) == 3, "ruler");
+    ensure(timeline_major(500, 24) == 1440 && timeline_minor(1440, 500) == 240, "slow ruler")
+}
+
+fn timeline_test_snap() -> unit needs { native } {
+    let b = 42000;
+    ensure(timeline_init(b, 120, 2, 1, 600, 100, 24), "init");
+    let t = timeline_add_track(b, 50, 0);
+    let t2 = timeline_add_track(b, 50, 0);
+    let c = timeline_add_clip(b, 0, 20, 40, 0, 0, 1, false);
+    ensure(timeline_marker(b, 100), "marker");
+    ensure(timeline_settings(b, 10, false, 0), "snap config");
+    timeline_zoom(b, 40000, 0);
+    timeline_begin(b, 1, c, 0, 0);
+    timeline_preview(b, 1520000, false, 1, false);
+    let v = timeline_view(b, c);
+    ensure(timeline_start(c) == 20 && cell(c) == t && timeline_start(v) == 60 && cell(v) == t2, "trailing snap");
+    ensure(timeline_get(b, 25) == 2 && timeline_get(b, 26) == 100 && timeline_get(b, 27) == 80000, "marker distance");
+    timeline_preview(b, 1520000, false, 1, true);
+    ensure(timeline_start(v) == 58 && timeline_get(b, 25) == 0, "live bypass");
+    timeline_finish(b, true);
+    ensure(timeline_start(c) == 20 && timeline_selected(b) == 0, "cancel");
+    for i in range(4) {
+        let p = if i == 0 { 2500 } else { if i == 1 { 20000 } else { if i == 2 { 100000 } else { 400000 } } };
+        timeline_zoom(b, p, 0);
+        timeline_begin(b, 3, c, 0, 0);
+        timeline_preview(b, plus(times(40, p), 100000), false, 0, false);
+        ensure(timeline_end(v) == 100 && timeline_get(b, 25) == 2, "exact threshold");
+        timeline_preview(b, plus(times(40, p), 100001), false, 0, false);
+        ensure(timeline_get(b, 25) == 0, "snap rounded too early");
+        timeline_preview(b, p / 2, true, 0, true);
+        ensure(timeline_end(v) == 59, "negative half");
+        timeline_finish(b, true)
+    };
+    timeline_zoom(b, 40000, 0);
+    timeline_put(b, 6, 62);
+    timeline_begin(b, 1, c, 0, 0);
+    timeline_preview(b, 1640000, false, 1, false);
+    ensure(timeline_get(b, 25) == 1 && timeline_start(v) == 62, "playhead wins equal distance");
+    timeline_finish(b, false);
+    ensure(cell(c) == t2 && timeline_start(c) == 62, "cross-track commit")
+}
+
+// Rune runtime example. The trailing edge at 118.5 is six pixels
+// from both the marker and the next clip. The marker wins the tie.
+fn timeline_test_move() -> unit needs { native } {
+    let b = 42500;
+    ensure(timeline_init(b, 100, 2, 1, 780, 272, 24), "runtime");
+    let v = timeline_add_track(b, 50, 0);
+    let a = timeline_add_track(b, 50, 0);
+    let c = timeline_add_clip(b, 1, 0, 40, 10, 200, 4, false);
+    let n = timeline_add_clip(b, 1, 120, 40, 10, 200, 4, false);
+    ensure(timeline_marker(b, 120) && timeline_settings(b, 10, false, 0), "runtime config");
+    timeline_zoom(b, 40000, 0);
+    timeline_ok(timeline_pointer(b, "down", 260, 103, 180, 0, false, true));
+    ensure(!timeline_settings(b, 0, true, 0), "mid-drag configuration");
+    timeline_ok(timeline_pointer(b, "move", 574, 103, 180, 0, false, true));
+    ensure(timeline_start(c) == 0 && timeline_start(timeline_view(b, c)) == 80 && timeline_get(b, 25) == 2, "314 px preview");
+    timeline_ok(timeline_pointer(b, "up", 574, 103, 180, 0, false, true));
+    ensure(timeline_start(c) == 80 && timeline_end(c) == timeline_start(n), "abutment");
+    timeline_ok(timeline_pointer(b, "down", 580, 103, 180, 0, true, true));
+    timeline_ok(timeline_pointer(b, "up", 572, 103, 180, 0, true, true));
+    ensure(timeline_start(c) == 78, "bypass snap on release")
+}
+
+fn timeline_test_dense() -> unit needs { native } {
+    let b = 43000;
+    ensure(timeline_init(b, 1400, 8, 2, 780, 272, 24), "dense");
+    for i in range(8) {
+        let t = timeline_add_track(b, 50, 0);
+        for j in range(15) {
+            ensure(timeline_add_clip(b, i, times(40, j), 40, 10, 200, 4, false) != 0, "clip")
+        }
+    };
+    ensure(timeline_marker(b, 120) && timeline_marker(b, 240), "beats");
+    timeline_zoom(b, 40000, 0);
+    ensure(timeline_count(b) == 120 && timeline_ticks(b, 0, 3) == 66, "dense ruler");
+    let visible = fold i in range(timeline_count(b)) with n = 0 {
+        if timeline_visible(b, timeline_clip(b, i)) { plus(n, 1) } else { n }
+    };
+    ensure(visible == 30, "dense viewport culling");
+    let c = timeline_clip(b, 2);
+    let next = timeline_clip(b, 3);
+    ensure(timeline_settings(b, 0, false, 1), "ripple config");
+    timeline_begin(b, 3, c, 0, 0);
+    for k in range(3) {
+        let tenths = if k == 0 { 52 } else { if k == 1 { 117 } else { 181 } };
+        let d = plus(tenths, 5) / 10;
+        timeline_preview(b, times(tenths, 4000), false, 0, true);
+        ensure(timeline_end(c) == 120 && timeline_start(next) == 120, "preview mutated committed clips");
+        ensure(timeline_end(timeline_view(b, c)) == plus(120, d), "trim end preview");
+        ensure(timeline_start(timeline_view(b, next)) == plus(120, d), "downstream preview")
+    };
+    timeline_finish(b, false);
+    ensure(timeline_end(c) == 138 && timeline_start(timeline_clip(b, 14)) == 578, "ripple tail");
+    ensure(timeline_start(timeline_clip(b, 18)) == 120 && timeline_start(timeline_clip(b, 1)) == 40, "ripple scope");
+    ensure(timeline_init(b, 200, 3, 0, 600, 120, 24), "all unlocked");
+    for j in range(3) { let t = timeline_add_track(b, 40, if j == 2 { 1 } else { 0 }); };
+    let lead = timeline_add_clip(b, 0, 0, 50, 10, 120, 1, false);
+    for i in range(3) { let tail = timeline_add_clip(b, i, 50, 40, 0, 0, 1, false); };
+    ensure(timeline_settings(b, 0, false, 2), "unlocked config");
+    timeline_begin(b, 2, lead, 0, 0);
+    timeline_preview(b, 800000, false, 0, true);
+    timeline_finish(b, false);
+    ensure(timeline_get(lead, 3) == 20 && timeline_start(lead) == 0 && timeline_end(lead) == 40, "head trim");
+    ensure(timeline_start(timeline_clip(b, 1)) == 40 && timeline_start(timeline_clip(b, 2)) == 40, "both tracks");
+    ensure(timeline_start(timeline_clip(b, 3)) == 50, "locked track skipped")
+}
+
+fn timeline_invalid(b: u64, c: u64, mode: u64, frames: u64, left: bool, track: u64, reason: u64) -> unit needs { native } {
+    timeline_begin(b, mode, c, 0, 0);
+    timeline_preview(b, times(frames, timeline_scale(b)), left, track, true);
+    timeline_finish(b, false);
+    ensure(timeline_get(b, 24) == reason && timeline_phase(b) == 0, "incorrect rejection")
+}
+
+fn timeline_test_validation() -> unit needs { native } {
+    let b = 45000;
+    ensure(timeline_init(b, 150, 2, 0, 500, 100, 24), "validation");
+    let v = timeline_add_track(b, 50, 0);
+    let locked = timeline_add_track(b, 50, 1);
+    let c = timeline_add_clip(b, 0, 10, 30, 5, 40, 10, false);
+    let n = timeline_add_clip(b, 0, 50, 30, 0, 0, 1, false);
+    let tail = timeline_add_clip(b, 0, 90, 20, 0, 0, 1, true);
+    timeline_invalid(b, c, 1, 25, false, 0, 6);
+    timeline_invalid(b, c, 1, 20, true, 0, 3);
+    timeline_invalid(b, c, 3, 25, true, 0, 4);
+    timeline_invalid(b, c, 3, 10, false, 0, 5);
+    timeline_invalid(b, c, 2, 6, true, 0, 5);
+    timeline_invalid(b, c, 1, 5, false, 1, 2);
+    ensure(timeline_settings(b, 0, false, 1), "ripple config");
+    timeline_invalid(b, n, 3, 10, false, 0, 1);
+    ensure(cell(c) == v && timeline_start(c) == 10 && timeline_end(c) == 40 && timeline_get(c, 3) == 5, "invalid commit");
+    ensure(timeline_end(n) == 80 && timeline_start(tail) == 90, "partial ripple")
+}
+
+fn timeline_test_pointer() -> unit needs { native } {
+    let b = 41000;
+    timeline_scene_setup();
+    let c = timeline_selected(b);
+    timeline_error(timeline_scene_pointer("down", 430, 30, true), 2);
+    timeline_error(timeline_scene_pointer("move", 420, 130, true), 3);
+    timeline_error(timeline_scene_pointer("up", 420, 130, true), 3);
+    timeline_error(timeline_scene_pointer("down", 160, 110, false), 1);
+    timeline_ok(timeline_scene_pointer("down", 230, 115, true));
+    timeline_ok(timeline_scene_pointer("move", 232, 115, true));
+    ensure(cell(41023) == 0, "premature drag");
+    timeline_ok(timeline_scene_pointer("move", 237, 115, true));
+    timeline_error(timeline_scene_pointer("down", 420, 130, true), 3);
+    timeline_error(timeline_scene_pointer("move", 0, 0, false), 1);
+    timeline_error(timeline_scene_pointer("up", 0, 0, false), 1);
+    timeline_error(timeline_scene_pointer("cancel", 0, 0, false), 1);
+    timeline_error(timeline_scene_key("escape", false), 1);
+    timeline_error(timeline_scene_tap(190, 30, true), 3);
+    ensure(timeline_end(c) == 34 && timeline_end(timeline_view(b, c)) == 36 && cell(41025) == 2, "snap preview");
+    timeline_scene_paint();
+    ensure(cell(pixel_index(240, 112)) == ivory(), "snap guide");
+    timeline_ok(timeline_scene_key("escape", true));
+    ensure(timeline_phase(b) == 0 && timeline_end(c) == 34, "escape");
+    timeline_ok(timeline_scene_pointer("down", 230, 115, true));
+    timeline_ok(timeline_scene_pointer("up", 237, 9999, true));
+    ensure(timeline_end(c) == 36, "release endpoint");
+    timeline_ok(timeline_scene_pointer("down", 100, 66, true));
+    ensure(timeline_head(b) == 1, "ruler down");
+    timeline_ok(timeline_scene_pointer("move", 230, 0, true));
+    ensure(timeline_head(b) == 34, "half-frame scrub");
+    timeline_ok(timeline_scene_pointer("cancel", 0, 0, true));
+    ensure(timeline_head(b) == 42, "scrub rollback");
+    timeline_ok(timeline_scene_pointer("down", 250, 115, true));
+    timeline_ok(timeline_scene_pointer("move", 202, 95, true));
+    ensure(timeline_offset(b) == 480000 && cell(41005) == 20, "background pan");
+    timeline_scene_paint();
+    ensure(cell(pixel_index(18, 96)) == timeline_tone(0) && cell(pixel_index(18, 137)) == timeline_tone(1), "partial tracks");
+    timeline_ok(timeline_scene_pointer("cancel", 0, 0, true));
+    ensure(timeline_selected(b) == c && timeline_offset(b) == 0 && cell(41005) == 0, "pan rollback");
+    timeline_ok(timeline_scene_pointer("down", 210, 165, true));
+    timeline_ok(timeline_scene_pointer("move", 9999, 9999, true));
+    timeline_scene_setup();
+    ensure(timeline_selected(b) == c && timeline_phase(b) == 0 && timeline_end(c) == 34, "visit reset")
+}
+
+fn timeline_test_replay() -> unit needs { native } {
+    timeline_scene_setup();
+    let c = timeline_clip(41000, 3);
+    timeline_error(timeline_scene_key("typo", true), 3);
+    timeline_error(timeline_scene_tap(480, 165, true), 2);
+    timeline_error(timeline_scene_tap(228, 165, false), 1);
+    timeline_error(timeline_scene_key("d", false), 1);
+    timeline_error(timeline_scene_key("e", false), 1);
+    timeline_error(timeline_scene_key("right", false), 1);
+    timeline_error(timeline_scene_key("down", false), 1);
+    timeline_error(timeline_scene_key("+", false), 1);
+    timeline_error(timeline_scene_tap(190, 30, false), 1);
+    ensure(cell(41009) == timeline_clip(41000, 0) && cell(41003) == 40000 && cell(41005) == 0 &&
+        cell(41006) == 42 && cell(41007) == 10 && !timeline_scene_tick(200), "denied replay");
+    timeline_scene_paint();
+    let red = rgb(255, 103, 108);
+    ensure(cell(pixel_index(264, 125)) == red && cell(pixel_index(18, 118)) == timeline_tone(0), "initial render");
+    timeline_ok(timeline_scene_tap(228, 165, true));
+    timeline_ok(timeline_scene_key("d", true));
+    timeline_ok(timeline_scene_key("e", true));
+    timeline_ok(timeline_scene_key("right", true));
+    timeline_ok(timeline_scene_key("down", true));
+    timeline_ok(timeline_scene_key("+", true));
+    timeline_scene_paint();
+    ensure(cell(41009) == c && timeline_start(c) == 26 && timeline_end(c) == 59 && timeline_get(c, 3) == 25, "replay edit");
+    ensure(cell(41006) == 43 && cell(41005) == 48 && cell(41003) == 56569, "replay viewport");
+    ensure(cell(pixel_index(260, 125)) == red && cell(pixel_index(18, 118)) == timeline_tone(1), "replay render");
+    timeline_ok(timeline_scene_key("shiftleft", true));
+    ensure(cell(41006) == 33, "shift step");
+    timeline_ok(timeline_scene_key("end", true));
+    ensure(cell(41006) == 128, "end");
+    timeline_ok(timeline_scene_key("home", true));
+    timeline_ok(timeline_scene_key("left", true));
+    ensure(cell(41006) == 0, "home clamp");
+    timeline_ok(timeline_scene_key("escape", true));
+    timeline_ok(timeline_scene_key("back", true));
+    ensure(cell(41009) == timeline_clip(41000, 11) && cell(41005) == 96, "cycle last");
+    timeline_ok(timeline_scene_key("tab", true));
+    timeline_ok(timeline_scene_tap(190, 30, true));
+    timeline_ok(timeline_scene_tap(260, 30, true));
+    timeline_ok(timeline_scene_tap(390, 30, true));
+    ensure(cell(41005) == 0 && cell(41007) == 0 && cell(41008) == 1 && cell(41004) == 0, "toolbar")
+}
+
+fn main() -> unit needs { native } {
+    timeline_test_layout();
+    timeline_test_snap();
+    timeline_test_move();
+    timeline_test_dense();
+    timeline_test_validation();
+    timeline_test_pointer();
+    timeline_test_replay()
+}
