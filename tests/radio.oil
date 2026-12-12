@@ -24,7 +24,7 @@ fn radio_test_input() -> unit needs { native } {
     radio_reject(radio_scene_key("unknown", false), 1);
     radio_reject(radio_scene_tap(80, 300, false), 1);
     radio_reject(radio_scene_tap(0, 0, false), 1);
-    radio_reject(radio_scene_key("pageup", true), 3);
+    radio_reject(radio_scene_key("insert", true), 3);
     radio_reject(radio_select(41000, 4, true), 2);
     radio_reject(radio_scene_tap(23, 164, true), 2);
     radio_reject(radio_scene_tap(472, 164, true), 2);
@@ -85,6 +85,8 @@ fn radio_test_groups() -> unit needs { native } {
     ensure(plus(base, radio_cells(2)) == 49000, "radio storage limit");
     radio_group(base, 2, "Color", 0, 0, 180, 36, 0);
     radio_reject(radio_key(base, "home", true), 2);
+    radio_reject(radio_key(base, "pageup", true), 3);
+    radio_reject(radio_key(base, "b", true), 3);
     radio_reject(radio_tap(base, 0, 0, true), 2);
     radio_item(base, "red", "Red", false, true);
     radio_item(base, "blue", "Blue", false, true);
@@ -129,9 +131,138 @@ fn radio_test_paint() -> unit needs { native } {
     radio_expect(41000, 512, 3)
 }
 
+fn radio_test_roving() -> unit needs { native } {
+    radio_scene_setup();
+    radio_reject(radio_scene_key("pagedown", false), 1);
+    radio_accept(radio_scene_key("pagedown", true), 3);
+    radio_accept(radio_scene_key("pagedown", true), 3);
+    radio_accept(radio_scene_key("pageup", true), 1);
+    radio_accept(radio_scene_key("pageup", true), 0);
+    radio_set_disabled(41000, 3, true);
+    radio_accept(radio_scene_key("pagedown", true), 1);
+    radio_set_disabled(41000, 0, true);
+    radio_accept(radio_scene_key("pageup", true), 1);
+    radio_set_disabled(41000, 1, true);
+    radio_reject(radio_scene_key("pagedown", true), 2);
+    radio_expect(41000, 512, 1);
+    radio_set_disabled(41000, 3, false);
+    radio_accept(radio_scene_key("pageup", true), 3);
+    radio_expect(41000, 3, 3)
+}
+
+fn radio_test_manual_rtl() -> unit needs { native } {
+    radio_scene_setup();
+    radio_reject(radio_scene_key("m", false), 1);
+    radio_reject(radio_scene_key("r", false), 1);
+    ensure(!radio_manual(41000) && !radio_rtl(41000), "denied options");
+    radio_accept(radio_scene_key("m", true), 512);
+    radio_accept(radio_scene_key("down", true), 1);
+    radio_expect(41000, 1, 0);
+    radio_accept(radio_scene_key("pagedown", true), 3);
+    radio_expect(41000, 3, 0);
+    radio_scene_paint();
+    ensure(cell(pixel_index(24, 292)) == radio_accent() && cell(pixel_index(52, 100)) == amber(), "manual preview");
+    radio_accept(radio_scene_key("escape", true), 0);
+    radio_accept(radio_scene_key("end", true), 3);
+    radio_reject(radio_scene_key("space", false), 1);
+    radio_expect(41000, 3, 0);
+    radio_accept(radio_scene_key("space", true), 3);
+    radio_accept(radio_scene_key("home", true), 0);
+    radio_accept(radio_scene_key("back", true), 3);
+    radio_accept(radio_scene_key("R", true), 512);
+    radio_scene_paint();
+    ensure(cell(pixel_index(444, 292)) == amber() && cell(pixel_index(52, 292)) != amber(), "RTL indicator");
+    ensure(cell(pixel_index(48, 279)) == amber(), "RTL trace");
+    radio_accept(radio_scene_key("right", true), 1);
+    radio_expect(41000, 1, 3);
+    radio_accept(radio_scene_key("enter", true), 1);
+    radio_accept(radio_scene_key("left", true), 3);
+    radio_accept(radio_scene_key("down", true), 0);
+    radio_expect(41000, 0, 1);
+    radio_accept(radio_scene_key("M", true), 512);
+    radio_accept(radio_scene_key("right", true), 3);
+    radio_expect(41000, 3, 3);
+    radio_accept(radio_scene_key("r", true), 512);
+    radio_accept(radio_scene_key("right", true), 0)
+}
+
+fn radio_test_pointer() -> unit needs { native } {
+    radio_scene_setup();
+    radio_reject(radio_scene_pointer("down", 50, 292, false), 1);
+    radio_reject(radio_scene_pointer("down", 50, 228, true), 1);
+    radio_reject(radio_scene_pointer("down", 50, 128, true), 2);
+    radio_reject(radio_scene_pointer("up", 50, 292, true), 3);
+    radio_accept(radio_scene_pointer("down", 24, 136, true), 1);
+    radio_scene_paint();
+    ensure(cell(pixel_index(24, 164)) == ivory(), "pressed border");
+    radio_reject(radio_scene_pointer("down", 50, 292, true), 3);
+    radio_reject(radio_scene_key("m", true), 3);
+    radio_reject(radio_scene_tap(50, 292, true), 3);
+    radio_reject(radio_scene_pointer("move", 0, 0, false), 1);
+    radio_reject(radio_scene_pointer("cancel", 0, 0, false), 1);
+    radio_reject(radio_scene_pointer("up", 50, 164, false), 1);
+    ensure(radio_pressed(41000, 1), "denied capture changes");
+    radio_accept(radio_scene_pointer("move", 900, 900, true), 1);
+    ensure(!radio_pressed(41000, 1) && radio_capture(41000) == 1, "drag out");
+    radio_accept(radio_scene_pointer("move", 471, 191, true), 1);
+    ensure(radio_pressed(41000, 1), "drag back");
+    radio_expect(41000, 0, 0);
+    radio_accept(radio_scene_pointer("up", 471, 191, true), 1);
+    radio_expect(41000, 1, 1);
+    radio_accept(radio_scene_pointer("down", 30, 280, true), 3);
+    radio_accept(radio_scene_pointer("up", 50, 100, true), 512);
+    radio_accept(radio_scene_pointer("down", 30, 280, true), 3);
+    radio_accept(radio_scene_key("escape", true), 512);
+    radio_accept(radio_scene_pointer("down", 30, 280, true), 3);
+    radio_set_disabled(41000, 3, true);
+    ensure(radio_capture(41000) == 512, "disabled capture survived");
+    radio_expect(41000, 1, 1)
+}
+
+fn radio_test_search() -> unit needs { native } {
+    radio_scene_setup();
+    radio_reject(radio_scene_key("p", true), 3);
+    radio_reject(radio_scene_key("s", false), 1);
+    ensure(radio_prefix(41000) == 0, "rejected prefix");
+    radio_accept(radio_scene_key("S", true), 3);
+    radio_accept(radio_scene_key("s", true), 0);
+    radio_accept(radio_scene_key("Q", true), 3);
+    radio_expect(41000, 3, 3);
+    radio_scene_paint();
+    ensure(cell(pixel_index(76, 302)) == amber(), "search underline");
+    ensure(!radio_scene_tick(1000) && radio_prefix(41000) == 2, "early expiry");
+    radio_accept(radio_scene_key("u", true), 3);
+    radio_accept(radio_scene_key("a", true), 3);
+    radio_accept(radio_scene_key("r", true), 3);
+    ensure(!radio_rtl(41000) && !radio_scene_tick(2000), "prefix priority and timeout");
+    radio_reject(radio_scene_key("e", false), 1);
+    radio_reject(radio_scene_key("x", true), 3);
+    ensure(radio_prefix(41000) == 5 && radio_scene_tick(2001), "failed key extended search");
+    ensure(radio_prefix(41000) == 0 && !radio_scene_tick(2001), "repeated tick");
+    radio_accept(radio_scene_key("m", true), 512);
+    radio_accept(radio_scene_key("t", true), 1);
+    radio_accept(radio_scene_key("R", true), 1);
+    radio_expect(41000, 1, 3);
+    radio_accept(radio_scene_key("space", true), 1);
+    ensure(radio_prefix(41000) == 0, "activation reset");
+    radio_accept(radio_scene_key("s", true), 3);
+    radio_set_disabled(41000, 3, true);
+    ensure(radio_prefix(41000) == 0, "disabled prefix");
+    radio_expect(41000, 1, 1);
+    radio_blur(41000);
+    radio_accept(radio_scene_key("s", true), 0);
+    radio_expect(41000, 0, 1);
+    radio_accept(radio_scene_key("tab", true), 1);
+    ensure(radio_prefix(41000) == 0, "entry reset")
+}
+
 fn main() -> unit needs { native } {
     radio_test_input();
     radio_test_options();
     radio_test_groups();
-    radio_test_paint()
+    radio_test_paint();
+    radio_test_roving();
+    radio_test_manual_rtl();
+    radio_test_pointer();
+    radio_test_search()
 }
