@@ -8,7 +8,7 @@
 <title>Crude · Component gallery</title>
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
-<link rel="preload" href="./frames/bitmap.png" as="image">
+<link rel="preload" href="./frames/cover.png" as="image">
 <script type="module" src="./gallery.mjs"></script>
 </head>
 <body>
@@ -32,7 +32,7 @@
 </nav></header>
 <main class="wrap">
   <section class="hero" aria-labelledby="title">
-    <a class="lookout" href="#bitmap" aria-label="Open the pixel landscape demo"><img alt="" src="frames/bitmap.png" width="496" height="368"></a>
+    <a class="lookout" href="#material" aria-label="Open the liquid metal demo"><img alt="" src="frames/cover.png" width="1600" height="560"></a>
     <div class="intro">
       <h1 id="title">Component gallery<span>.</span></h1>
       <p><span id="count"></span> interactive demos built in <a href="https://github.com/nearbycoder/oil">Oil</a> and running in your browser.</p>
@@ -50,7 +50,7 @@
   <div id="empty" hidden><h2>No matching demos</h2><button id="clear">Clear filters</button></div>
   <noscript>Enable JavaScript to run the WebAssembly demos or visit the <a href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">example index</a>.</noscript>
 </main>
-<footer class="wrap"><span>Crude · Open source UI in Oil</span><a href="#title">Back to top ↑</a></footer>
+<footer class="wrap"><span>Crude · Open source UI in Oil · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
 <dialog aria-labelledby="demo-title">
   <article>
     <div class="bar">
@@ -61,7 +61,7 @@
     </div>
     <div class="workspace">
       <div class="stage">
-        <div id="surface" tabindex="0" role="group" aria-describedby="hint"></div>
+        <div class="viewport"><div id="surface" tabindex="0" role="group" aria-describedby="hint"></div></div>
         <div class="player">
           <button id="replay"><svg><use href="#play"/></svg><span>Replay</span></button>
           <button id="step">Step <svg><use href="#right"/></svg></button>
@@ -78,6 +78,11 @@
         <div class="switch"><button id="controls" aria-pressed="true">Controls</button><button id="inspect" aria-pressed="false">UI tree</button></div>
         <div id="settings">
           <p id="hint"></p>
+          <div class="resolution">
+            <span id="dimensions"></span>
+            <button id="size" aria-pressed="false">Full size</button>
+            <button id="save" title="Save current frame" aria-label="Save current frame as PNG">PNG ↓</button>
+          </div>
           <label for="backend">Renderer</label>
           <select id="backend">
             <option value="auto">Automatic</option>
@@ -86,6 +91,10 @@
             <option value="software">Oil · Software</option>
           </select>
           <small id="active" role="status"></small>
+          <div id="walkthroughs">
+            <label for="walkthrough">Walkthrough</label>
+            <select id="walkthrough"></select>
+          </div>
           <h3>Replay steps</h3>
           <div id="sequence"></div>
         </div>

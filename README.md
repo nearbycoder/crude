@@ -5,12 +5,13 @@ Inspect a control tree, replay input and render pixels without a display,
 graphics library, system fonts or PNG library. The same controls also
 run in a [native Linux window](#linux-window) and in the browser.
 
-**[Try 71 live demos](https://nearbycoder.github.io/crude/)** ·
+**[Try 80 live demos](https://nearbycoder.github.io/crude/)** ·
+[HiDPI examples](https://nearbycoder.github.io/crude/?category=HiDPI) ·
 [Liquid metal](https://nearbycoder.github.io/crude/#material) ·
 [Code editor](https://nearbycoder.github.io/crude/#codeedit) ·
 [Docking workspace](https://nearbycoder.github.io/crude/#dock)
 
-![Crude Gallery displaying a pixel landscape and its placement controls](examples/gallery.png)
+[![Crude music player with an illustrated sunset, playback controls and a six-song queue](examples/library.png)](https://nearbycoder.github.io/crude/#library)
 
 ## Build
 
@@ -41,7 +42,12 @@ Try the controls, step through a recorded interaction and inspect its UI
 tree. The [material lab](docs/material.md) has twelve finishes and two
 shapes. Switch between WebGPU, WebGL 2 and software rendering.
 
-[Explore 68 gallery scenes](docs/gallery.md) covering controls, workspaces, data
+Nine [HiDPI examples](docs/hd.md) use 992 × 736 surfaces, antialiased
+shapes and proportional type. Try the [lighting store](https://nearbycoder.github.io/crude/#store),
+[mixing console](https://nearbycoder.github.io/crude/#mixdesk) or [week planner](https://nearbycoder.github.io/crude/#planner).
+The gallery includes 195 additional walkthroughs across 39 demos.
+
+[Explore 77 gallery scenes](docs/gallery.md) covering controls, workspaces, data
 views, editing, motion and graphics. Type a scene name or use the arrows
 to browse. Enter activates the preview and F1 returns to the list.
 Headless commands run the same scenes.
@@ -51,6 +57,7 @@ mkdir -p out
 tools/build-gallery.sh out/gallery
 out/gallery --list-scenes --json
 out/gallery --inspect-socket stdin --scene semantics < examples/inspect.jsonl
+out/gallery png library > out/player.png
 out/gallery tree calendar right
 out/gallery tree gallery d o c k enter
 out/gallery tree rangepair grab 123 218 move 198 100 release 210 100

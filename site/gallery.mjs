@@ -6,8 +6,10 @@ const dialog = document.querySelector("dialog")
 const surface = $("surface")
 const repo = "https://github.com/nearbycoder/crude/blob/main/"
 const modes = {software: "Oil software", webgl: "WebGL 2", webgpu: "WebGPU"}
-const categories = ["All", "Controls", "Layout", "Data", "Text", "Graphics", "Motion"]
-let entries = [], visible = [], category = "All", current = null, generation = 0
+const categories = ["All", "HiDPI", "Controls", "Layout", "Data", "Text", "Graphics", "Motion"]
+const initialCategory = new URLSearchParams(location.search).get("category")
+let category = categories.includes(initialCategory) ? initialCategory : "All"
+let entries = [], visible = [], current = null, generation = 0
 const modules = new Map()
 const prefersReduced = matchMedia("(prefers-reduced-motion: reduce)")
 
@@ -25,15 +27,25 @@ function card(info, i) {
   const link = document.createElement("a")
   link.className = "card"
   link.href = "#" + info.name
-  link.innerHTML = `<img alt="" width="496" height="368" loading="${i < 6 ? "eager" : "lazy"}" src="frames/${info.name}.png">
+  link.innerHTML = `<img alt="" width="${info.width}" height="${info.height}" loading="${i < 6 ? "eager" : "lazy"}" src="frames/${info.name}.png">
     <div class="caption"><strong>${info.title}</strong><small>${info.category}</small><svg><use href="#arrow"/></svg></div>`
   return link
+}
+
+function selectCategory(label) {
+  category = label
+  const url = new URL(location.href)
+  if (label === "All") url.searchParams.delete("category")
+  else url.searchParams.set("category", label)
+  history.replaceState(null, "", url)
+  filter()
 }
 
 function filter() {
   const query = $("search").value.toLowerCase().trim().split(/\s+/)
   visible = entries.filter(e => {
-    const haystack = [e.name, e.category, e.title, e.hint].join(" ").toLowerCase()
+    const tags = e.category === "HiDPI" ? "high resolution retina 2x" : ""
+    const haystack = [e.name, e.category, e.title, e.hint, tags, ...e.tours.map(t => t.title)].join(" ").toLowerCase()
     return (category === "All" || category === e.category) && query.every(term => haystack.includes(term))
   })
   const matched = new Set(visible)
@@ -70,7 +82,7 @@ function chord(event, info) {
   const name = info.name
   const raw = event.key
   const enter = ["picker","sidebar","richtext","markdown","list"].includes(name)
-  const space = info.hooks.includes("t") || ["combo","datetime"].includes(name)
+  const space = info.hooks.includes("t") || ["combo","datetime","board","checkbox"].includes(name)
   const special = {Enter: enter ? "enter" : "press", " ": space || ctrl ? "space" : "press",
     Tab: shift ? "back" : "tab", ContextMenu: "shift+f10"}
   let base = special[raw] || raw.replace(/^Arrow/, "").toLowerCase()
@@ -78,13 +90,14 @@ function chord(event, info) {
   if (["Shift", "Alt", "Control", "Meta", "Dead", "Unidentified", "Process"].includes(raw)) return ""
   if (ctrl && raw === "Enter") base = "enter"
   const select = ctrl || event.altKey || info.hooks.includes("t") ||
-    ["spreadsheet","nodegraph","timeline","diffview","filetree"].includes(name)
+    ["checkbox","paragraph","spreadsheet","nodegraph","timeline","diffview","filetree"].includes(name)
   const modified = shift && raw !== "Tab" && (select || raw === "F3" || raw === "F10")
   return (ctrl ? "ctrl+" : "") + (event.altKey ? "alt+" : "") + (modified ? "shift+" : "") + base
 }
 
 function attach(session) {
-  const {info, module, sequence} = session
+  const {info, module} = session
+  let sequence = session.sequence
   let model, cursor, time, last, held, start, paused
   function listen(name, handler) {
     surface.addEventListener(name, handler, {signal: session.abort.signal})
@@ -145,7 +158,10 @@ function attach(session) {
   }
   function interact(...args) {
     if (session.timer) pause()
-    if (paused) last = performance.now()
+    if (paused) {
+      model.endCapture()
+      last = performance.now()
+    }
     paused = false
     const status = model.call(...args)
     if (status === 1) draw()
@@ -241,7 +257,26 @@ function attach(session) {
   function send(key) {
     if (held === null) interact(3, 0, 0, key)
   }
-  Object.assign(session, {draw, jump, step, replay, send})
+  function choose(index) {
+    sequence = steps(index ? info.tours[index - 1].tokens : info.replay)
+    showSteps(session, sequence)
+    jump(0)
+  }
+  function save() {
+    const frame = document.createElement("canvas")
+    frame.width = info.width
+    frame.height = info.height
+    frame.getContext("2d").putImageData(new ImageData(model.paint(), info.width, info.height), 0, 0)
+    frame.toBlob(blob => {
+      if (!blob) return
+      const link = document.createElement("a")
+      link.href = URL.createObjectURL(blob)
+      link.download = "crude-" + info.name + ".png"
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+    })
+  }
+  Object.assign(session, {draw, jump, step, replay, send, choose, save})
 }
 
 function inspect(enabled) {
@@ -267,8 +302,30 @@ async function render(session, choice) {
   $("active").textContent = (fallback ? "Unavailable. Using " : "") + modes[view.name] + " · " + kind
   if (session.draw) session.draw()
   else attach(session)
-  for (const el of dialog.querySelectorAll(".player button, #sequence button, select")) el.disabled = false
+  for (const el of dialog.querySelectorAll(".player button, #sequence button, #save, select")) el.disabled = false
 }
+
+function showSteps(session, sequence) {
+  $("sequence").replaceChildren(...sequence.map((step, i) => {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = step.join(" ")
+    button.title = "Run through step " + (i + 1)
+    button.onclick = () => session.jump(i + 1)
+    return button
+  }))
+}
+
+function fullSize(enabled) {
+  dialog.classList.toggle("full", enabled)
+  $("size").setAttribute("aria-pressed", enabled)
+  $("size").textContent = enabled ? "Fit view" : "Full size"
+  surface.parentElement.scrollTo(0, 0)
+}
+
+$("size").onclick = () => fullSize(!dialog.classList.contains("full"))
+$("save").onclick = () => current.save()
+$("walkthrough").onchange = e => current.choose(e.target.selectedIndex)
 
 async function openDemo(info) {
   stop()
@@ -292,15 +349,14 @@ async function openDemo(info) {
   $("replay").querySelector("span").textContent = "Replay"
   $("replay").querySelector("svg").style.display = ""
   $("tree").textContent = ""
-  $("sequence").replaceChildren(...session.sequence.map((step, i) => {
-    const button = document.createElement("button")
-    button.type = "button"
-    button.textContent = step.join(" ")
-    button.title = "Run through step " + (i + 1)
-    button.onclick = () => session.jump(i + 1)
-    return button
-  }))
-  for (const el of dialog.querySelectorAll(".player button, #sequence button, select")) el.disabled = true
+  $("dimensions").textContent = info.width + " × " + info.height
+  dialog.classList.toggle("hd", info.category === "HiDPI")
+  dialog.style.setProperty("--native-width", info.width + "px")
+  fullSize(false)
+  $("walkthroughs").hidden = !info.tours.length
+  $("walkthrough").replaceChildren(new Option("Default replay"), ...info.tours.map(t => new Option(t.title)))
+  showSteps(session, session.sequence)
+  for (const el of dialog.querySelectorAll(".player button, #sequence button, #save, select")) el.disabled = true
   inspect(false)
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
@@ -388,7 +444,7 @@ $("share").onclick = async () => {
   } catch { prompt("Link to this demo", location.href) }
 }
 $("search").oninput = filter
-$("clear").onclick = () => { category = "All"; $("search").value = ""; filter(); $("search").focus() }
+$("clear").onclick = () => { $("search").value = ""; selectCategory("All"); $("search").focus() }
 window.addEventListener("keydown", event => {
   if (dialog.open || event.ctrlKey || event.metaKey || document.activeElement === $("search")) return
   if (event.key === "/") { event.preventDefault(); $("search").focus() }
@@ -396,12 +452,13 @@ window.addEventListener("keydown", event => {
 window.addEventListener("hashchange", route)
 try {
   entries = await (await fetch("./catalog.json")).json()
+  for (const entry of entries) entry.tours ??= []
   $("count").textContent = entries.length
   for (const label of categories) {
     const button = document.createElement("button")
     button.dataset.category = label
     button.innerHTML = label === "All" ? '<svg><use href="#grid"/></svg>All demos' : label
-    button.onclick = () => { category = label; filter() }
+    button.onclick = () => selectCategory(label)
     $("filters").append(button)
   }
   $("cards").replaceChildren(...entries.map(card))

@@ -7,13 +7,17 @@ const [, , dir, reference] = process.argv
 const {scene, steps} = await import(pathToFileURL(dir + "/runtime.mjs"))
 const expected = JSON.parse(read(reference))
 const entries = JSON.parse(read(dir + "/catalog.json"))
-let pixels = 0
+let pixels = 0, tours = 0
 for (const info of entries) {
   const {name, replay} = info
   const bytes = read(dir + "/modules/" + name + ".wasm")
-  const model = scene(new WebAssembly.Module(bytes), info)
+  const module = new WebAssembly.Module(bytes)
+  const sequences = [[], replay, ...info.tours.map(t => t.tokens)]
+  tours += info.tours.length
+  assert.equal(sequences.length, expected[name].length)
   for (const [i, [hash, tree]] of expected[name].entries()) {
-    if (i) for (const step of steps(replay)) {
+    const model = scene(module, info)
+    for (const step of steps(sequences[i])) {
       assert.notEqual(model.step(step), 2, name + " rejected " + step)
     }
     const rgba = model.paint()
@@ -24,4 +28,4 @@ for (const info of entries) {
     pixels += rgb.length / 3
   }
 }
-console.log("Verified", entries.length, "live Wasm demos,", pixels, "native pixels and both trees per demo")
+console.log("Verified", entries.length, "live Wasm demos,", tours, "walkthroughs,", pixels, "native pixels and all trees")

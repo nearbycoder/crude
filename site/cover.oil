@@ -1,0 +1,55 @@
+// Pages artwork. Render the three sloping strokes of the Crude mark with
+// an amber reflection ramp and a cool rim around the bevel.
+fn cover_light(k: u64) -> u64 {
+    let t = k % 1024;
+    let a = rgb(26, 14, 38);
+    let b = rgb(247, 98, 27);
+    let c = rgb(255, 209, 114);
+    let d = rgb(255, 250, 230);
+    if t < 240 { hd_blend(b, a, t) } else {
+        if t < 496 { hd_blend(c, b, minus(t, 240)) } else {
+            if t < 528 { hd_blend(d, c, times(8, minus(t, 496))) } else {
+                if t < 560 { hd_blend(c, d, times(8, minus(t, 528))) } else {
+                    if t < 816 { hd_blend(b, c, minus(t, 560)) } else {
+                        hd_blend(a, b, times(5, minus(t, 816)) / 4)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn cover_bar(x: u64, y: u64, index: u64, bg: u64) -> u64 {
+    let u = plus(x, y / 3);
+    let center = plus(765, times(index, 235));
+    let rx = distance(u, center);
+    let ry = distance(y, 278);
+    let dx = minus(rx, 22);
+    let dy = minus(ry, 154);
+    let d2 = plus(hd_square(dx), hd_square(dy));
+    if d2 > 4624 { bg } else {
+        let phase = plus(times(index, 66), y);
+        let drift = material_wave(plus(phase, times(u, 2)));
+        let v = plus(plus(phase, times(drift, 2)), d2 / 9);
+        let ripple = plus(v, material_wave(plus(times(y, 2), times(index, 99))));
+        let warm = cover_light(plus(ripple, 16));
+        let edge = hd_blend(rgb(219, 200, 255), rgb(69, 42, 104), material_wave(plus(v, 450)));
+        let reflected = hd_blend(edge, warm, minus(times(2, minus(d2, 3900)), 12));
+        hd_blend(reflected, bg, times(2, minus(4624, d2)))
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    surface(1600, 560, rgb(22, 21, 32));
+    for y in range(560) {
+        for x in range(1600) {
+            let halo = minus(174, material_distance(x, y, 934, 195) / 2500);
+            let ground = hd_blend(rgb(76, 46, 93), rgb(22, 21, 32), halo);
+            let dot = (x % 48 < 3 && y % 48 < 3);
+            let sky = if dot { hd_blend(rgb(227, 186, 244), ground, 57) } else { ground };
+            let color = fold k in range(3) with ink = sky { cover_bar(x, y, k, ink) };
+            pixel(x, y, color)
+        }
+    };
+    png()
+}

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import struct
 import subprocess
@@ -22,6 +23,23 @@ STANDALONE = {"list": "down enter up", "slider": "right right right tab pageup t
               "console": "tab press"}
 EXTRA = {"grapheme": ["utf8", "grapheme_data"], "richtext": ["utf8", "grapheme_data", "grapheme"],
          "diffview": ["utf8"], "sidebar": ["editor"], "numberfield": ["editor"]}
+HIGHRES = set(Path("examples/highres.txt").read_text().splitlines())
+EXTRA.update({name: ["hd_font", "hd"] for name in HIGHRES})
+
+
+def walkthroughs():
+    groups = {}
+    for line in Path("tests/interactions.txt").read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            name = line[1:-1]
+            assert name not in groups
+            groups[name] = []
+        else:
+            title, command = line.split(" | ", 1)
+            groups[name].append(dict(title=title, tokens=shlex.split(command)))
+    return groups
 
 
 def run(*cmd):
@@ -80,6 +98,10 @@ def pages(out, work):
     for ext in ("*.html", "*.css", "*.mjs", "*.svg"):
         for path in Path("site").glob(ext):
             shutil.copyfile(path, out / path.name)
+    shutil.copyfile("docs/hd-LICENSE.txt", out / "hd-LICENSE.txt")
+    cover = build(work / "cover", *COMMON, "src/hd_font.oil", "src/hd.oil", "src/material.oil", "site/cover.oil")
+    (out / "frames/cover.png").write_bytes(compress(run(cover))[0])
+    tours = walkthroughs()
     registry = build(work / "registry", "tools/registry.oil")
     compiler = build(work / "oil-wasm", *(OIL_HOME / "bootstrap/targets/wasm" / f"{stem}.oil"
                                            for stem in ("source", "binary", "compile")))
@@ -90,6 +112,10 @@ def pages(out, work):
     expected = set(json.loads(run(gallery, "--list-scenes", "--json"))) | STANDALONE.keys()
     if len(entries) != len(expected) or set(row[0] for row in entries) != expected:
         raise ValueError(f"Update site/catalog.txt for {expected ^ set(row[0] for row in entries)}")
+    if {row[0] for row in entries if row[1] == "HiDPI"} != HIGHRES:
+        raise ValueError("Keep the HiDPI catalog and examples/highres.txt in sync")
+    if tours.keys() - expected:
+        raise ValueError(f"Unknown walkthroughs {tours.keys() - expected}")
     items, reference = [], {}
     for name, category, title, hint in entries:
         files = bundle(name, work)
@@ -110,16 +136,29 @@ def pages(out, work):
         else:
             driver, args = gallery, [name]
             replay = Path(f"tests/{name}.replay").read_text().split()
+        for tour in tours.get(name, []):
+            # A refused action must leave the same tree as clock ticks alone.
+            tokens = tour["tokens"]
+            clock = [part for i, tok in enumerate(tokens) if tok == "at" for part in tokens[i:i+2]]
+            if run(driver, "denied", name, *tokens) != run(driver, "tree", name, *clock):
+                raise ValueError(f"Denied walkthrough changed {name}: {tour['title']}")
         checks = []
-        for steps in ([], replay):
-            packed, digest, w, h = compress(run(driver, "png", *args, *steps))
+        for steps in [[], replay, *(tour["tokens"] for tour in tours.get(name, []))]:
+            if not steps or name in STANDALONE:
+                packed, digest, w, h = compress(run(driver, "png", *args, *steps))
+                if name in HIGHRES:
+                    assert (w, h) == (992, 736)
+            else:
+                pixels = run(driver, "rgb", *args, *steps)
+                assert len(pixels) == w*h*3
+                digest = hashlib.sha256(pixels).hexdigest()
             if not steps:
                 (out / f"frames/{name}.png").write_bytes(packed)
             mode = "a11y" if name == "slider" else "tree"
             checks.append([digest, json.loads(run(driver, mode, *args, *steps))])
         reference[name] = checks
         items.append(dict(name=name, category=category, title=title, hint=hint, hooks=hooks, replay=replay,
-                          width=w, height=h))
+                          width=w, height=h, tours=tours.get(name, [])))
     (out / "catalog.json").write_text(json.dumps(items, ensure_ascii=False, indent=1))
     (work / "reference.json").write_text(json.dumps(reference))
     subprocess.run(["node", "tests/pages.mjs", out, work / "reference.json"], check=True)

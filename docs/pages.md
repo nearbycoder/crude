@@ -1,6 +1,6 @@
 # Browser gallery
 
-[Open the gallery](https://nearbycoder.github.io/crude/). The 68 registered
+[Open the gallery](https://nearbycoder.github.io/crude/). The 77 registered
 scenes and three standalone demos run locally as Oil WebAssembly modules.
 The page downloads a module when you open its card. Search with **/**,
 filter by category, or share a direct link such as
@@ -10,6 +10,13 @@ filter by category, or share a direct link such as
   F1 moves focus to the replay controls. Escape cancels a drag or closes
   the viewer. Use **Keys** to send Escape to the example itself, type on
   touch devices or try arrows, Tab and Enter.
+- The [HiDPI filter](https://nearbycoder.github.io/crude/?category=HiDPI)
+  shows nine [high-resolution examples](hd.md). **Full size** displays
+  one canvas pixel per CSS pixel. **Fit view** returns to the responsive
+  preview. Use **PNG** to export the current Oil frame at native size.
+- **Walkthrough** offers five extra scenarios on each of 39 demos.
+  Choose one, then use **Replay** or **Step**. The same sequences are
+  [available as native commands](../tests/interactions.txt).
 - **Replay** starts from a fresh instance and plays the recorded inputs.
   **Step** advances one input. Select a step to reconstruct its state.
   The delays between steps make the actions readable. Only recorded
@@ -34,7 +41,7 @@ arena. Reset the demo to release its state.
 
 Use a Linux x64 or ARM64 checkout with Python 3, Bash, Git, tar, Node.js
 and a sibling Oil clone containing
-[the pinned Wasm compiler](https://github.com/nearbycoder/oil/tree/9f8f90618ebdb3f169c8fc3beef05b3d1c45dd8c/bootstrap/targets/wasm).
+[the pinned Wasm compiler](https://github.com/nearbycoder/oil/tree/0172b6bc6dbe07f25565f24ae96548b3654ba7c7/bootstrap/targets/wasm).
 Set `OIL_HOME` to another Oil clone if needed.
 
 ```sh
@@ -52,6 +59,8 @@ against the manifest, builds a one-scene registry for each Wasm module
 and losslessly recompresses native PNG previews. It runs
 [the Node test](../tests/pages.mjs) against each module. Both its initial
 and final replay frames must match all native RGB bytes and tree fields.
+The builder repeats this check for all 195 walkthroughs. Refusing input
+must leave the native tree unchanged apart from recorded clock ticks.
 Standalone switches, list and slider examples have small adapters in
 `site/`. The native and browser drivers share the same models and painters.
 

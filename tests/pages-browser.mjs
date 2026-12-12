@@ -19,7 +19,7 @@ async function checkBackends() {
   const {renderer} = await import("./renderer.mjs")
   const entries = await (await fetch("catalog.json")).json()
   let count = 0
-  for (const key of ["material", "bitmap"]) {
+  for (const key of ["material", "bitmap", ...entries.filter(e => e.category === "HiDPI").map(e => e.name)]) {
     const info = entries.find(item => item.name === key)
     const module = await WebAssembly.compile(await (await fetch("modules/" + key + ".wasm")).arrayBuffer())
     const capture = document.createElement("canvas")
@@ -63,7 +63,7 @@ try {
   await page.route("**/*", async route => {
     const url = route.request().url()
     if (!url.startsWith(origin)) return route.abort()
-    const file = url.slice(origin.length) || "index.html"
+    const file = url.slice(origin.length).split("?")[0] || "index.html"
     assert(!file.includes(".."))
     return route.fulfill({path: path.join(root, file), contentType: file.endsWith(".mjs") ? "text/javascript" : undefined})
   })
@@ -101,10 +101,55 @@ try {
   await page.click("#exit")
   await page.fill("#search", "no such control here")
   await page.click("#clear")
+  await page.getByRole("button", {name:"HiDPI", exact:true}).click()
+  assert.equal(new URL(page.url()).searchParams.get("category"), "HiDPI")
+  await page.reload()
+  await page.waitForSelector(".card")
+  const hd = entries.filter(info => info.category === "HiDPI")
+  assert.equal(await page.locator(".card:visible").count(), hd.length)
+  for (const info of hd) {
+    assert.deepEqual([info.width, info.height], [992, 736])
+    assert.equal(info.tours.length, 5)
+  }
+  await page.click(".card[href='#store']")
+  await page.waitForSelector("canvas")
+  assert.equal(await page.innerText("#dimensions"), "992 × 736")
+  const scaled = await page.locator("canvas").boundingBox()
+  assert(scaled.width < 992)
+  await page.mouse.click(scaled.x + scaled.width * 648/992, scaled.y + scaled.height * 376/736)
+  await page.click("#inspect")
+  assert.equal((await state()).finish, "Olive")
+  await page.click("#controls")
+  await page.click("#size")
+  assert.equal((await page.locator("canvas").boundingBox()).width, 992)
+  await page.click("#inspect")
+  assert.equal((await state()).finish, "Olive")
+  await page.click("#controls")
+  await page.click("#size")
+  await page.selectOption("#walkthrough", {label: "Add to bag"})
+  await page.click("#sequence button:last-child")
+  await page.click("#inspect")
+  assert((await state()).bagCount > 0)
+  await page.click("#controls")
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#save")])
+  assert.equal(download.suggestedFilename(), "crude-store.png")
+  const frame = await readFile(await download.path())
+  assert.deepEqual([frame.readUInt32BE(16), frame.readUInt32BE(20)], [992, 736])
+  await page.click("#exit")
   await page.getByRole("button", {name:"Graphics", exact:true}).click()
   assert.equal(await page.locator(".card:visible").count(), entries.filter(e => e.category === "Graphics").length)
   await page.getByRole("button", {name:"All demos"}).click()
   await page.setViewportSize({width: 375, height: 812})
+  await page.click(".card[href='#board']")
+  await page.waitForSelector("canvas")
+  await page.click("#size")
+  assert(await page.evaluate(() => {
+    const pane = document.querySelector(".viewport")
+    return pane.clientWidth < pane.scrollWidth && pane.scrollWidth === 992 &&
+      document.querySelector("dialog").scrollWidth === document.querySelector("dialog").clientWidth
+  }))
+  await page.click("#size")
+  await page.click("#exit")
   await page.click(".card[href='#list']")
   await page.click("#keys")
   await page.click("button[aria-label=ArrowDown]")

@@ -1,0 +1,235 @@
+# One group per module. Each row is a description and a gallery command suffix.
+[combo]
+Remove a chip | f2 down enter escape tap 128 74
+Toggle in place | f2 s f enter enter
+Backspace after search | f2 s f enter backspace backspace backspace
+Clear selected | f2 s f enter delete
+Hide selected | f2 s f enter f3
+[calendar]
+Inclusive range | tap 76 307 tap 354 256 tap 270 185
+Hover preview | r enter move 270 185
+Extend across months | r shift+right shift+down enter
+Skip disabled | r enter right right move 438 112
+Cancel range | r shift+right enter tap 270 112 pagedown move 270 112 escape
+[colorpicker]
+Alpha drag | grab 216 64 move 315 70 release 264 64
+Checkerboard | tap 400 48 paste '#ff000080'
+Hex entry | tap 400 48 0 F a 8 enter
+Swatch history | tap 400 48 paste '#f008' tap 40 344 tap 84 304 tap 96 344 tap 370 344
+Keyboard stepping | tab up tab pagedown tab home tab pagedown
+[select]
+Popup thumb | enter grab 465 150 move 10 197 release 10 350
+Fractional wheel | enter wheel 150 160 0 -7.75 wheel 465 180 0 -7.75
+Independent hover | enter move 200 216
+Track paging | enter grab 465 300 at 360 release 465 300 tap 465 120
+Restore focus | enter down grab 465 150 move 1 360 escape escape
+[editor]
+Captured selection | grab 272 140 move 180 250 release 116 250
+Timed edge scroll | selectall paste 01234567890123456789012345678901234567890123456789 home grab 104 142 move 484 142 at 300 release 484 142
+Cancel selection | grab 80 250 move 260 250 escape
+Select word | tap 174 140 at 100 tap 174 140
+Select field | tap 174 140 at 100 tap 174 140 at 200 tap 174 140
+[richtext]
+Soft wrap | ctrl+a paste 'alpha bravo charlie delta echo foxtrot golf hotel' tap 240 300
+Visual arrows | ctrl+a paste 'alpha bravo charlie delta echo foxtrot golf hotel' alt+z up left down
+Visual line boundaries | ctrl+a paste 'alpha bravo charlie delta echo foxtrot golf hotel' alt+z ctrl+home end
+Wrapped hit | ctrl+a paste 'alpha bravo charlie delta echo foxtrot golf hotel' alt+z tap 42 162
+Cross-line formatting | ctrl+a paste 'alpha bravo charlie delta echo foxtrot golf hotel' alt+z grab 90 162 release 378 127 ctrl+i
+[ansilog]
+Incremental find | ctrl+f c A r x backspace paste RiEr
+Wrapped match | ctrl+f paste warn shift+f3 f3 shift+f3
+Highlight across spans | ctrl+f paste 'Rn  f'
+Internal clipboard | ctrl+a ctrl+c escape press press press press
+Resume following | wheel 200 150 0 52 press press press press wheel 200 150 0 -90 press
+[markdown]
+Reverse drag | grab 354 98 move 24 91 release 24 91
+Copy selection | grab 24 91 release 292 119 ctrl+c escape
+Link preview | enter enter move 248 96 move 248 286
+Cancel and activate | grab 248 96 escape grab 248 96 release 248 96
+Table alignment | grab 229 210 release 461 210 tap 312 343
+[flex]
+Percentage shrink | s tab left
+Minimum redistribution | s right m
+Wrap | w right
+Line alignment | w a a a
+Reverse and tap | w press a r tap 110 140
+[grid]
+Automatic spans | 1 tab press
+Dense fill | 1 tap 280 35 end
+Column flow | 1 2 3 back press
+Track limits | 1 end press 4
+Child alignment | 5 5 tap 100 120
+[split]
+Trailing collapse | pageup tap 207 25
+Saved size | pageup s home p r
+Midpoint snap | grab 175 160 move 239 160 release 244 160
+Double click | tap 175 160 at 200 tap 175 160
+Proportional reflow | end c c
+[tabs]
+Close | right delete
+Restore | right press delete delete r
+Disable and recover | right d left right press
+Retain panel state | s s right press s left press
+Capture and cancel | grab 230 88 move 184 88 escape grab 184 88 release 184 88
+[button]
+Hover | move 72 280 pointer-leave move 300 280
+Drag cancel | grab 72 280 move 96 280 move 72 280
+Hold | at 100 grab 420 280 at 900 release 420 280
+Repeat | grab 300 280 at 400 at 700 release 300 280
+Busy state | grab 72 280 release 72 280 at 599
+[checkbox]
+Group toggle | tab ctrl+a ctrl+a
+Anchored range | ctrl+a ctrl+a tab press shift+down shift+down shift+up
+Drag paint | grab 80 246 move 80 150 move 80 198 release 80 198
+Restore mixed | tab m grab 80 150 move 80 246 escape
+Disabled rows | tab m l ctrl+a u
+[radio]
+Paged focus | pagedown pagedown pageup
+Manual activation | m down space end
+RTL | r left left
+Reenter | grab 52 164 move 52 292 move 340 164 release 340 164
+Typeahead | s s at 500 q at 1501 t r
+[progress]
+Reversal | end at 200 home at 400
+Segments | s tap 80 335 right at 400
+Threshold | right right right at 400
+Essential motion | press end e at 500
+Loader | i at 300
+[table]
+Resize | grab 192 80 move 176 90 release 176 90
+Multi-sort | tap 310 80 right m m
+Wheel | wheel 180 150 0 -12.5 wheel 180 150 0 -95.5
+Reorder | tab right alt+right alt+right
+Stable updates | end alt+left d d
+[chart]
+Restore pin | tap 143 195 move 323 188 pointer-leave
+Crosshair | down c c move 173 200
+Series choice | escape home right down press
+Stacked bars | down s move 323 190
+Plot styles | s t left
+[pathdraw]
+Dash pattern | tap 45 345 right right
+Signed phase | tap 45 345 tab left
+Dash caps | tap 45 345 right tap 400 290
+Join limits | tap 45 345 tap 240 345
+Pivot | back right right
+[gradient]
+Edit stops | e a c right
+Drag stop | e grab 156 239 move 332 240 release 374 239
+Linear light | e c i
+Reverse | e tab r
+Shape | e v v v v
+[vector]
+Antialiasing | right a
+Pivot turn | press r
+Hit test | move 248 180 move 122 213
+Ear handle | press grab 137 81 move 152 92 release 174 104
+Zoom | - wheel 248 176 0 -64
+[bitmap]
+Bilinear | left b tap 185 137
+Tile | t down down
+Mirror | m down tap 164 141
+Nine-slice | n up up b
+Anchored crop | c x y
+[nodegraph]
+Gesture history | grab 48 94 move 60 100 move 80 110 release 88 114
+Undo deletion | delete ctrl+z ctrl+shift+z
+Snap group | m grab 10 70 release 130 300 g grab 50 240 release 70 262
+Add marquee | m grab 150 185 release 10 70 a grab 480 210 release 390 120
+Pan and center | wheel 100 100 100 15 tap 150 109 home
+[timeline]
+Cursor zoom | wheel 240 150 -20 -12 ctrl+wheel 240 150 0 24
+Snap targets | m grab 230 115 move 234 115
+Trim hover | move 215 165 move 191 165
+History | r grab 230 115 release 237 115 ctrl+z ctrl+shift+z
+Split | tap 176 74 b u y
+[sidebar]
+Pin | down alt+p alt+j
+Move section | alt+3 alt+p ctrl+2 alt+g
+Unread totals | alt+4 alt+m alt+n alt+n ctrl+2
+Numbered shortcut | alt+6 alt+g ctrl+1 ctrl+shift+b alt+6
+Compact tooltip | alt+c move 20 128 at 300
+[sortable]
+Scroll rate | s grab 40 136 move 40 304 at 0 at 50 at 100
+Variable height | tap 184 228 alt+down
+Preview | grab 40 120 move 210 202
+Side handle | grab 438 228 move 38 85 release 38 85
+Keyboard page | down space pagedown enter
+[navigation]
+Route links | paste /station/5 left
+Forward | 5 down home f browserforward
+Guarded save | 5 space paste /station/9 s
+Swipe edge | enter s grab 8 120 at 1000 move 220 120 release 220 120 at 1050
+Interrupt return | 5 s grab 8 120 at 1000 release 220 120 at 1050 n at 1300
+[overlay]
+Anchoring | tap 248 194 e up
+Gap and offset | tap 248 194 right g o o o
+Click through | c tap 122 152
+Nested dismissal | tap 405 188 escape
+Corner arrow | tap 55 104 pageup o a
+[paragraph]
+Justification | left back
+Middle ellipsis | down down m
+Selection | grab 51 126 move 170 148 release 240 170 shift+left
+Leading | - - tap 136 345
+Wrapping | left w w
+[scroll]
+Sticky headings | wheel 110 130 0 -372
+Reveal | down down down pagedown r
+Snapping | s s wheel 110 130 0 -350 at 120
+Glide | right at 160 g at 290
+Edge fade | end wheel 110 130 0 7
+[inbox]
+Read and navigate | tap 170 290 tap 943 114
+Star a message | tap 340 396 s 2
+Archive and restore | down tap 460 114 tap 610 39 e 1
+Switch mailboxes | tap 465 39 end tab
+Show unread | tap 302 114 tap 120 290 tap 620 114 m m
+[mixdesk]
+Channel level | grab 79 394 move 215 430 release 215 466
+Stereo pan | grab 360 193 move 380 193 release 400 193 ]
+Mute | tap 603 272 up
+Solo | tap 117 272 tap 253 272
+Scrub waveform | tap 269 46 at 500 tap 630 46 space at 1500
+[booking]
+Destinations | tap 126 218 d
+Cross-month stay | tap 138 668 pagedown tap 418 452
+Guest count | tab up up tap 789 535
+Matching stays | d tap 893 535 tap 748 628
+Revisit saved stays | s tap 922 423 down enter back s
+[analytics]
+Metric | tap 456 145 down
+Period | 1 tap 755 48
+Compare periods | tap 900 282 end
+Inspect a point | move 450 420 tap 654 435 right
+Brush and pan | grab 503 638 move 620 638 release 649 638 grab 758 635 move 612 635 release 612 635
+[preferences]
+Appearance | right tap 664 480 tap 848 571 tap 925 663
+Wallpaper | tap 87 186 tap 887 388 grab 847 479 move 806 484 release 800 491 tap 922 664
+Dock | tap 112 247 tap 640 389 tap 614 477 tap 922 572
+Windows | 4 tab left tab end tab press tab press
+Notifications | 5 tab left tab end tap 921 661 tap 923 575
+[planner]
+Pick a day | tap 880 120
+Navigate | right down tab
+Event details | tap 355 350 tap 700 690
+Resolve conflict | tap 850 681 tap 700 120 tap 700 500 tap 850 681
+Reschedule | grab 520 310 move 700 520 release 700 520
+[library]
+Pause and resume | at 2000 tap 244 662 at 6000 space at 7500
+Reorder the queue | tap 632 255 at 1200 grab 632 443 move 632 161 release 632 161
+Scrub | grab 198 563 move 404 563 release 344 563 left
+Save favorites | tap 911 255 tap 632 255 down f
+Shuffle and repeat | tap 72 662 r at 1400000
+[board]
+Move between columns | grab 85 240 move 466 390 release 466 390
+Keyboard reorder | m down down enter
+Reassign by lane | tap 750 44 space right pagedown down enter
+Filter cards | tap 490 44 tap 888 44 tap 780 187
+Edit a task | tap 100 240 tap 677 270 tap 447 350 tap 523 440 tap 680 531
+[store]
+Finish, light and zoom | tap 647 376 l z
+Details and delivery | d tap 930 658
+Add to bag | left up tap 668 463 enter
+Update bag | enter b right up enter tap 668 288
+Simulate express checkout | up enter enter tap 790 461 enter

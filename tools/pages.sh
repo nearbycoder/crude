@@ -8,7 +8,7 @@ if (( $# > 1 )) || [[ -n ${1:-} && $1 != --publish ]]; then
 fi
 mkdir -p out
 work=$(mktemp -d "$PWD/out/pages.XXXXXXXX")
-pin=9f8f90618ebdb3f169c8fc3beef05b3d1c45dd8c
+pin=0172b6bc6dbe07f25565f24ae96548b3654ba7c7
 git -C "${OIL_HOME:-../oil}" archive "$pin" bootstrap/seeds bootstrap/lib/fixed bootstrap/targets/wasm |
     tar -xf - -C "$work"
 unset OIL
