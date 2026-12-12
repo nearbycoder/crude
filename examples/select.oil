@@ -1,0 +1,129 @@
+// Fictional film stocks. Only a committed choice changes the exposure.
+fn select_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(12, 18, 22));
+    let b = 41000;
+    select_init(b, 10, 24, 54, 448, 7);
+    ensure(select_add(b, "ember", "Ember", "Daylight", "ISO 100", true, true), "Ember");
+    ensure(select_add(b, "solar", "Solar", "Daylight", "ISO 160", false, false), "Solar");
+    ensure(select_add(b, "solstice", "Solstice", "Daylight", "ISO 200", true, false), "Solstice");
+    ensure(select_add(b, "sea", "Sea Mist", "Daylight", "ISO 400", true, false), "Sea Mist");
+    ensure(select_add(b, "moon", "Moonrise", "After dark", "ISO 800", true, false), "Moonrise");
+    ensure(select_add(b, "neon", "Neon", "After dark", "ISO 800", false, false), "Neon");
+    ensure(select_add(b, "midnight", "Midnight", "After dark", "ISO 1600", true, false), "Midnight");
+    ensure(select_add(b, "silver", "Silver", "Monochrome", "ISO 100", true, false), "Silver");
+    ensure(select_add(b, "slate", "Slate", "Monochrome", "ISO 400", true, false), "Slate");
+    ensure(select_add(b, "carbon", "Carbon", "Monochrome", "ISO 800", true, false), "Carbon")
+}
+
+fn select_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    select_key(41000, key, allowed)
+}
+
+fn select_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    select_tap(41000, x, y, allowed)
+}
+
+fn select_scene_tick(ms: u64) -> bool needs { native } { select_tick(41000, ms) }
+
+fn select_scene_tree() -> unit needs { native, stdout } {
+    select_tree(41000, "stock", "Film stock")
+}
+
+fn select_tint(a: u64, z: u64, t: u64) -> u64 {
+    plus(times(a, minus(100, t)), times(z, t)) / 100
+}
+
+fn select_mix(a: u64, z: u64, t: u64) -> u64 {
+    rgb(select_tint(a / 65536, z / 65536, t), select_tint((a / 256) & 255, (z / 256) & 255, t),
+        select_tint(a & 255, z & 255, t))
+}
+
+// Integer triangle waves form the silhouette and its smaller ridgelines.
+fn select_ridge(x: u64) -> u64 {
+    plus(distance(x % 148, 74) / 2, plus(distance(x % 54, 27) / 3, distance(x % 16, 8) / 2))
+}
+
+fn select_pine(x: u64, y: u64, h: u64, ink: u64) -> unit needs { native } {
+    panel(minus(x, 1), minus(y, h), 3, h, 0, ink);
+    for j in range(minus(h, 6)) {
+        let r = plus(j / 8, (j % 10) / 2);
+        panel(minus(x, r), plus(minus(y, h), j), plus(times(2, r), 1), 1, 0, ink)
+    }
+}
+
+fn select_exposure(id: u64) -> unit needs { native } {
+    let mono = id >= 7;
+    let night = id >= 4 && !mono;
+    let sky = if mono { rgb(92, 99, 105) } else {
+        if night { rgb(23, 25, 63) } else { if id == 3 { rgb(54, 134, 154) } else { rgb(203, 81, 85) } }
+    };
+    let light = if mono { ivory() } else {
+        if night { rgb(115, 174, 217) } else { if id == 3 { rgb(207, 246, 220) } else { rgb(255, 202, 128) } }
+    };
+    let dark = if mono { rgb(20, 22, 23) } else { if night { rgb(11, 18, 43) } else { rgb(38, 34, 57) } };
+    let low = select_mix(sky, light, minus(100, times(id % 3, 14)));
+    let mist = select_mix(dark, low, 56);
+    let ridge = select_mix(dark, low, 23);
+    let sun = if night || mono { ivory() } else { rgb(255, 239, 176) };
+    for j in range(100) { panel(32, plus(134, j), 432, 1, 0, select_mix(sky, low, j)) };
+    circle(317, 189, 31, sun);
+    for j in range(432) {
+        let x = plus(32, j);
+        let a = plus(173, plus(select_ridge(x), minus(16, distance(x, 317) / 3)));
+        let z = plus(193, plus(select_ridge(plus(x, 42)), minus(28, distance(x, 277) / 3)));
+        panel(x, a, 1, minus(234, a), 0, mist);
+        panel(x, z, 1, minus(234, z), 0, ridge)
+    };
+    for j in range(70) {
+        let y = plus(234, j);
+        panel(32, y, 432, 1, 0, select_mix(low, ridge, plus(18, j)));
+        let r = plus(minus(24, j / 4), times(j, 17) % 9);
+        if j % 4 != 3 {
+            panel(plus(minus(311, r), times(j, 7) % 13), y, times(r, 2), 1, 0, select_mix(sun, low, j))
+        };
+        let span = plus(times(3, j), times(j, 13) % 11);
+        panel(32, y, span, 1, 0, dark);
+        panel(minus(464, span / 2), y, span / 2, 1, 0, dark)
+    };
+    for i in range(12) {
+        let j = times(i, 13);
+        select_pine(plus(49, j), plus(243, j / 3), minus(80, plus(j / 3, times(i, 11) % 25)), dark)
+    };
+    for i in range(6) {
+        let j = times(i, 12);
+        select_pine(minus(450, j), plus(247, times(2, j) / 3), minus(58, times(i, 17) % 32), dark)
+    }
+}
+
+fn select_scene_paint() -> unit needs { native } {
+    let bg = rgb(12, 18, 22);
+    surface(496, 368, bg);
+    panel(24, 21, 34, 22, 5, select_accent());
+    panel(31, 17, 14, 6, 2, select_accent());
+    circle(41, 32, 8, bg);
+    circle(41, 32, 5, select_accent());
+    circle(41, 32, 3, bg);
+    text(74, 20, "FILM STOCK", 3, ivory());
+    text(371, 27, "35 MM / FRAME 01", 1, select_muted());
+    let b = 41000;
+    if select_open(b) {
+        text(25, 345, "UP / DOWN", 1, select_muted());
+        if cell(41015) == 0 { text(126, 345, "TYPE TO JUMP", 1, select_muted()) } else {
+            text(126, 345, "JUMP /", 1, select_muted());
+            select_letters(41015, 174, 345, 1, 13, select_accent())
+        };
+        text(272, 345, "ENTER TO PICK", 1, select_accent());
+        text(395, 345, "ESC TO CANCEL", 1, select_muted())
+    } else {
+        panel(24, 110, 448, 218, 9, rgb(33, 42, 47));
+        for i in range(18) {
+            let x = plus(38, times(24, i));
+            panel(x, 118, 12, 8, 2, bg);
+            panel(x, 312, 12, 8, 2, bg)
+        };
+        select_exposure(select_selected(b));
+        text(25, 345, "UP / DOWN OR ENTER TO OPEN", 1, select_accent());
+        text(364, 345, "OR TAP THE TRIGGER", 1, select_muted())
+    };
+    select_paint(b)
+}
