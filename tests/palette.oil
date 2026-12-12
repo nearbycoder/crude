@@ -1,0 +1,213 @@
+fn palette_test_ok(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { ensure(i == expected, "unexpected palette selection") }
+        err(code) { let failed = fault("unexpected palette error", code); }
+    }
+}
+
+fn palette_test_err(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(i) { let failed = fault("unexpected palette success", i); }
+        err(code) { ensure(code == expected, "wrong palette rejection") }
+    }
+}
+
+fn palette_test_rgb(row: bytes, i: u64) -> u64 {
+    fold j in range(6) with color = 0 {
+        plus(times(color, 16), hex_value(byte_or(row, plus(times(i, 7), j), 48)))
+    }
+}
+
+fn palette_fixture(seed: bytes, expected: bytes) -> unit needs { native } {
+    let bg = palette_test_rgb(seed, 0);
+    let fg = palette_test_rgb(seed, 1);
+    let accent = palette_test_rgb(seed, 2);
+    palette_test_ok(palette_from(42000, bg, fg, accent), 42000);
+    ensure(palette_token(42000, "page") == bg && palette_token(42000, "text_base") == fg, "seed changed");
+    ensure(palette_token(42000, "icon_accent") == accent, "accent changed");
+    ensure(len(expected) == 167, "incomplete fixture");
+    for i in range(24) {
+        if palette_color(42000, plus(i, 3)) != palette_test_rgb(expected, i) {
+            let failed = fault("Rune RGB mismatch at slot", plus(3, i));
+        }
+    };
+    for j in range(2) {
+        let fill = if j == 0 { bg } else { palette_token(42000, "layer_01") };
+        ensure(palette_contrast(palette_token(42000, "text_muted"), fill) >= 450, "muted floor");
+        ensure(palette_contrast(palette_token(42000, "text_faint"), fill) >= 300, "faint floor")
+    }
+}
+
+// Rune d14c951, palette_tests.rs seeds. Each row contains layer_01..04,
+// muted, faint, focus, weak/hover/active/disabled/std borders, then
+// bg/fg/border for success, warning, danger, info. Color::hex without alpha.
+fn palette_test_fixtures() -> unit needs { native } {
+    palette_fixture("0a0a0a ededed e5484d",
+        "131313 191919 202020 282828 a5a5a5 797979 6e9bfb 252525 494949 4e4e4e 202020 393939 141c16 5dc879 27442d 1e1911 dfa11a 4b391a 221716 ff847d 55312e 151a21 6bb0ff 2a3d54");
+    palette_fixture("ffffff 171717 e5484d",
+        "f8f8f8 f0f0f0 e9e9e9 dedede 707070 909090 4c75d2 d7d7d7 ababab a4a4a4 dedede c4c4c4 e4efe5 00792f b1d0b4 f2eae2 8e5500 d8c2ac f7e7e5 a83634 e6b9b5 e4ecf7 1c62b6 b0c8e8");
+    palette_fixture("e8e4dc 000000 d81414",
+        "e1ddd5 d9d5cd d3cfc7 c7c4bc 494640 807c75 4c75d2 c1bdb5 95928a 8f8c84 c7c4bc aeaaa3 d0d7c7 00792f a3bf9e ded2c4 8e5500 cab196 e3cfc7 a83634 d7a89f d0d5d9 1c62b6 a2b7d2");
+    palette_fixture("000000 f3e7cf ffffff",
+        "1a1101 211806 281f0c 2f2613 9f947e 6d634e 6e9bfb 2d2411 524834 574d39 281f0c 423824 1c1b06 5dc879 2f4320 251700 dfa11a 503703 281506 ff847d 592f21 1c1a14 6bb0ff 303d4a");
+    palette_fixture("767676 000000 000000",
+        "707070 696969 636363 5a5a5a ffffff 272727 4c75d2 545454 2f2f2f 2a2a2a 5a5a5a 444444 6d776e 00792f 5c785f 7a736c 8e5500 806c58 7e706f a83634 8c6460 6d757f 1c62b6 5b718e");
+    palette_fixture("767676 ffffff ffffff",
+        "828282 8b8b8b 949494 9d9d9d 030303 e4e4e4 6e9bfb 9a9a9a c6c6c6 cccccc 949494 b3b3b3 758077 5dc879 739379 827c71 dfa11a 9a8665 877977 ff847d a77d79 767d86 6bb0ff 758ba5");
+    palette_fixture("000000 ffffff ff2a2a",
+        "131313 191919 202020 282828 a4a4a4 6f6f6f 6e9bfb 252525 494949 4e4e4e 202020 393939 141c16 5dc879 27442d 1e1911 dfa11a 4b391a 221716 ff847d 55312e 151a21 6bb0ff 2a3d54");
+    palette_fixture("101010 ffffff ffffff",
+        "191919 202020 272727 2e2e2e b4b4b4 868686 6e9bfb 2c2c2c 505050 565656 272727 404040 1a221b 5dc879 2c4932 241f16 dfa11a 503e1f 281d1b ff847d 5a3633 1a2027 6bb0ff 2e4259");
+    palette_fixture("ffffff 000000 000000",
+        "f8f8f8 f0f0f0 e9e9e9 dedede 505050 8c8c8c 4c75d2 d7d7d7 ababab a4a4a4 dedede c4c4c4 e4efe5 00792f b1d0b4 f2eae2 8e5500 d8c2ac f7e7e5 a83634 e6b9b5 e4ecf7 1c62b6 b0c8e8")
+}
+
+fn palette_test_math() -> unit needs { native } {
+    for i in range(256) {
+        ensure(palette_encode(palette_linear(i)) == i, "sRGB round trip");
+        let c = rgb(i, minus(255, i), times(i, 41));
+        ensure(palette_project(palette_oklab(c), 0) == c, "OKLab round trip")
+    };
+    let white = 16777215;
+    let red = rgb(255,0,0);
+    let blue = rgb(0,0,255);
+    ensure(palette_contrast(white, 0) == 2100 && palette_contrast(red, red) == 100, "contrast bounds");
+    ensure(palette_contrast(rgb(128,128,128), 0) == 531, "gray luminance");
+    ensure(palette_mix(red, blue, 50) == rgb(140,83,162), "OKLab midpoint");
+    ensure(palette_mix(red, blue, 0) == red && palette_mix(red, blue, 120) == blue, "mix limits");
+    ensure(palette_legible(blue, white, 450) == blue, "passing ink changed");
+    ensure(palette_legible(blue, blue, 100) == blue, "trivial floor");
+    ensure(palette_legible(rgb(143,179,255), white, 450) == rgb(93,118,170), "darken toward navy");
+    ensure(palette_legible(blue, rgb(17,17,17), 450) == rgb(57,115,255), "blue gamut mapping");
+    ensure(palette_legible(red, white, 700) == rgb(181,0,0), "red on white");
+    let mid = rgb(118,118,118);
+    ensure(palette_legible(mid, mid, 450) == rgb(3,3,3), "equal luminance prefers black");
+    ensure(palette_legible(65793, 65793, 450) == rgb(117,117,117), "switch pole");
+    ensure(palette_legible(rgb(136,136,136), rgb(136,136,136), 700) == 0, "unattainable contrast")
+}
+
+// Verify contrast on actual byte colors, including a candidate whose
+// unrounded floating-point value just cleared the floor.
+fn palette_test_contrast() -> unit needs { native } {
+    for i in range(256) {
+        let bg = rgb(i,i,i);
+        let fg = if i < 128 { 16777215 } else { 0 };
+        palette_test_ok(palette_from(42100, bg, fg, rgb(229,72,77)), 42100);
+        let pane = palette_token(42100, "layer_01");
+        let faint = palette_token(42100, "text_faint");
+        let muted = palette_token(42100, "text_muted");
+        let black = minimum(palette_contrast(0, bg), palette_contrast(0, pane));
+        let white = minimum(palette_contrast(16777215, bg), palette_contrast(16777215, pane));
+        let reach = if black > white { black } else { white };
+        ensure(minimum(palette_contrast(muted, bg), palette_contrast(muted, pane)) >= minimum(reach, 450), "gray muted");
+        ensure(minimum(palette_contrast(faint, bg), palette_contrast(faint, pane)) >= 300, "gray faint")
+    };
+    let bg = rgb(129,86,98);
+    palette_test_ok(palette_from(42100, bg, rgb(80,215,194), 0), 42100);
+    let fill = palette_token(42100, "layer_01");
+    ensure(palette_contrast(palette_token(42100, "text_faint"), fill) >= 300, "quantized faint floor")
+}
+
+fn palette_test_model() -> unit needs { native } {
+    let white = 16777215;
+    let accent = rgb(255,42,42);
+    let last = minus(49000, palette_slots());
+    palette_test_ok(palette_from(41000, 0, white, accent), 41000);
+    palette_test_ok(palette_from(last, white, 0, accent), last);
+    ensure(palette_dark(41000) && !palette_dark(last), "mode or isolation");
+    ensure(palette_token(41000, "layer_01") == rgb(19,19,19), "black floor");
+    ensure(palette_token(last, "surface_raised") == rgb(248,248,248), "light layer");
+    ensure(palette_token(41000, "border_focus") == rgb(110,155,251), "blue focus");
+    ensure(palette_token(41000, "border_base") == rgb(28,28,28), "sRGB dark border");
+    ensure(palette_token(last, "border_base") == rgb(230,230,230), "sRGB light border");
+    ensure(palette_opacity(41000, "border_muted") == 8 && palette_opacity(last, "border_strong") == 20, "border alpha");
+    ensure(palette_opacity(41000, "hover") == 6 && palette_opacity(last, "hover") == 5, "hover");
+    ensure(palette_opacity(41000, "pressed") == 10 && palette_opacity(last, "pressed") == 8, "pressed");
+    ensure(palette_over(41000, "submit_hover", white) == rgb(224,224,224), "inverse overlay");
+    ensure(palette_over(last, "scrim", white) == rgb(179,179,179), "scrim");
+    ensure(palette_over(41000, "depth_bottom", accent) == accent, "transparent");
+    ensure(palette_state(41000, 2, 0) == rgb(34,23,22), "danger tint");
+    palette_test_err(palette_from(40999, 0, 0, 0), 3);
+    palette_test_err(palette_from(plus(last, 1), 0, 0, 0), 3);
+    palette_test_err(palette_from(last, 16777216, 0, 0), 3);
+    palette_test_err(palette_from(last, 0, 16777216, 0), 3);
+    palette_test_err(palette_from(last, 0, 0, 16777216), 3);
+    palette_test_err(palette_from_focus(last, 0, 0, 0, 16777216), 3);
+    ensure(palette_color(last, 0) == white && palette_color(last, 2) == accent, "invalid input mutated palette");
+    for i in range(3) {
+        let focus = if i == 0 { accent } else { if i == 1 { white } else { rgb(59,130,246) } };
+        palette_test_ok(palette_from_focus(last, 0, white, accent, focus), last);
+        ensure(palette_token(last, "border_focus") == focus, "focus override")
+    };
+    palette_test_ok(palette_from(last, 0, 0, 0), last);
+    ensure(!palette_dark(last) && palette_color(last, 3) == 0, "equal luminance");
+    ensure(palette_contrast(palette_color(last, 7), 0) >= 450, "equal seed contrast")
+}
+
+fn palette_test_pixel(x: u64, y: u64, c: u64) -> unit needs { native } {
+    ensure(cell(pixel_index(x, y)) == c, "palette pixel")
+}
+
+fn palette_test_scene() -> unit needs { native } {
+    palette_scene_setup();
+    ensure(!palette_scene_tick(9999), "static clock");
+    for i in range(32) { set_cell(plus(43000, i), cell(plus(41000, i))) };
+    palette_scene_paint();
+    palette_test_pixel(495, 367, rgb(16,23,37));
+    palette_test_pixel(292, 36, palette_swatch(9));
+    palette_test_pixel(30, 178, rgb(25,32,47));
+    palette_test_pixel(395, 203, rgb(68,201,157));
+    palette_test_pixel(40, 239, palette_swatch(1));
+    for j in range(4) {
+        palette_test_pixel(plus(24, times(j, 114)), 301, palette_state(41000, j, 2));
+        palette_test_pixel(plus(30, times(j, 114)), 301, palette_state(41000, j, 0))
+    };
+    palette_test_err(palette_scene_key("right", false), 1);
+    palette_test_err(palette_scene_key("tab", false), 1);
+    palette_test_err(palette_scene_key("left", false), 1);
+    palette_test_err(palette_scene_tap(452, 108, false), 1);
+    palette_test_err(palette_scene_key("invalid", false), 1);
+    palette_test_err(palette_scene_tap(0, 0, false), 1);
+    palette_test_err(palette_scene_key("invalid", true), 3);
+    palette_test_err(palette_scene_tap(380, 25, true), 2);
+    palette_test_err(palette_scene_tap(471, 54, true), 2);
+    palette_test_err(palette_scene_tap(100, 90, true), 2);
+    palette_test_err(palette_scene_tap(472, 125, true), 2);
+    palette_test_err(palette_scene_tap(471, 126, true), 2);
+    for i in range(32) { ensure(cell(plus(43000, i)) == cell(plus(41000, i)), "paint or denial mutated state") };
+    palette_test_ok(palette_scene_key("right", true), 0);
+    palette_test_ok(palette_scene_key("tab", true), 1);
+    palette_test_ok(palette_scene_key("left", true), 1);
+    palette_test_ok(palette_scene_tap(452, 108, true), 2);
+    ensure(cell(41028) == 2 && !palette_dark(41000) && palette_pick(1) == 1 && palette_pick(2) == 4, "replay");
+    palette_scene_paint();
+    palette_test_pixel(495, 367, rgb(232,228,220));
+    palette_test_pixel(30, 178, rgb(225,221,213));
+    palette_test_pixel(395, 203, rgb(183,142,255));
+    ensure(palette_ratio_at(1) == 694 && palette_ratio_at(2) == 306, "sample ratios");
+    palette_test_ok(palette_scene_key("press", true), 2);
+    ensure(palette_pick(2) == 0, "cycle");
+    palette_test_ok(palette_scene_key("left", true), 2);
+    ensure(palette_pick(2) == 4, "reverse cycle");
+    palette_test_ok(palette_scene_key("down", true), 0);
+    palette_test_ok(palette_scene_key("back", true), 2);
+    palette_test_ok(palette_scene_key("up", true), 1);
+    palette_test_ok(palette_scene_key("home", true), 1);
+    ensure(palette_pick(1) == 0, "home");
+    palette_test_ok(palette_scene_key("end", true), 1);
+    ensure(palette_pick(1) == 2, "end");
+    palette_test_ok(palette_scene_tap(24, 90, true), 1);
+    palette_test_ok(palette_scene_tap(471, 125, true), 2);
+    palette_test_ok(palette_scene_tap(292, 18, true), 0);
+    palette_test_ok(palette_scene_key("enter", true), 0);
+    palette_scene_setup();
+    for i in range(32) { ensure(cell(plus(43000, i)) == cell(plus(41000, i)), "visit left stale state") }
+}
+
+fn main() -> unit needs { native } {
+    palette_test_math();
+    palette_test_fixtures();
+    palette_test_contrast();
+    palette_test_model();
+    palette_test_scene()
+}
