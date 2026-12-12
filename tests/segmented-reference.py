@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Oil with the pure selection, roving and settled paging math from Rune d14c951."""
+"""Compare selection, roving, paging, timing and fade stops with Rune d14c951."""
 
 import os
 from pathlib import Path
@@ -17,6 +17,9 @@ def segmented_extract(path, start, end):
 def segmented_reference(rune):
     head = rune / "crates/rune-headless/src"
     scroll = rune / "crates/rune-kit-core/src/scroll_overflow.rs"
+    motion = rune / "crates/rune-motion/src/tokens.rs"
+    snap = segmented_extract(motion, "pub const SNAP:", ",").partition("Spring::new(")[2].rstrip(",")
+    gradient = segmented_extract(scroll, "linear_gradient(angle, [", "])").partition(", ")[2][:-1]
     # The reduced-motion case settles before the next press, so aim is None.
     page = segmented_extract(scroll, "let page = (at.viewport", "max);")
     return "\n".join([
@@ -27,6 +30,9 @@ def segmented_reference(rune):
         segmented_extract(scroll, "fn hidden_edges(", "\n}"),
         segmented_extract(scroll, "const SHOW_PAST:", ";"),
         segmented_extract(scroll, "const WIDTH:", ";"),
+        segmented_extract(head / "tooltip.rs", "pub const DEFAULT_TOOLTIP_OPEN_DELAY:", ";"),
+        f"const SNAP_SECONDS: f64 = {snap};",
+        "const STOPS: [(f32,f32);3] = " + gradient.replace("look.fill", "1.0").replace("clear", "0.0") + ";",
         "fn segmented_page(at: ScrollPos, end: bool) -> f32 { let chevron = WIDTH;",
         page.replace("self.aim.get().unwrap_or(at.offset[0])", "at.offset[0]"),
         "to }",
@@ -63,6 +69,17 @@ fn main() {
                 println!("{} {} {}", at.offset[0], (l > SHOW_PAST) as u8, (r > SHOW_PAST) as u8);
                 at.offset[0] = segmented_page(at, end);
             }
+        }
+    }
+    println!("{} {}", DEFAULT_TOOLTIP_OPEN_DELAY * 1000., SNAP_SECONDS * 1000.);
+    // Quantize Rune's stops to whole columns and sample over Crude mint.
+    assert_eq!([STOPS[0].1, STOPS[1].1, STOPS[2].1], [1., 1., 0.]);
+    let fade = (WIDTH * (STOPS[2].0 - STOPS[1].0)).round() as u32;
+    for rtl in [false, true] {
+        for col in 0..WIDTH as u32 {
+            let alpha = (if rtl { WIDTH as u32 - 1 - col } else { col }).min(fade);
+            let mix = |a: u32, b: u32| (a * (fade - alpha) + b * alpha) / fade;
+            println!("{}", (mix(127,22) << 16) | (mix(229,29) << 8) | mix(194,40));
         }
     }
 }
@@ -111,6 +128,16 @@ fn main() -> unit needs { native, stdout } {
                 let action = segmented_page(b, way == 0, true);
             }
         }
+    };
+    write(segmented_delay()); write(" "); print(segmented_duration());
+    for rtl in range(2) {
+        segmented_init(b, 2, "tabs", false);
+        segmented_options(b, "horizontal", rtl == 1, true, true, false);
+        segmented_add(b, "A", "", "", true, false);
+        segmented_add(b, "B", "", "", false, false);
+        segmented_layout(b, 0, 0, 160, 36, 200);
+        segmented_paint(b, false);
+        for col in range(28) { print(cell(pixel_index(plus(if rtl == 1 { 0 } else { 132 }, col), 10))) }
     }
 }
 """
@@ -130,12 +157,12 @@ def segmented_compare(rune, directory):
                     oil, "-o", compare], cwd=root, check=True)
     expected = subprocess.check_output([reference]).splitlines()
     actual = subprocess.check_output([compare]).splitlines()
-    if len(expected) != 1234 or len(actual) != len(expected):
+    if len(expected) != 1291 or len(actual) != len(expected):
         raise SystemExit(f"Unexpected row counts Rust={len(expected)} Oil={len(actual)}")
     for i, (want, got) in enumerate(zip(expected, actual), 1):
         if want != got:
             raise SystemExit(f"Row {i} Rust={want!r} Oil={got!r}")
-    print("Matched Rune on 24 selection cases, 960 roving steps and 250 paging samples")
+    print("Matched 24 selections, 960 roving steps, 250 paging samples, two timing tokens and 56 fade columns")
 
 
 if __name__ == "__main__":

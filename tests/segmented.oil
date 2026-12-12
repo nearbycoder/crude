@@ -249,6 +249,162 @@ fn segmented_test_scene() -> unit needs { native } {
     for i in range(2401) { ensure(cell(plus(44000, i)) == cell(plus(41000, i)), "stale revisit") }
 }
 
+fn segmented_test_capture() -> unit needs { native } {
+    segmented_scene_setup();
+    segmented_err(segmented_scene_pointer("down", 40, 122, true), 2);
+    segmented_err(segmented_scene_pointer("down", 344, 71, true), 1);
+    segmented_err(segmented_scene_pointer("down", 296, 308, false), 1);
+    segmented_err(segmented_scene_pointer("up", 296, 308, true), 3);
+    segmented_ok(segmented_scene_pointer("down", 296, 308, true), 512);
+    segmented_err(segmented_scene_pointer("down", 198, 78, true), 3);
+    segmented_err(segmented_scene_pointer("cancel", 0, 0, false), 1);
+    segmented_err(segmented_scene_pointer("up", 296, 308, false), 1);
+    segmented_err(segmented_scene_tap(198, 78, true), 3);
+    ensure(segmented_scene_capture() == 2 && cell(43400) == 0 && segmented_selected(42600) == 512, "deferred focus and pick");
+    segmented_ok(segmented_scene_pointer("move", 198, 78, true), 512);
+    ensure(segmented_hovered(41000) == 512 && segmented_hovered(42600) == 512, "cross-row capture");
+    segmented_ok(segmented_scene_pointer("up", 198, 78, true), 512);
+    ensure(segmented_scene_capture() == 512 && segmented_selected(41000) == 0, "release over another strip");
+    segmented_ok(segmented_scene_pointer("down", 296, 308, true), 512);
+    segmented_ok(segmented_scene_pointer("up", 900, 800, true), 512);
+    ensure(segmented_selected(42600) == 512 && cell(43400) == 0, "release outside scene");
+    segmented_ok(segmented_scene_pointer("down", 296, 308, true), 512);
+    segmented_ok(segmented_scene_pointer("move", 0, 0, true), 512);
+    segmented_ok(segmented_scene_pointer("move", 270, 312, true), 512);
+    ensure(segmented_hovered(42600) == 1, "capture reentry");
+    segmented_ok(segmented_scene_pointer("up", 270, 312, true), 1);
+    ensure(segmented_selected(42600) == 1 && cell(43400) == 2, "release commits once");
+    segmented_ok(segmented_scene_pointer("down", 459, 74, true), 512);
+    segmented_ok(segmented_scene_pointer("cancel", 459, 74, true), 512);
+    ensure(segmented_offset(41000) == 0 && segmented_scene_capture() == 512, "cancelled page");
+    segmented_ok(segmented_scene_pointer("down", 459, 74, true), 512);
+    segmented_ok(segmented_scene_pointer("up", 465, 80, true), 512);
+    ensure(segmented_offset(41000) == 368 && cell(43400) == 2, "captured page keeps focus")
+}
+
+fn segmented_test_hover() -> unit needs { native } {
+    segmented_scene_setup();
+    ensure(segmented_scene_hover(192, 75, true) && !segmented_scene_hover(210, 75, true), "hover transitions only");
+    segmented_scene_paint();
+    ensure(cell(pixel_index(210, 64)) == rgb(57, 68, 84), "hover tint");
+    ensure(segmented_scene_hover(296, 308, true), "row exit");
+    segmented_scene_paint();
+    ensure(cell(pixel_index(210, 64)) == segmented_track() && cell(pixel_index(280, 296)) == rgb(57, 68, 84), "single hover");
+    ensure(segmented_scene_hover(296, 308, false) && !segmented_scene_hover(0, 0, false), "pointer leave");
+    ensure(segmented_scene_hover(459, 74, true), "hot chevron");
+    segmented_scene_paint();
+    ensure(cell(pixel_index(460, 78)) == segmented_mint() && !segmented_scene_tick(900), "arrow hover without hint");
+    ensure(segmented_scene_hover(218, 78, true) && !segmented_scene_tick(1600), "no hint for visible label");
+    ensure(cell(43400) == 0 && segmented_selected(41000) == 0 && segmented_offset(41000) == 0, "hover only")
+}
+
+fn segmented_test_hints(b: u64) -> unit needs { native } {
+    segmented_scene_setup();
+    ensure(!segmented_scene_tick(100) && segmented_scene_hover(347, 72, true), "disabled hint start");
+    ensure(!segmented_scene_tick(699) && !segmented_scene_hover(349, 78, true), "same option retains timer");
+    ensure(segmented_scene_tick(700) && !segmented_scene_tick(700) && segmented_tip(41000) == 2, "600 ms dwell");
+    segmented_scene_paint();
+    ensure(cell(pixel_index(347, 106)) == ivory() && cell(pixel_index(347, 64)) == segmented_track(), "hint without disabled tint");
+    ensure(cell(pixel_index(337, 124)) == rgb(69, 81, 96), "disabled reason");
+    segmented_err(segmented_scene_key("escape", false), 1);
+    ensure(segmented_tip(41000) == 2, "denied dismissal");
+    segmented_ok(segmented_scene_key("escape", true), 512);
+    ensure(segmented_tip(41000) == 512 && segmented_scene_hover(437, 72, true), "dismiss then enter clipped Fjord");
+    ensure(!segmented_scene_tick(1100) && segmented_scene_hover(347, 72, true), "switch pending target");
+    ensure(!segmented_scene_tick(1300) && segmented_scene_hover(437, 72, true), "reset delay");
+    ensure(segmented_scene_tick(1900) && segmented_tip(41000) == 3, "clipped behind chevron");
+    segmented_ok(segmented_scene_pointer("down", 437, 72, true), 512);
+    ensure(!segmented_scene_tick(2600) && segmented_tip(41000) == 512, "press suppresses hint");
+    segmented_ok(segmented_scene_pointer("cancel", 0, 0, true), 512);
+    segmented_init(b, 2, "radio", false);
+    segmented_add(b, "Truncated", "", "", true, false);
+    segmented_add(b, "Grid", "7f49497f49497f", "", false, false);
+    segmented_options(b, "horizontal", false, true, true, true);
+    segmented_layout(b, 0, 0, 60, 24, 0);
+    for i in range(2) {
+        segmented_ok(segmented_pointer(b, "move", plus(5, times(i, 30)), 8, true), 512);
+        ensure(segmented_advance(b, 600) && segmented_tip(b) == i, "shortened text and icon labels");
+        segmented_paint_tip(b)
+    };
+    ensure(segmented_hover(b, 35, 8, false) && segmented_tip(b) == 512, "leave closes hint")
+}
+
+fn segmented_test_motion(b: u64) -> unit needs { native } {
+    segmented_scene_setup();
+    segmented_err(segmented_scene_key("m", false), 1);
+    segmented_ok(segmented_scene_key("right", true), 1);
+    ensure(!segmented_scene_tick(50) && segmented_indicator(41000, 1) == 136, "immediate by default");
+    segmented_ok(segmented_scene_key("m", true), 512);
+    segmented_ok(segmented_scene_key("left", true), 0);
+    ensure(segmented_selected(41000) == 0 && segmented_indicator(41000, 0) == 136, "selection precedes slide");
+    ensure(segmented_scene_tick(100) && !segmented_scene_tick(90), "advance once");
+    let mid = segmented_indicator(41000, 0);
+    ensure(mid > 0 && mid < 136, "between items");
+    segmented_scene_paint();
+    ensure(cell(pixel_index(194, 65)) == segmented_mint() && cell(pixel_index(56, 65)) == segmented_track(), "moving fill");
+    segmented_ok(segmented_scene_key("right", true), 1);
+    ensure(segmented_indicator(41000, 1) == mid && segmented_scene_tick(130), "no jump on interruption");
+    ensure(segmented_indicator(41000, 1) > mid, "reversed travel");
+    segmented_ok(segmented_scene_key("r", true), 512);
+    ensure(segmented_indicator(41000, 1) == 136 && !segmented_scene_tick(140), "reduce mid-slide");
+    segmented_ok(segmented_scene_key("left", true), 0);
+    ensure(!segmented_scene_tick(150) && segmented_indicator(41000, 0) == 0, "reduced motion stays immediate");
+    segmented_ok(segmented_scene_key("r", true), 512);
+    segmented_ok(segmented_scene_key("right", true), 1);
+    ensure(segmented_scene_tick(400) && !segmented_scene_tick(401) && segmented_indicator(41000, 1) == 136, "settled");
+    segmented_test_choices(b, "toggle", true);
+    segmented_options(b, "vertical", false, true, true, false);
+    segmented_layout(b, 20, 10, 120, 120, 0);
+    segmented_motion(b, true, false);
+    segmented_ok(segmented_activate(b, 2, true), 2);
+    ensure(segmented_advance(b, 50), "vertical motion");
+    segmented_paint(b, false);
+    ensure(cell(pixel_index(40, 58)) == segmented_mint(), "vertical fill");
+    segmented_ok(segmented_activate(b, 2, true), 2);
+    ensure(!segmented_advance(b, 1) && segmented_selected(b) == 512, "clear ends slide");
+    segmented_options(b, "horizontal", true, true, true, false);
+    segmented_layout(b, 20, 10, 300, 36, 0);
+    segmented_ok(segmented_activate(b, 0, true), 0);
+    ensure(!segmented_advance(b, 10), "first pick appears immediately");
+    segmented_ok(segmented_activate(b, 2, true), 2);
+    ensure(segmented_advance(b, 50), "RTL motion");
+    segmented_paint(b, false);
+    ensure(cell(pixel_index(184, 18)) == segmented_mint() && cell(pixel_index(44, 18)) == segmented_track(), "mirrored fill");
+    segmented_layout(b, 20, 10, 300, 36, 0);
+    ensure(!segmented_advance(b, 1), "layout settles slide");
+    segmented_test_choices(b, "multi", true);
+    segmented_motion(b, true, false);
+    segmented_ok(segmented_activate(b, 2, true), 2);
+    ensure(!segmented_advance(b, 10) && segmented_checked(b, 0) && segmented_checked(b, 2), "independent selections stay put")
+}
+
+fn segmented_test_fades(b: u64) -> unit needs { native } {
+    for k in range(2) {
+        surface(496, 368, 0);
+        segmented_init(b, 4, "tabs", false);
+        segmented_options(b, "horizontal", k == 1, true, true, false);
+        for i in range(4) { segmented_add(b, "Part", "", "", i == 0, false) };
+        segmented_layout(b, 20, 10, 160, 36, 100);
+        segmented_paint(b, false);
+        let right = k == 0;
+        let x = if right { 152 } else { 47 };
+        let mid = if right { 158 } else { 41 };
+        let edge = if right { 179 } else { 20 };
+        let start = if right { 20 } else { 179 };
+        let fill = cell(pixel_index(edge, 20));
+        ensure(cell(pixel_index(x, 20)) == segmented_track() && cell(pixel_index(mid, 20)) < segmented_track() &&
+            cell(pixel_index(mid, 20)) > fill, "fade into end backing");
+        ensure(cell(pixel_index(start, 20)) != fill && segmented_hit(b, x, 20) == 514, "only end intercepts");
+        segmented_ok(segmented_page(b, true, true), 512);
+        segmented_paint(b, false);
+        ensure(cell(pixel_index(start, 20)) == fill && cell(pixel_index(edge, 20)) == fill, "two backings");
+        segmented_ok(segmented_activate(b, 3, true), 3);
+        segmented_paint(b, false);
+        ensure(cell(pixel_index(start, 20)) == fill && cell(pixel_index(edge, 20)) != fill, "only start fades");
+        ensure(cell(pixel_index(19, 20)) == 0 && cell(pixel_index(180, 20)) == 0, "fade stays clipped")
+    }
+}
+
 fn main() -> unit needs { native } {
     surface(496, 368, 0);
     segmented_test_radio(41000);
@@ -256,5 +412,10 @@ fn main() -> unit needs { native } {
     segmented_test_overflow(43000);
     segmented_test_pointer(45000);
     segmented_test_geometry();
-    segmented_test_scene()
+    segmented_test_scene();
+    segmented_test_capture();
+    segmented_test_hover();
+    segmented_test_hints(45000);
+    segmented_test_motion(45000);
+    segmented_test_fades(45000)
 }

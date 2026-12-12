@@ -1,9 +1,10 @@
-// Postcards. Three independent strips and one scene-local focus index.
+// Postcards. Three independent strips. Cells 43400..43403 hold focus,
+// the last gallery time, the animation preference and reduced motion.
 fn segmented_strip(row: u64) -> u64 { plus(41000, times(row, 800)) }
 
 fn segmented_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(14, 18, 25));
-    set_cell(43400, 0);
+    for i in range(4) { set_cell(plus(43400, i), 0) };
     segmented_init(41000, 6, "tabs", false);
     segmented_add(41000, "Coast", "", "12", true, false);
     segmented_add(41000, "Alpine", "", "8", false, false);
@@ -25,30 +26,92 @@ fn segmented_scene_setup() -> unit needs { native } {
     segmented_layout(42600, 116, 290, 356, 40, 0)
 }
 
-fn segmented_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+fn segmented_scene_capture() -> u64 needs { native } {
+    fold row in range(3) with owner = 512 {
+        if segmented_capture(segmented_strip(row)) == 512 { owner } else { row }
+    }
+}
+
+fn segmented_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let owner = segmented_scene_capture();
+    fold row in range(3) with changed = false {
+        let moved = segmented_hover(segmented_strip(row), x, y, inside && (owner == 512 || owner == row));
+        moved || changed
+    }
+}
+
+// Down and tap choose a strip. Every later phase belongs to the original
+// strip, including a release over another strip or beyond the whole scene.
+fn segmented_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let row = cell(43400);
-        if equal(key, "tab") || equal(key, "back") {
-            let next = plus(row, if equal(key, "tab") { 1 } else { 2 }) % 3;
-            let b = segmented_strip(next);
-            set_cell(43400, next);
-            segmented_focus(b, segmented_entry(b));
-            ok(segmented_cursor(b) & 63)
-        } else { segmented_key(segmented_strip(row), key, true) }
+        let owner = segmented_scene_capture();
+        let down = equal(phase, "down");
+        let tap = equal(phase, "tap");
+        let follow = equal(phase, "move") || equal(phase, "up") || equal(phase, "cancel");
+        let valid = if owner == 512 { down || tap } else { follow };
+        if !valid { err(3) } else {
+            let row = if owner != 512 { owner } else {
+                fold j in range(3) with target = 512 {
+                    if segmented_hit(segmented_strip(j), x, y) != 512 { j } else { target }
+                }
+            };
+            let local = if down { "grab" } else { if equal(phase, "up") { "release" } else { phase } };
+            let action = if row == 512 { err(2) } else { segmented_pointer(segmented_strip(row), local, x, y, true) };
+            match action {
+                ok(i) {
+                    if i != 512 { set_cell(43400, row) };
+                    if down || tap { let moved = segmented_scene_hover(x, y, down); }
+                }
+                err(code) {}
+            };
+            action
+        }
     }
 }
 
 fn segmented_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    let row = if y < 242 { 0 } else { if y < 290 { 1 } else { 2 } };
-    let action = segmented_tap(segmented_strip(row), x, y, allowed);
-    match action {
-        ok(i) { if i != 512 { set_cell(43400, row) } }
-        err(code) {}
-    };
-    action
+    segmented_scene_pointer("tap", x, y, allowed)
 }
 
-fn segmented_scene_tick(ms: u64) -> bool needs { native } { false }
+fn segmented_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let row = cell(43400);
+        let motion = equal(key, "m") || equal(key, "M");
+        let reduce = equal(key, "r") || equal(key, "R");
+        let action = if segmented_scene_capture() != 512 {
+            if equal(key, "escape") { segmented_scene_pointer("cancel", 0, 0, true) } else { err(3) }
+        } else { if motion || reduce {
+            let slot = if motion { 43402 } else { 43403 };
+            set_cell(slot, cell(slot) ^ 1);
+            for j in range(3) { segmented_motion(segmented_strip(j), cell(43402) != 0, cell(43403) != 0) };
+            ok(512)
+        } else {
+            if equal(key, "tab") || equal(key, "back") {
+                let next = plus(row, if equal(key, "tab") { 1 } else { 2 }) % 3;
+                let b = segmented_strip(next);
+                set_cell(43400, next);
+                segmented_focus(b, segmented_entry(b));
+                ok(segmented_cursor(b) & 63)
+            } else {
+                if equal(key, "escape") { ok(512) } else { segmented_key(segmented_strip(row), key, true) }
+            }
+        } };
+        match action {
+            ok(i) { let cleared = segmented_scene_hover(0, 0, false); }
+            err(code) {}
+        };
+        action
+    }
+}
+
+fn segmented_scene_tick(ms: u64) -> bool needs { native } {
+    let elapsed = minus(ms, cell(43401));
+    if elapsed > 0 { set_cell(43401, ms) };
+    fold row in range(3) with changed = false {
+        let advanced = segmented_advance(segmented_strip(row), elapsed);
+        advanced || changed
+    }
+}
 
 fn segmented_tone(t: u64, day: u64, dusk: u64, night: u64) -> u64 {
     if t == 0 { day } else { if t == 1 { dusk } else { night } }
@@ -107,6 +170,9 @@ fn segmented_photo() -> unit needs { native } {
 fn segmented_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(14, 18, 25));
     text(24, 20, "POSTCARDS", 3, ivory());
+    if cell(43403) != 0 { text(213, 26, "REDUCED MOTION", 1, dim()) } else {
+        if cell(43402) != 0 { text(213, 26, "MOTION ON", 1, segmented_mint()) }
+    };
     text(348, 26, "ALBUM", 1, dim());
     text(400, 22, "0", 2, segmented_mint());
     letter(412, 22, plus(49, segmented_selected(41000)), 2, segmented_mint());
@@ -117,7 +183,8 @@ fn segmented_scene_paint() -> unit needs { native } {
     for row in range(3) { segmented_paint(segmented_strip(row), cell(43400) == row) };
     text(24, 346, "TAB  ROW", 1, dim());
     text(163, 346, "LEFT / RIGHT  MOVE", 1, dim());
-    text(340, 346, "SPACE  TOGGLE FILTER", 1, segmented_mint())
+    text(340, 346, "SPACE  TOGGLE FILTER", 1, segmented_mint());
+    for row in range(3) { segmented_paint_tip(segmented_strip(row)) }
 }
 
 fn segmented_scene_tree() -> unit needs { native, stdout } {
