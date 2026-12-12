@@ -454,7 +454,7 @@ window.addEventListener("keydown", event => {
 })
 window.addEventListener("hashchange", route)
 try {
-  entries = await (await fetch("./catalog.json?v=93f8b7026d38")).json()
+  entries = await (await fetch("./catalog.json?v=55b78fc15b96")).json()
   for (const entry of entries) entry.tours ??= []
   $("count").textContent = entries.length
   for (const label of categories) {
