@@ -1,0 +1,115 @@
+// Messages keep their insertion ids in every mailbox. The header holds
+// capacity, size, mailbox, unread filter, selected id and first visible row.
+// Each record packs three independent bits: archived, starred, unread.
+fn inbox_init(b: u64, capacity: u64) -> unit needs { native } {
+    ensure(b >= 41000 && b <= 48993 && capacity > 0 && capacity <= 256 &&
+        plus(plus(b, 6), capacity) <= 49000, "inbox storage");
+    for i in range(plus(6, capacity)) { set_cell(plus(b, i), 0) };
+    set_cell(b, capacity);
+    set_cell(plus(b, 4), 256)
+}
+
+fn inbox_size(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn inbox_box(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn inbox_filtered(b: u64) -> bool needs { native } { cell(plus(b, 3)) == 1 }
+fn inbox_selected(b: u64) -> u64 needs { native } { cell(plus(b, 4)) }
+fn inbox_top(b: u64) -> u64 needs { native } { cell(plus(b, 5)) }
+fn inbox_record(b: u64, id: u64) -> u64 { plus(plus(b, 6), id) }
+fn inbox_flag(b: u64, id: u64, bit: u64) -> bool needs { native } {
+    id < inbox_size(b) && (cell(inbox_record(b, id)) & bit) != 0
+}
+
+fn inbox_matches(b: u64, id: u64, box: u64, unread: bool) -> bool needs { native } {
+    let flags = cell(inbox_record(b, id));
+    (!unread || (flags & 4) != 0) && (if box == 1 { (flags & 2) != 0 } else {
+        (flags & 1) == box / 2
+    })
+}
+
+fn inbox_count(b: u64, box: u64, unread: bool) -> u64 needs { native } {
+    fold i in range(inbox_size(b)) with n = 0 {
+        if inbox_matches(b, i, box, unread) { plus(n, 1) } else { n }
+    }
+}
+
+fn inbox_total(b: u64) -> u64 needs { native } {
+    inbox_count(b, inbox_box(b), inbox_filtered(b))
+}
+
+fn inbox_visible(b: u64, id: u64) -> bool needs { native } {
+    id < inbox_size(b) && inbox_matches(b, id, inbox_box(b), inbox_filtered(b))
+}
+
+// Rank is also the insertion position for an item just removed from view.
+fn inbox_rank(b: u64, id: u64) -> u64 needs { native } {
+    fold i in range(minimum(id, inbox_size(b))) with n = 0 {
+        if inbox_visible(b, i) { plus(n, 1) } else { n }
+    }
+}
+
+fn inbox_at(b: u64, rank: u64) -> u64 needs { native } {
+    let found = fold i in range(inbox_size(b)) with n = 0 {
+        if n >= 512 || !inbox_visible(b, i) { n } else {
+            if n == rank { plus(512, i) } else { plus(n, 1) }
+        }
+    };
+    if found >= 512 { minus(found, 512) } else { 256 }
+}
+
+fn inbox_focus(b: u64, id: u64, rows: u64) -> unit needs { native } {
+    let rank = inbox_rank(b, id);
+    let top = minimum(minimum(inbox_top(b), rank), minus(inbox_total(b), rows));
+    set_cell(plus(b, 4), id);
+    set_cell(plus(b, 5), if plus(top, rows) > rank { top } else { minus(plus(rank, 1), rows) })
+}
+
+fn inbox_add(b: u64, flags: u64) -> unit needs { native } {
+    let id = inbox_size(b);
+    ensure(id < cell(b) && flags < 8, "inbox message");
+    set_cell(inbox_record(b, id), flags);
+    set_cell(plus(b, 1), plus(id, 1));
+    if inbox_selected(b) == 256 && inbox_visible(b, id) { set_cell(plus(b, 4), id) }
+}
+
+fn inbox_view(b: u64, box: u64, unread: bool, rows: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if box > 2 || rows == 0 { err(2) } else {
+            let id = inbox_selected(b);
+            set_cell(plus(b, 2), box);
+            set_cell(plus(b, 3), if unread { 1 } else { 0 });
+            inbox_focus(b, if inbox_visible(b, id) { id } else { inbox_at(b, 0) }, rows);
+            ok(box & 3)
+        }
+    }
+}
+
+// Opening a message marks it read, except in Unread where the explicit
+// action lets the user decide when the row should leave the list.
+fn inbox_open(b: u64, rank: u64, rows: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let id = inbox_at(b, rank);
+        if id == 256 || rows == 0 { err(2) } else {
+            inbox_focus(b, id, rows);
+            if !inbox_filtered(b) {
+                let p = inbox_record(b, id);
+                set_cell(p, cell(p) & 3)
+            };
+            ok(id & 255)
+        }
+    }
+}
+
+fn inbox_toggle(b: u64, id: u64, bit: u64, rows: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !inbox_visible(b, id) || (bit != 1 && bit != 2 && bit != 4) || rows == 0 { err(2) } else {
+            let p = inbox_record(b, id);
+            set_cell(p, cell(p) ^ bit);
+            let current = inbox_selected(b);
+            if inbox_visible(b, current) { inbox_focus(b, current, rows) } else {
+                let rank = minimum(inbox_rank(b, current), minus(inbox_total(b), 1));
+                inbox_focus(b, inbox_at(b, rank), rows)
+            };
+            ok(id & 255)
+        }
+    }
+}

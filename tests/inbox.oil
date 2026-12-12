@@ -1,0 +1,128 @@
+fn inbox_test_key(key: bytes) -> unit needs { native } {
+    match inbox_scene_key(key, true) {
+        ok(n) {}
+        err(e) { ensure(false, "unexpected key failure") }
+    }
+}
+
+fn inbox_test_tap(x: u64, y: u64) -> unit needs { native } {
+    match inbox_scene_tap(x, y, true) {
+        ok(n) {}
+        err(e) { ensure(false, "unexpected tap failure") }
+    }
+}
+
+fn inbox_test_reject(r: result) -> unit needs { native } {
+    match r {
+        ok(n) { ensure(false, "unexpected success") }
+        err(e) {}
+    }
+}
+
+fn inbox_test_state() -> u64 needs { native } {
+    fold i in range(14) with n = 0 { plus(times(n, 11), cell(plus(41000, i))) }
+}
+
+fn main() -> unit needs { native } {
+    let b = 41000;
+    for i in range(14) { set_cell(plus(b, i), 999) };
+    inbox_scene_setup();
+    let initial = inbox_test_state();
+    ensure(width() == 992 && height() == 736 && inbox_total(b) == 6, "inbox dimensions");
+    ensure(inbox_count(b, 0, true) == 3 && inbox_selected(b) == 0, "inbox initial");
+    inbox_test_reject(inbox_scene_key("e", false));
+    inbox_test_reject(inbox_scene_tap(185, 302, false));
+    inbox_test_reject(inbox_view(b, 1, true, 6, false));
+    inbox_test_reject(inbox_toggle(b, 0, 2, 6, false));
+    inbox_test_reject(inbox_open(b, 1, 6, false));
+    inbox_test_reject(inbox_view(b, 3, false, 6, true));
+    inbox_test_reject(inbox_toggle(b, 0, 3, 6, true));
+    inbox_test_reject(inbox_toggle(b, 6, 1, 6, true));
+    inbox_test_reject(inbox_scene_tap(399, 722, true));
+    inbox_test_reject(inbox_scene_tap(895, 114, true));
+    inbox_test_reject(inbox_scene_key("q", true));
+    ensure(!inbox_scene_tick(100) && inbox_test_state() == initial, "no mutation on miss");
+
+    // Opening and navigating the reading pane.
+    inbox_test_tap(175, 291);
+    ensure(inbox_selected(b) == 1 && inbox_count(b, 0, true) == 2, "opened");
+    inbox_test_tap(943, 115);
+    ensure(inbox_selected(b) == 2 && !inbox_flag(b, 2, 4), "next");
+    inbox_test_key("up");
+    ensure(inbox_selected(b) == 1, "previous");
+
+    // Starring in place, then removing the selected and last stars.
+    inbox_scene_setup();
+    inbox_test_tap(340, 396);
+    ensure(inbox_selected(b) == 0 && inbox_flag(b, 2, 2) && inbox_flag(b, 2, 4), "star without opening");
+    inbox_test_tap(941, 190);
+    inbox_test_key("2");
+    ensure(inbox_selected(b) == 0 && inbox_total(b) == 5, "starred across mailboxes");
+    inbox_test_key("s");
+    ensure(inbox_selected(b) == 1 && inbox_total(b) == 4, "advance after unstar");
+    inbox_test_key("end");
+    inbox_test_key("s");
+    ensure(inbox_selected(b) == 4 && inbox_total(b) == 3, "fallback to previous");
+
+    // Archive, visit the mailbox and restore. Preserve flags and message id.
+    inbox_scene_setup();
+    inbox_test_key("s");
+    inbox_test_tap(460, 114);
+    ensure(inbox_selected(b) == 1 && inbox_count(b, 2, false) == 3, "archive");
+    inbox_test_tap(615, 32);
+    ensure(inbox_selected(b) == 0 && inbox_flag(b, 0, 2), "find archived");
+    inbox_test_key("e");
+    ensure(inbox_selected(b) == 6 && !inbox_flag(b, 0, 1), "restore");
+    inbox_test_key("tab");
+    ensure(inbox_box(b) == 0 && inbox_selected(b) == 0, "back to inbox");
+
+    // Restoring both older letters exercises the six-row viewport.
+    inbox_test_key("3");
+    inbox_test_key("e");
+    inbox_test_key("e");
+    ensure(inbox_total(b) == 0 && inbox_selected(b) == 256, "archive empty");
+    inbox_test_reject(inbox_scene_key("e", true));
+    inbox_test_reject(inbox_scene_tap(340, 204, true));
+    inbox_test_tap(326, 45);
+    inbox_test_key("end");
+    ensure(inbox_top(b) == 2 && inbox_row_id(5) == 7 && inbox_selected(b) == 7, "reveal last");
+    inbox_test_tap(123, 160);
+    ensure(inbox_selected(b) == 2, "scrolled tap");
+    inbox_test_key("home");
+    ensure(inbox_top(b) == 0 && inbox_selected(b) == 0, "reveal first");
+
+    // Preview in Unread, mark read until empty, and clear the filter.
+    inbox_scene_setup();
+    inbox_test_tap(302, 116);
+    inbox_test_tap(85, 295);
+    ensure(inbox_filtered(b) && inbox_selected(b) == 2 && inbox_total(b) == 3, "unread preview");
+    inbox_test_tap(622, 113);
+    ensure(inbox_total(b) == 2 && inbox_selected(b) == 5, "read removes row");
+    inbox_test_key("m");
+    inbox_test_key("m");
+    ensure(inbox_selected(b) == 256 && inbox_total(b) == 0, "no unread messages");
+    inbox_test_reject(inbox_scene_key("down", true));
+    inbox_test_reject(inbox_scene_tap(941, 192, true));
+    let empty = inbox_test_state();
+    inbox_scene_paint();
+    ensure(inbox_test_state() == empty, "empty paint is pure");
+    inbox_test_key("u");
+    inbox_test_key("m");
+    inbox_test_tap(452, 39);
+    ensure(inbox_box(b) == 1 && !inbox_filtered(b) && inbox_total(b) == 3, "starred tab");
+    inbox_test_key("1");
+    inbox_test_key("u");
+    ensure(inbox_total(b) == 1 && inbox_selected(b) == 0, "mark unread");
+    inbox_test_tap(220, 115);
+    ensure(inbox_total(b) == 6, "all messages");
+    inbox_scene_setup();
+    inbox_scene_paint();
+    ensure(inbox_test_state() == initial, "setup and paint reset");
+    ensure(cell(pixel_index(498, 460)) != inbox_paper(), "cover artwork");
+    for i in range(8) {
+        ensure(hd_measure(inbox_preview(i), 16, false) <= 245, "preview width");
+        ensure(hd_measure(inbox_subject(i), 18, true) <= 245, "subject width");
+        ensure(hd_measure(inbox_line_one(i), 21, false) <= 550, "body width");
+        ensure(hd_measure(inbox_line_two(i), 21, false) <= 550, "body width")
+    }
+}
