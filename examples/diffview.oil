@@ -1,17 +1,24 @@
-// A coastal timetable. At most thirteen rows, even fully unfolded.
+// A coastal timetable. Up to thirteen timetable rows and six reviews.
 fn diffview_scene_setup() -> unit needs { native } {
   surface(496, 368, rgb(15, 18, 24));
   for i in range(4100) { set_cell(plus(44800, i), 0) };
   let old = "07:10  HARBOR\n08:20  PIER 2\n09:00  MILL\n09:30  POINT\n10:10  REEF\n11:40  LIGHT\n12:30  JETTY\n14:00  SOUTH\n";
   let new = "07:10  HARBOR\n08:45  PIER 2\n09:00  MILL\n09:30  POINT\n10:10  REEF\n11:40  LIGHT\n12:30  DUNES\n13:15  WHARF\n14:00  SOUTH\n";
   match diffview_init(41000, 44800, old, new, 1) {
-    ok(n) {}
+    ok(n) { set_cell(46849, 0) }
     err(e) { let failed = fault("invalid timetable", e); }
   }
 }
 
 fn diffview_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-  diffview_key(41000, key, 5, allowed)
+  match diffview_key(41000, key, 5, allowed) {
+    ok(n) {
+      // Reuse init scratch for the tree's UTF-8 clipboard preview.
+      if diffview_copy_key(key) { set_cell(46849, diffview_clipboard(41000, 44800)) };
+      ok(n)
+    }
+    err(code) { err(code) }
+  }
 }
 
 fn diffview_scene_tick(ms: u64) -> bool needs { native } { false }
@@ -19,6 +26,17 @@ fn diffview_scene_tick(ms: u64) -> bool needs { native } { false }
 fn diffview_pitch() -> u64 needs { native } {
   let rows = diffview_rows(41000);
   if rows > 0 { 286 / rows } else { 22 }
+}
+
+fn diffview_scene_row(x: u64, y: u64) -> u64 needs { native } {
+  let h = diffview_pitch();
+  if x >= 16 && x < 480 && y >= 52 {
+    if h > 0 { plus(1, minus(y, 52) / h) } else { 0 }
+  } else { 0 }
+}
+
+fn diffview_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+  diffview_pointer(41000, phase, diffview_scene_row(x, y), if x < 248 { 0 } else { 1 }, allowed)
 }
 
 fn diffview_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
@@ -29,10 +47,7 @@ fn diffview_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } 
           if (x >= 398) == diffview_split(41000) { ok(0) } else { diffview_scene_key("tab", true) }
         }
       } else {
-        let h = diffview_pitch();
-        if h > 0 {
-          diffview_pick(41000, plus(1, minus(y, 52) / h), if x < 248 { 0 } else { 1 }, 2, true)
-        } else { err(2) }
+        diffview_pick(41000, diffview_scene_row(x, y), if x < 248 { 0 } else { 1 }, 2, true)
       }
     }
   }
@@ -70,12 +85,44 @@ fn diffview_paint_line(point: u64, x: u64, y: u64, w: u64, h: u64, split: bool) 
   let lo = cell(plus(p, 4));
   let hi = cell(plus(p, 5));
   if hi > lo {
-    panel(minus(plus(tx, times(lo, 12)), 3), minus(ty, 3), plus(times(minus(hi, lo), 12), 4), 20, 3,
+    let pad = minimum(3, minus(ty, y));
+    panel(minus(plus(tx, times(lo, 12)), 3), minus(ty, pad), plus(times(minus(hi, lo), 12), 4), plus(14, times(pad, 2)), 3,
       if new { rgb(24, 108, 77) } else { rgb(135, 54, 65) })
   };
   for j in range(cell(plus(p, 1))) {
     letter(plus(tx, times(j, 12)), ty, cell(plus(cell(p), j)), 2, if changed || focused { ivory() } else { rgb(193, 201, 215) })
   }
+}
+
+fn diffview_scene_number(point: u64) -> u64 needs { native } {
+  let id = diffview_id(41000, point);
+  if point % 2 == 0 { id } else { minus(id, cell(41000)) }
+}
+
+// As in Rune Kit, the application supplies the content below a line.
+fn diffview_scene_note(point: u64) -> bytes needs { native } {
+  let line = diffview_scene_number(point);
+  if line == 2 {
+    if point % 2 == 0 { "CHECK THE OLD PIER CONNECTION" } else { "CONFIRM THE LATER DEPARTURE" }
+  } else {
+    if line == 7 { "VERIFY THE STOP NAME WITH THE CREW" } else {
+      if line == 8 && point % 2 == 1 { "ADD WHARF TO THE ROUTE MAP" } else { "CHECK CONNECTIONS AT THIS STOP" }
+    }
+  }
+}
+
+fn diffview_paint_review(id: u64, y: u64, h: u64) -> unit needs { native } {
+  let note = diffview_review(41000, id);
+  let point = cell(note);
+  let open = cell(plus(note, 1)) == 1;
+  let ty = plus(y, minus(h, 7) / 2);
+  panel(16, y, 464, h, 0, if open { rgb(52, 43, 34) } else { rgb(33, 36, 45) });
+  panel(16, y, 4, h, 0, amber());
+  text(30, ty, if open { "- REVIEW" } else { "+ REVIEW" }, 1, amber());
+  let number = number_right(90, ty, id, 1, amber());
+  text(110, ty, if point % 2 == 0 { "OLD" } else { "NEW" }, 1, dim());
+  let line = number_right(140, ty, diffview_scene_number(point), 1, ivory());
+  text(162, ty, if open { diffview_scene_note(point) } else { "SHOW NOTE" }, 1, if open { ivory() } else { dim() })
 }
 
 fn diffview_scene_paint() -> unit needs { native } {
@@ -114,10 +161,12 @@ fn diffview_scene_paint() -> unit needs { native } {
         text(174, ty, "+", 1, blue);
         text(210, ty, "UNCHANGED LINES", 1, blue)
       } else {
-        for side in range(if split { 2 } else { 1 }) {
-          let point = diffview_at(41000, row, side);
-          if !split || point % 2 == side {
-            diffview_paint_line(point, plus(16, times(side, 232)), y, if split { 231 } else { 464 }, h, split)
+        if cell(r) == 5 { diffview_paint_review(cell(plus(r, 2)), y, h) } else {
+          for side in range(if split { 2 } else { 1 }) {
+            let point = diffview_at(41000, row, side);
+            if !split || point % 2 == side {
+              diffview_paint_line(point, plus(16, times(side, 232)), y, if split { 231 } else { 464 }, h, split)
+            }
           }
         }
       }
@@ -125,21 +174,59 @@ fn diffview_scene_paint() -> unit needs { native } {
   };
   text(18, 349, "TAB", 1, amber());
   text(43, 349, "VIEW", 1, dim());
-  text(93, 349, "E/F", 1, amber());
-  text(118, 349, "EXPAND/FOLD", 1, dim());
-  text(211, 349, "SHIFT + UP/DOWN", 1, amber());
-  text(309, 349, "SELECT", 1, dim());
-  text(385, 349, "ESC", 1, amber());
-  text(410, 349, "CLEAR", 1, dim())
+  text(88, 349, "DRAG", 1, amber());
+  text(119, 349, "SELECT", 1, dim());
+  text(176, 349, "M", 1, amber());
+  text(189, 349, "REVIEW", 1, dim());
+  text(244, 349, "N", 1, amber());
+  text(257, 349, "NEXT", 1, dim());
+  if diffview_has_clipboard(41000) {
+    text(330, 349, "COPIED", 1, diffview_ink(true));
+    let size = number_right(404, 349, cell(46849), 1, ivory());
+    text(414, 349, "BYTES", 1, dim())
+  } else {
+    text(330, 349, "CTRL+C", 1, amber());
+    text(373, 349, "COPY", 1, dim())
+  }
+}
+
+fn diffview_tree_string(base: u64, size: u64) -> unit needs { native, stdout } {
+  write("\"");
+  for i in range(size) {
+    let c = cell(plus(base, i));
+    if c < 32 {
+      write("\\u00");
+      let hi = emit_byte(plus(48, c / 16));
+      let lo = emit_byte(byte_or("0123456789abcdef", c % 16, 48));
+    } else {
+      if c == 34 || c == 92 { let slash = emit_byte(92); };
+      let sent = emit_byte(c);
+    }
+  };
+  write("\"")
+}
+
+fn diffview_tree_review(id: u64) -> unit needs { native, stdout } {
+  let note = diffview_review(41000, id);
+  let point = cell(note);
+  let open = cell(plus(note, 1)) == 1;
+  write("\"button\",\"label\":\"");
+  write(if open { "Collapse review " } else { "Expand review " }); write(id);
+  write(if point % 2 == 0 { " on old line " } else { " on new line " }); write(diffview_scene_number(point));
+  write("\",\"review\":"); write(id); write(",\"point\":"); write(point);
+  write(",\"expanded\":"); write(if open { "true" } else { "false" });
+  if open {
+    write(",\"children\":[{\"role\":\"text\",\"label\":\""); write(diffview_scene_note(point)); write("\"}]")
+  };
+  write("}")
 }
 
 fn diffview_tree_line(point: u64) -> unit needs { native, stdout } {
   let e = diffview_edit(41000, point / 2);
   let p = diffview_line(41000, diffview_id(41000, point));
   write(if cell(plus(e, 3)) == 0 { "{\"role\":\"text\"" } else { "{\"role\":\"option\"" });
-  write(",\"label\":\"");
-  for i in range(cell(plus(p, 1))) { let sent = emit_byte(cell(plus(cell(p), i))); };
-  write("\",\"old\":"); write(cell(e));
+  write(",\"label\":"); diffview_tree_string(cell(p), cell(plus(p, 1)));
+  write(",\"old\":"); write(cell(e));
   write(",\"new\":"); write(minus(cell(plus(e, 1)), cell(41000)));
   write(",\"point\":"); write(point);
   if cell(plus(p, 5)) != 0 {
@@ -155,7 +242,11 @@ fn diffview_scene_tree() -> unit needs { native, stdout } {
   write(if split { "\"split\"" } else { "\"unified\"" });
   write(",\"additions\":"); write(cell(41003)); write(",\"deletions\":"); write(cell(41004));
   write(",\"selection\":["); write(cell(41010)); write(","); write(cell(41011));
-  write("],\"children\":[{\"role\":\"button\",\"label\":\"FERRY.TXT\",\"expanded\":");
+  write("],\"dragging\":"); write(if diffview_dragging(41000) { "true" } else { "false" });
+  write(",\"clipboard\":");
+  if diffview_has_clipboard(41000) { diffview_tree_string(44800, cell(46849)) } else { write("null") };
+  write(",\"clipboardBytes\":"); write(cell(46849));
+  write(",\"children\":[{\"role\":\"button\",\"label\":\"FERRY.TXT\",\"expanded\":");
   write(if cell(41012) == 0 { "true" } else { "false" });
   write("},{\"role\":\"switch\",\"label\":\"Split view\",\"checked\":");
   write(if split { "true}" } else { "false}" });
@@ -170,12 +261,14 @@ fn diffview_scene_tree() -> unit needs { native, stdout } {
       if cell(r) == 2 {
         write("\"button\",\"label\":\"Show "); write(cell(plus(r, 2))); write(" unchanged lines\"}")
       } else {
-        write("\"row\",\"children\":[");
-        let a = diffview_at(41000, i, 0);
-        let z = diffview_at(41000, i, 1);
-        diffview_tree_line(a);
-        if a != z { write(","); diffview_tree_line(z) };
-        write("]}")
+        if cell(r) == 5 { diffview_tree_review(cell(plus(r, 2))) } else {
+          write("\"row\",\"children\":[");
+          let a = diffview_at(41000, i, 0);
+          let z = diffview_at(41000, i, 1);
+          diffview_tree_line(a);
+          if a != z { write(","); diffview_tree_line(z) };
+          write("]}")
+        }
       }
     }
   };

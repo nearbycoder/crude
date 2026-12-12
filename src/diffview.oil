@@ -1,11 +1,12 @@
 // Storage: 3800 model cells, 4100 scratch.
 // Header: old/new counts, edits, additions, deletions, hunks, visible rows,
-// split, cursor, preferred side, anchor, focus, collapsed. IDs start at 1.
+// split, cursor, preferred side, anchor, focus, collapsed, clipboard
+// anchor/focus/split. IDs start at 1. Source bytes end before b + 3748.
 // Source lines: byte address, size, missing LF, match, change start/end.
 fn diffview_line(b: u64, id: u64) -> u64 { plus(plus(b, 16), times(id, 6)) }
 // Document order: old ID, new ID, partner edit, hunk, revealed.
 fn diffview_edit(b: u64, i: u64) -> u64 { plus(plus(b, 600), times(i, 5)) }
-// Rows: kind (1 header, 2 gap, 3 revealed, 4 line), edit, hidden count.
+// Rows: kind (1 header, 2 gap, 3 revealed, 4 line, 5 review), edit, hidden count or review ID.
 fn diffview_row(b: u64, i: u64) -> u64 { plus(plus(b, 1090), times(i, 3)) }
 fn diffview_inc(p: u64) -> unit needs { native } { set_cell(p, plus(cell(p), 1)) }
 
@@ -329,6 +330,17 @@ fn diffview_emit(b: u64, kind: u64, i: u64) -> unit needs { native } {
   set_cell(plus(p, 2), if kind == 2 { 1 } else { 0 })
 }
 
+// Each review ID indexes an app-supplied note. Keep its point and disclosure
+// state independent of the projected rows, including while the file is folded.
+fn diffview_review(b: u64, id: u64) -> u64 { plus(plus(b, 3754), times(id, 2)) }
+
+fn diffview_review_at(b: u64, point: u64) -> u64 needs { native } {
+  fold j in range(6) with found = 0 {
+    let id = plus(j, 1);
+    if cell(diffview_review(b, id)) == point && point != 0 { id } else { found }
+  }
+}
+
 fn diffview_project(b: u64) -> unit needs { native } {
   set_cell(plus(b, 6), 0);
   if cell(plus(b, 5)) != 0 && cell(plus(b, 12)) == 0 {
@@ -343,7 +355,16 @@ fn diffview_project(b: u64) -> unit needs { native } {
       } else {
         if diffview_hunk(b, j) == 0 { diffview_emit(b, 1, i) };
         if !diffview_split(b) || cell(e) != 0 || cell(plus(e, 2)) == 0 {
-          diffview_emit(b, 4, i)
+          diffview_emit(b, 4, i);
+          let pair = if diffview_split(b) { cell(plus(e, 2)) } else { 0 };
+          for k in range(6) {
+            let id = plus(k, 1);
+            let edit = cell(diffview_review(b, id)) / 2;
+            if edit != 0 && (edit == i || edit == pair) {
+              diffview_emit(b, 5, edit);
+              set_cell(plus(diffview_row(b, diffview_rows(b)), 2), id)
+            }
+          }
         }
       }
     }
@@ -409,7 +430,7 @@ fn diffview_init(b: u64, s: u64, old: bytes, new: bytes, context: u64) -> result
 fn diffview_at(b: u64, row: u64, side: u64) -> u64 needs { native } {
   if row == 0 || row > diffview_rows(b) { 0 } else {
     let r = diffview_row(b, row);
-    if cell(r) < 3 { 0 } else {
+    if cell(r) != 3 && cell(r) != 4 { 0 } else {
       let i = cell(plus(r, 1));
       let p = diffview_edit(b, i);
       let pair = cell(plus(p, 2));
@@ -434,25 +455,32 @@ fn diffview_cursor_row(b: u64) -> u64 needs { native } {
   }
 }
 
-fn diffview_selected(b: u64, point: u64, copy: bool) -> bool needs { native } {
-  let fallback = copy && cell(plus(b, 10)) == 0;
-  let a = cell(plus(b, if fallback { 8 } else { 10 }));
-  let z = if fallback { a } else { cell(plus(b, 11)) };
+fn diffview_in_range(b: u64, point: u64, a: u64, z: u64, split: bool) -> bool needs { native } {
   let i = point / 2;
   a != 0 && i >= minimum(a, z) / 2 && (i <= a / 2 || i <= z / 2) &&
-    diffview_hunk(b, i) != 0 && (!diffview_split(b) || a % 2 != z % 2 || point % 2 == a % 2)
+    diffview_hunk(b, i) != 0 && (!split || a % 2 != z % 2 || point % 2 == a % 2)
+}
+
+fn diffview_endpoint(b: u64, end: u64) -> u64 needs { native } {
+  cell(plus(b, if cell(plus(b, 10)) == 0 { 8 } else { plus(10, end) }))
+}
+
+fn diffview_selected(b: u64, point: u64, copy: bool) -> bool needs { native } {
+  let a = if copy { diffview_endpoint(b, 0) } else { cell(plus(b, 10)) };
+  let z = if copy { diffview_endpoint(b, 1) } else { cell(plus(b, 11)) };
+  diffview_in_range(b, point, a, z, diffview_split(b))
 }
 
 // Allow 2049 cells to join two unterminated 1024-byte lines.
-fn diffview_copy(b: u64, out: u64) -> u64 needs { native } {
+fn diffview_write_range(b: u64, out: u64, a: u64, z: u64, split: bool) -> u64 needs { native } {
   ensure(utf8_span(out, 2049) && (plus(out, 2049) <= b || plus(b, 3800) <= out), "invalid copy span");
-  let side = if cell(plus(b, 10)) == 0 { cell(plus(b, 8)) % 2 } else { cell(plus(b, 10)) % 2 };
+  let side = a % 2;
   let size = fold j in range(cell(plus(b, 2))) with used = 0 {
     let i = plus(j, 1);
     let p = diffview_edit(b, i);
     let pick = if cell(p) == 0 { 1 } else { if cell(plus(p, 1)) == 0 { 0 } else { side } };
     let point = plus(times(i, 2), pick);
-    if !diffview_selected(b, point, true) { used } else {
+    if !diffview_in_range(b, point, a, z, split) { used } else {
       let l = diffview_line(b, diffview_id(b, point));
       if used > 0 { set_cell(plus(out, minus(used, 1)), 10) };
       for k in range(cell(plus(l, 1))) { set_cell(plus(out, plus(used, k)), cell(plus(cell(l), k))) };
@@ -460,6 +488,18 @@ fn diffview_copy(b: u64, out: u64) -> u64 needs { native } {
     }
   };
   minus(size, 1)
+}
+
+fn diffview_copy(b: u64, out: u64) -> u64 needs { native } {
+  diffview_write_range(b, out, diffview_endpoint(b, 0), diffview_endpoint(b, 1), diffview_split(b))
+}
+
+// Source lines are immutable until reinitialization. A snapshot of the
+// endpoints and filter retains the exact UTF-8 bytes without owning scratch.
+fn diffview_has_clipboard(b: u64) -> bool needs { native } { cell(plus(b, 13)) != 0 }
+
+fn diffview_clipboard(b: u64, out: u64) -> u64 needs { native } {
+  diffview_write_range(b, out, cell(plus(b, 13)), cell(plus(b, 14)), cell(plus(b, 15)) == 1)
 }
 
 fn diffview_select(b: u64, a: u64, z: u64) -> unit needs { native } {
@@ -473,23 +513,105 @@ fn diffview_toggle(b: u64, point: u64) -> unit needs { native } {
   diffview_select(b, next, next)
 }
 
+// State 2 defers clearing a previously selected single line until release.
+// Track the original cursor, preferred side and both endpoints for cancel.
+fn diffview_dragging(b: u64) -> bool needs { native } { cell(plus(b, 3748)) != 0 }
+
+fn diffview_hit(b: u64, row: u64, side: u64) -> u64 needs { native } {
+  let point = diffview_at(b, row, side);
+  if point == 0 || side > 1 || diffview_hunk(b, point / 2) == 0 ||
+     (diffview_split(b) && point % 2 != side) { 0 } else { point }
+}
+
+fn diffview_focus(b: u64, point: u64) -> unit needs { native } {
+  set_cell(plus(b, 8), point);
+  set_cell(plus(b, 9), point % 2)
+}
+
+fn diffview_pointer(b: u64, phase: bytes, row: u64, side: u64, allowed: bool) -> result needs { native } {
+  let state = plus(b, 3748);
+  let down = equal(phase, "down");
+  let up = equal(phase, "up");
+  let cancel = equal(phase, "cancel");
+  if !allowed { err(1) } else {
+    if down == diffview_dragging(b) || !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+      let saved = plus(state, 1);
+      if down {
+        let point = diffview_hit(b, row, side);
+        if point == 0 { err(2) } else {
+          for j in range(4) { set_cell(plus(saved, j), cell(plus(plus(b, 8), j))) };
+          let repeat = cell(plus(b, 10)) == point && cell(plus(b, 11)) == point;
+          set_cell(state, if repeat { 2 } else { 1 });
+          diffview_focus(b, point);
+          diffview_select(b, point, point);
+          ok(0)
+        }
+      } else {
+        if cancel {
+          for j in range(4) { set_cell(plus(plus(b, 8), j), cell(plus(saved, j))) }
+        } else {
+          // Keep the pressed column even when crossing the split divider.
+          let anchor = cell(plus(b, 10));
+          let point = diffview_hit(b, row, anchor % 2);
+          if point != 0 {
+            if point != anchor { set_cell(state, 1) };
+            diffview_focus(b, point);
+            diffview_select(b, anchor, point)
+          };
+          if up && cell(state) == 2 { diffview_select(b, 0, 0) }
+        };
+        if up || cancel { set_cell(state, 0) };
+        ok(0)
+      }
+    }
+  }
+}
+
+fn diffview_review_toggle(b: u64, id: u64) -> unit needs { native } {
+  let expanded = plus(diffview_review(b, id), 1);
+  set_cell(expanded, cell(expanded) ^ 1)
+}
+
+// One review per source point. A new note starts expanded.
+fn diffview_annotate(b: u64, point: u64, allowed: bool) -> result needs { native } {
+  if !allowed { err(1) } else {
+    if diffview_dragging(b) { err(3) } else {
+      let id = fold j in range(6) with free = 0 {
+        let i = plus(j, 1);
+        if free == 0 && cell(diffview_review(b, i)) == 0 { i } else { free }
+      };
+      if id == 0 || point < 2 || point / 2 > cell(plus(b, 2)) || diffview_id(b, point) == 0 ||
+         diffview_hunk(b, point / 2) == 0 || diffview_review_at(b, point) != 0 { err(2) } else {
+        let note = diffview_review(b, id);
+        set_cell(note, point);
+        set_cell(plus(note, 1), 1);
+        diffview_project(b);
+        ok(id & 7)
+      }
+    }
+  }
+}
+
 fn diffview_pick(b: u64, row: u64, side: u64, step: u64, allowed: bool) -> result needs { native } {
   if !allowed { err(1) } else {
-    if row == 0 || row > diffview_rows(b) { err(2) } else {
-      let r = diffview_row(b, row);
-      if cell(r) == 2 && step > 0 {
-        for j in range(minimum(step, cell(plus(r, 2)))) {
-          set_cell(plus(diffview_edit(b, plus(cell(plus(r, 1)), j)), 4), 1)
-        };
-        diffview_project(b);
-        ok(0)
-      } else {
-        let point = diffview_at(b, row, side);
-        if cell(r) != 4 || (diffview_split(b) && point % 2 != side) { err(2) } else {
-          set_cell(plus(b, 8), point);
-          set_cell(plus(b, 9), point % 2);
-          diffview_toggle(b, point);
+    if diffview_dragging(b) { err(3) } else {
+      if row == 0 || row > diffview_rows(b) { err(2) } else {
+        let r = diffview_row(b, row);
+        if cell(r) == 2 && step > 0 {
+          for j in range(minimum(step, cell(plus(r, 2)))) {
+            set_cell(plus(diffview_edit(b, plus(cell(plus(r, 1)), j)), 4), 1)
+          };
+          diffview_project(b);
           ok(0)
+        } else {
+          if cell(r) == 5 { diffview_review_toggle(b, cell(plus(r, 2))); ok(0) } else {
+            let point = diffview_hit(b, row, side);
+            if point == 0 { err(2) } else {
+              diffview_focus(b, point);
+              diffview_toggle(b, point);
+              ok(0)
+            }
+          }
         }
       }
     }
@@ -528,35 +650,92 @@ fn diffview_move(b: u64, key: bytes, page: u64) -> result needs { native } {
   }
 }
 
-fn diffview_key(b: u64, key: bytes, page: u64, allowed: bool) -> result needs { native } {
+fn diffview_navigate(b: u64, key: bytes, page: u64) -> result needs { native } {
   let cursor = cell(plus(b, 8));
   let mode = equal(key, "tab") || equal(key, "back");
   let fold_key = equal(key, "e") || equal(key, "f");
+  if mode || fold_key || equal(key, "c") {
+    if mode { set_cell(plus(b, 7), cell(plus(b, 7)) ^ 1) };
+    if fold_key {
+      for i in range(cell(plus(b, 2))) {
+        set_cell(plus(diffview_edit(b, plus(i, 1)), 4), if equal(key, "e") { 1 } else { 0 })
+      }
+    };
+    if equal(key, "c") {
+      set_cell(plus(b, 12), cell(plus(b, 12)) ^ 1);
+      set_cell(plus(b, 8), 0)
+    };
+    diffview_project(b);
+    ok(0)
+  } else {
+    if equal(key, "escape") { diffview_select(b, 0, 0); ok(0) } else {
+      if equal(key, "space") || equal(key, "press") {
+        if cursor == 0 { err(2) } else { diffview_toggle(b, cursor); ok(0) }
+      } else {
+        if diffview_split(b) && (equal(key, "left") || equal(key, "right")) {
+          let side = if equal(key, "left") { 0 } else { 1 };
+          set_cell(plus(b, 9), side);
+          set_cell(plus(b, 8), diffview_at(b, diffview_cursor_row(b), side));
+          ok(0)
+        } else { diffview_move(b, key, page) }
+      }
+    }
+  }
+}
+
+// Cycle in projected order, including multiple notes below a paired row.
+fn diffview_next_review(b: u64) -> result needs { native } {
+  let count = diffview_rows(b);
+  let current = diffview_review_at(b, cell(plus(b, 8)));
+  let cursor = diffview_cursor_row(b);
+  let start = fold j in range(count) with at = cursor {
+    let r = diffview_row(b, plus(j, 1));
+    if cell(r) == 5 && cell(plus(r, 2)) == current { plus(j, 1) } else { at }
+  };
+  let id = fold j in range(count) with found = 0 {
+    let offset = plus(start, j);
+    let r = diffview_row(b, plus(1, if offset >= count { minus(offset, count) } else { offset }));
+    if found == 0 && cell(r) == 5 { cell(plus(r, 2)) } else { found }
+  };
+  if id == 0 { err(2) } else {
+    let note = diffview_review(b, id);
+    diffview_focus(b, cell(note));
+    set_cell(plus(note, 1), 1);
+    ok(0)
+  }
+}
+
+fn diffview_copy_key(key: bytes) -> bool {
+  equal(key, "ctrl+c") || equal(key, "cmd+c") || equal(key, "copy")
+}
+
+fn diffview_key(b: u64, key: bytes, page: u64, allowed: bool) -> result needs { native } {
   if !allowed { err(1) } else {
-    if mode || fold_key || equal(key, "c") {
-      if mode { set_cell(plus(b, 7), cell(plus(b, 7)) ^ 1) };
-      if fold_key {
-        for i in range(cell(plus(b, 2))) {
-          set_cell(plus(diffview_edit(b, plus(i, 1)), 4), if equal(key, "e") { 1 } else { 0 })
-        }
-      };
-      if equal(key, "c") {
-        set_cell(plus(b, 12), cell(plus(b, 12)) ^ 1);
-        set_cell(plus(b, 8), 0)
-      };
-      diffview_project(b);
-      ok(0)
+    if diffview_dragging(b) {
+      if equal(key, "escape") { diffview_pointer(b, "cancel", 0, 0, true) } else { err(3) }
     } else {
-      if equal(key, "escape") { diffview_select(b, 0, 0); ok(0) } else {
-        if equal(key, "space") || equal(key, "press") {
-          if cursor == 0 { err(2) } else { diffview_toggle(b, cursor); ok(0) }
+      if diffview_copy_key(key) {
+        let a = diffview_endpoint(b, 0);
+        if a == 0 { err(2) } else {
+          set_cell(plus(b, 13), a);
+          set_cell(plus(b, 14), diffview_endpoint(b, 1));
+          set_cell(plus(b, 15), cell(plus(b, 7)));
+          ok(0)
+        }
+      } else {
+        if equal(key, "enter") || equal(key, "m") {
+          let point = if equal(key, "enter") { diffview_endpoint(b, 1) } else { cell(plus(b, 8)) };
+          let id = diffview_review_at(b, point);
+          if diffview_rows(b) == 0 || point == 0 { err(2) } else {
+            if id != 0 { diffview_review_toggle(b, id); ok(0) } else {
+              match diffview_annotate(b, point, true) {
+                ok(created) { ok(0) }
+                err(code) { err(code) }
+              }
+            }
+          }
         } else {
-          if diffview_split(b) && (equal(key, "left") || equal(key, "right")) {
-            let side = if equal(key, "left") { 0 } else { 1 };
-            set_cell(plus(b, 9), side);
-            set_cell(plus(b, 8), diffview_at(b, diffview_cursor_row(b), side));
-            ok(0)
-          } else { diffview_move(b, key, page) }
+          if equal(key, "n") { diffview_next_review(b) } else { diffview_navigate(b, key, page) }
         }
       }
     }

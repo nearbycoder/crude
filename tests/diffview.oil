@@ -166,7 +166,10 @@ fn diffview_edges() -> unit needs { native } {
     diffview_ok(diffview_init(b, s, same, other, 0), 1);
     diffview_press(b, "home");
     diffview_press(b, "shift+end");
-    ensure(diffview_copy(b, s) == 2049 && cell(45824) == 10 && cell(45825) == 98, "unterminated copy bound")
+    ensure(diffview_copy(b, s) == 2049 && cell(45824) == 10 && cell(45825) == 98, "unterminated copy bound");
+    diffview_press(b, "ctrl+c");
+    diffview_press(b, "tab");
+    ensure(diffview_clipboard(b, s) == 2049 && cell(46848) == 97, "clipboard retains full unified range")
 }
 
 fn diffview_replay() -> unit needs { native } {
@@ -200,10 +203,186 @@ fn diffview_replay() -> unit needs { native } {
     ensure(diffview_split(41000), "mode tap")
 }
 
+fn diffview_drag(phase: bytes, x: u64, y: u64) -> unit needs { native } {
+    diffview_ok(diffview_scene_pointer(phase, x, y, true), 0)
+}
+
+// Rune Kit line_selection.rs and state/tests.rs: a re-click is pending
+// until release and a lost capture restores the exact previous gesture.
+fn diffview_unified_drag() -> unit needs { native } {
+    let b = 41000;
+    diffview_scene_setup();
+    let free = bytes_remaining();
+    diffview_error(diffview_scene_pointer("down", 100, 100, false), 1);
+    diffview_error(diffview_scene_pointer("down", 15, 100, true), 2);
+    diffview_error(diffview_scene_pointer("down", 100, 20, true), 2);
+    diffview_error(diffview_scene_pointer("down", 100, 54, true), 2);
+    diffview_error(diffview_scene_pointer("down", 100, 175, true), 2);
+    diffview_error(diffview_scene_pointer("move", 100, 100, true), 3);
+    diffview_drag("down", 100, 100);
+    diffview_error(diffview_scene_pointer("down", 100, 130, true), 3);
+    diffview_error(diffview_scene_pointer("move", 100, 130, false), 1);
+    diffview_error(diffview_scene_pointer("cancel", 0, 0, false), 1);
+    diffview_error(diffview_scene_key("tab", true), 3);
+    ensure(diffview_dragging(b) && cell(41011) == 4, "active press");
+    diffview_drag("move", 350, 152);
+    diffview_drag("move", 350, 175);
+    diffview_scene_paint();
+    ensure(cell(pixel_index(475, 130)) == rgb(56, 64, 94), "live drag highlight");
+    diffview_copied(b, "08:20  PIER 2\n08:45  PIER 2\n09:00  MILL");
+    diffview_drag("up", 500, 310);
+    ensure(!diffview_dragging(b) && cell(41010) == 4 && cell(41011) == 9, "release outside");
+    diffview_press(b, "home");
+    diffview_drag("down", 80, 310);
+    diffview_drag("move", 80, 245);
+    diffview_drag("cancel", 0, 0);
+    ensure(cell(41008) == 3 && cell(41009) == 1 && cell(41010) == 4 && cell(41011) == 9, "cancel restores range and cursor");
+    diffview_drag("down", 80, 130);
+    diffview_drag("up", 80, 130);
+    diffview_drag("down", 80, 130);
+    ensure(cell(41010) == 7, "still selected on press");
+    diffview_drag("up", 80, 130);
+    ensure(cell(41010) == 0, "re-click clears on release");
+    diffview_drag("down", 80, 130);
+    diffview_drag("up", 80, 100);
+    diffview_copied(b, "08:20  PIER 2\n08:45  PIER 2");
+    diffview_drag("down", 80, 310);
+    diffview_press(b, "escape");
+    ensure(cell(41010) == 7 && cell(41011) == 4 && !diffview_dragging(b), "escape cancels");
+    ensure(bytes_remaining() == free, "drag arena")
+}
+
+fn diffview_split_drag() -> unit needs { native } {
+    let b = 41000;
+    diffview_scene_setup();
+    diffview_press(b, "tab");
+    diffview_error(diffview_scene_pointer("down", 100, 284, true), 2);
+    diffview_drag("down", 100, 116);
+    diffview_drag("move", 367, 257);
+    diffview_drag("up", 367, 284);
+    ensure(cell(41010) == 4 && cell(41011) == 16 && cell(41009) == 0, "blank half keeps last old line");
+    ensure(!diffview_selected(b, 7, false) && diffview_selected(b, 8, false), "old pane only");
+    diffview_copied(b, "08:20  PIER 2\n09:00  MILL\n11:40  LIGHT\n12:30  JETTY");
+    diffview_drag("down", 367, 284);
+    diffview_drag("move", 100, 200);
+    diffview_drag("up", 100, 116);
+    diffview_copied(b, "08:45  PIER 2\n09:00  MILL\n11:40  LIGHT\n12:30  DUNES\n13:15  WHARF");
+    diffview_press(b, "e");
+    diffview_error(diffview_scene_pointer("down", 100, 165, true), 2);
+    diffview_drag("down", 100, 116);
+    diffview_drag("move", 367, 268);
+    diffview_drag("cancel", 0, 0);
+    ensure(cell(41009) == 1 && cell(41010) == 21 && cell(41011) == 7, "split cancel");
+    diffview_ok(diffview_init(b, 44800, "a\nb\n", "", 0), 1);
+    diffview_press(b, "tab");
+    diffview_error(diffview_pointer(b, "down", 2, 1, true), 2);
+    diffview_ok(diffview_pointer(b, "down", 2, 0, true), 0);
+    diffview_ok(diffview_init(b, 44800, "", "z", 0), 1);
+    ensure(!diffview_dragging(b) && cell(41010) == 0, "new diff ends capture")
+}
+
+fn diffview_check_clip(b: u64, expected: bytes) -> unit needs { native } {
+    let n = diffview_clipboard(b, 44800);
+    ensure(diffview_has_clipboard(b) && n == len(expected), "clipboard length");
+    for i in range(n) { ensure(cell(plus(44800, i)) == byte_or(expected, i, 0), "clipboard byte") };
+    match utf8_validate(44800, n) {
+        ok(count) {}
+        err(at) { let failed = fault("broken clipboard scalar", at); }
+    }
+}
+
+fn diffview_keyboard_copy() -> unit needs { native } {
+    let b = 41000;
+    diffview_ok(diffview_init(b, 44800, "old\n", "雪 café\r\n\n🪴", 1), 1);
+    diffview_error(diffview_key(b, "ctrl+c", 5, true), 2);
+    ensure(!diffview_has_clipboard(b), "empty clipboard");
+    diffview_press(b, "tab");
+    diffview_press(b, "home");
+    diffview_press(b, "cmd+c");
+    diffview_check_clip(b, "雪 café");
+    diffview_press(b, "shift+end");
+    diffview_error(diffview_key(b, "ctrl+c", 5, false), 1);
+    diffview_check_clip(b, "雪 café");
+    diffview_press(b, "ctrl+c");
+    diffview_press(b, "escape");
+    diffview_press(b, "tab");
+    diffview_press(b, "c");
+    diffview_error(diffview_key(b, "copy", 5, true), 2);
+    diffview_check_clip(b, "雪 café\n\n🪴");
+    diffview_ok(diffview_init(b, 44800, "", "\n", 0), 1);
+    ensure(!diffview_has_clipboard(b), "clipboard reset");
+    diffview_press(b, "down");
+    diffview_press(b, "copy");
+    diffview_check_clip(b, "")
+}
+
+fn diffview_annotations() -> unit needs { native } {
+    let b = 41000;
+    diffview_scene_setup();
+    diffview_error(diffview_annotate(b, 4, false), 1);
+    diffview_error(diffview_annotate(b, 5, true), 2);
+    diffview_error(diffview_annotate(b, 10, true), 2);
+    diffview_error(diffview_annotate(b, 99999999, true), 2);
+    diffview_error(diffview_scene_key("enter", true), 2);
+    diffview_ok(diffview_scene_tap(80, 100, true), 0);
+    diffview_press(b, "shift+down");
+    diffview_press(b, "home");
+    diffview_press(b, "enter");
+    diffview_error(diffview_annotate(b, 7, true), 2);
+    diffview_ok(diffview_annotate(b, 4, true), 2);
+    diffview_press(b, "tab");
+    ensure(diffview_review_at(b, 7) == 1 && diffview_review_at(b, 4) == 2, "paired notes");
+    ensure(cell(diffview_row(b, 4)) == 5 && cell(diffview_row(b, 5)) == 5, "both under pair");
+    ensure(diffview_at(b, 4, 1) == 0 && diffview_rows(b) == 12, "review is not a line");
+    diffview_press(b, "e");
+    diffview_press(b, "c");
+    diffview_error(diffview_scene_key("n", true), 2);
+    diffview_press(b, "c");
+    diffview_press(b, "f");
+    diffview_press(b, "tab");
+    ensure(cell(plus(diffview_row(b, 4), 2)) == 2 && cell(plus(diffview_row(b, 6), 2)) == 1, "unified reprojection");
+    diffview_copied(b, "08:20  PIER 2\n08:45  PIER 2");
+    for i in range(4) { diffview_ok(diffview_annotate(b, if i == 3 { 19 } else { plus(14, i) }, true), plus(3, i)) };
+    diffview_error(diffview_annotate(b, 21, true), 2);
+    ensure(diffview_review_at(b, 7) == 1, "capacity leaves notes intact")
+}
+
+fn diffview_inline_review() -> unit needs { native } {
+    let b = 41000;
+    diffview_scene_setup();
+    let free = bytes_remaining();
+    diffview_ok(diffview_scene_tap(100, 130, true), 0);
+    diffview_ok(diffview_scene_key("m", true), 0);
+    let expanded = plus(diffview_review(b, 1), 1);
+    diffview_scene_paint();
+    ensure(cell(pixel_index(475, 150)) == rgb(52, 43, 34), "inline note");
+    diffview_error(diffview_scene_pointer("down", 300, 150, true), 2);
+    diffview_error(diffview_scene_tap(300, 150, false), 1);
+    ensure(cell(expanded) == 1, "denied disclosure");
+    diffview_ok(diffview_scene_tap(300, 150, true), 0);
+    diffview_scene_paint();
+    ensure(cell(expanded) == 0 && cell(pixel_index(475, 150)) == rgb(33, 36, 45), "collapsed review");
+    diffview_press(b, "down");
+    ensure(cell(41008) == 9, "skip review on down");
+    diffview_press(b, "m");
+    diffview_press(b, "tab");
+    diffview_press(b, "n");
+    ensure(cell(41008) == 7 && cell(expanded) == 1 && cell(41010) == 7, "jump wraps and expands");
+    diffview_press(b, "n");
+    ensure(cell(41008) == 9 && cell(41010) == 7, "next review keeps selection");
+    diffview_scene_setup();
+    ensure(diffview_review_at(b, 7) == 0 && bytes_remaining() == free, "review reset and arena")
+}
+
 fn main() -> unit needs { native } {
     diffview_gaps();
     diffview_navigation();
     diffview_pairing();
     diffview_edges();
-    diffview_replay()
+    diffview_replay();
+    diffview_unified_drag();
+    diffview_split_drag();
+    diffview_keyboard_copy();
+    diffview_annotations();
+    diffview_inline_review()
 }
