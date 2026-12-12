@@ -1,85 +1,89 @@
-// CPU and GPU paths share Oil's 256-colour ramp. Only material pixels
-// carry a coverage flag of 1. Every other pixel passes through unchanged.
-// Keep the unsigned arithmetic in sync with src/material.oil.
+// CPU and GPU paths share Oil's 256-colour ramp. A staging pixel with
+// alpha below 255 carries a packed material sample. Other pixels, including
+// the blended silhouette, pass through. See material_hd_sample in Oil.
 function shading(wgsl) {
   const wave = wgsl ? "fn wave(angle: u32) -> u32" : "uint wave(uint angle)"
-  const index = wgsl ? "fn shade(uv: vec3u, params: vec3u) -> u32" : "uint shade(uvec3 uv, uvec3 params)"
+  const light = wgsl ? "fn light(angle: u32) -> u32" : "uint light(uint angle)"
+  const index = wgsl ? "fn shade(uv: vec4u, params: vec3u) -> u32" : "uint shade(uvec4 uv, uvec3 params)"
   const decl = wgsl ? "let" : "uint"
   const variable = wgsl ? "var" : "uint"
   const gap = wgsl ? "fn gap(a:u32,b:u32) -> u32" : "uint gap(uint a,uint b)"
   return `
   ${gap} { return max(a,b)-min(a,b); }
   ${wave} {
-    ${decl} c = angle % 1024u;
-    ${decl} q = max(c,512u) - min(c,512u);
-    ${decl} v = min(q,512u-q);
-    ${decl} curve = v*v/512u;
-    if (q < 256u) { return curve; }
-    return 255u-min(curve,127u);
+    ${decl} q = gap(angle % 16384u,8192u);
+    ${decl} v = min(q,8192u-q);
+    ${decl} curve = v*v/8192u;
+    if (q < 4096u) { return curve; }
+    return 4096u-curve;
   }
+  ${light} { return min(255u,wave(angle)/16u); }
   ${index} {
-    ${decl} x = uv.x;
-    ${decl} y = uv.y;
-    ${decl} a = wave(x*5u+y*3u+params.x);
-    ${decl} b = wave(y*6u+a*2u+1024u-params.x);
-    ${decl} field = y*3u+x*2u+(a+b*2u)*params.y/20u+uv.z;
+    // Low 10 bits hold the bevel, next 12 the U coordinate, then the row.
+    ${decl} edge = ((uv.g%4u)*256u+uv.b)*4u;
+    ${decl} x = (uv.r%64u)*64u+uv.g/4u;
+    ${decl} y = ((uv.a-1u)*4u+uv.r/64u)*8u+4u;
+    ${decl} phase = params.x*16u;
+    ${decl} a = wave(x*5u+y*3u+phase);
+    ${decl} b = wave(y*6u+a*2u+16384u-phase);
+    ${decl} field = y*3u+x*2u+(a+b*2u)*params.y/20u+edge;
     if (params.z == 2u) {
-      ${decl} light = (250u-min(250u,gap(y,19u)*20u))/2u;
-      return min(255u,151u-min(120u,uv.z)+light+b/9u);
+      ${decl} specular = (4000u-min(4000u,gap(y,304u)*20u))/2u;
+      return min(255u,(2416u-min(1920u,edge)+specular+b/9u)/16u);
     }
-    if (params.z == 3u) { return wave(field); }
+    if (params.z == 3u) { return light(field); }
     if (params.z == 4u) {
-      ${decl} u = max(x%10u,5u)-min(x%10u,5u);
-      ${decl} v = max(y%10u,5u)-min(y%10u,5u);
-      if ((u*u+v*v)*9u < wave(field)) { return 235u; }
-      return 20u;
+      ${decl} u = gap(x%160u,80u);
+      ${decl} v = gap(y%160u,80u);
+      ${decl} d = (u*u+v*v)*9u/8u;
+      return 20u+min(215u,(max(1728u+wave(field)*2u,d)-d)/16u);
     }
-    if (params.z == 5u) { return wave(field+x%13u*21u); }
+    if (params.z == 5u) { return light(field+x%208u*21u); }
     if (params.z == 6u) {
-      ${decl} seed = ((x*131u) ^ (y*233u)) % 251u;
-      return min(255u,wave(field)*3u/4u+(seed*seed)%79u);
+      ${decl} seed = (((x/8u)*131u) ^ ((y/8u)*233u)) % 251u;
+      return min(255u,light(field)*3u/4u+(seed*seed)%79u);
     }
     if (params.z == 7u) {
-      ${decl} threshold = ((x%4u) ^ (y%4u))*64u + (y%4u)*16u;
-      if (threshold < wave(field)) { return 233u; }
+      ${decl} threshold = ((x/8u%4u) ^ (y/8u%4u))*64u + (y/8u%4u)*16u;
+      if (threshold < light(field)) { return 233u; }
       return 18u;
     }
     if (params.z == 9u) {
-      ${decl} swell = wave(x*7u+params.x);
-      ${decl} stripe = (y*7u+swell/2u+params.x)%192u;
-      if (stripe < 12u) { return 250u; }
-      return stripe*5u/6u;
+      ${decl} swell = wave(x*7u+phase);
+      ${decl} stripe = (y*7u+swell/2u+phase)%3072u;
+      if (stripe < 192u) { return 250u; }
+      return stripe*5u/96u;
     }
     if (params.z == 10u) {
-      ${decl} dx = gap(x,122u);
-      ${decl} dy = gap(y,79u);
-      ${decl} twist = params.x+(dx*dx+dy*dy)/10u;
-      ${decl} across = x*wave(twist)+y*wave(twist+256u);
-      return wave(across/36u+params.x);
+      ${decl} dx = gap(x,1952u);
+      ${decl} dy = gap(y,1264u);
+      ${decl} twist = phase+(dx*dx+dy*dy)/160u;
+      ${decl} across = x*wave(twist)+y*wave(twist+4096u);
+      return light(across/576u+phase);
     }
     if (params.z == 8u || params.z == 11u) {
       ${variable} sum = 0u;
       ${variable} nearest = 65535u;
       for (${variable} i = 0u; i < 4u; i++) {
-        ${decl} t = params.x+i*273u;
+        ${decl} t = phase+i*4368u;
         ${decl} u = wave(t);
-        ${decl} v = wave(t+180u+i*113u);
+        ${decl} v = wave(t+2880u+i*1808u);
         if (params.z == 11u) {
           ${decl} dx = gap(x,u);
-          ${decl} dy = gap(y,12u+v/2u);
-          sum += 180000u / (dx*dx+dy*dy+100u);
+          ${decl} dy = gap(y,192u+v/2u);
+          sum += 46080000u / (dx*dx+dy*dy+25600u);
         } else {
-          ${decl} du = gap(x%96u,48u*(i%2u)+12u+u/10u);
-          ${decl} dv = gap(y%96u,48u*(i/2u)+12u+v/10u);
-          ${decl} dx = min(du,96u-du);
-          ${decl} dy = min(dv,96u-dv);
-          nearest = min(nearest,dx*dx+dy*dy);
+          ${decl} du = gap(x%1536u,768u*(i%2u)+192u+u/10u);
+          ${decl} dv = gap(y%1536u,768u*(i/2u)+192u+v/10u);
+          ${decl} dx = min(du,1536u-du);
+          ${decl} dy = min(dv,1536u-dv);
+          nearest = min(nearest,(dx*dx+dy*dy)/1280u);
         }
       }
       if (params.z == 11u) { return min(255u,max(sum,65u)-65u); }
-      return min(255u,nearest/5u);
+      return min(255u,nearest);
     }
-    return wave(field*2u+350u);
+    return light(field*2u+5600u);
   }`
 }
 
@@ -111,7 +115,7 @@ function webgl(canvas, lost) {
       int h = textureSize(src, 0).y - 1;
       ivec2 p = ivec2(gl_FragCoord.xy);
       uvec4 pixel = texelFetch(src, ivec2(p.x, h - p.y - 1), 0);
-      if (pixel.a == 1u) pixel = texelFetch(src, ivec2(int(shade(pixel.rgb,params)), h), 0);
+      if (pixel.a != 255u) pixel = texelFetch(src, ivec2(int(shade(pixel,params)), h), 0);
       color = vec4(pixel) / 255.;
     }`)
   gl.linkProgram(program)
@@ -165,8 +169,8 @@ async function webgpu(canvas, lost) {
       }
       @fragment fn fragment(@builtin(position) p: vec4f) -> @location(0) vec4f {
         var pixel = textureLoad(src, vec2u(p.xy), 0);
-        if (pixel.a == 1u) {
-          let slot = shade(pixel.xyz, params.xyz);
+        if (pixel.a != 255u) {
+          let slot = shade(pixel, params.xyz);
           pixel = textureLoad(src, vec2u(slot, textureDimensions(src).y - 1u), 0);
         }
         return vec4f(pixel) / 255.;
