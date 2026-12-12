@@ -1,0 +1,276 @@
+fn richtext_expect(r: result, expected: u64) -> unit needs { native } {
+    let v = richtext_value(r);
+    if v != expected { let failed = fault("unexpected richtext caret", v); }
+}
+fn richtext_reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(v) { let failed = fault("unexpected richtext success", v); }
+        err(code) { ensure(code == expected, "wrong richtext error") }
+    }
+}
+fn richtext_check(b: u64, s: bytes, a: u64, c: u64) -> unit needs { native } {
+    ensure(richtext_anchor(b) == a && richtext_caret(b) == c, "richtext selection");
+    ensure(richtext_length(b) == len(s), "richtext length");
+    for i in range(len(s)) { ensure(richtext_byte(b, i) == byte_or(s, i, 0), "richtext value") }
+}
+fn richtext_mask(b: u64, bits: bytes) -> unit needs { native } {
+    ensure(richtext_length(b) == len(bits), "mask length");
+    for i in range(len(bits)) {
+        if plus(48, richtext_marks(b, i)) != byte_or(bits, i, 0) { let failed = fault("wrong mark at", i); }
+    }
+}
+
+// rune-edit/src/tests.rs: inline_marks_shift_split_inherit_and_respect_boundaries,
+// pending_typing_style_and_command_shortcuts and the Unicode boundary fixture.
+fn richtext_test_marks(b: u64) -> unit needs { native } {
+    richtext_expect(richtext_init(b, 64, 8), 0);
+    richtext_expect(richtext_paste(b, "hello world", true), 11);
+    richtext_expect(richtext_select(b, 0, 5, true), 5);
+    richtext_expect(richtext_key(b, "ctrl+b", true), 5);
+    richtext_expect(richtext_select(b, 5, 5, true), 5);
+    ensure(richtext_active(b) == 1, "trailing edge");
+    richtext_expect(richtext_key(b, "!", true), 6);
+    richtext_expect(richtext_select(b, 0, 0, true), 0);
+    ensure(richtext_active(b) == 0, "leading edge");
+    richtext_expect(richtext_key(b, ">", true), 1);
+    richtext_check(b, ">hello! world", 1, 1);
+    richtext_expect(richtext_select(b, 3, 5, true), 5);
+    richtext_expect(richtext_toggle(b, 1, true), 5);
+    richtext_mask(b, "0110011000000");
+    richtext_expect(richtext_select(b, 1, 7, true), 7);
+    ensure(richtext_active(b) == 0, "mixed selection");
+    richtext_expect(richtext_toggle(b, 1, true), 7);
+    richtext_mask(b, "0111111000000");
+    richtext_expect(richtext_history(b, false, true), 7);
+    richtext_mask(b, "0110011000000");
+    richtext_expect(richtext_select(b, 0, 0, true), 0);
+    richtext_expect(richtext_key(b, "ctrl+shift+z", true), 7);
+    richtext_check(b, ">hello! world", 1, 7);
+    richtext_expect(richtext_select(b, 2, 9, true), 9);
+    richtext_expect(richtext_paste(b, "HI", true), 4);
+    richtext_mask(b, "01110000");
+
+    richtext_expect(richtext_init(b, 64, 8), 0);
+    richtext_expect(richtext_key(b, "ctrl+b", true), 0);
+    richtext_expect(richtext_key(b, "ctrl+i", true), 0);
+    richtext_expect(richtext_paste(b, "hi", true), 2);
+    richtext_expect(richtext_key(b, "ctrl+b", true), 2);
+    richtext_expect(richtext_paste(b, " there", true), 8);
+    richtext_mask(b, "33222222");
+    richtext_expect(richtext_key(b, "ctrl+u", true), 8);
+    ensure(richtext_active(b) == 6, "pending underline");
+    richtext_expect(richtext_key(b, "left", true), 7);
+    ensure(richtext_active(b) == 2, "motion disarms");
+    richtext_expect(richtext_init(b, 64, 8), 0);
+    richtext_expect(richtext_paste(b, "🦀á日本語", true), 16);
+    richtext_expect(richtext_select(b, 4, 7, true), 7);
+    richtext_expect(richtext_toggle(b, 2, true), 7);
+    richtext_expect(richtext_select(b, 10, 16, true), 16);
+    richtext_expect(richtext_toggle(b, 4, true), 16);
+    richtext_expect(richtext_select(b, 7, 7, true), 7);
+    richtext_expect(richtext_key(b, "★", true), 10);
+    richtext_mask(b, "0000222222000444444");
+    richtext_expect(richtext_select(b, 7, 13, true), 13);
+    richtext_expect(richtext_key(b, "backspace", true), 7);
+    richtext_check(b, "🦀á本語", 7, 7);
+    richtext_mask(b, "0000222444444");
+    richtext_expect(richtext_key(b, "backspace", true), 5);
+    richtext_check(b, "🦀a本語", 5, 5)
+}
+
+// rune-edit/src/rich_tests.rs: with_pill, a_selection_into_a_pill_covers_it,
+// backspace_and_delete_take_a_pill_whole_and_undo_restores_its_id.
+fn richtext_test_pills(b: u64) -> unit needs { native } {
+    richtext_expect(richtext_init(b, 64, 8), 0);
+    richtext_expect(richtext_paste(b, "a  b", true), 4);
+    richtext_expect(richtext_select(b, 2, 2, true), 2);
+    richtext_expect(richtext_insert_pill(b, 42, "@x-agent", true), 10);
+    richtext_check(b, "a @x-agent b", 10, 10);
+    richtext_expect(richtext_key(b, "left", true), 2);
+    richtext_expect(richtext_key(b, "shift+right", true), 10);
+    richtext_check(b, "a @x-agent b", 2, 10);
+    richtext_expect(richtext_select(b, 5, 5, true), 2);
+    richtext_expect(richtext_select(b, 6, 6, true), 10);
+    richtext_expect(richtext_key(b, "backspace", true), 2);
+    richtext_check(b, "a  b", 2, 2);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 10);
+    ensure(richtext_pill(b, 2) == 42 && richtext_pill(b, 9) == 42 && richtext_pill(b, 10) == 0, "pill id");
+    richtext_expect(richtext_select(b, 2, 2, true), 2);
+    richtext_expect(richtext_key(b, "delete", true), 2);
+    richtext_check(b, "a  b", 2, 2);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 2);
+    richtext_expect(richtext_select(b, 11, 4, true), 2);
+    richtext_check(b, "a @x-agent b", 11, 2);
+    richtext_expect(richtext_select(b, 0, 5, true), 10);
+    richtext_expect(richtext_toggle(b, 1, true), 10);
+    richtext_mask(b, "111111111100");
+    ensure(richtext_pill(b, 2) == 42, "formatting removed pill");
+    richtext_expect(richtext_key(b, "z", true), 1);
+    richtext_check(b, "z b", 1, 1);
+    ensure(richtext_pill(b, 0) == 0, "typing inherited pill");
+    richtext_expect(richtext_key(b, "ctrl+a", true), 3);
+    richtext_expect(richtext_insert_pill(b, 9, "@a\n", true), 3);
+    richtext_expect(richtext_insert_pill(b, 9, "雪", true), 6);
+    richtext_check(b, "@a 雪", 6, 6);
+    richtext_expect(richtext_key(b, "left", true), 3);
+    richtext_expect(richtext_key(b, "left", true), 0);
+    richtext_expect(richtext_key(b, "y", true), 1);
+    ensure(richtext_pill(b, 0) == 0 && richtext_pill(b, 1) == 9, "pill start shift")
+}
+
+fn richtext_test_lines(b: u64) -> unit needs { native } {
+    richtext_expect(richtext_init(b, 64, 8), 0);
+    richtext_expect(richtext_paste(b, "abcd\n雪\n\nABCD\n", true), 15);
+    richtext_expect(richtext_select(b, 3, 3, true), 3);
+    richtext_expect(richtext_key(b, "down", true), 8);
+    richtext_expect(richtext_key(b, "down", true), 9);
+    richtext_expect(richtext_key(b, "shift+down", true), 13);
+    richtext_expect(richtext_key(b, "shift+up", true), 9);
+    richtext_expect(richtext_key(b, "up", true), 8);
+    richtext_expect(richtext_key(b, "up", true), 3);
+    richtext_expect(richtext_key(b, "end", true), 4);
+    richtext_expect(richtext_key(b, "delete", true), 4);
+    richtext_check(b, "abcd雪\n\nABCD\n", 4, 4);
+    richtext_expect(richtext_key(b, "ctrl+end", true), 14);
+    richtext_expect(richtext_key(b, "home", true), 14);
+    richtext_expect(richtext_key(b, "ctrl+shift+home", true), 0);
+    richtext_expect(richtext_paste(b, "hé🙂", true), 7);
+    richtext_expect(richtext_key(b, "left", true), 3);
+    richtext_expect(richtext_key(b, "shift+left", true), 1);
+    richtext_expect(richtext_paste(b, "界\r\n日", true), 8);
+    richtext_check(b, "h界\n日🙂", 8, 8);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 1);
+    richtext_check(b, "hé🙂", 3, 1);
+    richtext_expect(richtext_key(b, "ctrl+y", true), 8);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 1);
+    richtext_expect(richtext_key(b, "a", true), 2);
+    richtext_expect(richtext_key(b, "ctrl+y", true), 2);
+    richtext_check(b, "ha🙂", 2, 2);
+    richtext_expect(richtext_key(b, "ctrl+a", true), 6);
+    richtext_expect(richtext_paste(b, "é👩🏽‍💻🇯🇵", true), 26);
+    richtext_expect(richtext_key(b, "backspace", true), 18);
+    richtext_expect(richtext_key(b, "left", true), 3);
+    richtext_expect(richtext_key(b, "delete", true), 3);
+    richtext_expect(richtext_key(b, "backspace", true), 1);
+    richtext_check(b, "e", 1, 1)
+}
+
+fn richtext_test_limits(b: u64) -> unit needs { native } {
+    let max = 18446744073709551615;
+    richtext_reject(richtext_init(max, 2, 3), 3);
+    richtext_reject(richtext_init(0, max, max), 3);
+    richtext_expect(richtext_init(4194287, 0, 0), 0);
+    richtext_expect(richtext_key(4194287, "delete", true), 0);
+    richtext_reject(richtext_paste(4194287, "X", true), 3);
+    richtext_reject(richtext_init(4194288, 0, 0), 3);
+    richtext_expect(richtext_init(b, 8, 2), 0);
+    richtext_expect(richtext_paste(b, "é雪", true), 5);
+    richtext_expect(richtext_select(b, 1, max, true), 5);
+    richtext_check(b, "é雪", 0, 5);
+    richtext_expect(richtext_select(b, 4, 4, true), 2);
+    richtext_reject(richtext_insert_pill(b, 7, "1234", true), 3);
+    richtext_reject(richtext_toggle(b, 3, true), 3);
+    richtext_reject(richtext_insert_pill(b, 0, "a", true), 3);
+    richtext_reject(richtext_key(b, "é雪", true), 3);
+    set_cell(2000, 240);
+    richtext_reject(richtext_paste(b, bytes_from_cells(2000, 1), true), 2);
+    richtext_check(b, "é雪", 2, 2);
+    richtext_expect(richtext_paste(b, "!", true), 3);
+    richtext_expect(richtext_paste(b, "AB", true), 5);
+    richtext_reject(richtext_key(b, "C", true), 3);
+    richtext_expect(richtext_history(b, false, true), 3);
+    richtext_expect(richtext_history(b, false, true), 2);
+    richtext_expect(richtext_history(b, false, true), 2);
+    richtext_check(b, "é雪", 2, 2);
+    richtext_expect(richtext_history(b, true, true), 3);
+    richtext_expect(richtext_history(b, true, true), 5);
+    richtext_check(b, "é!AB雪", 5, 5);
+    richtext_expect(richtext_init(b, 8, 3), 0);
+    richtext_expect(richtext_key(b, "a", true), 1);
+    richtext_expect(richtext_key(b, "b", true), 2);
+    richtext_expect(richtext_key(b, "enter", true), 3);
+    richtext_expect(richtext_key(b, "c", true), 4);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 1);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 0);
+    richtext_expect(richtext_key(b, "enter", true), 1);
+    richtext_expect(richtext_key(b, "x", true), 2);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 0)
+}
+
+fn richtext_test_scene() -> unit needs { native, stdout } {
+    set_cell(40999, 777);
+    set_cell(49000, 888);
+    richtext_scene_setup();
+    let arena = bytes_remaining();
+    for i in range(8000) { set_cell(plus(50000, i), cell(plus(41000, i))) };
+    richtext_reject(richtext_scene_pointer("down", 32, 144, false), 1);
+    richtext_reject(richtext_scene_text("B", false), 1);
+    richtext_reject(richtext_scene_key("ctrl+z", false), 1);
+    richtext_reject(richtext_scene_tap(47, 81, false), 1);
+    richtext_reject(richtext_toggle(41000, 1, false), 1);
+    richtext_reject(richtext_select(41000, 3, 9, false), 1);
+    richtext_reject(richtext_insert_pill(41000, 4, "pill", false), 1);
+    richtext_reject(richtext_scene_pointer("down", 47, 81, true), 2);
+    richtext_reject(richtext_scene_pointer("move", 47, 81, true), 3);
+    richtext_reject(richtext_scene_key("bad", true), 3);
+    richtext_reject(richtext_scene_tap(472, 110, true), 2);
+    ensure(!richtext_scene_tick(400), "unexpected animation");
+    richtext_scene_paint();
+    richtext_scene_tree();
+    ensure(width() == 496 && height() == 368, "canvas size");
+    ensure(cell(pixel_index(268, 115)) == richtext_mint(), "initial caret");
+    ensure(cell(pixel_index(90, 149)) == rgb(26, 76, 68), "agent pill");
+    for i in range(8000) { ensure(cell(plus(50000, i)) == cell(plus(41000, i)), "denial or paint changed state") };
+    richtext_expect(richtext_scene_key("ctrl+i", true), 19);
+    richtext_expect(richtext_scene_pointer("down", 42, 127, true), 0);
+    richtext_expect(richtext_scene_pointer("move", 174, 162, true), 41);
+    richtext_reject(richtext_scene_pointer("cancel", 0, 0, false), 1);
+    richtext_reject(richtext_scene_key("q", true), 3);
+    richtext_expect(richtext_scene_pointer("cancel", 0, 0, true), 19);
+    ensure(richtext_active(41000) == 3, "cancel lost armed marks");
+    richtext_expect(richtext_scene_pointer("down", 118, 162, true), 34);
+    richtext_expect(richtext_scene_pointer("up", 118, 162, true), 34);
+    ensure(richtext_anchor(41000) == 34, "pill click selected whole pill");
+    richtext_expect(richtext_scene_pointer("down", 174, 162, true), 41);
+    richtext_expect(richtext_scene_pointer("up", 0, 0, true), 0);
+    ensure(richtext_anchor(41000) == 41, "drag anchor");
+    richtext_expect(richtext_scene_text("@ma", true), 3);
+    richtext_expect(richtext_scene_tap(291, 88, true), 8);
+    ensure(richtext_pill(41000, 0) == 3 && richtext_pill(41000, 7) == 0, "file completion");
+    richtext_expect(richtext_scene_tap(341, 80, true), 3);
+    ensure(richtext_byte(41000, 0) == 64 && richtext_pill(41000, 0) == 0, "grouped undo");
+    richtext_expect(richtext_scene_tap(415, 80, true), 8);
+    richtext_expect(richtext_scene_key("ctrl+a", true), 101);
+    richtext_expect(richtext_scene_text("0\n1\n2\n3\n4\n5\n1234567890123456789012345678901234567890", true), 52);
+    richtext_scene_paint();
+    ensure(richtext_top() == 2 && richtext_left() == 6, "scroll to caret");
+    richtext_scene_setup();
+    for i in range(8000) { ensure(cell(plus(50000, i)) == cell(plus(41000, i)), "scene reset") };
+
+    // tests/richtext.replay
+    richtext_expect(richtext_scene_tap(174, 162, true), 41);
+    richtext_expect(richtext_scene_key("shift+left", true), 34);
+    richtext_expect(richtext_scene_key("ctrl+b", true), 34);
+    richtext_expect(richtext_scene_key("right", true), 41);
+    richtext_expect(richtext_scene_key("space", true), 42);
+    richtext_expect(richtext_scene_key("X", true), 43);
+    richtext_expect(richtext_scene_key("enter", true), 44);
+    richtext_expect(richtext_scene_key("Y", true), 45);
+    richtext_expect(richtext_scene_key("ctrl+z", true), 41);
+    richtext_expect(richtext_scene_key("ctrl+y", true), 45);
+    richtext_scene_paint();
+    richtext_scene_tree();
+    ensure(richtext_pill(41000, 34) == 1 && richtext_marks(41000, 34) == 1, "styled agent");
+    ensure(richtext_pill(41000, 55) == 2 && richtext_length(41000) == 138, "remapped file");
+    ensure(cell(pixel_index(52, 183)) == richtext_mint(), "replay caret");
+    ensure(bytes_remaining() == arena, "scene allocated immutable snapshots");
+    ensure(cell(40999) == 777 && cell(49000) == 888, "scene escaped workspace")
+}
+
+fn main() -> unit needs { native, stdout } {
+    richtext_test_marks(1000);
+    richtext_test_pills(1000);
+    richtext_test_lines(1000);
+    richtext_test_limits(1000);
+    richtext_test_scene()
+}

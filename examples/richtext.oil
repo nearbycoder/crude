@@ -1,0 +1,318 @@
+// Model 41000..48826. Capture flag and saved selection, typing, column,
+// history run and viewport occupy 48900..48907.
+fn richtext_demo_mark(a: u64, c: u64, bit: u64) -> unit needs { native } {
+    let to = richtext_value(richtext_select(41000, a, c, true));
+    let end = richtext_value(richtext_toggle(41000, bit, true));
+}
+
+fn richtext_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(15, 18, 23));
+    for i in range(8) { set_cell(plus(48900, i), 0) };
+    let empty = richtext_value(richtext_init(41000, 256, 26));
+    let a = richtext_value(richtext_paste(41000, "Ship the attributed composer.\nAsk ", true));
+    let b = richtext_value(richtext_insert_pill(41000, 1, "@review", true));
+    let c = richtext_value(richtext_paste(41000, " to check ", true));
+    let d = richtext_value(richtext_insert_pill(41000, 2, "edit.rs", true));
+    let e = richtext_value(richtext_paste(41000, "\nKeep inline marks on paste.\nRemove legacy markdown.\nRun tests before merge.", true));
+    richtext_demo_mark(9, 19, 1);
+    richtext_demo_mark(64, 76, 2);
+    richtext_demo_mark(80, 85, 4);
+    richtext_demo_mark(94, 109, 8);
+    richtext_demo_mark(115, 120, 16);
+    let caret = richtext_value(richtext_select(41000, 19, 19, true));
+    richtext_clear_history(41000)
+}
+
+fn richtext_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(48900) != 0 { err(3) } else { richtext_paste(41000, value, true) }
+    }
+}
+
+fn richtext_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(48900) != 0 { err(3) } else { richtext_key(41000, key, true) }
+    }
+}
+
+fn richtext_scene_tick(ms: u64) -> bool needs { native } { false }
+
+// Complete an @query or replace the selection. The trailing space is
+// ordinary text and belongs to this same undo step.
+fn richtext_mention() -> result needs { native } {
+    let a = richtext_lo(41000);
+    let c = richtext_hi(41000);
+    let start = fold i in range(a) with at = a {
+        let ch = richtext_byte(41000, i);
+        if ch <= 32 { a } else { if ch == 64 { i } else { at } }
+    };
+    let pos = if a == c { richtext_snap(41000, start, false) } else { a };
+    for i in range(8) { set_cell(plus(richtext_stage(41000), i), byte_or("text.rs ", i, 0)) };
+    richtext_splice(41000, pos, c, 8, 3, 4)
+}
+
+fn richtext_top() -> u64 needs { native } {
+    let last = richtext_line(41000, richtext_length(41000));
+    let row = richtext_line(41000, richtext_caret(41000));
+    minimum(minus(last, 4), minus(row, 2))
+}
+fn richtext_left() -> u64 needs { native } {
+    minus(richtext_column(41000, richtext_caret(41000)), 34)
+}
+fn richtext_field(x: u64, y: u64) -> bool {
+    x >= 24 && x < 472 && y >= 110 && y < 280
+}
+fn richtext_point(x: u64, y: u64) -> u64 needs { native } {
+    let top = if cell(48900) == 0 { richtext_top() } else { cell(48906) };
+    let left = if cell(48900) == 0 { richtext_left() } else { cell(48907) };
+    let p = richtext_hit(41000, plus(top, minus(y, 110) / 34), plus(left, minus(x, 36) / 12));
+    let lo = richtext_snap(41000, p, false);
+    let hi = richtext_snap(41000, p, true);
+    if minus(p, lo) < minus(hi, p) { lo } else { hi }
+}
+
+fn richtext_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(phase, "down") {
+            if cell(48900) != 0 { err(3) } else {
+                if !richtext_field(x, y) { err(2) } else {
+                    for i in range(5) { set_cell(plus(48901, i), cell(plus(41003, i))) };
+                    set_cell(48906, richtext_top());
+                    set_cell(48907, richtext_left());
+                    set_cell(48900, 1);
+                    set_cell(41007, 0);
+                    let p = richtext_point(x, y);
+                    richtext_select(41000, p, p, true)
+                }
+            }
+        } else {
+            if cell(48900) == 0 { err(3) } else {
+                if equal(phase, "cancel") {
+                    set_cell(48900, 0);
+                    for i in range(5) { set_cell(plus(41003, i), cell(plus(48901, i))) };
+                    ok(richtext_caret(41000) & 511)
+                } else {
+                    if equal(phase, "move") || equal(phase, "up") {
+                        let p = richtext_point(x, y);
+                        if equal(phase, "up") { set_cell(48900, 0) };
+                        richtext_select(41000, richtext_anchor(41000), p, true)
+                    } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn richtext_bit(i: u64) -> u64 {
+    fold j in range(i) with bit = 1 { times(bit, 2) }
+}
+fn richtext_label(i: u64) -> bytes {
+    if i < 4 {
+        if i < 2 { if i == 0 { "Bold" } else { "Italic" } } else {
+            if i == 2 { "Underline" } else { "Strike" }
+        }
+    } else {
+        if i < 6 { if i == 4 { "Code" } else { "File" } } else {
+            if i == 6 { "Undo" } else { "Redo" }
+        }
+    }
+}
+fn richtext_x(i: u64) -> u64 {
+    if i < 4 { plus(32, times(i, 40)) } else { plus(192, times(minus(i, 4), 69)) }
+}
+fn richtext_w(i: u64) -> u64 { if i < 4 { 35 } else { 64 } }
+
+fn richtext_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(48900) != 0 { err(3) } else {
+            if richtext_field(x, y) {
+                let p = richtext_point(x, y);
+                set_cell(41007, 0);
+                richtext_select(41000, p, p, true)
+            } else {
+                let id = fold i in range(8) with hit = 8 {
+                    let left = richtext_x(i);
+                    if y >= 65 && y < 99 && x >= left && x < plus(left, richtext_w(i)) { i } else { hit }
+                };
+                if id == 8 { err(2) } else {
+                    if id < 5 { richtext_toggle(41000, richtext_bit(id), true) } else {
+                        if id == 5 { richtext_mention() } else { richtext_history(41000, id == 7, true) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn richtext_mint() -> u64 { rgb(119, 231, 194) }
+fn richtext_muted() -> u64 { rgb(160, 175, 193) }
+
+fn richtext_letter(x: u64, y: u64, ch: u64, mark: u64, tone: u64) -> unit needs { native } {
+    let upper = if ch >= 97 && ch <= 122 { minus(ch, 32) } else { ch };
+    let data = if ch == 64 { "3e415d551e" } else { glyph(upper) };
+    let weight = if (mark & 1) != 0 { 3 } else { 2 };
+    for i in range(5) {
+        let k = times(i, 2);
+        let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+        let rest = fold j in range(7) with bits = mask {
+            let tilt = if (mark & 2) != 0 { minus(6, j) / 3 } else { 0 };
+            if (bits & 1) != 0 { panel(plus(x, plus(times(i, 2), tilt)), plus(y, times(j, 2)), weight, 2, 0, tone) };
+            bits / 2
+        };
+    };
+    if (mark & 4) != 0 { panel(minus(x, 1), plus(y, 17), 12, 2, 0, tone) };
+    if (mark & 8) != 0 { panel(minus(x, 1), plus(y, 6), 12, 2, 0, tone) }
+}
+
+fn richtext_draw_char(p: u64, x: u64, y: u64) -> unit needs { native } {
+    let ch = richtext_byte(41000, p);
+    let mark = richtext_marks(41000, p);
+    let id = richtext_pill(41000, p);
+    let code = (mark & 16) != 0;
+    let selected = p >= richtext_lo(41000) && p < richtext_hi(41000);
+    let tint = if id == 1 { richtext_mint() } else { rgb(200, 180, 255) };
+    let ink = if id != 0 { tint } else {
+        if code { amber() } else { if (mark & 8) != 0 { richtext_muted() } else { ivory() } }
+    };
+    if selected {
+        panel(minus(x, 1), minus(y, 7), 12, 28, 0, rgb(51, 87, 128))
+    } else {
+        if id != 0 || code {
+            let bg = if id == 1 { rgb(26, 76, 68) } else { if code { rgb(70, 53, 32) } else { rgb(64, 50, 93) } };
+            if id != 0 {
+                let start = !richtext_inside(41000, p);
+                let end = !richtext_inside(41000, plus(p, 1));
+                if start || end {
+                    let side = if start { minus(x, 6) } else { minus(x, 2) };
+                    panel(side, minus(y, 6), 18, 26, 7, bg)
+                }
+            };
+            panel(minus(x, 1), minus(y, 6), 12, 26, 0, bg)
+        }
+    };
+    if ch != 10 { richtext_letter(x, y, ch, mark, if selected { ivory() } else { ink }) }
+}
+
+fn richtext_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(15, 18, 23));
+    text(24, 20, "RICH COMPOSER", 3, ivory());
+    let n = richtext_length(41000);
+    let num = number_right(397, 25, n, 2, richtext_mint());
+    text(405, 29, "/ 256 BYTES", 1, richtext_muted());
+    panel(20, 55, 456, 263, 13, rgb(51, 61, 74));
+    panel(21, 56, 454, 261, 12, rgb(25, 30, 39));
+    let active = richtext_active(41000);
+    for i in range(8) {
+        let x = richtext_x(i);
+        let bit = richtext_bit(i);
+        let on = (active & bit) != 0;
+        let off = i >= 6 && cell(plus(41003, i)) == 0;
+        let ink = if on { rgb(16, 41, 38) } else { if off { rgb(124, 137, 154) } else { ivory() } };
+        panel(x, 65, richtext_w(i), 34, 6, if on { richtext_mint() } else { rgb(45, 53, 66) });
+        if i < 4 { richtext_letter(plus(x, 12), 75, byte_or("BIUS", i, 0), bit, ink) } else {
+            text(plus(x, 9), 75, richtext_label(i), 2, ink)
+        }
+    };
+    panel(32, 108, 432, 1, 0, rgb(56, 66, 80));
+    let top = richtext_top();
+    let left = richtext_left();
+    let c = richtext_caret(41000);
+    for j in range(5) {
+        let row = plus(top, j);
+        let first = richtext_start(41000, row);
+        let end = richtext_end(41000, row);
+        let y = plus(120, times(j, 34));
+        let width_chars = fold i in range(plus(minus(end, first), 1)) with col = 0 {
+            let p = plus(first, i);
+            let visible = col >= left && minus(col, left) < 35;
+            if visible && richtext_cluster(41000, p) {
+                richtext_draw_char(p, plus(42, times(minus(col, left), 12)), y)
+            };
+            if richtext_cluster(41000, p) { plus(col, 1) } else { col }
+        };
+        if width_chars > plus(left, 35) { panel(465, y, 2, 14, 0, richtext_muted()) }
+    };
+    let line = richtext_line(41000, c);
+    let column = richtext_column(41000, c);
+    panel(plus(40, times(minus(column, left), 12)), plus(115, times(minus(line, top), 34)), 2, 24, 0, richtext_mint());
+    panel(32, 282, 432, 1, 0, rgb(56, 66, 80));
+    text(40, 296, "LINE", 1, richtext_muted());
+    let ln = number_right(87, 296, plus(line, 1), 1, ivory());
+    text(110, 296, "COLUMN", 1, richtext_muted());
+    let col = number_right(169, 296, plus(column, 1), 1, ivory());
+    let selected = number_right(366, 296, minus(richtext_hi(41000), richtext_lo(41000)), 1, richtext_mint());
+    text(375, 296, "BYTES SELECTED", 1, richtext_muted());
+    text(24, 339, "DRAG", 1, richtext_mint());
+    text(55, 339, "SELECT", 1, richtext_muted());
+    text(140, 339, "CTRL + B / I / U", 1, richtext_mint());
+    text(246, 339, "FORMAT", 1, richtext_muted());
+    text(354, 339, "FILE", 1, richtext_mint());
+    text(387, 339, "INSERT A PILL", 1, richtext_muted())
+}
+
+fn richtext_write_value() -> unit needs { native, stdout } {
+    write("\"");
+    for i in range(richtext_length(41000)) {
+        let c = richtext_byte(41000, i);
+        if c < 32 {
+            write("\\u00");
+            write(c / 16);
+            let lo = emit_byte(byte_or("0123456789abcdef", c % 16, 48));
+        } else {
+            if c == 34 || c == 92 { let slash = emit_byte(92); };
+            let byte = emit_byte(c);
+        }
+    };
+    write("\"")
+}
+
+fn richtext_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Rich composer\",\"children\":[");
+    write("{\"role\":\"textbox\",\"label\":\"Draft\",\"focused\":true,\"multiline\":true,\"bounds\":[24,110,448,170],\"value\":");
+    richtext_write_value();
+    write(",\"anchorByte\":"); write(richtext_anchor(41000));
+    write(",\"caretByte\":"); write(richtext_caret(41000));
+    write(",\"selection\":["); write(richtext_lo(41000)); write(","); write(richtext_hi(41000));
+    write("],\"firstLine\":"); write(richtext_top());
+    write(",\"firstColumn\":"); write(richtext_left());
+    write(",\"marks\":[");
+    let n = richtext_length(41000);
+    let count = fold i in range(n) with total = 0 {
+        let added = fold j in range(6) with num = 0 {
+            let bit = richtext_bit(j);
+            let id = richtext_pill(41000, i);
+            let start = if j == 5 { id != 0 && !richtext_inside(41000, i) } else {
+                (richtext_marks(41000, i) & bit) != 0 && (i == 0 || (richtext_marks(41000, minus(i, 1)) & bit) == 0)
+            };
+            if !start { num } else {
+                let end = fold k in range(minus(n, i)) with p = plus(i, 1) {
+                    let more = if j == 5 { richtext_inside(41000, p) } else { (richtext_marks(41000, p) & bit) != 0 };
+                    if more { plus(p, 1) } else { p }
+                };
+                if plus(total, num) != 0 { write(",") };
+                write("{\"start\":"); write(i); write(",\"end\":"); write(end);
+                write(",\"mark\":\"");
+                if j == 5 {
+                    write("Pill\",\"id\":\"");
+                    write(if id == 1 { "agent:review" } else {
+                        if id == 2 { "file:crates/rune/src/edit.rs" } else { "file:crates/rune/src/text.rs" }
+                    })
+                } else { write(richtext_label(j)) };
+                write("\"}");
+                plus(num, 1)
+            }
+        };
+        plus(total, added)
+    };
+    write("]}");
+    for i in range(8) {
+        write(",{\"role\":\"button\",\"label\":\""); write(richtext_label(i));
+        write("\",\"bounds\":["); write(richtext_x(i)); write(",65,"); write(richtext_w(i)); write(",34]");
+        if i < 5 {
+            write(",\"pressed\":"); write(if (richtext_active(41000) & richtext_bit(i)) != 0 { "true" } else { "false" })
+        };
+        if i >= 6 { write(",\"disabled\":"); write(if cell(plus(41003, i)) == 0 { "true" } else { "false" }) };
+        write("}")
+    };
+    print("]}")
+}
