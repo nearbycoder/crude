@@ -1,0 +1,139 @@
+fn booking_expect(r: result) -> unit needs { native } {
+    match r {
+        ok(v) {}
+        err(e) { let ignored = fault("unexpected booking error", e); }
+    }
+}
+
+fn booking_reject(r: result, code: u64) -> unit needs { native } {
+    match r {
+        ok(v) { let ignored = fault("accepted invalid booking input", v); }
+        err(e) { ensure(e == code, "booking error code") }
+    }
+}
+
+fn booking_key_test(k: bytes) -> unit needs { native } {
+    booking_expect(booking_scene_key(k, true))
+}
+
+fn booking_tap_test(x: u64, y: u64) -> unit needs { native } {
+    booking_expect(booking_scene_tap(x, y, true))
+}
+
+fn booking_dates_test() -> unit needs { native } {
+    booking_scene_setup();
+    ensure(booking_stamp(46) == 20270615 && booking_stamp(50) == 20270619, "default dates");
+    ensure(booking_weekday(1) == 5 && booking_weekday(153) == 3, "season weekdays");
+    for i in range(153) {
+        let day = i + 1;
+        booking_expect(booking_move(41000, day));
+        ensure(booking_date_hit(booking_cx(day), booking_cy(day)) == day, "day bounds");
+        ensure(booking_cy(day) <= 674 && booking_cy(day) >= 444, "grid height")
+    };
+    booking_reject(booking_scene_key("pagedown", true), 2);
+    booking_reject(booking_scene_key("right", true), 2);
+    booking_reject(booking_scene_key("enter", true), 2);
+    ensure(booking_nights(41000) == 4 && cell(41016) == 0, "last day is departure only");
+    booking_scene_setup();
+    booking_reject(booking_scene_tap(68, 452, true), 2);
+    booking_tap_test(138, 668);
+    ensure(cell(41001) == 60 && cell(41002) == 0, "June 29 start");
+    booking_reject(booking_scene_tap(748, 628, true), 2);
+    booking_reject(booking_scene_key("s", true), 2);
+    booking_key_test("pagedown");
+    ensure(booking_scene_hover(418, 452, true) && booking_preview() == 64, "preview July 3");
+    booking_scene_paint();
+    ensure(cell(41002) == 0 && booking_nights(41000) == 0, "preview did not commit");
+    ensure(booking_scene_hover(0, 0, false) && cell(41017) == 0, "pointer exit");
+    booking_tap_test(418, 452);
+    ensure(booking_nights(41000) == 4 && booking_stamp(cell(41002)) == 20270703, "cross month");
+    booking_key_test("enter");
+    booking_key_test("left");
+    booking_key_test("press");
+    ensure(cell(41001) == 63 && cell(41002) == 0, "earlier click restarts range");
+    booking_key_test("right");
+    ensure(booking_preview() == 64, "keyboard preview");
+    booking_key_test("space");
+    ensure(booking_nights(41000) == 1 && booking_rate(41000, 0) == 175, "peak one night");
+    booking_tap_test(68, 344);
+    booking_key_test("pageup");
+    booking_reject(booking_scene_tap(68, 344, true), 2);
+    booking_tap_test(68, 674);
+    booking_tap_test(488, 344);
+    ensure(cell(41004) == 61, "May 31 clamps to June 30");
+    booking_key_test("pagedown");
+    booking_key_test("pagedown");
+    booking_key_test("pagedown");
+    booking_key_test("enter");
+    ensure(cell(41002) == 153 && booking_nights(41000) == 122, "last checkout")
+}
+
+fn booking_stays_test() -> unit needs { native } {
+    booking_scene_setup();
+    booking_tap_test(70, 218);
+    ensure(cell(41000) == 2, "previous destination wraps");
+    booking_key_test("d");
+    booking_tap_test(204, 218);
+    ensure(cell(41000) == 1 && cell(41003) == 2, "direct destination");
+    booking_key_test("a");
+    booking_tap_test(126, 218);
+    booking_key_test("tab");
+    booking_key_test("down");
+    booking_reject(booking_scene_tap(789, 535, true), 2);
+    ensure(cell(41003) == 1 && booking_count(41000) == 3, "minimum guests");
+    booking_key_test("+");
+    booking_tap_test(893, 535);
+    booking_key_test("tab");
+    booking_key_test("enter");
+    ensure(cell(41005) == 1 && booking_count(41000) == 2 && booking_id(41000, 0) == 4, "filter capacity");
+    ensure(booking_rate(41000, 4) == 225 && booking_nights(41000) == 4, "Santorini price");
+    booking_reject(booking_scene_tap(922, 635, true), 2);
+    booking_reject(booking_scene_tap(922, 423, false), 1);
+    ensure(!booking_saved(4), "denied bookmark");
+    booking_tap_test(922, 423);
+    booking_key_test("down");
+    booking_key_test("enter");
+    booking_key_test("a");
+    ensure(booking_saved(4) && booking_saved(5) && !booking_saved(2), "per-property saves");
+    booking_key_test("d");
+    booking_key_test("enter");
+    ensure(!booking_saved(5) && booking_saved(4), "remove saved stay");
+    booking_key_test("down");
+    booking_key_test("enter");
+    ensure(cell(41005) == 0 && cell(41003) == 3, "edit preserves guests");
+    booking_key_test("-");
+    booking_tap_test(750, 620);
+    ensure(booking_id(41000, 1) == 4 && booking_saved(4), "saved stay moved row");
+    booking_tap_test(872, 329);
+    for i in range(6) { booking_tap_test(893, 535) };
+    booking_reject(booking_scene_key("+", true), 2);
+    booking_key_test("s");
+    ensure(cell(41003) == 8 && booking_count(41000) == 1 && booking_capacity(booking_id(41000, 0)) == 8, "max party");
+    booking_scene_paint();
+    ensure(cell(41005) == 1 && booking_saved(4), "paint preserves results");
+    booking_key_test("back")
+}
+
+fn main() -> unit needs { native } {
+    booking_init(48985);
+    booking_expect(booking_pick(48985, 1));
+    booking_expect(booking_pick(48985, 153));
+    ensure(booking_nights(48985) == 152, "independent model");
+    booking_dates_test();
+    booking_stays_test();
+    for i in range(18) { set_cell(41000 + i, 999) };
+    booking_scene_setup();
+    booking_reject(booking_scene_key("d", false), 1);
+    booking_reject(booking_scene_tap(893, 535, false), 1);
+    booking_reject(booking_scene_tap(138, 560, false), 1);
+    booking_reject(booking_scene_key("s", false), 1);
+    booking_reject(booking_scene_key("z", true), 3);
+    booking_reject(booking_scene_tap(992, 736, true), 2);
+    ensure(width() == 992 && height() == 736 && !booking_scene_tick(50), "static surface");
+    ensure(cell(41000) == 0 && cell(41003) == 2 && booking_nights(41000) == 4, "denied or stale state");
+    for j in range(13) { ensure(cell(41005 + j) == 0, "results, saves and focus cleared") };
+    booking_scene_paint();
+    ensure(cell(pixel_index(160, 561)) == rgb(216, 242, 235), "range fill");
+    ensure(cell(pixel_index(607, 628)) == booking_teal(), "search enabled");
+    ensure(booking_nights(48985) == 152, "model isolation")
+}

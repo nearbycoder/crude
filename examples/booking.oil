@@ -1,0 +1,753 @@
+// Coastline, an illustrated summer stay finder.
+fn booking_ink() -> u64 { rgb(21, 51, 63) }
+fn booking_muted() -> u64 { rgb(84, 110, 118) }
+fn booking_teal() -> u64 { rgb(0, 111, 107) }
+fn booking_paper() -> u64 { rgb(255, 255, 255) }
+fn booking_rule() -> u64 { rgb(216, 229, 228) }
+fn booking_island() -> bool needs { native } { cell(41000) == 1 }
+
+fn booking_place(i: u64) -> bytes {
+    if i == 0 { "Amalfi Coast" } else { if i == 1 { "Santorini" } else { "Cinque Terre" } }
+}
+
+fn booking_region() -> bytes needs { native } {
+    if cell(41000) == 0 { "Campania, Italy" } else { if booking_island() { "Cyclades, Greece" } else { "Liguria, Italy" } }
+}
+
+// Vertical slices of a curved ridgeline. Interpolate the height in 1/256
+// pixels, mixing the fractional top edge with the layer behind it.
+fn booking_ridge(x: u64, w: u64, a: u64, b: u64, c: u64, floor: u64, ink: u64) -> unit needs { native } {
+    for i in range(w) {
+        let t = if w > 0 { times(i, 256) / w } else { 0 };
+        let u = minus(256, t);
+        let v = plus(plus(times(a, times(u, u)), times(b, times(2, times(t, u)))), times(c, times(t, t))) / 256;
+        let p = plus(x, i);
+        let y = v / 256;
+        pixel(p, y, hd_blend(ink, cell(pixel_index(p, y)), minus(255, v % 256)));
+        for j in range(minus(floor, y)) { pixel(p, plus(plus(y, 1), j), ink) }
+    }
+}
+
+fn booking_sail(x: u64, y: u64, s: u64) -> unit needs { native } {
+    let top = minus(y, times(s, 3));
+    let cream = rgb(255, 249, 218);
+    booking_ridge(minus(x, s), s, y, minus(y, s), top, y, cream);
+    booking_ridge(plus(x, 2), s, plus(top, 5), minus(y, s), y, y, rgb(255, 209, 139));
+    hd_line(minus(x, plus(s, 3)), plus(y, 2), plus(x, plus(s, 4)), plus(y, 2), 3, booking_ink());
+    hd_line(minus(x, s), plus(y, 4), plus(x, s), plus(y, 4), 2, booking_ink());
+    hd_line(minus(x, plus(s, 6)), plus(y, 8), plus(x, 3), plus(y, 8), 2, cream)
+}
+
+fn booking_tree(x: u64, y: u64, h: u64) -> unit needs { native } {
+    let top = minus(y, h);
+    let r = h / 9;
+    hd_line(x, top, x, y, 3, rgb(38, 81, 71));
+    for i in range(7) {
+        hd_circle(x, plus(top, times(i, r)), plus(2, times(r, i) / 6), rgb(21, 86, 74))
+    };
+    hd_line(minus(x, r / 2), plus(top, 4), minus(x, r), minus(y, times(r, 3)), 3, rgb(74, 131, 82))
+}
+
+fn booking_house(x: u64, y: u64, w: u64, h: u64, k: u64) -> unit needs { native } {
+    let blue = booking_island();
+    let cream = rgb(255, 244, 207);
+    let tile = if blue { rgb(29, 104, 185) } else { rgb(198, 84, 54) };
+    let pastel = if k % 3 == 0 { rgb(255, 156, 132) } else { if k % 3 == 1 { rgb(253, 205, 108) } else { rgb(248, 221, 183) } };
+    let front = if blue { booking_paper() } else { if cell(41000) == 2 { pastel } else {
+        if k % 3 == 0 { cream } else { if k % 3 == 1 { rgb(255, 174, 120) } else { rgb(255, 217, 134) } }
+    } };
+    let side = if blue { rgb(158, 200, 226) } else { hd_blend(rgb(185, 80, 81), front, 117) };
+    let half = w / 2;
+    let mid = plus(x, half);
+    if k == 3 || (blue && k == 1) {
+        hd_circle(mid, y, half, if blue { tile } else { rgb(36, 144, 131) });
+        hd_line(mid, minus(y, half), mid, minus(minus(y, half), 7), 3, tile);
+        hd_line(minus(mid, half / 2), minus(y, 5), minus(mid, 3), minus(y, half), 3, cream)
+    } else {
+        let rise = w / 5;
+        booking_ridge(x, half, y, minus(y, rise / 2), minus(y, rise), y, tile);
+        booking_ridge(mid, half, minus(y, rise), minus(y, rise / 2), y, y, tile)
+    };
+    hd_panel(x, y, w, h, 1, front);
+    hd_panel(plus(x, times(w, 3) / 4), y, w / 4, h, 0, side);
+    hd_panel(minus(x, 2), minus(y, 2), plus(w, 4), 3, 1, tile);
+    for j in range(h / 14) {
+        for i in range(2) {
+            let left = plus(x, times(plus(1, i * 2), w / 6));
+            let top = plus(plus(y, 5), times(j, 14));
+            hd_panel(left, top, w / 8, 7, 1, rgb(38, 78, 90));
+            hd_panel(minus(left, 1), plus(top, 7), plus(w / 8, 2), 1, 0, cream)
+        }
+    }
+}
+
+fn booking_village() -> unit needs { native } {
+    let mint = rgb(69, 143, 128);
+    let rock = rgb(44, 101, 109);
+    let pine = rgb(17, 76, 78);
+    booking_ridge(624, 122, 183, 182, 114, 184, mint);
+    booking_ridge(746, 246, 114, 34, 21, 184, mint);
+    booking_ridge(649, 68, 212, 212, 172, 212, rock);
+    booking_ridge(717, 93, 172, 176, 104, 212, rock);
+    booking_ridge(810, 182, 104, 87, 15, 212, rock);
+    for i in range(22) {
+        let x = 705 + i * 13;
+        let y = minus(178, i * 5);
+        hd_circle(x, y, 11 + i % 5, if i % 2 == 0 { pine } else { mint });
+        if i % 3 == 0 { booking_tree(x, y, 24 + i % 13) }
+    };
+    booking_house(781, 125, 26, 36, 0);
+    booking_house(807, 110, 24, 42, 2);
+    booking_tree(861, 127, 52);
+    if cell(41000) == 2 {
+        booking_house(830, 76, 29, 78, 1);
+        booking_house(764, 106, 23, 55, 2)
+    } else { booking_house(830, 89, 28, 60, 3) };
+    booking_house(869, 91, 34, 53, 1);
+    booking_house(903, 68, 30, 50, 0);
+    booking_tree(946, 111, 78);
+    booking_house(961, 61, 32, 47, 2);
+    booking_house(728, 165, 32, 29, 2);
+    booking_house(753, 148, 32, 38, 0);
+    booking_house(792, 155, 40, 46, 1);
+    booking_house(843, 136, 38, 49, 0);
+    booking_house(890, 119, 44, 56, 2);
+    booking_house(943, 107, 46, 62, 0);
+    booking_tree(782, 198, 54);
+    booking_tree(885, 183, 62);
+    let olive = if booking_island() { rgb(119, 157, 145) } else { rgb(90, 138, 80) };
+    booking_ridge(681, 115, 218, 213, 180, 218, olive);
+    booking_ridge(796, 196, 180, 193, 108, 218, olive);
+    booking_ridge(702, 66, 231, 231, 197, 231, pine);
+    booking_ridge(768, 224, 197, 171, 136, 231, pine);
+    booking_ridge(717, 120, 231, 220, 206, 235, pine);
+    booking_ridge(757, 235, 237, 206, 193, 249, pine);
+    for j in range(24) {
+        let x = 721 + j * 12;
+        let y = minus(220 + j * 13 % 19, j * 3);
+        hd_circle(x, y, 13 + j % 7, if j % 4 == 0 { olive } else { pine })
+    };
+    if cell(41000) == 2 {
+        booking_house(692, 185, 28, 31, 1);
+        booking_house(720, 176, 32, 51, 0);
+        booking_house(755, 189, 26, 47, 2)
+    };
+    booking_house(814, 181, 46, 58, 2);
+    booking_house(869, 177, 48, 66, 0);
+    booking_tree(936, 232, 94);
+    booking_tree(960, 233, 116);
+    hd_line(635, 214, 682, 214, 2, rgb(208, 240, 222));
+    hd_line(681, 239, 751, 239, 2, rgb(208, 240, 222));
+    hd_line(709, 244, 759, 244, 2, rgb(208, 240, 222));
+    booking_ridge(722, 270, 287, 233, 175, 310, pine);
+    for k in range(43) {
+        let x = 638 + k * 49 % 360;
+        let y = minus(296 + k * 7 % 37, minus(x, 638) / 4);
+        hd_circle(x, y, 22 + k % 16, if k % 3 == 0 { rgb(27, 106, 83) } else { rgb(8, 67, 71) })
+    };
+    for f in range(110) {
+        let x = 740 + f * 41 % 260;
+        let y = minus(281 + f * f * 31 % 83, minus(x, 740) / 4);
+        hd_circle(x, y, 3 + f % 6, if f % 3 == 0 { rgb(253, 133, 110) } else { rgb(218, 72, 83) })
+    }
+}
+
+fn booking_bird(x: u64, y: u64, s: u64) -> unit needs { native } {
+    let ink = rgb(40, 85, 97);
+    hd_line(minus(x, s), minus(y, s / 2), minus(x, s / 3), minus(y, s / 3), 2, ink);
+    hd_line(minus(x, s / 3), minus(y, s / 3), x, y, 2, ink);
+    hd_line(x, y, plus(x, s / 3), minus(y, s / 2), 2, ink);
+    hd_line(plus(x, s / 3), minus(y, s / 2), plus(x, s), minus(y, times(s, 2) / 3), 2, ink)
+}
+
+fn booking_panorama() -> unit needs { native } {
+    let blue = booking_island();
+    let evening = cell(41000) == 2;
+    let sky = if evening { rgb(250, 184, 164) } else { if blue { rgb(134, 207, 239) } else { rgb(155, 217, 229) } };
+    let mist = if evening { rgb(255, 221, 162) } else { rgb(255, 234, 192) };
+    let horizon = if blue { rgb(87, 172, 217) } else { rgb(100, 193, 196) };
+    let deep = if blue { rgb(28, 101, 174) } else { rgb(0, 126, 145) };
+    let sun = if evening { 440 } else { if blue { 569 } else { 502 } };
+    let white = rgb(255, 250, 218);
+    for y in range(311) {
+        if y == 158 {
+            hd_circle(sun, if evening { 130 } else { 101 }, 46, if evening { white } else { rgb(255, 173, 96) })
+        };
+        let tint = if y < 158 { hd_blend(mist, sky, y * 255 / 158) } else { hd_blend(deep, horizon, times(minus(y, 158), 255) / 142) };
+        let light = hd_blend(rgb(255, 253, 232), tint, 120);
+        for x in range(992) {
+            pixel(x, y, if x < 510 && y < 158 { hd_blend(light, tint, minus(510, x) / 2) } else { tint })
+        }
+    };
+
+    hd_line(397, 118, 474, 118, 4, white);
+    hd_line(423, 113, 451, 113, 6, white);
+    hd_line(558, 75, 633, 75, 3, white);
+    hd_line(585, 70, 607, 70, 7, white);
+    hd_line(601, 72, 618, 72, 5, white);
+    hd_line(645, 75, 656, 75, 3, white);
+    booking_bird(416, 54, 10);
+    booking_bird(443, 37, 7);
+    booking_bird(392, 73, 6);
+    let far = if evening { rgb(181, 141, 152) } else { rgb(151, 185, 192) };
+    booking_ridge(531, 120, 158, 152, 116, 158, far);
+    booking_ridge(651, 76, 116, 77, 89, 158, far);
+    booking_ridge(727, 90, 89, 87, 52, 158, far);
+    booking_ridge(817, 175, 52, 2, 14, 158, far);
+    let mid = if evening { rgb(143, 123, 140) } else { rgb(97, 159, 170) };
+    booking_ridge(558, 128, 170, 157, 125, 170, mid);
+    booking_ridge(686, 64, 125, 121, 98, 170, mid);
+    booking_ridge(750, 242, 98, 32, 7, 170, mid);
+    booking_ridge(0, 172, 137, 144, 159, 159, far);
+    booking_ridge(0, 103, 146, 151, 167, 167, mid);
+    for i in range(91) {
+        let y = 161 + i * 43 % 124;
+        let x = 9 + i * i * 137 % 797;
+        let sea = cell(pixel_index(x, y));
+        hd_panel(x, y, 7 + i * 37 % 56, 1 + i % 3, 1, hd_blend(white, sea, 32 + i % 49))
+    };
+    for j in range(26) {
+        let x = minus(plus(sun, j * 37 % 88), 62);
+        hd_panel(x, 161 + j * j * 31 % 97, 7 + j * 7 % 54, 1 + j % 3, 1, hd_blend(white, horizon, 230 - j * 6))
+    };
+    booking_sail(if blue { 483 } else { 359 }, 239, 20);
+    booking_sail(if blue { 319 } else { 593 }, 198, 9);
+    booking_village()
+}
+
+fn booking_chevron(x: u64, y: u64, right: bool, ink: u64) -> unit needs { native } {
+    let a = if right { minus(x, 3) } else { plus(x, 3) };
+    let b = if right { plus(x, 4) } else { minus(x, 4) };
+    hd_line(a, minus(y, 7), b, y, 3, ink);
+    hd_line(a, plus(y, 7), b, y, 3, ink)
+}
+
+fn booking_hero() -> unit needs { native } {
+    booking_panorama();
+    hd_text(46, 42, booking_place(cell(41000)), 55, true, booking_ink());
+    hd_circle(59, 116, 9, booking_ink());
+    hd_line(53, 121, 59, 129, 4, booking_ink());
+    hd_line(65, 121, 59, 129, 4, booking_ink());
+    hd_circle(59, 116, 4, rgb(255, 243, 211));
+    hd_text(79, 106, booking_region(), 22, false, booking_ink());
+    for i in range(2) {
+        let x = 70 + 56 * i;
+        hd_circle(x, 218, 22, booking_paper());
+        booking_chevron(x, 218, i == 1, booking_ink())
+    };
+    for j in range(3) {
+        let on = j == cell(41000);
+        hd_circle(180 + j * 24, 218, if on { 6 } else { 4 }, if on { booking_paper() } else { rgb(152, 219, 218) })
+    };
+    hd_panel(0, 278, 992, 458, 34, booking_paper())
+}
+
+fn booking_month_text(m: u64, long: bool) -> bytes {
+    if m == 5 { if long { "May 2027" } else { "May" } } else {
+        if m == 6 { if long { "June 2027" } else { "Jun" } } else {
+            if m == 7 { if long { "July 2027" } else { "Jul" } } else {
+                if m == 8 { if long { "August 2027" } else { "Aug" } } else {
+                    if long { "September 2027" } else { "Sep" }
+                }
+            }
+        }
+    }
+}
+
+fn booking_day_text(i: u64) -> bytes {
+    if i == 0 { "Mon" } else { if i == 1 { "Tue" } else { if i == 2 { "Wed" } else {
+        if i == 3 { "Thu" } else { if i == 4 { "Fri" } else { if i == 5 { "Sat" } else { "Sun" } } }
+    } } }
+}
+
+fn booking_center(x: u64, y: u64, s: bytes, size: u64, bold: bool, ink: u64) -> unit needs { native } {
+    hd_text(minus(x, hd_measure(s, size, bold) / 2), minus(y, size / 2), s, size, bold, ink)
+}
+
+fn booking_column(i: u64) -> u64 { plus(68, times(70, i)) }
+fn booking_cx(day: u64) -> u64 { booking_column(booking_weekday(day)) }
+fn booking_cy(day: u64) -> u64 {
+    let m = booking_month(day);
+    let row = plus(booking_weekday(booking_first(m)), minus(booking_dom(day), 1)) / 7;
+    if m == 5 || m == 8 { plus(444, times(46, row)) } else { plus(452, times(54, row)) }
+}
+
+fn booking_marked(day: u64) -> bool needs { native } {
+    day == cell(41001) || (day > cell(41001) && day <= cell(41002))
+}
+
+fn booking_locked(day: u64) -> bool needs { native } { day == 153 && cell(41002) != 0 }
+
+fn booking_ring(x: u64, y: u64, ink: u64, bg: u64) -> unit needs { native } {
+    hd_circle(x, y, 20, ink);
+    hd_circle(x, y, 18, bg)
+}
+
+// A tentative departure never enables search until the user confirms it.
+fn booking_preview() -> u64 needs { native } {
+    let d = if cell(41017) != 0 { cell(41017) } else {
+        if cell(41016) == 1 && cell(41015) == 0 { cell(41004) } else { 0 }
+    };
+    if cell(41002) == 0 && d > cell(41001) { d } else { 0 }
+}
+
+fn booking_calendar() -> unit needs { native } {
+    let m = booking_month(cell(41004));
+    let first = booking_first(m);
+    let count = minus(booking_first(plus(m, 1)), first);
+    let preview = booking_preview();
+    let end = if preview > 0 { preview } else { cell(41002) };
+    let fog = if preview > 0 { rgb(232, 246, 242) } else { rgb(216, 242, 235) };
+    booking_center(278, 344, booking_month_text(m, true), 27, true, booking_ink());
+    for a in range(2) {
+        let x = 68 + a * 420;
+        let off = (a == 0 && m == 5) || (a == 1 && m == 9);
+        booking_ring(x, 344, booking_rule(), booking_paper());
+        booking_chevron(x, 344, a == 1, if off { booking_rule() } else { booking_ink() })
+    };
+    for i in range(7) { booking_center(booking_column(i), 401, booking_day_text(i), 18, false, booking_muted()) };
+    for j in range(count) {
+        let d = plus(first, j);
+        let x = booking_cx(d);
+        let y = booking_cy(d);
+        let edge = d == cell(41001) || d == cell(41002);
+        let active = booking_marked(d) || (d > cell(41001) && d <= preview);
+        let cursor = d == cell(41004) && cell(41015) == 0 && cell(41016) == 1;
+        if active && end != 0 {
+            let left = if d == cell(41001) { 0 } else { 35 };
+            let right = if d == end { 0 } else { 35 };
+            hd_panel(minus(x, left), minus(y, 21), plus(left, right), 42, 0, fog)
+        };
+        if d == preview { booking_ring(x, y, booking_teal(), fog) };
+        if cursor {
+            hd_circle(x, y, 23, booking_ink());
+            hd_circle(x, y, 21, booking_paper())
+        };
+        if edge { hd_circle(x, y, if cursor { 19 } else { 21 }, booking_teal()) };
+        let ink = if edge { booking_paper() } else { if active { booking_teal() } else {
+            if booking_locked(d) { rgb(174, 188, 190) } else { booking_ink() }
+        } };
+        hd_number(minus(x, if j < 9 { 6 } else { 12 }), minus(y, 11), plus(j, 1), 22, active, ink)
+    }
+}
+
+fn booking_date(x: u64, y: u64, day: u64) -> unit needs { native } {
+    if day == 0 { hd_text(x, y, "Select date", 22, false, booking_teal()) } else {
+        let wd = booking_day_text(booking_weekday(day));
+        let m = booking_month_text(booking_month(day), false);
+        let t = plus(x, hd_measure(wd, 21, true));
+        let u = plus(t, hd_measure(", ", 21, true));
+        hd_text(x, y, wd, 21, true, booking_ink());
+        hd_text(t, y, ", ", 21, true, booking_ink());
+        hd_text(u, y, m, 21, true, booking_ink());
+        hd_number(plus(plus(u, hd_measure(m, 21, true)), 5), y, booking_dom(day), 21, true, booking_ink())
+    }
+}
+
+fn booking_travellers() -> unit needs { native } {
+    let fg = booking_ink();
+    let bg = rgb(246, 250, 249);
+    hd_circle(602, 531, 6, fg);
+    hd_circle(602, 531, 4, bg);
+    hd_circle(602, 546, 8, fg);
+    hd_circle(602, 546, 6, bg);
+    hd_panel(593, 546, 19, 10, 0, bg);
+    hd_circle(593, 530, 7, fg);
+    hd_circle(593, 530, 5, bg);
+    hd_circle(593, 548, 11, bg);
+    hd_circle(593, 548, 10, fg);
+    hd_circle(593, 548, 8, bg);
+    hd_panel(582, 548, 24, 12, 0, bg);
+    hd_text(624, 524, "Guests", 22, true, fg)
+}
+
+fn booking_summary() -> unit needs { native } {
+    let fg = booking_ink();
+    let bg = rgb(246, 250, 249);
+    let brand = booking_teal();
+    let n = booking_nights(41000);
+    let focus = if cell(41016) == 0 { 9 } else { cell(41015) };
+    hd_panel(548, 312, 400, 384, 26, booking_rule());
+    hd_panel(549, 313, 398, 382, 25, bg);
+    hd_text(582, 347, "Your trip", 30, true, fg);
+    if n > 0 {
+        let mint = rgb(218, 241, 233);
+        hd_panel(783, 344, 131, 36, 18, mint);
+        hd_circle(805, 362, 9, brand);
+        hd_circle(809, 358, 8, mint);
+        let off = if n < 10 { 0 } else { if n < 100 { 10 } else { 20 } };
+        hd_number(821, 353, n, 18, true, brand);
+        hd_text(plus(835, off), 353, if n == 1 { "night" } else { "nights" }, 18, true, brand)
+    };
+    hd_text(582, 410, "Check-in", 18, false, booking_muted());
+    hd_text(787, 410, "Check-out", 18, false, booking_muted());
+    booking_date(582, 439, cell(41001));
+    booking_date(787, 439, cell(41002));
+    hd_line(734, 448, 758, 448, 2, booking_muted());
+    hd_line(751, 441, 758, 448, 2, booking_muted());
+    hd_line(751, 455, 758, 448, 2, booking_muted());
+    hd_panel(582, 492, 332, 1, 0, booking_rule());
+    booking_travellers();
+    if focus == 1 { hd_panel(762, 508, 158, 54, 24, rgb(214, 240, 233)) };
+    for i in range(2) {
+        let x = 789 + i * 104;
+        let off = cell(41003) == 1 + i * 7;
+        let line = if off { booking_rule() } else { brand };
+        booking_ring(x, 535, if off { line } else { rgb(160, 200, 194) }, booking_paper());
+        hd_line(minus(x, 7), 535, plus(x, 7), 535, 2, line);
+        if i == 1 { hd_line(x, 528, x, 542, 2, line) }
+    };
+    hd_number(835, 524, cell(41003), 22, true, fg);
+    if focus == 2 { hd_panel(577, 590, 342, 76, 21, fg); hd_panel(579, 592, 338, 72, 19, bg) };
+    let button = if n == 0 { rgb(216, 230, 227) } else { brand };
+    hd_panel(582, 595, 332, 66, 16, button);
+    if n == 0 { booking_center(748, 628, "Choose check-out", 21, true, booking_muted()) } else {
+        hd_circle(676, 626, 10, booking_paper());
+        hd_circle(676, 626, 7, button);
+        hd_line(682, 632, 689, 639, 3, booking_paper());
+        hd_text(704, 617, "Search stays", 22, true, booking_paper())
+    }
+}
+
+fn booking_name(id: u64) -> bytes {
+    if id < 3 {
+        if id == 0 { "Casa Limone" } else { if id == 1 { "Terrazza del Sole" } else { "Villa Azzurra" } }
+    } else {
+        if id < 6 {
+            if id == 3 { "Caldera Studio" } else { if id == 4 { "Aegean House" } else { "Villa Helios" } }
+        } else {
+            if id == 6 { "Casa Rosa" } else { if id == 7 { "La Lanterna" } else { "Villa Bellavista" } }
+        }
+    }
+}
+
+fn booking_town(id: u64) -> bytes {
+    if id < 3 {
+        if id == 0 { "Ravello" } else { if id == 1 { "Amalfi" } else { "Positano" } }
+    } else {
+        if id < 6 {
+            if id == 3 { "Fira" } else { if id == 4 { "Oia" } else { "Imerovigli" } }
+        } else {
+            if id == 6 { "Manarola" } else { if id == 7 { "Vernazza" } else { "Monterosso" } }
+        }
+    }
+}
+
+fn booking_saved(id: u64) -> bool needs { native } { cell(plus(41006, id)) == 1 }
+fn booking_row_y(row: u64) -> u64 { plus(423, times(row, 106)) }
+
+fn booking_thumbnail(y: u64, k: u64) -> unit needs { native } {
+    let sky = if k == 1 { rgb(255, 218, 189) } else { rgb(177, 222, 228) };
+    hd_panel(48, minus(y, 38), 112, 76, 13, sky);
+    hd_circle(72, minus(y, 16), 13, rgb(255, 173, 96));
+    hd_panel(48, y, 112, 38, 13, booking_teal());
+    hd_panel(48, y, 112, 19, 0, rgb(83, 175, 186));
+    hd_line(62, plus(y, 6), 85, plus(y, 6), 2, rgb(251, 238, 198));
+    hd_line(73, plus(y, 11), 89, plus(y, 11), 2, rgb(251, 238, 198));
+    if k == 0 { booking_sail(107, plus(y, 23), 12) } else {
+        booking_tree(142, plus(y, 24), 44);
+        booking_house(106, minus(y, 5), 28, 34, if k == 1 { 3 } else { 1 });
+        if k == 2 { booking_house(88, plus(y, 5), 22, 24, 2) };
+        hd_panel(80, plus(y, 25), 73, 9, 4, rgb(31, 100, 82))
+    }
+}
+
+fn booking_bookmark(y: u64, saved: bool, focus: bool) -> unit needs { native } {
+    let bg = if saved { rgb(218, 241, 233) } else { booking_paper() };
+    let ink = booking_teal();
+    hd_circle(922, y, 25, if focus { ink } else { booking_rule() });
+    hd_circle(922, y, if focus { 22 } else { 24 }, bg);
+    hd_panel(913, minus(y, 12), 18, 24, 2, ink);
+    if !saved { hd_panel(915, minus(y, 10), 14, 21, 1, bg) };
+    for i in range(7) {
+        let pen = if !saved && i < 2 { ink } else { bg };
+        hd_panel(minus(922, (i + 1) * 8 / 7), plus(y, 6 + i), (i + 1) * 16 / 7, 1, 0, pen)
+    };
+    hd_line(914, plus(y, 11), 922, plus(y, 5), 2, ink);
+    hd_line(930, plus(y, 11), 922, plus(y, 5), 2, ink)
+}
+
+fn booking_results() -> unit needs { native } {
+    let n = booking_count(41000);
+    let fg = booking_ink();
+    let dim = booking_muted();
+    let focus = if cell(41016) == 0 { 9 } else { cell(41015) };
+    hd_number(48, 313, n, 31, true, fg);
+    hd_text(73, 313, if n == 1 { "stay" } else { "stays" }, 31, true, fg);
+    booking_date(209, 320, cell(41001));
+    hd_line(333, 330, 347, 330, 2, dim);
+    booking_date(365, 320, cell(41002));
+    hd_circle(514, 330, 2, dim);
+    hd_number(542, 320, cell(41003), 21, false, dim);
+    hd_text(560, 320, if cell(41003) == 1 { "guest" } else { "guests" }, 21, false, dim);
+    hd_panel(797, 305, 150, 48, 24, if focus == n { booking_teal() } else { rgb(218, 241, 233) });
+    let pen = if focus == n { booking_paper() } else { booking_teal() };
+    booking_chevron(826, 329, false, pen);
+    hd_text(848, 319, "Edit trip", 21, true, pen);
+    for row in range(n) {
+        let id = booking_id(41000, row);
+        let y = booking_row_y(row);
+        let a = minus(y, 26);
+        let b = plus(y, 6);
+        let price = booking_rate(41000, id);
+        hd_panel(48, minus(y, 53), 896, 1, 0, booking_rule());
+        booking_thumbnail(y, id % 3);
+        hd_text(182, a, booking_name(id), 23, true, fg);
+        hd_text(182, b, booking_town(id), 18, false, dim);
+        hd_number(435, a, booking_capacity(id), 21, true, fg);
+        hd_text(455, a, "guests", 21, false, fg);
+        hd_text(435, b, "Capacity", 18, false, dim);
+        hd_text(595, a, "$", 21, true, fg);
+        hd_number(607, a, price, 21, true, fg);
+        hd_text(595, b, "Per night", 18, false, dim);
+        hd_text(748, a, "$", 21, true, fg);
+        hd_number(760, a, times(price, booking_nights(41000)), 21, true, fg);
+        hd_text(748, b, "Stay total", 18, false, dim);
+        booking_bookmark(y, booking_saved(id), focus == row)
+    }
+}
+
+fn booking_scene_setup() -> unit needs { native } {
+    surface(992, 736, booking_paper());
+    booking_init(41000);
+    set_cell(41015, 0);
+    set_cell(41016, 0);
+    set_cell(41017, 0)
+}
+
+fn booking_scene_paint() -> unit needs { native } {
+    surface(992, 736, booking_paper());
+    booking_hero();
+    if cell(41005) == 1 { booking_results() } else { booking_calendar(); booking_summary() }
+}
+
+fn booking_scene_tick(ms: u64) -> bool needs { native } { false }
+
+// 41015 is the tab stop (calendar, guests, search, or one bookmark per
+// result followed by Edit trip). Only keyboard input exposes the focus ring.
+fn booking_focus(r: result, stop: u64, keyboard: bool) -> result needs { native } {
+    match r {
+        ok(v) {
+            set_cell(41017, 0);
+            set_cell(41015, stop);
+            set_cell(41016, if keyboard { 1 } else { 0 });
+            ok(0)
+        }
+        err(e) { err(2) }
+    }
+}
+
+fn booking_browse(next: bool) -> result needs { native } {
+    booking_destination(41000, plus(cell(41000), if next { 1 } else { 2 }) % 3)
+}
+
+fn booking_picker_key(key: bytes, enter: bool) -> result needs { native } {
+    let stop = cell(41015);
+    let day = cell(41004);
+    let more = equal(key, "up") || equal(key, "right");
+    let less = equal(key, "down") || equal(key, "left");
+    if equal(key, "tab") { booking_focus(ok(0), plus(stop, 1) % 3, true) } else {
+        if equal(key, "pagedown") || equal(key, "pageup") {
+            booking_focus(booking_page(41000, equal(key, "pagedown")), 0, true)
+        } else {
+            if equal(key, "s") || (stop == 2 && enter) {
+                booking_focus(booking_search(41000, true), 0, true)
+            } else {
+                if equal(key, "+") || equal(key, "-") || (stop == 1 && (more || less)) {
+                    booking_focus(booking_guests(41000, more || equal(key, "+")), 1, true)
+                } else {
+                    if stop == 0 && enter { booking_focus(booking_pick(41000, day), 0, true) } else {
+                        if stop != 0 || !(more || less) { err(3) } else {
+                            let step = if equal(key, "down") || equal(key, "up") { 7 } else { 1 };
+                            let back = equal(key, "up") || equal(key, "left");
+                            booking_focus(booking_move(41000, if back { minus(day, step) } else { plus(day, step) }), 0, true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn booking_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let enter = equal(key, "enter") || equal(key, "press") || equal(key, "space");
+        let row = cell(41015);
+        let count = booking_count(41000);
+        if equal(key, "a") || equal(key, "d") {
+            booking_browse(equal(key, "d"))
+        } else {
+            if cell(41005) == 0 { booking_picker_key(key, enter) } else {
+                if equal(key, "escape") || equal(key, "back") || (row == count && enter) {
+                    booking_focus(booking_search(41000, false), 0, true)
+                } else {
+                    if enter { booking_focus(booking_save(41000, row), row, true) } else {
+                        let up = equal(key, "up");
+                        if up || equal(key, "down") || equal(key, "tab") {
+                            let next = if up { if row == 0 { count } else { minus(row, 1) } } else { if row == count { 0 } else { plus(row, 1) } };
+                            booking_focus(ok(0), next, true)
+                        } else { err(3) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn booking_hit(x: u64, y: u64, cx: u64, cy: u64, w: u64, h: u64) -> bool {
+    x >= minus(cx, w) && x < plus(cx, w) && y >= minus(cy, h) && y < plus(cy, h)
+}
+
+fn booking_date_hit(x: u64, y: u64) -> u64 needs { native } {
+    let m = booking_month(cell(41004));
+    let start = booking_first(m);
+    fold i in range(minus(booking_first(plus(m, 1)), start)) with found = 0 {
+        let d = plus(start, i);
+        if booking_hit(x, y, booking_cx(d), booking_cy(d), 35, 23) { d } else { found }
+    }
+}
+
+fn booking_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let old = cell(41017);
+    let day = if inside && cell(41002) == 0 { booking_date_hit(x, y) } else { 0 };
+    set_cell(41017, if day > cell(41001) { day } else { 0 });
+    old != cell(41017)
+}
+
+fn booking_picker_tap(x: u64, y: u64) -> result needs { native } {
+    if booking_hit(x, y, 68, 344, 23, 23) || booking_hit(x, y, 488, 344, 23, 23) {
+        booking_focus(booking_page(41000, x > 278), 0, false)
+    } else {
+        if booking_hit(x, y, 789, 535, 23, 23) || booking_hit(x, y, 893, 535, 23, 23) {
+            booking_focus(booking_guests(41000, x > 841), 1, false)
+        } else {
+            if booking_hit(x, y, 748, 628, 166, 33) {
+                booking_focus(booking_search(41000, true), 0, false)
+            } else { booking_focus(booking_pick(41000, booking_date_hit(x, y)), 0, false) }
+        }
+    }
+}
+
+fn booking_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if booking_hit(x, y, 70, 218, 24, 24) || booking_hit(x, y, 126, 218, 24, 24) {
+            booking_browse(x > 98)
+        } else {
+            if booking_hit(x, y, 204, 218, 36, 16) {
+                booking_destination(41000, minus(x, 168) / 24)
+            } else {
+                if cell(41005) == 0 { booking_picker_tap(x, y) } else {
+                    if booking_hit(x, y, 872, 329, 75, 24) {
+                        booking_focus(booking_search(41000, false), 0, false)
+                    } else {
+                        let row = minus(y, 370) / 106;
+                        if !booking_hit(x, y, 922, booking_row_y(row), 26, 26) { err(2) } else {
+                            booking_focus(booking_save(41000, row), row, false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn booking_bool(v: bool) -> bytes { if v { "true" } else { "false" } }
+
+fn booking_stamp(day: u64) -> u64 {
+    if day == 0 { 0 } else { plus(20270000, plus(times(100, booking_month(day)), booking_dom(day))) }
+}
+
+fn booking_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { stdout } {
+    write(",\"bounds\":["); write(x); write(","); write(y); write(","); write(w); write(","); write(h); write("]")
+}
+
+fn booking_button(label: bytes, x: u64, y: u64, w: u64, h: u64, disabled: bool) -> unit needs { stdout } {
+    write("{\"role\":\"button\",\"label\":\""); write(label); write("\",\"disabled\":");
+    write(booking_bool(disabled));
+    booking_bounds(x, y, w, h);
+    write("}")
+}
+
+fn booking_grid_tree() -> unit needs { native, stdout } {
+    let m = booking_month(cell(41004));
+    let first = booking_first(m);
+    booking_button("Previous month", 45, 321, 46, 46, m == 5);
+    write(",");
+    booking_button("Next month", 465, 321, 46, 46, m == 9);
+    write(",{\"role\":\"grid\",\"label\":\""); write(booking_month_text(m, true));
+    write("\",\"cursor\":"); write(booking_stamp(cell(41004)));
+    write(",\"children\":[");
+    for i in range(minus(booking_first(plus(m, 1)), first)) {
+        let day = plus(first, i);
+        if i > 0 { write(",") };
+        write("{\"role\":\"gridcell\",\"label\":\""); write(booking_day_text(booking_weekday(day)));
+        write(" "); write(booking_month_text(m, false)); write(" "); write(plus(i, 1));
+        write("\",\"date\":"); write(booking_stamp(day));
+        write(",\"selected\":"); write(booking_bool(booking_marked(day)));
+        write(",\"disabled\":"); write(booking_bool(booking_locked(day)));
+        booking_bounds(minus(booking_cx(day), 35), minus(booking_cy(day), 23), 70, 46);
+        write("}")
+    };
+    write("]},{\"role\":\"spinbutton\",\"label\":\"Guests\",\"min\":1,\"max\":8,\"value\":");
+    write(cell(41003));
+    booking_bounds(766, 512, 150, 46);
+    write(",\"children\":[");
+    booking_button("Remove guest", 766, 512, 46, 46, cell(41003) == 1);
+    write(",");
+    booking_button("Add guest", 870, 512, 46, 46, cell(41003) == 8);
+    write("]},");
+    booking_button(if cell(41002) == 0 { "Choose check-out" } else { "Search stays" }, 582, 595, 332, 66, cell(41002) == 0)
+}
+
+fn booking_result_tree() -> unit needs { native, stdout } {
+    booking_button("Edit trip", 797, 305, 150, 48, false);
+    write(",{\"role\":\"list\",\"label\":\"Stays\",\"count\":"); write(booking_count(41000));
+    write(",\"children\":[");
+    for row in range(booking_count(41000)) {
+        let id = booking_id(41000, row);
+        let rate = booking_rate(41000, id);
+        if row > 0 { write(",") };
+        write("{\"role\":\"listitem\",\"label\":\""); write(booking_name(id));
+        write("\",\"town\":\""); write(booking_town(id)); write("\",\"capacity\":");
+        write(booking_capacity(id)); write(",\"nightlyUSD\":"); write(rate);
+        write(",\"totalUSD\":"); write(times(rate, booking_nights(41000)));
+        write(",\"children\":[{\"role\":\"button\",\"label\":\"Save "); write(booking_name(id));
+        write("\",\"pressed\":"); write(booking_bool(booking_saved(id)));
+        booking_bounds(896, minus(booking_row_y(row), 26), 52, 52);
+        write("}]}")
+    };
+    write("]}")
+}
+
+fn booking_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Coastal stays\",\"bounds\":[0,0,992,736],\"destination\":\"");
+    write(booking_place(cell(41000))); write("\",\"region\":\""); write(booking_region());
+    write("\",\"checkIn\":"); write(booking_stamp(cell(41001)));
+    write(",\"checkOut\":"); write(booking_stamp(cell(41002)));
+    write(",\"previewCheckOut\":"); write(booking_stamp(booking_preview()));
+    write(",\"nights\":"); write(booking_nights(41000)); write(",\"guests\":"); write(cell(41003));
+    write(",\"results\":"); write(booking_bool(cell(41005) == 1));
+    write(",\"tabStop\":"); write(cell(41015));
+    write(",\"keyboardFocus\":"); write(booking_bool(cell(41016) == 1));
+    write(",\"saved\":[");
+    let total = fold id in range(9) with n = 0 {
+        if booking_saved(id) {
+            if n > 0 { write(",") };
+            write("\""); write(booking_name(id)); write("\""); plus(n, 1)
+        } else { n }
+    };
+    write("],\"children\":[");
+    booking_button("Previous destination", 46, 194, 48, 48, false);
+    write(",");
+    booking_button("Next destination", 102, 194, 48, 48, false);
+    for i in range(3) {
+        write(",{\"role\":\"radio\",\"label\":\"");
+        write(booking_place(i));
+        write("\",\"checked\":"); write(booking_bool(i == cell(41000)));
+        booking_bounds(168 + i * 24, 202, 24, 32);
+        write("}")
+    };
+    write(",");
+    if cell(41005) == 1 { booking_result_tree() } else { booking_grid_tree() };
+    print("]}")
+}
