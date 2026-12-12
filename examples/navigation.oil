@@ -1,21 +1,27 @@
-// City lines. Stack 41000..41287. Per-station favorites 41300..41308.
-// Draft, pending back (1 = pop, 2 = root) and prompt focus 41309..41311.
+// City lines. Stack 41000..41293. Per-station favorites 41300..41308.
+// Draft, pending destination and dialog focus 41309..41311. Clock,
+// grab origin and paint-only frame override (index + 1) 41312..41314.
 fn navigation_scene_setup() -> unit needs { native } {
     surface(496, 368, ivory());
     navigation_init(41000, 3, 3, "metro", "lines", 0, 0);
     let stops = navigation_register(41000, "stops", 0);
     let station = navigation_register(41000, "station", 0);
-    navigation_reduced_motion(41000, true);
-    for i in range(12) { set_cell(plus(41300, i), 0) }
+    for i in range(15) { set_cell(plus(41300, i), 0) }
 }
 
-fn navigation_page() -> u64 needs { native } { navigation_id(41000, navigation_top(41000)) }
-fn navigation_value() -> u64 needs { native } { navigation_payload(41000, navigation_top(41000)) }
+// A departing page is still in the history suffix while it slides away.
+fn navigation_view() -> u64 needs { native } {
+    navigation_frame(41000, if cell(41314) == 0 { navigation_top(41000) } else { minus(cell(41314), 1) })
+}
+fn navigation_page() -> u64 needs { native } { cell(navigation_view()) }
+fn navigation_value() -> u64 needs { native } { cell(plus(navigation_view(), 1)) }
 fn navigation_prompt() -> bool needs { native } { cell(41310) != 0 }
-fn navigation_dirty() -> bool needs { native } { navigation_guarded(41000, navigation_top(41000)) }
+fn navigation_dirty() -> bool needs { native } { cell(plus(navigation_view(), 3)) != 0 }
+fn navigation_held() -> bool needs { native } { navigation_phase(41000) == 3 }
+fn navigation_motion() -> bool needs { native } { !navigation_reduced(41000) }
 
 fn navigation_choice() -> u64 needs { native } {
-    if navigation_prompt() { cell(41311) } else { navigation_focus(41000, navigation_top(41000)) }
+    if navigation_prompt() { cell(41311) } else { cell(plus(navigation_view(), 2)) }
 }
 
 fn navigation_choose(i: u64) -> result needs { native } {
@@ -25,27 +31,84 @@ fn navigation_choose(i: u64) -> result needs { native } {
     } else { navigation_set_focus(41000, i, true) }
 }
 
-fn navigation_leave(root: bool) -> result needs { native } {
-    let event = if root { navigation_pop_to_root(41000, 0, true) } else { navigation_pop(41000, 0, true) };
+// Keyboard and button changes are immediate. Only direct manipulation
+// animates. Restore drafts from persisted data on each station arrival.
+fn navigation_arrive(event: result) -> result needs { native } {
     match event {
-        ok(n) { ok(n) }
-        err(code) {
-            if code != 4 { err(code) } else {
-                set_cell(41310, if root { 2 } else { 1 });
-                set_cell(41311, 0);
-                ok(512)
+        ok(n) {
+            if n > 0 {
+                let settled = navigation_settle(41000);
+                if navigation_page() == 2 { set_cell(41309, cell(plus(41300, navigation_value()))) }
+            };
+            ok(n)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn navigation_confirm(intent: u64) -> result needs { native } {
+    let settled = navigation_settle(41000);
+    set_cell(41310, intent);
+    set_cell(41311, 0);
+    ok(512)
+}
+
+fn navigation_leave(root: bool) -> result needs { native } {
+    let event = if root { navigation_pop_to_root(41000, cell(41312), true) } else {
+        navigation_pop(41000, cell(41312), true)
+    };
+    match event {
+        ok(n) { navigation_arrive(ok(n)) }
+        err(code) { if code == 4 { navigation_confirm(if root { 2 } else { 1 }) } else { err(code) } }
+    }
+}
+
+// Intents 1/2 pop one/all, 3 replaces the station, 4..12 are deep links.
+// Validate the whole path before touching a guard, opener or history.
+fn navigation_destination(intent: u64) -> result needs { native } {
+    if intent <= 2 { navigation_leave(intent == 2) } else {
+        if navigation_dirty() { navigation_confirm(intent) } else {
+            if intent == 3 {
+                let stop = navigation_value();
+                let next = plus(times(stop / 3, 3), plus(stop, 1) % 3);
+                navigation_arrive(navigation_replace(41000, "station", next, true))
+            } else {
+                let stop = minus(intent, 4);
+                let line = stop / 3;
+                let reset = navigation_pop_to_root(41000, cell(41312), true);
+                let opener = navigation_choose(line);
+                let list = navigation_push(41000, "stops", line, cell(41312), true);
+                let selected = navigation_choose(stop % 3);
+                navigation_arrive(navigation_push(41000, "station", stop, cell(41312), true))
+            }
+        }
+    }
+}
+
+fn navigation_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if navigation_prompt() || navigation_held() { err(3) } else {
+            match navigation_parameter(value, "station") {
+                ok(n) { if n == 0 || n > 9 { err(2) } else { navigation_destination(plus(n, 3)) } }
+                err(code) { err(code) }
             }
         }
     }
 }
 
 fn navigation_answer(discard: bool) -> result needs { native } {
-    let root = cell(41310) == 2;
+    let intent = cell(41310);
     set_cell(41310, 0);
     if discard {
+        set_cell(41309, cell(plus(41300, navigation_value())));
         let clean = navigation_set_guard(41000, false, true);
-        navigation_leave(root)
+        navigation_destination(intent)
     } else { ok(512) }
+}
+
+fn navigation_save_continue() -> result needs { native } {
+    set_cell(plus(41300, navigation_value()), cell(41309));
+    navigation_answer(true)
 }
 
 fn navigation_edit(i: u64) -> result needs { native } {
@@ -66,33 +129,71 @@ fn navigation_edit(i: u64) -> result needs { native } {
 // The back button is the final tab stop, after the three content rows.
 // Tapping a row records that exact opener before covering the page.
 fn navigation_activate(i: u64) -> result needs { native } {
-    if navigation_prompt() { navigation_answer(i == 1) } else {
+    if navigation_prompt() {
+        if i == 2 { navigation_save_continue() } else { navigation_answer(i == 1) }
+    } else {
         if i == 3 { navigation_leave(false) } else {
             if navigation_page() == 2 { navigation_edit(i) } else {
                 let focused = navigation_choose(i);
-                if navigation_page() == 0 { navigation_push(41000, "stops", i, 0, true) } else {
+                if navigation_page() == 0 { navigation_arrive(navigation_push(41000, "stops", i, cell(41312), true)) } else {
                     let station = plus(times(navigation_value(), 3), i);
-                    set_cell(41309, cell(plus(41300, station)));
-                    navigation_push(41000, "station", station, 0, true)
+                    navigation_arrive(navigation_push(41000, "station", station, cell(41312), true))
                 }
             }
         }
     }
 }
 
+fn navigation_traverse(key: bytes) -> result needs { native } {
+    let i = navigation_choice();
+    let n = if navigation_prompt() {
+        if equal(key, "tab") || equal(key, "back") || i == 2 { 3 } else { 2 }
+    } else { if navigation_can_pop(41000) { 4 } else { 3 } };
+    if equal(key, "escape") || navigation_back_key(key) || equal(key, "left") {
+        if navigation_prompt() { navigation_answer(false) } else { navigation_leave(false) }
+    } else {
+        if equal(key, "home") && !navigation_prompt() { navigation_leave(true) } else {
+            if equal(key, "tab") || equal(key, "down") { navigation_choose(plus(i, 1) % n) } else {
+                if equal(key, "back") || equal(key, "up") { navigation_choose(minus(plus(i, n), 1) % n) } else {
+                    if equal(key, "enter") || equal(key, "press") || equal(key, "space") || equal(key, "right") {
+                        navigation_activate(i)
+                    } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn navigation_cycle_swipe() -> result needs { native } {
+    let edge = navigation_edge(41000);
+    if edge == 24 { navigation_configure_swipe(41000, 16, 60, 10, 0, true) } else {
+        if edge == 16 { navigation_configure_swipe(41000, 0, 35, 5, 300, true) } else {
+            navigation_configure_swipe(41000, 24, 35, 5, 300, true)
+        }
+    }
+}
+
 fn navigation_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let i = navigation_choice();
-        let n = if navigation_prompt() { 2 } else { if navigation_can_pop(41000) { 4 } else { 3 } };
-        if equal(key, "escape") || navigation_back_key(key) || equal(key, "left") {
-            if navigation_prompt() { navigation_answer(false) } else { navigation_leave(false) }
-        } else {
-            if equal(key, "home") && !navigation_prompt() { navigation_leave(true) } else {
-                if equal(key, "tab") || equal(key, "down") { navigation_choose(plus(i, 1) % n) } else {
-                    if equal(key, "back") || equal(key, "up") { navigation_choose(minus(plus(i, n), 1) % n) } else {
-                        if equal(key, "enter") || equal(key, "press") || equal(key, "space") || equal(key, "right") {
-                            navigation_activate(i)
-                        } else { err(3) }
+        if navigation_held() { err(3) } else {
+            if navigation_prompt() {
+                if equal(key, "s") { navigation_save_continue() } else { navigation_traverse(key) }
+            } else {
+                let digit = byte_or(key, 0, 0);
+                if len(key) == 1 && digit >= 49 && digit <= 57 { navigation_destination(plus(minus(digit, 48), 3)) } else {
+                    if equal(key, "s") { navigation_cycle_swipe() } else {
+                        if equal(key, "m") {
+                            navigation_reduced_motion(41000, navigation_motion());
+                            ok(512)
+                        } else {
+                            if equal(key, "f") || equal(key, "browserforward") {
+                                navigation_arrive(navigation_forward(41000, cell(41312), true))
+                            } else {
+                                if equal(key, "n") && navigation_page() == 2 { navigation_destination(3) } else {
+                                    navigation_traverse(key)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -100,23 +201,73 @@ fn navigation_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     }
 }
 
-fn navigation_y(i: u64) -> u64 { plus(90, times(i, 77)) }
-
-fn navigation_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+fn navigation_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if !navigation_prompt() && navigation_can_pop(41000) && x >= 22 && x < 108 && y >= 21 && y < 65 {
-            navigation_leave(false)
+        let ms = cell(41312);
+        if equal(phase, "down") {
+            // The default band overlaps the buttons by two pixels.
+            // Leave those presses to the ordinary tap handler.
+            let button = x >= 22 && ((y >= 21 && y < 65) || (y >= 328 && y < 360) ||
+                (y >= 90 && y < 314 && minus(y, 90) % 77 < 70));
+            if button || navigation_prompt() || navigation_held() || !navigation_can_pop(41000) ||
+                x >= navigation_edge(41000) || y >= 368 { err(2) } else {
+                set_cell(41313, x);
+                navigation_begin_swipe(41000, 496, ms, true)
+            }
         } else {
-            let row = minus(y, 90) / 77;
-            let count = if navigation_prompt() { 2 } else { 3 };
-            if x < 22 || x >= 474 || row >= count || y < 90 || y >= plus(navigation_y(row), 70) { err(2) } else {
-                navigation_activate(row)
+            let up = equal(phase, "up");
+            let cancel = equal(phase, "cancel");
+            if !navigation_held() || !(up || cancel || equal(phase, "move")) { err(3) } else {
+                if !cancel { let moved = navigation_move_swipe(41000, minus(x, cell(41313)), ms, true); };
+                if up || cancel {
+                    match navigation_end_swipe(41000, cancel, ms, true) {
+                        ok(n) { ok(n) }
+                        err(code) { if code == 4 { navigation_confirm(1) } else { err(code) } }
+                    }
+                } else { ok(512) }
             }
         }
     }
 }
 
-fn navigation_scene_tick(ms: u64) -> bool needs { native } { false }
+fn navigation_scene_tick(ms: u64) -> bool needs { native } {
+    let old = cell(41312);
+    set_cell(41312, ms);
+    navigation_poll(41000, ms) || navigation_slide(41000, old) != navigation_slide(41000, ms)
+}
+
+fn navigation_y(i: u64) -> u64 { plus(90, times(i, 77)) }
+
+fn navigation_tap_row(x: u64, y: u64) -> result needs { native } {
+    if !navigation_prompt() && navigation_can_pop(41000) && x >= 22 && x < 108 && y >= 21 && y < 65 {
+        navigation_leave(false)
+    } else {
+        let row = minus(y, 90) / 77;
+        let count = if navigation_prompt() { 2 } else { 3 };
+        if x < 22 || x >= 474 || row >= count || y < 90 || y >= plus(navigation_y(row), 70) { err(2) } else {
+            navigation_activate(row)
+        }
+    }
+}
+
+fn navigation_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if navigation_held() { err(3) } else {
+            if y >= 328 && y < 360 && x >= 22 && x < 474 {
+                let i = minus(x, 22) / 113;
+                if navigation_prompt() {
+                    if i >= 2 { navigation_save_continue() } else { navigation_answer(false) }
+                } else {
+                    if i == 0 { navigation_scene_key("f", true) } else {
+                        if i == 1 {
+                            if navigation_page() == 2 { navigation_destination(3) } else { navigation_leave(true) }
+                        } else { navigation_scene_key(if i == 2 { "s" } else { "m" }, true) }
+                    }
+                }
+            } else { navigation_tap_row(x, y) }
+        }
+    }
+}
 
 fn navigation_line(i: u64) -> bytes {
     if i == 0 { "Harbor line" } else { if i == 1 { "Orchard line" } else { "Museum line" } }
@@ -155,7 +306,11 @@ fn navigation_label(i: u64) -> bytes needs { native } {
 fn navigation_hint(i: u64) -> bytes needs { native } {
     if navigation_prompt() {
         if i == 0 { "Return to this station" } else {
-            if cell(41310) == 2 { "Leave for all lines" } else { "Leave for the stop list" }
+            if cell(41310) <= 2 {
+                if cell(41310) == 2 { "Leave for all lines" } else { "Leave for the stop list" }
+            } else {
+                if cell(41310) == 3 { "Open the next station" } else { navigation_stop(minus(cell(41310), 4)) }
+            }
         }
     } else {
         if navigation_page() == 0 {
@@ -265,18 +420,75 @@ fn navigation_row(i: u64) -> unit needs { native } {
     }
 }
 
-fn navigation_scene_paint() -> unit needs { native } {
+fn navigation_tool(i: u64) -> bytes needs { native } {
+    if i == 0 { "F / Forward" } else {
+        if i == 1 {
+            if navigation_page() == 2 { "N / Next stop" } else {
+                if navigation_page() == 1 { "Home / Lines" } else { "1-9 / Stations" }
+            }
+        } else {
+            if i == 2 {
+                let edge = navigation_edge(41000);
+                if edge == 0 { "S / Swipe off" } else {
+                    if edge == 24 { "S / Swipe 35pct" } else { "S / Swipe 60pct" }
+                }
+            } else { if navigation_motion() { "M / Motion on" } else { "M / Motion off" } }
+        }
+    }
+}
+
+fn navigation_paint_page() -> unit needs { native } {
     surface(496, 368, navigation_paper());
     navigation_header();
     for i in range(if navigation_prompt() { 2 } else { 3 }) { navigation_row(i) };
-    panel(23, 329, 450, 1, 0, rgb(194, 203, 202));
-    text(25, 345, "Tab / Move", 1, navigation_muted());
-    text(154, 345, "Enter / Select", 1, navigation_ink());
-    if navigation_prompt() { text(362, 345, "Esc / Keep editing", 1, navigation_ink()) } else {
-        if navigation_can_pop(41000) {
-            text(290, 345, "Esc / Back", 1, navigation_ink());
-            text(402, 345, "Home / Lines", 1, navigation_ink())
-        } else { text(380, 345, "3 lines / 9 stops", 1, navigation_muted()) }
+    if navigation_prompt() {
+        text(26, 340, "Esc / Keep editing", 1, navigation_muted());
+        if navigation_choice() == 2 { panel(245, 325, 232, 38, 11, navigation_blue()) };
+        panel(248, 328, 226, 32, 8, navigation_color(1));
+        text(299, 340, "S / Save and continue", 1, ivory())
+    } else {
+        if navigation_page() > 0 && navigation_edge(41000) > 0 {
+            panel(7, 165, 4, 38, 2, navigation_blue())
+        };
+        for i in range(4) {
+            let x = plus(22, times(i, 113));
+            let label = navigation_tool(i);
+            let active = i == 0 && navigation_forward_count(41000) > 0;
+            let hint = i == 1 && navigation_page() == 0;
+            if !hint { panel(x, 328, 109, 32, 8, if active { navigation_blue() } else { rgb(221, 228, 229) }) };
+            let ink = if active { ivory() } else { if i == 0 || hint { navigation_muted() } else { navigation_ink() } };
+            text(plus(x, minus(55, times(len(label), 3))), 340, label, 1, ink)
+        }
+    }
+}
+
+// Keep only the visible portion of the departing page in scratch pixels.
+// The revealed page travels at 30% and darkens by up to 14%.
+fn navigation_scene_paint() -> unit needs { native } {
+    let x = minimum(496, navigation_slide(41000, cell(41312)));
+    if x == 0 { navigation_paint_page() } else {
+        let under = navigation_underlay(41000);
+        let cover = minus(496, x);
+        set_cell(41314, plus(under, 2));
+        navigation_paint_page();
+        for y in range(368) {
+            let row = pixel_index(0, y);
+            for i in range(cover) { set_cell(plus(plus(row, 200000), i), cell(plus(row, i))) }
+        };
+        set_cell(41314, plus(under, 1));
+        navigation_paint_page();
+        set_cell(41314, 0);
+        let shift = times(cover, 30) / 100;
+        let light = minus(1000, times(cover, 140) / 496);
+        for y in range(368) {
+            let row = pixel_index(0, y);
+            for i in range(x) {
+                let c = cell(plus(row, plus(i, shift)));
+                set_cell(plus(row, i), rgb(times(c / 65536, light) / 1000,
+                    times((c / 256) & 255, light) / 1000, times(c & 255, light) / 1000))
+            };
+            for i in range(cover) { set_cell(plus(row, plus(x, i)), cell(plus(plus(row, 200000), i))) }
+        }
     }
 }
 
@@ -284,6 +496,32 @@ fn navigation_scene_tree() -> unit needs { native, stdout } {
     write("{\"role\":\"navigation\",\"key\":\"metro\",\"label\":\"Metro guide\",\"bounds\":[0,0,496,368]");
     write(",\"stack\":");
     navigation_dump(41000);
+    write(",\"forwardCount\":");
+    write(navigation_forward_count(41000));
+    write(",\"direction\":");
+    write(navigation_direction(41000));
+    write(",\"phase\":");
+    write(navigation_phase(41000));
+    write(",\"slidePx\":");
+    write(navigation_slide(41000, cell(41312)));
+    write(",\"dueMs\":");
+    write(navigation_due(41000));
+    write(",\"reducedMotion\":");
+    write(if navigation_reduced(41000) { "true" } else { "false" });
+    write(",\"swipe\":{\"edgePx\":");
+    write(navigation_edge(41000));
+    write(",\"commitPercent\":");
+    write(navigation_commit_percent(41000));
+    write(",\"minFlickPercent\":");
+    write(navigation_flick_percent(41000));
+    write(",\"flickSpeed\":");
+    write(navigation_flick_speed(41000));
+    write("}");
+    if navigation_page() == 2 {
+        write(",\"path\":\"/station/");
+        write(plus(navigation_value(), 1));
+        write("\"")
+    };
     let page = if navigation_prompt() { "confirm" } else {
         if navigation_page() == 0 { "lines" } else { if navigation_page() == 1 { "stops" } else { "station" } }
     };
@@ -326,6 +564,26 @@ fn navigation_scene_tree() -> unit needs { native, stdout } {
             write(if cell(41309) == 1 { "true" } else { "false" })
         };
         write("}")
+    };
+    if navigation_prompt() {
+        write(",{\"role\":\"button\",\"key\":\"metro-save\",\"label\":\"Save and continue\",\"shortcut\":\"s\",\"bounds\":[248,328,226,32],\"focused\":");
+        write(if navigation_choice() == 2 { "true" } else { "false" });
+        write("}")
+    } else {
+        for i in range(4) {
+            let hint = i == 1 && navigation_page() == 0;
+            write(",{\"role\":\"");
+            write(if hint { "text" } else { "button" });
+            write("\",\"key\":\"metro-tool-");
+            write(i);
+            write("\",\"label\":\"");
+            write(navigation_tool(i));
+            write("\",\"bounds\":[");
+            write(plus(22, times(i, 113)));
+            write(",328,109,32]");
+            if i == 0 && navigation_forward_count(41000) == 0 { write(",\"disabled\":true") };
+            write("}")
+        }
     };
     print("]}]}")
 }

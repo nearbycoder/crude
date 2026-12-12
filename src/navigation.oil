@@ -1,12 +1,14 @@
 // Nonempty, root-first navigation. Header: route and frame capacities,
 // registrations, depth, direction, focus generation, phase, due ms,
 // reduced motion, drained count, stack key, timer token, swipe width,
-// offset, sample time, movement time, biased velocity and velocity flag.
+// offset, sample time, movement time, biased velocity, velocity flag,
+// history length, edge width, slow and flick percentages, flick speed,
+// and the start time for a swipe settling after release.
 // A route owns an initial focus token and a key. Each visit owns its
 // route index, payload, focus and guard.
 fn navigation_slots(routes: u64, frames: u64) -> u64 {
     if routes == 0 || routes > 64 || frames == 0 || frames > 256 { 0 } else {
-        plus(81, plus(times(65, routes), times(4, frames)))
+        plus(87, plus(times(65, routes), times(4, frames)))
     }
 }
 
@@ -27,6 +29,25 @@ fn navigation_valid(key: bytes) -> bool {
     })
 }
 
+// Match a concrete /key/number link before changing the stack. Limit the
+// decimal field to ten digits so even an invalid number cannot wrap.
+fn navigation_parameter(path: bytes, key: bytes) -> result {
+    let start = plus(len(key), 2);
+    let digits = minus(len(path), start);
+    let matches = navigation_valid(key) && byte_or(path, 0, 0) == 47 &&
+        byte_or(path, minus(start, 1), 0) == 47 &&
+        (fold i in range(len(key)) with same = true {
+            same && byte_or(path, plus(i, 1), 0) == byte_or(key, i, 0)
+        });
+    if !matches || digits == 0 || digits > 10 { err(2) } else {
+        let value = fold i in range(digits) with n = 0 {
+            let c = byte_or(path, plus(start, i), 0);
+            if c < 48 || c > 57 { 4294967296 } else { plus(times(n, 10), minus(c, 48)) }
+        };
+        if value > 4294967295 { err(2) } else { ok(value & 4294967295) }
+    }
+}
+
 fn navigation_store(p: u64, key: bytes) -> unit needs { native } {
     set_cell(p, len(key));
     for i in range(len(key)) { set_cell(plus(plus(p, 1), i), byte_or(key, i, 0)) }
@@ -45,7 +66,7 @@ fn navigation_is(b: u64, key: bytes) -> bool needs { native } {
 
 fn navigation_route(b: u64, id: u64) -> u64 needs { native } {
     ensure(id < cell(plus(b, 2)), "unknown route");
-    plus(plus(b, 81), times(id, 65))
+    plus(plus(b, 87), times(id, 65))
 }
 
 fn navigation_find(b: u64, key: bytes) -> u64 needs { native } {
@@ -69,7 +90,7 @@ fn navigation_register(b: u64, key: bytes, initial: u64) -> result needs { nativ
 
 fn navigation_frame(b: u64, i: u64) -> u64 needs { native } {
     ensure(i < cell(plus(b, 1)), "navigation capacity");
-    plus(plus(b, plus(81, times(cell(b), 65))), times(i, 4))
+    plus(plus(b, plus(87, times(cell(b), 65))), times(i, 4))
 }
 
 fn navigation_new_frame(b: u64, i: u64, id: u64, payload: u64) -> unit needs { native } {
@@ -77,7 +98,30 @@ fn navigation_new_frame(b: u64, i: u64, id: u64, payload: u64) -> unit needs { n
     set_cell(p, id);
     set_cell(plus(p, 1), payload);
     set_cell(plus(p, 2), cell(navigation_route(b, id)));
-    set_cell(plus(p, 3), 0)
+    set_cell(plus(p, 3), 0);
+    // A fresh visit branches history. Pop and forward move only the
+    // active depth, retaining every later frame until the next branch.
+    set_cell(plus(b, 81), plus(i, 1))
+}
+
+fn navigation_phase(b: u64) -> u64 needs { native } {
+    let depth = navigation_depth(b);
+    cell(plus(b, 6))
+}
+
+// A zero edge disables pointer capture. A zero speed disables both
+// flick shortcuts while leaving distance-based release available.
+fn navigation_configure_swipe(b: u64, edge: u64, slow: u64, flick: u64, speed: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let phase = navigation_phase(b);
+        if phase == 3 || edge > 65535 || slow > 100 || flick > 100 || speed > 65535000 { err(3) } else {
+            set_cell(plus(b, 82), edge);
+            set_cell(plus(b, 83), slow);
+            set_cell(plus(b, 84), flick);
+            set_cell(plus(b, 85), speed);
+            ok(512)
+        }
+    }
 }
 
 fn navigation_init(b: u64, routes: u64, frames: u64, key: bytes, root: bytes, payload: u64, initial: u64) -> unit needs { native } {
@@ -88,6 +132,7 @@ fn navigation_init(b: u64, routes: u64, frames: u64, key: bytes, root: bytes, pa
     set_cell(b, routes);
     set_cell(plus(b, 1), frames);
     set_cell(plus(b, 3), 1);
+    let config = navigation_configure_swipe(b, 24, 35, 5, 300, true);
     navigation_store(plus(b, 10), key);
     let registered = navigation_register(b, root, initial);
     navigation_new_frame(b, 0, 0, payload)
@@ -124,10 +169,6 @@ fn navigation_set_guard(b: u64, guarded: bool, allowed: bool) -> result needs { 
 
 fn navigation_direction(b: u64) -> u64 needs { native } { cell(plus(b, 4)) }
 fn navigation_generation(b: u64) -> u64 needs { native } { cell(plus(b, 5)) }
-fn navigation_phase(b: u64) -> u64 needs { native } {
-    let depth = navigation_depth(b);
-    cell(plus(b, 6))
-}
 fn navigation_due(b: u64) -> u64 needs { native } { cell(plus(b, 7)) }
 
 fn navigation_attempt(b: u64) -> u64 needs { native } { cell(plus(b, 74)) }
@@ -177,6 +218,8 @@ fn navigation_reduced_motion(b: u64, reduced: bool) -> unit needs { native } {
 // settles immediately. A multi-pop changes focus just once.
 fn navigation_changed(b: u64, direction: u64, depth: u64, ms: u64) -> unit needs { native } {
     navigation_next_attempt(b);
+    set_cell(plus(b, 75), 0);
+    set_cell(plus(b, 76), 0);
     let animated = direction != 3 && cell(plus(b, 8)) == 0;
     set_cell(plus(b, 9), minus(navigation_depth(b), depth));
     set_cell(plus(b, 3), depth);
@@ -196,6 +239,19 @@ fn navigation_push(b: u64, key: bytes, payload: u64, ms: u64, allowed: bool) -> 
                 navigation_changed(b, 1, plus(n, 1), ms);
                 ok(1)
             }
+        }
+    }
+}
+
+fn navigation_forward_count(b: u64) -> u64 needs { native } {
+    minus(cell(plus(b, 81)), navigation_depth(b))
+}
+
+fn navigation_forward(b: u64, ms: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if navigation_forward_count(b) == 0 { ok(0) } else {
+            navigation_changed(b, 1, plus(navigation_depth(b), 1), ms);
+            ok(1)
         }
     }
 }
@@ -271,6 +327,12 @@ fn navigation_offset(b: u64) -> u64 needs { native } {
     if navigation_phase(b) == 3 { cell(plus(b, 76)) } else { 0 }
 }
 
+fn navigation_reduced(b: u64) -> bool needs { native } { cell(plus(b, 8)) != 0 }
+fn navigation_commit_percent(b: u64) -> u64 needs { native } { cell(plus(b, 83)) }
+fn navigation_flick_percent(b: u64) -> u64 needs { native } { cell(plus(b, 84)) }
+fn navigation_flick_speed(b: u64) -> u64 needs { native } { cell(plus(b, 85)) }
+fn navigation_edge(b: u64) -> u64 needs { native } { cell(plus(b, 82)) }
+
 fn navigation_begin_swipe(b: u64, w: u64, ms: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if !navigation_can_pop(b) { ok(0) } else {
@@ -320,8 +382,7 @@ fn navigation_move_swipe(b: u64, offset: u64, ms: u64, allowed: bool) -> result 
     }
 }
 
-// 35% slow release, or 5% and a forward flick of at least 300 pt/s.
-// A comparably fast reverse flick always cancels. Round settle times up.
+// Velocity is biased by 10^11. A fast reverse flick vetoes even a long drag.
 fn navigation_end_swipe(b: u64, cancelled: bool, ms: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if navigation_phase(b) != 3 { ok(0) } else {
@@ -329,16 +390,24 @@ fn navigation_end_swipe(b: u64, cancelled: bool, ms: u64, allowed: bool) -> resu
             let x = navigation_offset(b);
             let stale = minus(ms, cell(plus(b, 78))) > 120;
             let v = if stale { 100000000000 } else { cell(plus(b, 79)) };
-            let commit = !cancelled && v > 99999700000 &&
-                (times(x, 100) >= times(w, 35) || (times(x, 100) >= times(w, 5) && v >= 100000300000));
+            let speed = times(navigation_flick_speed(b), 1000);
+            let reverse = speed > 0 && v <= minus(100000000000, speed);
+            let fast = speed > 0 && v >= plus(100000000000, speed);
+            let commit = !cancelled && !reverse && (times(x, 100) >= times(w, navigation_commit_percent(b)) ||
+                (fast && times(x, 100) >= times(w, navigation_flick_percent(b))));
             let blocked = commit && navigation_guarded(b, navigation_top(b));
             let pop = commit && !blocked;
             let travel = if pop { minus(w, x) } else { x };
             let duration = if w > 0 { plus(times(travel, 350), minus(w, 1)) / w } else { 0 };
             let due = plus(ms, if duration < 53 { 53 } else { duration });
+            set_cell(plus(b, 86), ms);
             if pop {
                 let popped = navigation_pop(b, ms, true);
-                if navigation_phase(b) == 2 { set_cell(plus(b, 7), due) };
+                if navigation_phase(b) == 2 {
+                    set_cell(plus(b, 75), w);
+                    set_cell(plus(b, 76), x);
+                    set_cell(plus(b, 7), due)
+                };
                 popped
             } else {
                 navigation_next_attempt(b);
@@ -348,6 +417,22 @@ fn navigation_end_swipe(b: u64, cancelled: bool, ms: u64, allowed: bool) -> resu
                 if blocked { err(4) } else { ok(0) }
             }
         }
+    }
+}
+
+// Pixel position of a held or settling swipe. The quadratic ease-out
+// depends only on the release sample and clock, never on paint cadence.
+fn navigation_slide(b: u64, ms: u64) -> u64 needs { native } {
+    let phase = navigation_phase(b);
+    if phase != 4 && phase != 2 { navigation_offset(b) } else {
+        let w = cell(plus(b, 75));
+        let x = cell(plus(b, 76));
+        let duration = minus(navigation_due(b), cell(plus(b, 86)));
+        let left = minimum(duration, minus(navigation_due(b), ms));
+        let travel = if phase == 4 { x } else { minus(w, x) };
+        let divisor = times(duration, duration);
+        let rest = if divisor > 0 { times(travel, times(left, left)) / divisor } else { 0 };
+        if phase == 4 { rest } else { minus(w, rest) }
     }
 }
 

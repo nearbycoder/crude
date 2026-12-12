@@ -171,7 +171,7 @@ fn navigation_denied_checks() -> unit needs { native } {
     navigation_ok(navigation_scene_key("enter", true), 1);
     navigation_ok(navigation_begin_swipe(b, 100, 0, true), 512);
     navigation_ok(navigation_move_swipe(b, 70, 20, true), 512);
-    for i in range(312) { set_cell(plus(42000, i), cell(plus(b, i))) };
+    for i in range(315) { set_cell(plus(42000, i), cell(plus(b, i))) };
     navigation_error(navigation_push(b, "station", 1, 9, false), 1);
     navigation_error(navigation_replace(b, "unknown", 1, false), 1);
     navigation_error(navigation_set_focus(b, 99, false), 1);
@@ -182,11 +182,16 @@ fn navigation_denied_checks() -> unit needs { native } {
     navigation_error(navigation_begin_swipe(b, 0, 0, false), 1);
     navigation_error(navigation_move_swipe(b, 100, 30, false), 1);
     navigation_error(navigation_end_swipe(b, false, 40, false), 1);
+    navigation_error(navigation_forward(b, 9, false), 1);
+    navigation_error(navigation_configure_swipe(b, 1, 10, 1, 1, false), 1);
+    navigation_error(navigation_scene_text("/station/4", false), 1);
+    navigation_error(navigation_scene_pointer("up", 258, 10, false), 1);
+    navigation_error(navigation_scene_key("m", false), 1);
     navigation_error(navigation_scene_key("unknown", false), 1);
     navigation_error(navigation_scene_key("home", false), 1);
     navigation_error(navigation_scene_tap(30, 45, false), 1);
     navigation_error(navigation_scene_tap(0, 0, false), 1);
-    for i in range(312) { ensure(cell(plus(42000, i)) == cell(plus(b, i)), "permission mutated storage") }
+    for i in range(315) { ensure(cell(plus(42000, i)) == cell(plus(b, i)), "permission mutated storage") }
 }
 
 fn navigation_scene_checks() -> unit needs { native } {
@@ -255,10 +260,129 @@ fn navigation_scene_checks() -> unit needs { native } {
         cell(41309) == 0 && !navigation_prompt(), "new visit reset")
 }
 
+fn navigation_history_checks() -> unit needs { native } {
+    navigation_ok(navigation_parameter("/books/4294967295", "books"), 4294967295);
+    navigation_error(navigation_parameter("/books/4294967296", "books"), 2);
+    navigation_error(navigation_parameter("/books/0a1", "books"), 2);
+    navigation_error(navigation_parameter("/books/", "books"), 2);
+    navigation_error(navigation_parameter("/book/1", "books"), 2);
+    navigation_error(navigation_parameter("/books/00000000000", "books"), 2);
+    let b = 41000;
+    navigation_init(b, 1, 4, "reader", "book", 1, 0);
+    for i in range(3) {
+        navigation_ok(navigation_push(b, "book", plus(i, 2), i, true), 1);
+        navigation_ok(navigation_set_focus(b, plus(i, 11), true), 512)
+    };
+    navigation_ok(navigation_pop(b, 5, true), 1);
+    navigation_ok(navigation_pop_to_root(b, 10, true), 2);
+    let old = navigation_attempt(b);
+    ensure(navigation_removed_count(b) == 2 && navigation_forward_count(b) == 3, "drain vs history");
+    navigation_error(navigation_push(b, "missing", 0, 11, true), 2);
+    navigation_ok(navigation_forward(b, 12, true), 1);
+    ensure(!navigation_finish(b, old) && navigation_removed_count(b) == 0 &&
+        navigation_focus(b, 1) == 11 && navigation_forward_count(b) == 2, "forward restore");
+    navigation_ok(navigation_forward(b, 13, true), 1);
+    navigation_ok(navigation_forward(b, 14, true), 1);
+    navigation_ok(navigation_forward(b, 15, true), 0);
+    ensure(navigation_generation(b) == 8 && navigation_payload(b, 3) == 4 &&
+        navigation_focus(b, 3) == 13 && navigation_due(b) == 364, "forward limit");
+    navigation_ok(navigation_pop(b, 20, true), 1);
+    navigation_ok(navigation_replace(b, "book", 71, true), 1);
+    ensure(navigation_forward_count(b) == 0, "replace kept future");
+    navigation_ok(navigation_pop_to_root(b, 30, true), 2);
+    navigation_ok(navigation_push(b, "book", 4, 40, true), 1);
+    ensure(navigation_forward_count(b) == 0 && navigation_focus(b, 1) == 0, "branch leaked focus")
+}
+
+fn navigation_route_checks() -> unit needs { native } {
+    navigation_scene_setup();
+    navigation_ok(navigation_scene_text("/station/5", true), 1);
+    let b = 41000;
+    ensure(navigation_value() == 4 && navigation_focus(b, 0) == 1 &&
+        navigation_focus(b, 1) == 1 && navigation_depth(b) == 3, "deep link ancestry");
+    navigation_ok(navigation_scene_key("space", true), 512);
+    navigation_error(navigation_scene_text("/station/10", true), 2);
+    navigation_error(navigation_scene_text("/station/0", true), 2);
+    ensure(!navigation_prompt() && navigation_dirty(), "bad link changed guard");
+    navigation_ok(navigation_scene_key("9", true), 512);
+    navigation_error(navigation_scene_text("/station/2", true), 3);
+    navigation_error(navigation_scene_key("s", false), 1);
+    ensure(navigation_prompt() && cell(41304) == 0 && navigation_generation(b) == 2, "link veto");
+    navigation_ok(navigation_scene_tap(300, 344, true), 1);
+    ensure(cell(41304) == 1 && navigation_value() == 8 && navigation_focus(b, 1) == 2, "save and continue");
+    navigation_ok(navigation_scene_key("down", true), 512);
+    navigation_ok(navigation_scene_key("home", true), 2);
+    navigation_ok(navigation_scene_key("browserforward", true), 1);
+    navigation_ok(navigation_scene_tap(60, 340, true), 1);
+    ensure(navigation_value() == 8 && navigation_choice() == 1 && !navigation_dirty(), "restore station");
+    navigation_ok(navigation_scene_tap(54, 123, true), 512);
+    navigation_ok(navigation_scene_key("n", true), 512);
+    navigation_ok(navigation_scene_key("escape", true), 512);
+    ensure(navigation_value() == 8 && navigation_dirty(), "cancel replacement");
+    navigation_ok(navigation_scene_key("n", true), 512);
+    navigation_ok(navigation_scene_key("down", true), 512);
+    navigation_ok(navigation_scene_key("enter", true), 1);
+    ensure(navigation_direction(b) == 3 && navigation_value() == 6 && cell(41308) == 0 &&
+        navigation_choice() == 0 && navigation_depth(b) == 3, "replace at same depth")
+}
+
+fn navigation_drag_checks() -> unit needs { native } {
+    let b = 41000;
+    navigation_scene_setup();
+    navigation_error(navigation_scene_pointer("down", 0, 0, true), 2);
+    navigation_ok(navigation_scene_key("5", true), 1);
+    navigation_error(navigation_scene_pointer("down", 22, 120, true), 2);
+    navigation_error(navigation_configure_swipe(b, 32, 101, 10, 2, true), 3);
+    navigation_ok(navigation_scene_key("s", true), 512);
+    navigation_error(navigation_scene_pointer("down", 16, 120, true), 2);
+    navigation_ok(navigation_scene_pointer("down", 8, 120, true), 512);
+    navigation_error(navigation_configure_swipe(b, 1, 1, 1, 1, true), 3);
+    let tick = navigation_scene_tick(100);
+    navigation_ok(navigation_scene_pointer("move", 220, 120, true), 512);
+    navigation_scene_paint();
+    ensure(navigation_value() == 4 && cell(pixel_index(234, 125)) == navigation_blue(), "live slide");
+    navigation_ok(navigation_scene_pointer("up", 220, 120, true), 0);
+    ensure(navigation_phase(b) == 4 && navigation_due(b) == 250 &&
+        navigation_slide(b, 100) == 212 && navigation_slide(b, 175) == 53, "distance only rollback");
+    let attempt = navigation_attempt(b);
+    ensure(navigation_scene_tick(175) && !navigation_scene_tick(175), "repeatable tick");
+    navigation_ok(navigation_scene_key("n", true), 1);
+    ensure(navigation_value() == 5 && !navigation_finish(b, attempt) &&
+        !navigation_scene_tick(250) && navigation_slide(b, 250) == 0, "replace during rollback");
+    navigation_ok(navigation_scene_key("s", true), 512);
+    navigation_error(navigation_scene_pointer("down", 0, 100, true), 2);
+    navigation_ok(navigation_scene_key("s", true), 512);
+    navigation_ok(navigation_scene_key("space", true), 512);
+    navigation_ok(navigation_scene_pointer("down", 2, 100, true), 512);
+    navigation_ok(navigation_scene_pointer("up", 202, 100, true), 512);
+    ensure(navigation_prompt() && navigation_dirty() && navigation_phase(b) == 0, "guarded swipe");
+    navigation_ok(navigation_scene_key("tab", true), 512);
+    navigation_ok(navigation_scene_key("tab", true), 512);
+    ensure(navigation_choice() == 2, "dialog save focus");
+    navigation_ok(navigation_scene_key("enter", true), 1);
+    navigation_ok(navigation_scene_key("f", true), 1);
+    ensure(cell(41309) == 1 && !navigation_dirty(), "saved forward");
+    navigation_ok(navigation_scene_pointer("down", 2, 100, true), 512);
+    navigation_ok(navigation_scene_pointer("move", 302, 100, true), 512);
+    navigation_ok(navigation_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(navigation_phase(b) == 4 && navigation_scene_tick(500), "cancel capture");
+    navigation_ok(navigation_scene_pointer("down", 2, 100, true), 512);
+    let sample = navigation_scene_tick(550);
+    navigation_ok(navigation_scene_pointer("up", 32, 100, true), 1);
+    navigation_scene_paint();
+    ensure(navigation_page() == 1 && navigation_phase(b) == 2 && navigation_forward_count(b) == 1 &&
+        navigation_slide(b, 550) == 30 && navigation_slide(b, 650) > 30, "fast flick");
+    navigation_ok(navigation_scene_key("m", true), 512);
+    ensure(navigation_phase(b) == 0 && !navigation_motion(), "reduced motion")
+}
+
 fn main() -> unit needs { native } {
     navigation_stack_checks();
     navigation_storage_checks();
     navigation_swipe_checks();
     navigation_denied_checks();
-    navigation_scene_checks()
+    navigation_scene_checks();
+    navigation_history_checks();
+    navigation_route_checks();
+    navigation_drag_checks()
 }
