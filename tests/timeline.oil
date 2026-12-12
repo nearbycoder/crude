@@ -268,6 +268,146 @@ fn timeline_test_replay() -> unit needs { native } {
     ensure(cell(41005) == 0 && cell(41007) == 0 && cell(41008) == 1 && cell(41004) == 0, "toolbar")
 }
 
+fn timeline_test_wheel_hover() -> unit needs { native } {
+    timeline_scene_setup();
+    let z = 1000000000000;
+    let b = 41000;
+    let c = timeline_selected(b);
+    let a = timeline_clip(b, 3);
+    ensure(timeline_scene_hover(215, 165, true) && !timeline_scene_hover(221, 165, true), "body repaint");
+    ensure(cell(41256) / 4 == a && cell(41256) % 4 == 1 && timeline_selected(b) == c, "hover without select");
+    ensure(timeline_scene_hover(191, 165, true) && cell(41256) % 4 == 2, "leading slop");
+    timeline_scene_paint();
+    ensure(cell(pixel_index(193, 156)) == amber(), "leading handle");
+    ensure(timeline_scene_hover(327, 165, true) && cell(41256) % 4 == 3, "trailing handle");
+    ensure(timeline_scene_hover(327, 165, false) && cell(41256) == 0, "leave");
+    ensure(!timeline_scene_hover(95, 165, true) && !timeline_scene_hover(121, 93, true), "outside lanes");
+    timeline_error(timeline_scene_wheel(240, 150, z, plus(z, 24000000), 4, false), 1);
+    timeline_error(timeline_scene_wheel(480, 150, z, z, 0, true), 2);
+    timeline_error(timeline_scene_wheel(240, 150, z, 0, 0, true), 3);
+    timeline_ok(timeline_scene_wheel(240, 150, minus(z, 20000000), minus(z, 12000000), 0, true));
+    ensure(timeline_offset(b) == 200000 && cell(41005) == 12 && timeline_frame(b, 144) == 41, "pan axes");
+    timeline_ok(timeline_scene_wheel(240, 75, z, plus(z, 24000000), 4, true));
+    ensure(timeline_scale(b) == 50850 && timeline_offset(b) == 644850 && timeline_frame(b, 144) == 41, "anchor");
+    timeline_ok(timeline_scene_wheel(240, 150, z, minus(z, 24000000), 4, true));
+    ensure(timeline_scale(b) == 40000 && cell(41256) / 4 == a, "inverse zoom and hit");
+    timeline_ok(timeline_scene_wheel(240, 150, z, minus(z, 1500000), 1, true));
+    ensure(timeline_offset(b) == 215000 && cell(41005) == 12, "shift wheel");
+    for i in range(4) { timeline_ok(timeline_scene_wheel(240, 150, z, minus(z, 250000), 0, true)) };
+    ensure(cell(41005) == 13, "partial wheels");
+    timeline_ok(timeline_scene_pointer("down", 220, 160, true));
+    timeline_error(timeline_scene_wheel(240, 150, z, plus(z, 24000000), 4, true), 3);
+    ensure(!timeline_scene_hover(230, 160, true) && cell(41256) == 0 && cell(41003) == 40000, "capture");
+    timeline_ok(timeline_scene_pointer("cancel", 0, 0, true))
+}
+
+fn timeline_test_filters() -> unit needs { native } {
+    timeline_scene_setup();
+    let c = timeline_selected(41000);
+    timeline_error(timeline_scene_key("m", false), 1);
+    timeline_error(timeline_scene_tap(160, 345, false), 1);
+    for i in range(3) {
+        timeline_ok(timeline_scene_pointer("down", 230, 115, true));
+        timeline_ok(timeline_scene_pointer("move", 234, 115, true));
+        ensure(cell(41025) == if i == 0 { 2 } else { if i == 1 { 3 } else { 0 } }, "fallback candidate");
+        ensure(timeline_end(timeline_view(41000, c)) == if i < 2 { 36 } else { 35 }, "filtered delta");
+        timeline_error(timeline_scene_key("g", true), 3);
+        timeline_ok(timeline_scene_pointer("cancel", 0, 0, true));
+        timeline_ok(timeline_scene_tap(plus(90, times(66, i)), 345, true))
+    };
+    timeline_ok(timeline_scene_key("g", true));
+    timeline_ok(timeline_scene_tap(288, 78, true));
+    for i in range(2) {
+        timeline_ok(timeline_scene_pointer("down", 230, 115, true));
+        timeline_ok(timeline_scene_pointer("move", 282, 115, true));
+        ensure(cell(41026) == 48 && cell(41025) == if i == 0 { 1 } else { 4 }, "head then grid");
+        timeline_ok(timeline_scene_pointer("cancel", 0, 0, true));
+        timeline_ok(timeline_scene_key("p", true))
+    };
+    timeline_ok(timeline_scene_key("s", true));
+    timeline_ok(timeline_scene_key("s", true));
+    ensure(!timeline_snaps(41000, 2) && !timeline_snaps(41000, 3) && cell(41280) == 0, "filters persist")
+}
+
+fn timeline_test_history() -> unit needs { native } {
+    timeline_scene_setup();
+    let c = timeline_selected(41000);
+    let n = timeline_clip(41000, 1);
+    ensure(!timeline_history_init(41000, 41010, 1000) && !timeline_history_init(41000, 42000, 262), "ring bounds");
+    timeline_ok(timeline_scene_key("r", true));
+    timeline_ok(timeline_scene_pointer("down", 230, 115, true));
+    timeline_ok(timeline_scene_pointer("move", 237, 115, true));
+    timeline_error(timeline_scene_key("u", true), 3);
+    ensure(cell(41280) == 0, "preview ignored");
+    timeline_ok(timeline_scene_pointer("up", 237, 115, true));
+    timeline_error(timeline_scene_key("ctrl+z", false), 1);
+    ensure(timeline_end(c) == 36 && timeline_start(n) == 50 && cell(41280) == 1, "ripple transaction");
+    timeline_ok(timeline_scene_key("right", true));
+    timeline_ok(timeline_scene_key("ctrl+z", true));
+    ensure(timeline_end(c) == 34 && timeline_start(n) == 48 && timeline_head(41000) == 43, "atomic undo");
+    timeline_ok(timeline_scene_key("w", true));
+    timeline_ok(timeline_scene_key("b", true));
+    ensure(cell(41024) == 8 && cell(41281) == 1 && cell(41280) == 0, "no-op and rejection keep redo");
+    timeline_ok(timeline_scene_pointer("down", 190, 115, true));
+    timeline_ok(timeline_scene_pointer("move", 215, 115, true));
+    timeline_ok(timeline_scene_pointer("cancel", 0, 0, true));
+    timeline_error(timeline_scene_key("y", false), 1);
+    timeline_ok(timeline_scene_key("ctrl+shift+z", true));
+    ensure(timeline_end(c) == 36 && timeline_start(n) == 50 && cell(41024) == 0, "redo all");
+    timeline_ok(timeline_scene_tap(312, 346, true));
+    timeline_ok(timeline_scene_key("e", true));
+    ensure(cell(41281) == 0 && timeline_get(c, 3) == 25 && timeline_start(n) == 47, "branch");
+    timeline_ok(timeline_scene_key("u", true));
+    ensure(timeline_get(c, 3) == 24 && timeline_start(n) == 48, "restore source");
+    for i in range(20) { timeline_ok(timeline_scene_key("c", true)) };
+    for i in range(17) { timeline_ok(timeline_scene_key("u", true)) };
+    ensure(cell(41281) == 16 && timeline_end(c) == 38, "evict oldest");
+    for i in range(17) { timeline_ok(timeline_scene_key("y", true)) };
+    ensure(cell(41280) == 16 && timeline_end(c) == 54, "redo across wrap");
+    timeline_scene_setup();
+    let keys = timeline_clip(41000, 3);
+    timeline_ok(timeline_scene_key("s", true));
+    timeline_ok(timeline_scene_pointer("down", 225, 165, true));
+    timeline_ok(timeline_scene_pointer("up", 237, 165, true));
+    timeline_ok(timeline_scene_key("u", true));
+    ensure(timeline_selected(41000) == c && timeline_start(keys) == 24, "restore pre-grab selection");
+    timeline_ok(timeline_scene_key("y", true));
+    ensure(timeline_selected(41000) == keys && timeline_start(keys) == 27, "restore edited selection")
+}
+
+fn timeline_test_split() -> unit needs { native } {
+    timeline_scene_setup();
+    let c = timeline_selected(41000);
+    timeline_ok(timeline_scene_tap(128, 72, true));
+    timeline_ok(timeline_scene_key("b", true));
+    ensure(cell(41024) == 4 && timeline_count(41000) == 12, "split minimum");
+    timeline_ok(timeline_scene_tap(176, 72, true));
+    timeline_error(timeline_scene_key("b", false), 1);
+    timeline_ok(timeline_scene_tap(444, 344, true));
+    let right = timeline_clip(41000, 12);
+    ensure(timeline_end(c) == 20 && right == timeline_selected(41000) && timeline_start(right) == 20 &&
+        timeline_end(right) == 34 && cell(right) == cell(c) && timeline_get(right, 3) == 38 &&
+        timeline_get(right, 4) == 240 && timeline_get(right, 5) == 3, "source continuity");
+    timeline_ok(timeline_scene_key("u", true));
+    ensure(timeline_count(41000) == 12 && timeline_end(c) == 34 && timeline_selected(41000) == c, "undo split");
+    timeline_ok(timeline_scene_tap(369, 346, true));
+    ensure(timeline_selected(41000) == right && timeline_count(41000) == 13, "redo split");
+    timeline_scene_paint();
+    timeline_scene_setup();
+    ensure(cell(41280) == 0 && cell(41281) == 0 && timeline_count(41000) == 12, "visit reset");
+    let b = 44000;
+    for i in range(3) {
+        ensure(timeline_init(b, 46, 1, 0, 320, 48, 24), "single clip bank");
+        let t = timeline_add_track(b, 48, if i == 1 { 1 } else { 0 });
+        let clip = timeline_add_clip(b, 0, 0, 12, 6, 18, 3, i == 0);
+        timeline_ok(timeline_key(b, "tab", true));
+        timeline_put(b, 6, 6);
+        timeline_ok(timeline_split(b, true));
+        ensure(timeline_count(b) == 1 && timeline_end(clip) == 12 &&
+            timeline_get(b, 24) == if i == 2 { 7 } else { plus(i, 1) }, "atomic split rejection")
+    }
+}
+
 fn main() -> unit needs { native } {
     timeline_test_layout();
     timeline_test_snap();
@@ -275,5 +415,9 @@ fn main() -> unit needs { native } {
     timeline_test_dense();
     timeline_test_validation();
     timeline_test_pointer();
-    timeline_test_replay()
+    timeline_test_replay();
+    timeline_test_wheel_hover();
+    timeline_test_filters();
+    timeline_test_history();
+    timeline_test_split()
 }

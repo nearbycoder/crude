@@ -17,6 +17,8 @@ fn timeline_region(i: u64, f: u64, duration: u64) -> unit needs { native } {
     ensure(timeline_add_clip(41000, i, f, duration, 24, 240, 3, false) != 0, "region")
 }
 
+// Cells 41256..41257 hold hover and wheel remainder. The next 18
+// identify waveform sources. History starts at 41280 with 17 snapshots.
 fn timeline_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(15, 17, 23));
     ensure(timeline_init(41000, 256, 6, 2, 384, 192, 24), "sequence");
@@ -36,15 +38,77 @@ fn timeline_scene_setup() -> unit needs { native } {
     ensure(timeline_marker(41000, 36) && timeline_marker(41000, 60), "markers");
     timeline_zoom(41000, 40000, 0);
     set_cell(41006, 42);
-    set_cell(41009, timeline_clip(41000, 0))
+    set_cell(41009, timeline_clip(41000, 0));
+    set_cell(41256, 0);
+    set_cell(41257, 0);
+    for i in range(timeline_count(41000)) { set_cell(plus(41258, i), timeline_clip(41000, i)) };
+    ensure(timeline_history_init(41000, 41280, 2198), "clip history")
+}
+
+fn timeline_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let hit = timeline_hover(41000, minus(x, 96), minus(y, 94), inside && x >= 96 && y >= 94);
+    let old = cell(41256);
+    set_cell(41256, hit);
+    hit != old
+}
+
+fn timeline_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x < 96 || x >= 480 || y < 66 || y >= 286 { err(2) } else {
+            match timeline_wheel(41000, 41257, minus(x, 96), dx, dy, mods, true) {
+                ok(n) { let changed = timeline_scene_hover(x, y, true); ok(n) }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn timeline_seed_slot(c: u64) -> u64 needs { native } {
+    plus(41258, minus(c, cell(41014)) / 11)
 }
 
 fn timeline_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-    timeline_key(41000, key, allowed)
+    let undo = equal(key, "ctrl+z") || equal(key, "u");
+    let redo = equal(key, "ctrl+shift+z") || equal(key, "ctrl+y") || equal(key, "y");
+    let count = timeline_count(41000);
+    let event = if undo || redo { timeline_history(41000, 41280, redo, allowed) } else {
+        timeline_key(41000, key, allowed)
+    };
+    match event {
+        ok(n) {
+            set_cell(41256, 0);
+            // A split continues the same illustrated source in both halves.
+            if timeline_count(41000) > count && !redo {
+                set_cell(timeline_seed_slot(cell(41009)), cell(timeline_seed_slot(cell(41022))))
+            };
+            if !undo && !redo { timeline_record(41000, 41280) };
+            ok(n)
+        }
+        err(code) { err(code) }
+    }
 }
 
 fn timeline_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
-    timeline_pointer(41000, phase, x, y, 96, 66, false, allowed)
+    match timeline_pointer(41000, phase, x, y, 96, 66, false, allowed) {
+        ok(n) {
+            set_cell(41256, 0);
+            if equal(phase, "up") { timeline_record(41000, 41280) };
+            ok(n)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn timeline_action(i: u64) -> bytes {
+    if i == 0 { "HEAD" } else { if i == 1 { "MARKER" } else { if i == 2 { "CLIP" } else {
+        if i == 3 { "GRID" } else { if i == 4 { "UNDO" } else { if i == 5 { "REDO" } else { "SPLIT" } } }
+    } } }
+}
+
+fn timeline_action_key(i: u64) -> bytes {
+    if i == 0 { "p" } else { if i == 1 { "m" } else { if i == 2 { "k" } else {
+        if i == 3 { "g" } else { if i == 4 { "u" } else { if i == 5 { "y" } else { "b" } } }
+    } } }
 }
 
 fn timeline_button(i: u64) -> bytes {
@@ -60,7 +124,11 @@ fn timeline_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } 
             timeline_scene_key(if i == 0 { "s" } else { if i == 1 { "r" } else {
                 if i == 3 { "0" } else { timeline_button(i) }
             } }, true)
-        } else { timeline_scene_pointer("tap", x, y, true) }
+        } else {
+            if y >= 335 && y < 359 && x >= 17 && x < 479 && minus(x, 17) % 66 < 62 {
+                timeline_scene_key(timeline_action_key(minus(x, 17) / 66), true)
+            } else { timeline_scene_pointer("tap", x, y, true) }
+        }
     }
 }
 
@@ -116,10 +184,11 @@ fn timeline_waveform(c: u64, i: u64, y: u64) -> unit needs { native } {
     let x = plus(96, timeline_x(41000, timeline_start(v)));
     let w = minus(plus(96, timeline_x(41000, timeline_end(v))), x);
     let selected = c == cell(41009);
+    let hover = if cell(41256) / 4 == c { cell(41256) % 4 } else { 0 };
     let tone = if selected && cell(41024) != 0 { rgb(255, 99, 99) } else { timeline_tone(i) };
     if w > 0 {
-        panel(x, y, w, 38, 5, if selected { ivory() } else { tone });
-        let d = if selected { 3 } else { 1 };
+        panel(x, y, w, 38, 5, if hover != 0 { amber() } else { if selected { ivory() } else { tone } });
+        let d = if selected { 3 } else { if hover != 0 { 2 } else { 1 } };
         panel(plus(x, d), plus(y, d), minus(w, times(d, 2)), minus(38, times(d, 2)), 3,
             if selected { rgb(46, 54, 65) } else { rgb(29, 33, 44) });
         for j in range(minus(w, 12) / 3) {
@@ -128,9 +197,12 @@ fn timeline_waveform(c: u64, i: u64, y: u64) -> unit needs { native } {
             let pos = plus(cell(41004), timeline_px(minus(px, 96)));
             let sub = if p > 0 { times(16, minus(pos, times(timeline_start(v), p))) / p } else { 0 };
             let sample = plus(times(16, timeline_get(v, 3)), sub);
-            let seed = plus(times(sample, 17), times(c, 29));
+            let seed = plus(times(sample, 17), times(cell(timeline_seed_slot(c)), 29));
             let amp = plus(2, times(plus(1, seed % 11), plus(2, times(seed, seed) % 13)) / 14);
             panel(px, minus(plus(y, 19), amp), 2, times(amp, 2), 1, tone)
+        };
+        if hover >= 2 && w >= 6 {
+            panel(if hover == 2 { x } else { minus(plus(x, w), 5) }, plus(y, 6), 5, 26, 2, amber())
         };
         if w >= 12 {
             if times(timeline_start(v), cell(41003)) >= cell(41004) { panel(plus(x, 2), plus(y, 12), 2, 14, 1, tone) };
@@ -154,29 +226,65 @@ fn timeline_line(f: u64, color: u64, head: bool) -> unit needs { native } {
     }
 }
 
+fn timeline_hint(part: u64) -> bytes {
+    if part == 2 { "TRIM START" } else { if part == 3 { "TRIM END" } else { "MOVE" } }
+}
+
+fn timeline_available(i: u64) -> bool needs { native } {
+    if i == 4 { cell(41280) > 0 } else {
+        if i == 5 { cell(41281) > 0 } else { i != 6 || cell(41009) != 0 }
+    }
+}
+
 fn timeline_status() -> unit needs { native } {
     let c = cell(41009);
     if c != 0 {
         let v = timeline_view(41000, c);
         let i = timeline_track_index(41000, cell(v));
-        text(18, 305, timeline_name(i), 2, timeline_tone(i));
-        let start = number_right(146, 309, timeline_start(v), 1, ivory());
-        text(153, 309, "TO", 1, dim());
+        text(18, 295, timeline_name(i), 2, timeline_tone(i));
+        let start = number_right(146, 299, timeline_start(v), 1, ivory());
+        text(153, 299, "TO", 1, dim());
         let right = if timeline_end(v) < 1000 { 190 } else { 225 };
-        let end = number_right(right, 309, timeline_end(v), 1, ivory());
-        text(plus(right, 3), 309, "F", 1, dim())
-    } else { text(18, 309, "TAB TO SELECT A CLIP", 1, ivory()) };
-    if cell(41024) != 0 { text(361, 309, "EDIT REJECTED", 1, rgb(255, 116, 111)) } else {
+        let end = number_right(right, 299, timeline_end(v), 1, ivory());
+        text(plus(right, 3), 299, "F", 1, dim())
+    } else { text(18, 299, "TAB TO SELECT A CLIP", 1, ivory()) };
+    if cell(41024) != 0 {
+        text(338, 299, if cell(41024) == 4 { "MINIMUM LENGTH 3F" } else {
+            if cell(41024) == 7 { "CLIP LIMIT REACHED" } else {
+                if cell(41024) == 8 { "SEEK INSIDE THE CLIP" } else { "EDIT REJECTED" }
+            }
+        }, 1, rgb(255, 116, 111))
+    } else {
         if cell(41017) >= 1 && cell(41017) <= 3 {
             let delta = cell(41028);
-            let l = number_right(461, 305, distance(delta, timeline_zero()), 2, amber());
-            text(minus(l, 12), 305, if delta < timeline_zero() { "-" } else { "+" }, 2, amber());
-            text(465, 305, "F", 2, amber());
-            if cell(41025) > 0 { text(298, 309, "SNAP", 1, amber()) }
-        } else { text(331, 309, "DRAG CLIP OR TRIM EDGES", 1, dim()) }
+            let l = number_right(461, 295, distance(delta, timeline_zero()), 2, amber());
+            text(minus(l, 12), 295, if delta < timeline_zero() { "-" } else { "+" }, 2, amber());
+            text(465, 295, "F", 2, amber());
+            if cell(41025) > 0 {
+                text(248, 299, "SNAP", 1, dim());
+                text(280, 299, timeline_action(minus(cell(41025), 1)), 1, amber())
+            }
+        } else {
+            if cell(41256) != 0 {
+                let hovered = cell(41256) / 4;
+                text(315, 299, timeline_hint(cell(41256) % 4), 1, amber());
+                text(390, 299, timeline_name(timeline_track_index(41000, cell(hovered))), 1, ivory());
+                let length = number_right(466, 299, timeline_get(hovered, 2), 1, ivory());
+                text(469, 299, "F", 1, dim())
+            } else { text(331, 299, "DRAG CLIP OR TRIM EDGES", 1, dim()) }
+        }
     };
-    panel(16, 330, 464, 1, 0, rgb(47, 52, 65));
-    text(18, 345, "TAB SELECT    A/D MOVE    Q/E IN    Z/C OUT    W/X TRACK    ARROWS SEEK", 1, dim())
+    text(18, 317, "TAB SELECT   A/D MOVE   Q/E IN   Z/C OUT   W/X TRACK   ARROWS SEEK   B SPLIT", 1, dim());
+    for i in range(7) {
+        let x = plus(17, times(i, 66));
+        let label = timeline_action(i);
+        let on = i < 4 && timeline_snaps(41000, plus(i, 1));
+        let active = timeline_available(i) && (i >= 4 || cell(41007) != 0);
+        let fill = if active { rgb(25, 69, 63) } else { rgb(26, 45, 46) };
+        panel(x, 335, 62, 24, 5, if on { fill } else { rgb(38, 42, 54) });
+        text(minus(plus(x, 31), times(3, len(label))), 343, label, 1,
+            if !active { dim() } else { if on { timeline_tone(0) } else { ivory() } })
+    }
 }
 
 fn timeline_scene_paint() -> unit needs { native } {
@@ -221,11 +329,20 @@ fn timeline_scene_tree() -> unit needs { native, stdout } {
     write(cell(41017));
     write(",\"rejection\":");
     write(cell(41024));
+    write(",\"undoDepth\":"); write(cell(41280));
+    write(",\"redoDepth\":"); write(cell(41281));
+    if cell(41256) != 0 {
+        write(",\"hoverClip\":"); write(minus(cell(41256) / 4, cell(41014)) / 11);
+        write(",\"hoverAction\":\""); write(timeline_hint(cell(41256) % 4)); write("\"")
+    };
     if cell(41017) >= 1 && cell(41017) <= 3 {
         write(",\"delta\":");
         if cell(41028) < timeline_zero() { write("-") };
         write(distance(cell(41028), timeline_zero()));
-        if cell(41025) > 0 { write(",\"snapFrame\":"); write(cell(41026)) }
+        if cell(41025) > 0 {
+            write(",\"snapFrame\":"); write(cell(41026));
+            write(",\"snapSource\":\""); write(timeline_action(minus(cell(41025), 1))); write("\"")
+        }
     };
     write(",\"markers\":[36,60],\"children\":[{\"role\":\"slider\",\"label\":\"Playhead\",\"bounds\":[96,66,384,28],\"range\":[");
     write(cell(41006));
@@ -237,6 +354,17 @@ fn timeline_scene_tree() -> unit needs { native, stdout } {
         write(plus(185, times(i, 60)));
         write(",16,55,34]");
         if i < 2 { write(",\"pressed\":"); write(if cell(plus(41007, i)) == 0 { "false" } else { "true" }) };
+        write("}")
+    };
+    for i in range(7) {
+        write(",{\"role\":\"button\",\"label\":\"");
+        if i < 4 { write("Snap to ") };
+        write(timeline_action(i));
+        write("\",\"bounds\":["); write(plus(17, times(i, 66))); write(",335,62,24]");
+        if i < 4 {
+            write(",\"pressed\":"); write(if timeline_snaps(41000, plus(i, 1)) { "true" } else { "false" })
+        };
+        if !timeline_available(i) { write(",\"disabled\":true") };
         write("}")
     };
     for j in range(6) {
