@@ -1,0 +1,313 @@
+// Soundings, a chart of three islands. The model lives at 41000..41017.
+// A column lookup table at 41100..41547 is rebuilt for every paint.
+fn zoompan_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(13, 23, 31));
+    zoompan_init(41000, 896, 400, 448, 220, false);
+    for i in range(448) { set_cell(plus(41100, i), 0) }
+}
+
+fn zoompan_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn zoompan_button(i: u64) -> bytes {
+    if i == 0 { "FIT" } else {
+        if i == 1 { "FILL" } else { if i == 2 { "1X" } else { if i == 3 { "-" } else { "+" } } }
+    }
+}
+
+fn zoompan_active(i: u64) -> bool needs { native } {
+    if zoompan_fitted(41000) { i == 0 } else {
+        let s = zoompan_scale(41000);
+        let preset = (i == 1 && s == zoompan_fill_scale(41000)) || (i == 2 && s == 1000000);
+        preset && zoompan_pan(41000, 0) == zoompan_zero() && zoompan_pan(41000, 1) == zoompan_zero()
+    }
+}
+
+fn zoompan_apply(i: u64) -> result needs { native } {
+    if i < 3 {
+        if i == 0 { zoompan_fit(41000) };
+        if i == 1 { zoompan_fill(41000) };
+        if i == 2 { zoompan_view(41000, 1000000, zoompan_zero(), zoompan_zero()) };
+        ok(0)
+    } else { zoompan_key(41000, zoompan_button(i), true) }
+}
+
+fn zoompan_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if zoompan_captured(41000) { zoompan_key(41000, key, true) } else {
+            let left = equal(key, "left");
+            let right = equal(key, "right");
+            let up = equal(key, "up");
+            let down = equal(key, "down");
+            if left || right || up || down {
+                let dx = if left { zoompan_pos(32) } else { if right { zoompan_neg(32) } else { zoompan_zero() } };
+                let dy = if up { zoompan_pos(32) } else { if down { zoompan_neg(32) } else { zoompan_zero() } };
+                let changed = zoompan_pan_by(41000, dx, dy);
+                ok(0)
+            } else {
+                if equal(key, "home") { zoompan_apply(0) } else {
+                    if equal(key, "f") { zoompan_apply(1) } else {
+                        if equal(key, "1") { zoompan_apply(2) } else { zoompan_key(41000, key, true) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn zoompan_point(x: u64, y: u64) -> result needs { native } {
+    let next = zoompan_step(zoompan_scale(41000), true);
+    let changed = zoompan_zoom_at(41000, next, zoompan_pos(minus(x, 24)), zoompan_pos(minus(y, 56)));
+    ok(0)
+}
+
+fn zoompan_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if zoompan_captured(41000) { err(3) } else {
+            if x >= 24 && x < 472 && y >= 56 && y < 276 { zoompan_point(x, y) } else {
+                let local = minus(x, 24);
+                if x >= 24 && local < 350 && local % 70 < 64 && y >= 290 && y < 330 {
+                    zoompan_apply(local / 70)
+                } else { err(2) }
+            }
+        }
+    }
+}
+
+fn zoompan_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    // Treat a stationary release like the gallery's immediate tap. Once
+    // threshold is crossed the entire gesture belongs to the drag.
+    let tap = equal(phase, "up") && zoompan_stationary(41000, x, y);
+    match zoompan_pointer(41000, phase, 24, 56, x, y, 1, allowed) {
+        ok(i) { if tap { zoompan_point(x, y) } else { ok(i) } }
+        err(code) { err(code) }
+    }
+}
+
+fn zoompan_ink() -> u64 { rgb(13, 23, 31) }
+fn zoompan_mint() -> u64 { rgb(107, 235, 207) }
+
+fn zoompan_wave(t: u64, period: u64) -> u64 {
+    if period > 0 { distance(t % period, period / 2) } else { 0 }
+}
+
+fn zoompan_hill(x: u64, y: u64, cx: u64, cy: u64, height: u64) -> u64 {
+    let dx = distance(x, cx);
+    let dy = distance(y, cy);
+    minus(height, plus(times(dx, dx), times(dy, dy)))
+}
+
+// Warp several overlapping radial fields before cutting contours. All
+// samples are in world space so small coves stay put as the view moves.
+fn zoompan_depth(x: u64, y: u64) -> u64 {
+    let a = plus(times(2, x), y);
+    let b = plus(x, times(2, y));
+    let u = plus(plus(x, zoompan_wave(y, 183) / 2), zoompan_wave(b, 107) / 5);
+    let v = plus(plus(y, zoompan_wave(x, 247) / 2), zoompan_wave(a, 143) / 4);
+    let west = zoompan_max(zoompan_hill(u, v, 190, 250, 28400), zoompan_hill(u, v, 264, 153, 20800));
+    let south = zoompan_max(zoompan_hill(u, v, 476, 309, 19700), zoompan_hill(u, v, 421, 241, 16600));
+    let east = zoompan_max(zoompan_hill(u, v, 700, 181, 26400), zoompan_hill(u, v, 808, 269, 20200));
+    let reef = zoompan_max(zoompan_hill(u, v, 545, 124, 14600), zoompan_hill(u, v, 330, 352, 14400));
+    let noise = plus(times(zoompan_wave(plus(a, y), 77), 23), times(zoompan_wave(plus(a, b), 42), 19));
+    plus(zoompan_max(zoompan_max(west, south), zoompan_max(east, reef)), noise)
+}
+
+fn zoompan_land(z: u64) -> u64 {
+    if z < 14900 { rgb(255, 243, 192) } else {
+        if z < 16200 { rgb(213, 211, 143) } else {
+            if z < 19000 { rgb(151, 191, 125) } else {
+                if z < 22200 { rgb(98, 165, 110) } else {
+                    if z < 25400 { rgb(58, 139, 106) } else {
+                        if z < 28200 { rgb(34, 111, 94) } else { rgb(20, 84, 79) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn zoompan_chart(x: u64, y: u64) -> u64 {
+    let z = zoompan_depth(x, y);
+    if z >= 14000 { zoompan_land(z) } else {
+        if z > 11600 { rgb(94, 201, 191) } else {
+            if z > 8800 { rgb(45, 161, 169) } else {
+                if z > 5500 { rgb(25, 125, 149) } else {
+                    if x % 80 < 2 || y % 80 < 2 { rgb(42, 106, 133) } else {
+                        if z > 2300 { rgb(20, 94, 127) } else { rgb(19, 73, 105) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn zoompan_sample(axis: u64, p: u64) -> u64 needs { native } {
+    let world = zoompan_screen_to_world(41000, axis, plus(zoompan_pos(p), 500000));
+    if world < zoompan_zero() { 9999 } else { minus(world, zoompan_zero()) / 1000000 }
+}
+
+fn zoompan_project(axis: u64, p: u64) -> u64 needs { native } {
+    let at = zoompan_world_to_screen(41000, axis, p);
+    let offset = if axis == 0 { 24000000 } else { 56000000 };
+    minus(plus(at, offset), zoompan_zero()) / 1000000
+}
+
+fn zoompan_stop(wx: u64, wy: u64, name: bytes) -> unit needs { native } {
+    let x = zoompan_project(0, zoompan_pos(wx));
+    let y = zoompan_project(1, zoompan_pos(wy));
+    if x >= 32 && x < 464 && y >= 64 && y < 268 {
+        circle(x, y, 7, zoompan_ink());
+        circle(x, y, 5, ivory());
+        circle(x, y, 3, rgb(251, 94, 57));
+        if x >= 56 && x < 440 && y < 247 {
+            panel(minus(x, 30), plus(y, 10), 60, 15, 3, zoompan_ink());
+            text(minus(plus(x, 1), times(3, len(name))), plus(y, 14), name, 1, ivory())
+        }
+    }
+}
+
+fn zoompan_route(x1: u64, y1: u64, x2: u64, y2: u64) -> unit needs { native } {
+    let steps = times(zoompan_scale(41000), minus(x2, x1)) / 8000000;
+    if steps > 0 {
+        for i in range(steps) {
+            let j = minus(steps, i);
+            let wx = times(1000000, plus(times(x1, j), times(x2, i))) / steps;
+            let wy = times(1000000, plus(times(y1, j), times(y2, i))) / steps;
+            let x = zoompan_project(0, plus(zoompan_zero(), wx));
+            let y = zoompan_project(1, plus(zoompan_zero(), wy));
+            if x >= 26 && x < 470 && y >= 58 && y < 274 {
+                circle(x, y, 2, zoompan_ink());
+                circle(x, y, 1, ivory())
+            }
+        }
+    }
+}
+
+fn zoompan_frame(x: u64, y: u64, w: u64, h: u64, color: u64) -> unit needs { native } {
+    panel(x, y, w, 2, 0, color);
+    panel(x, y, 2, h, 0, color);
+    panel(x, plus(y, minus(h, 2)), w, 2, 0, color);
+    panel(plus(x, minus(w, 2)), y, 2, h, 0, color)
+}
+
+fn zoompan_map_paint() -> unit needs { native } {
+    let border = if zoompan_captured(41000) { amber() } else { rgb(48, 72, 82) };
+    zoompan_frame(22, 54, 452, 224, border);
+    for i in range(448) { set_cell(plus(41100, i), zoompan_sample(0, i)) };
+    for j in range(220) {
+        let y = zoompan_sample(1, j);
+        if y < 400 {
+            for i in range(448) {
+                let x = cell(plus(41100, i));
+                if x < 896 { pixel(plus(24, i), plus(56, j), zoompan_chart(x, y)) }
+            }
+        }
+    };
+    zoompan_route(158, 220, 437, 262);
+    zoompan_route(437, 262, 669, 128);
+    zoompan_stop(158, 220, "PINE KEY");
+    zoompan_stop(437, 262, "HAVEN");
+    zoompan_stop(669, 128, "EAST CAPE")
+}
+
+fn zoompan_overview() -> unit needs { native } {
+    for j in range(40) {
+        for i in range(90) {
+            let land = zoompan_depth(times(10, i), times(10, j)) >= 14000;
+            pixel(plus(382, i), plus(290, j), if land { rgb(90, 145, 126) } else { rgb(29, 62, 79) })
+        }
+    };
+    let x = zoompan_source(41000, 0, false) / 10000000;
+    let y = zoompan_source(41000, 1, false) / 10000000;
+    let right = plus(zoompan_source(41000, 0, true), 9999999) / 10000000;
+    let bottom = plus(zoompan_source(41000, 1, true), 9999999) / 10000000;
+    zoompan_frame(plus(382, x), plus(290, y), minus(right, x), minus(bottom, y), amber())
+}
+
+fn zoompan_scene_paint() -> unit needs { native } {
+    surface(496, 368, zoompan_ink());
+    let mint = zoompan_mint();
+    for i in range(10) {
+        panel(minus(35, i), plus(16, times(i, 2)), plus(1, i), 2, 0, mint);
+        panel(36, plus(16, times(i, 2)), i, 2, 0, rgb(52, 150, 152))
+    };
+    panel(25, 39, 21, 2, 0, mint);
+    text(58, 19, "SOUNDINGS", 3, ivory());
+    text(241, 27, "CHART  /  07", 1, dim());
+    let percent = plus(zoompan_scale(41000), 5000) / 10000;
+    let start = number_right(456, 22, percent, 2, mint);
+    text(minus(start, 32), 26, "ZOOM", 1, dim());
+    text(460, 22, "/", 2, mint);
+    panel(460, 22, 4, 4, 0, mint);
+    panel(466, 32, 4, 4, 0, mint);
+    zoompan_map_paint();
+    for i in range(5) {
+        let x = plus(24, times(i, 70));
+        let active = zoompan_active(i);
+        let label = zoompan_button(i);
+        panel(x, 290, 64, 40, 7, if active { mint } else { rgb(36, 55, 67) });
+        text(minus(plus(x, 33), times(len(label), 6)), 303, label, 2, if active { zoompan_ink() } else { ivory() })
+    };
+    zoompan_overview();
+    text(24, 346, "TAP TO ZOOM", 1, mint);
+    text(138, 346, "DRAG OR ARROWS TO PAN", 1, dim());
+    text(338, 346, "0 TO FIT", 1, dim());
+    text(416, 346, "F TO FILL", 1, dim())
+}
+
+fn zoompan_decimal(n: u64) -> unit needs { stdout } {
+    write(n / 1000000);
+    let rest = n % 1000000;
+    if rest != 0 {
+        write(".");
+        let tail = fold i in range(6) with value = rest {
+            write(value / 100000);
+            times(10, value % 100000)
+        };
+    }
+}
+
+fn zoompan_signed(n: u64) -> unit needs { stdout } {
+    if n < zoompan_zero() { write("-") };
+    zoompan_decimal(distance(n, zoompan_zero()))
+}
+
+fn zoompan_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Soundings\",\"children\":[");
+    write("{\"role\":\"group\",\"key\":\"zoom-pan-canvas\",\"label\":\"Island chart\",\"focused\":true,");
+    write("\"bounds\":[24,56,448,220],\"content\":[896,400],\"scale\":");
+    zoompan_decimal(zoompan_scale(41000));
+    write(",\"pan\":[");
+    zoompan_signed(zoompan_pan(41000, 0));
+    write(",");
+    zoompan_signed(zoompan_pan(41000, 1));
+    write("],\"source\":[");
+    zoompan_decimal(zoompan_source(41000, 0, false));
+    write(",");
+    zoompan_decimal(zoompan_source(41000, 1, false));
+    write(",");
+    zoompan_decimal(zoompan_visible_size(41000, 0));
+    write(",");
+    zoompan_decimal(zoompan_visible_size(41000, 1));
+    write("],\"fitted\":");
+    write(if zoompan_fitted(41000) { "true" } else { "false" });
+    write(",\"overflows\":");
+    write(if zoompan_overflows(41000) { "true" } else { "false" });
+    write(",\"captured\":");
+    write(if zoompan_captured(41000) { "true" } else { "false" });
+    write(",\"panning\":");
+    write(if zoompan_panning(41000) { "true" } else { "false" });
+    write(",\"children\":[{\"role\":\"image\",\"label\":\"Route from Pine Key via Haven to East Cape\"}]}");
+    for i in range(5) {
+        write(",{\"role\":\"button\",\"label\":\"");
+        write(if i == 3 { "Zoom out" } else { if i == 4 { "Zoom in" } else { zoompan_button(i) } });
+        write("\"");
+        if i < 3 {
+            write(",\"pressed\":");
+            write(if zoompan_active(i) { "true" } else { "false" })
+        };
+        write(",\"bounds\":[");
+        write(plus(24, times(i, 70)));
+        write(",290,64,40]}")
+    };
+    print("]}")
+}

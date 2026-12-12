@@ -1,0 +1,194 @@
+fn zoompan_expect(event: result, code: u64) -> unit needs { native } {
+    match event {
+        ok(i) { ensure(code == 0, "unexpected zoom action") }
+        err(e) { if e != code { let failed = fault("zoom rejection", e); } }
+    }
+}
+
+// rune-headless zoom_pan_tests.rs, unbounded_canvas and bounded_canvas.
+fn zoompan_geometry_tests() -> unit needs { native } {
+    let a = 41000;
+    let b = minus(49000, zoompan_cells());
+    let z = zoompan_zero();
+    zoompan_init(a, 1, 1, 800, 600, true);
+    ensure(!zoompan_fitted(a) && zoompan_scale(a) == 1000000 && zoompan_overflows(a), "unbounded start");
+    ensure(zoompan_pan_by(a, zoompan_pos(5000), zoompan_neg(3200)), "free pan");
+    let x = zoompan_pos(240);
+    let y = zoompan_pos(180);
+    let u = zoompan_screen_to_world(a, 0, x);
+    let v = zoompan_screen_to_world(a, 1, y);
+    ensure(u == plus(zoompan_neg(5160), 500000) && v == plus(zoompan_pos(3080), 500000), "world origin");
+    ensure(zoompan_zoom_at(a, 2500000, x, y), "zoom in free plane");
+    ensure(zoompan_screen_to_world(a, 0, x) == u && zoompan_screen_to_world(a, 1, y) == v, "anchor moved");
+    ensure(zoompan_world_to_screen(a, 0, u) == x && zoompan_world_to_screen(a, 1, v) == y, "round trip");
+    ensure(zoompan_source(a, 0, true) == 0 && zoompan_source(a, 1, false) == 1000000, "offscreen source");
+    zoompan_fit_rect(a, zoompan_pos(100), zoompan_pos(200), 1600, 600);
+    ensure(zoompan_scale(a) == 500000 && !zoompan_fitted(a), "rect fit is held");
+    ensure(zoompan_world_to_screen(a, 0, zoompan_pos(900)) == zoompan_pos(400) &&
+        zoompan_world_to_screen(a, 1, zoompan_pos(500)) == zoompan_pos(300), "rect center");
+
+    zoompan_init(b, 400, 400, 200, 200, false);
+    zoompan_limits(b, 500000, 4000000, false);
+    ensure(zoompan_fitted(b) && zoompan_scale(b) == 500000 && !zoompan_overflows(b), "fit square");
+    ensure(!zoompan_zoom_at(b, 1, x, y) && zoompan_fitted(b), "clamped no-op left fit");
+    ensure(zoompan_zoom_at(b, 100000000, zoompan_pos(100), zoompan_pos(100)), "max zoom");
+    ensure(zoompan_scale(b) == 4000000 && zoompan_pan_by(b, zoompan_pos(9999), zoompan_neg(9999)), "bounded pan");
+    ensure(zoompan_pan(b, 0) == zoompan_pos(700) && zoompan_pan(b, 1) == zoompan_neg(700), "pan clamp");
+    ensure(!zoompan_pan_by(b, zoompan_pos(10), z) && zoompan_origin(b, 0) == z, "pan past edge");
+    ensure(zoompan_source(b, 0, true) == 50000000 && zoompan_source(b, 1, false) == 350000000, "clipped source");
+    ensure(zoompan_scale(a) == 500000 && zoompan_pan(a, 0) == plus(zoompan_neg(450), 250000), "storage independence")
+}
+
+// rune-kit-core zoom_pan/tests.rs, tree fixture and resize behavior.
+fn zoompan_resize_tests() -> unit needs { native } {
+    let b = 42100;
+    let z = zoompan_zero();
+    zoompan_init(b, 784, 600, 392, 480, false);
+    ensure(zoompan_scale(b) == 500000 && zoompan_origin(b, 1) == zoompan_pos(90), "tree fit");
+    zoompan_measure(b, 784, 600, 1000, 1000, 0);
+    ensure(zoompan_scale(b) == 1000000 && !zoompan_pan_by(b, zoompan_pos(20), zoompan_pos(20)) &&
+        zoompan_fitted(b), "grow cap and no-op pan");
+    zoompan_limits(b, 250000, 8000000, true);
+    ensure(zoompan_scale(b) == 1275510, "growing fit");
+    zoompan_measure(b, 784, 600, 392, 480, 0);
+    ensure(zoompan_zoom_at(b, 1500000, zoompan_pos(100), zoompan_pos(200)), "anchored zoom");
+    ensure(zoompan_screen_to_world(b, 0, zoompan_pos(100)) == zoompan_pos(200) &&
+        zoompan_screen_to_world(b, 1, zoompan_pos(200)) == zoompan_pos(220), "tree focal point");
+    zoompan_measure(b, 784, 600, 1600, 1000, 0);
+    ensure(!zoompan_fitted(b) && zoompan_scale(b) == 1500000 && zoompan_pan(b, 0) == z, "held resize clamp");
+    zoompan_measure(b, 784, 600, 500, 480, 0);
+    ensure(zoompan_pan(b, 0) == zoompan_pos(192), "held pan lost on resize");
+    zoompan_fit(b);
+    ensure(zoompan_scale(b) == 637755, "refit resized tree");
+    zoompan_measure(b, 784, 600, 320, 480, 0);
+    zoompan_limits(b, 500000, 8000000, false);
+    ensure(zoompan_overflows(b) && zoompan_pan_by(b, zoompan_pos(1000), z) &&
+        !zoompan_fitted(b) && zoompan_pan(b, 0) == zoompan_pos(36), "minimum fit remains pannable");
+
+    zoompan_measure(b, 100, 50, 90, 90, 5);
+    zoompan_fit(b);
+    ensure(zoompan_room(b, 0) == 80 && zoompan_scale(b) == 800000, "padding");
+    zoompan_fill(b);
+    ensure(zoompan_scale(b) == 1600000 && zoompan_origin(b, 1) == zoompan_pos(5), "fill");
+    ensure(zoompan_pan_by(b, zoompan_pos(100), zoompan_pos(100)) &&
+        zoompan_pan(b, 0) == zoompan_pos(40) && zoompan_pan(b, 1) == z, "padded pan");
+    zoompan_measure(b, 100, 50, 0, 0, 40);
+    zoompan_limits(b, 1000000, 500000, false);
+    zoompan_fit_rect(b, z, z, 0, 0);
+    ensure(zoompan_room(b, 1) == 1 && zoompan_scale(b) == 1000000, "collapsed room and inverted limits");
+    zoompan_init(b, 100, 100, 100, 100, false);
+    ensure(zoompan_zoom_by(b, 1005000) && !zoompan_overflows(b), "half point tolerance");
+    ensure(zoompan_center(b, 1005001) && zoompan_overflows(b), "past half point")
+}
+
+fn zoompan_input_tests() -> unit needs { native } {
+    let b = 41900;
+    let z = zoompan_zero();
+    let p = zoompan_pos(200);
+    zoompan_init(b, 1, 1, 400, 400, true);
+    ensure(zoompan_wheel(b, zoompan_pos(30), zoompan_neg(20), p, p, true, true, false), "alt wheel");
+    ensure(zoompan_scale(b) == 1000000 && zoompan_pan(b, 0) == zoompan_pos(30) &&
+        zoompan_pan(b, 1) == zoompan_neg(20), "alt wheel must pan");
+    ensure(zoompan_wheel(b, z, zoompan_pos(20), p, p, true, false, false) && zoompan_scale(b) == 1221403, "ctrl wheel");
+    ensure(zoompan_wheel_factor(zoompan_neg(100)) == 1349859 && zoompan_wheel_factor(zoompan_pos(30)) == 740818, "wheel cap");
+    zoompan_init(b, 800, 600, 400, 300, false);
+    ensure(!zoompan_wheel(b, z, p, p, p, false, false, false), "bubble wheel");
+    ensure(zoompan_wheel(b, z, z, p, p, false, false, true) && zoompan_fitted(b), "claim touch");
+    zoompan_magnify(b, zoompan_pos(1), p, zoompan_pos(150));
+    ensure(zoompan_scale(b) == 1000000, "pinch");
+    ensure(zoompan_wheel(b, zoompan_pos(40), zoompan_neg(25), p, p, false, false, true), "touch moved");
+    ensure(zoompan_origin(b, 0) == zoompan_neg(160) && zoompan_origin(b, 1) == zoompan_neg(175), "touch after pinch");
+    zoompan_magnify(b, zoompan_neg(2), p, p);
+    ensure(zoompan_scale(b) == 250000, "pinch lower bound");
+    zoompan_expect(zoompan_key(b, "ctrl+0", true), 0);
+    zoompan_expect(zoompan_key(b, "cmd+=", true), 0);
+    ensure(zoompan_scale(b) == 707107, "sqrt two step");
+    zoompan_expect(zoompan_key(b, "_", true), 0);
+    ensure(zoompan_scale(b) == 500000 && !zoompan_fitted(b), "held at fit scale");
+    zoompan_expect(zoompan_key(b, "alt++", true), 3);
+    zoompan_expect(zoompan_key(b, "++", true), 3);
+    zoompan_expect(zoompan_key(b, "ctrl+-", false), 1);
+    zoompan_expect(zoompan_key(b, "0", true), 0);
+    ensure(zoompan_fitted(b), "keyboard reset")
+}
+
+fn zoompan_drag_tests() -> unit needs { native } {
+    let b = 41000;
+    zoompan_scene_setup();
+    zoompan_expect(zoompan_scene_pointer("move", 30, 90, true), 3);
+    zoompan_expect(zoompan_scene_pointer("down", 472, 80, true), 2);
+    zoompan_expect(zoompan_scene_pointer("down", 124, 276, true), 2);
+    zoompan_expect(zoompan_scene_pointer("down", 120, 310, true), 2);
+    zoompan_expect(zoompan_scene_pointer("down", 24, 56, true), 0);
+    zoompan_expect(zoompan_scene_pointer("move", 25, 57, true), 0);
+    ensure(zoompan_captured(b) && !zoompan_panning(b), "subthreshold motion");
+    zoompan_expect(zoompan_scene_pointer("move", 28, 56, true), 0);
+    ensure(zoompan_panning(b) && zoompan_fitted(b), "drag against fit");
+    zoompan_expect(zoompan_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(!zoompan_captured(b) && zoompan_fitted(b), "cancel fit");
+    zoompan_expect(zoompan_scene_key("1", true), 0);
+    zoompan_expect(zoompan_scene_pointer("down", 100, 160, true), 0);
+    zoompan_expect(zoompan_scene_pointer("move", 102, 162, true), 0);
+    ensure(!zoompan_panning(b), "diagonal threshold");
+    zoompan_expect(zoompan_scene_pointer("move", 103, 160, true), 0);
+    ensure(zoompan_pan(b, 0) == zoompan_pos(3) && zoompan_pan(b, 1) == zoompan_zero(), "first full delta");
+    zoompan_expect(zoompan_scene_pointer("down", 50, 80, true), 3);
+    zoompan_expect(zoompan_scene_key("0", true), 3);
+    zoompan_expect(zoompan_scene_tap(42, 300, true), 3);
+    zoompan_expect(zoompan_scene_pointer("move", 9999, 9999, true), 0);
+    zoompan_expect(zoompan_scene_pointer("move", 9998, 9998, true), 0);
+    zoompan_expect(zoompan_scene_pointer("up", 25, 90, false), 1);
+    zoompan_expect(zoompan_scene_pointer("cancel", 0, 0, false), 1);
+    zoompan_expect(zoompan_scene_key("escape", false), 1);
+    ensure(zoompan_panning(b) && zoompan_pan(b, 0) == zoompan_pos(223) &&
+        zoompan_pan(b, 1) == zoompan_pos(89), "incremental pan after clamp");
+    zoompan_expect(zoompan_scene_key("escape", true), 0);
+    ensure(!zoompan_captured(b) && zoompan_pan(b, 0) == zoompan_zero() && zoompan_scale(b) == 1000000, "restore held");
+    zoompan_expect(zoompan_scene_pointer("down", 471, 275, true), 0);
+    zoompan_expect(zoompan_pointer(b, "up", 24, 56, 0, 0, 2, true), 0);
+    ensure(!zoompan_fitted(b) && zoompan_pan(b, 0) == zoompan_neg(224), "release delta or false double click");
+    zoompan_expect(zoompan_scene_pointer("down", 98, 121, true), 0);
+    zoompan_expect(zoompan_pointer(b, "up", 24, 56, 98, 121, 2, true), 0);
+    ensure(zoompan_fitted(b), "double click fit")
+}
+
+fn zoompan_replay_tests() -> unit needs { native } {
+    zoompan_scene_setup();
+    zoompan_scene_paint();
+    ensure(width() == 496 && height() == 368 && !zoompan_scene_tick(1500), "chart size or clock");
+    ensure(cell(pixel_index(103, 176)) == rgb(251, 94, 57) &&
+        cell(pixel_index(24, 65)) == zoompan_ink() && cell(pixel_index(24, 66)) == zoompan_chart(1, 1), "chart fit");
+    zoompan_expect(zoompan_scene_tap(10, 30, true), 2);
+    zoompan_expect(zoompan_scene_tap(89, 300, true), 2);
+    zoompan_expect(zoompan_scene_key("unknown", true), 3);
+    zoompan_expect(zoompan_scene_pointer("down", 100, 160, false), 1);
+    zoompan_expect(zoompan_scene_key("bad", false), 1);
+    zoompan_expect(zoompan_scene_tap(103, 176, false), 1);
+    zoompan_expect(zoompan_scene_key("+", false), 1);
+    zoompan_expect(zoompan_scene_key("left", false), 1);
+    ensure(zoompan_fitted(41000) && !zoompan_captured(41000), "denied replay");
+    zoompan_expect(zoompan_scene_tap(103, 176, true), 0);
+    ensure(distance(zoompan_screen_to_world(41000, 0, zoompan_pos(79)), zoompan_pos(158)) <= 1, "tap anchor");
+    zoompan_expect(zoompan_scene_key("+", true), 0);
+    zoompan_expect(zoompan_scene_key("left", true), 0);
+    zoompan_scene_paint();
+    ensure(zoompan_scale(41000) == 1000000 && cell(pixel_index(74, 181)) == rgb(251, 94, 57), "replay marker");
+    ensure(cell(pixel_index(392, 299)) == amber() && cell(pixel_index(382, 290)) != amber(), "overview crop");
+    zoompan_expect(zoompan_scene_tap(100, 302, true), 0);
+    ensure(zoompan_scale(41000) == 550000 && zoompan_overflows(41000), "fill button");
+    zoompan_expect(zoompan_scene_tap(35, 298, true), 0);
+    zoompan_expect(zoompan_scene_pointer("down", 103, 176, true), 0);
+    zoompan_expect(zoompan_scene_pointer("up", 103, 176, true), 0);
+    ensure(zoompan_scale(41000) == 707107, "click zoom");
+    zoompan_expect(zoompan_scene_pointer("down", 81, 189, true), 0);
+    zoompan_scene_setup();
+    ensure(zoompan_fitted(41000) && !zoompan_captured(41000) && cell(41100) == 0, "new visit")
+}
+
+fn main() -> unit needs { native } {
+    zoompan_geometry_tests();
+    zoompan_resize_tests();
+    zoompan_input_tests();
+    zoompan_drag_tests();
+    zoompan_replay_tests()
+}
