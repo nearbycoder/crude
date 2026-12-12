@@ -30,6 +30,65 @@ fn gradient_stop(base: u64, position: u64, color: u64, alpha: u64) -> unit needs
     }
 }
 
+// Editing uses zero-based indices. Move the packed color and alpha with the
+// handle, crossing only strictly nearer neighbours to preserve hard stops.
+fn gradient_item(base: u64, index: u64) -> u64 needs { native } {
+    ensure(index < gradient_count(base), "invalid gradient stop");
+    cell(plus(plus(base, 1), index))
+}
+
+fn gradient_remove(base: u64, index: u64) -> unit needs { native } {
+    let n = gradient_count(base);
+    ensure(index < n, "invalid gradient stop");
+    for i in range(minus(n, plus(index, 1))) {
+        let slot = plus(plus(base, 1), plus(index, i));
+        set_cell(slot, cell(plus(slot, 1)))
+    };
+    set_cell(base, minus(n, 1))
+}
+
+fn gradient_recolor(base: u64, index: u64, color: u64, alpha: u64) -> unit needs { native } {
+    let pos = gradient_item(base, index) / 4294967296;
+    set_cell(plus(plus(base, 1), index), times(pos, 4294967296) |
+        times(minimum(alpha, 255), 16777216) | (color & 16777215))
+}
+
+fn gradient_move(base: u64, index: u64, position: u64) -> u64 needs { native } {
+    let stop = gradient_item(base, index);
+    let pos = minimum(position, 10000);
+    let right = pos > stop / 4294967296;
+    let n = gradient_count(base);
+    let first = plus(base, 1);
+    let slot = fold i in range(n) with at = index {
+        let next = if right { plus(at, 1) } else { minus(at, 1) };
+        if next >= n || next == at { at } else {
+            let other = cell(plus(first, next));
+            let p = other / 4294967296;
+            if (right && p < pos) || (!right && p > pos) {
+                set_cell(plus(first, at), other);
+                next
+            } else { at }
+        }
+    };
+    set_cell(plus(plus(base, 1), slot), times(pos, 4294967296) | (stop & 4294967295));
+    slot
+}
+
+fn gradient_reflect(stop: u64) -> u64 {
+    times(minus(10000, stop / 4294967296), 4294967296) | (stop & 4294967295)
+}
+
+fn gradient_reverse(base: u64) -> unit needs { native } {
+    let n = gradient_count(base);
+    for i in range(plus(n, 1) / 2) {
+        let left = plus(plus(base, 1), i);
+        let right = plus(base, minus(n, i));
+        let old = cell(left);
+        set_cell(left, gradient_reflect(cell(right)));
+        set_cell(right, gradient_reflect(old))
+    }
+}
+
 fn gradient_round(n: u64, d: u64) -> u64 {
     if d > 0 { plus(n, d / 2) / d } else { 0 }
 }
@@ -52,9 +111,57 @@ fn gradient_over(dst: u64, color: u64, alpha: u64) -> u64 {
     gradient_mix(dst, color, 0, minimum(alpha, 255), 0, 255)
 }
 
+// sRGB EOTF for c = byte / 255, rounded to five decimal digits on 0..99999:
+// c / 12.92 below 0.04045, otherwise ((c + 0.055) / 1.055)^2.4.
+fn gradient_decode(c: u64) -> u64 {
+    let table = if c < 128 {
+        if c < 64 { "00000000300006100091001210015200182002120024300273003040033500368004020043900478005180056100605006510070000750008020085700913009720103301096011610122901298013700144401521016000168101764018500193802029021220221702315024160251902624027320284302956030710319003310034340356003689038200395504091042310437304519046660481704971" } else { "05127052860544805613057800595106125063010648006663068480703607227074210761807819080220822808438086500886509084093060953109759099901022410462107021094611193114431169711954122141247712744130141328713563138431412614413147031499615292155921589616203165131682717144174651778918116184471878219120194621980720155205082086321223" }
+    } else {
+        if c < 192 { "21586219522232322696230742345523840242282462025016254152581826225266352705027467278892831528744291772961430054304983094731399318543231432777332453371634191346703515335640361303662537123376263813238643391573967540197407244125441788423264286943415439654452045078456414620746778473534793248515491024969350288508885149152099" } else { "52711533275394754572552015583356471571125775758407590615972060382610496172062395630756375964447651406583766538672446795468668693867010970837715697230573045737907454075293760527681477581783537912979909806948148482278830768387984686854988631587136879618879189626904659130992157930109386894730955969646897344982249910999999" }
+    };
+    let start = times(c % 64, 5);
+    fold i in range(5) with v = 0 {
+        plus(times(v, 10), minus(byte_or(table, plus(start, i), 48), 48))
+    }
+}
+
+fn gradient_light_channel(dst: u64, a: u64, b: u64, wa: u64, wb: u64) -> u64 {
+    let back = minus(25500000, plus(wa, wb));
+    let src = plus(times(gradient_decode(a & 255), wa), times(gradient_decode(b & 255), wb));
+    let value = gradient_round(plus(src, times(gradient_decode(dst & 255), back)), 25500000);
+    // Binary search the decoded values. Store the current lower bound
+    // above an eight-bit step, then choose the nearer sRGB code.
+    let search = fold i in range(8) with state = 128 {
+        let below = state / 256;
+        let step = state % 256;
+        let candidate = plus(below, step);
+        let next = if gradient_decode(candidate) <= value { candidate } else { below };
+        plus(times(next, 256), step / 2)
+    };
+    let lo = search / 256;
+    let hi = minimum(255, plus(lo, 1));
+    if minus(value, gradient_decode(lo)) < minus(gradient_decode(hi), value) { lo } else { hi }
+}
+
+fn gradient_blend(dst: u64, a: u64, b: u64, offset: u64, span: u64, light: bool) -> u64 {
+    let alpha = (a / 16777216) & 255;
+    let beta = (b / 16777216) & 255;
+    if light {
+        // Quantize the fraction before multiplying by the decoded channels.
+        let t = gradient_round(times(offset, 100000), span);
+        let wa = times(minus(100000, t), alpha);
+        let wb = times(t, beta);
+        rgb(gradient_light_channel(dst / 65536, a / 65536, b / 65536, wa, wb),
+            gradient_light_channel(dst / 256, a / 256, b / 256, wa, wb),
+            gradient_light_channel(dst, a, b, wa, wb))
+    } else {
+        gradient_mix(dst, a, b, times(minus(span, offset), alpha), times(offset, beta), times(span, 255))
+    }
+}
+
 // Position is in stop units divided by scale. Keeping it as a fraction
 // avoids rounding to a nearby hard stop or losing precision in narrow spans.
-fn gradient_lookup(base: u64, n: u64, position: u64, scale: u64, dst: u64) -> u64 needs { native } {
+fn gradient_lookup_mode(base: u64, n: u64, position: u64, scale: u64, dst: u64, light: bool) -> u64 needs { native } {
     let first = plus(base, 1);
     let index = fold i in range(n) with left = 0 {
         if times(cell(plus(first, i)) / 4294967296, scale) < position { plus(i, 1) } else { left }
@@ -62,17 +169,23 @@ fn gradient_lookup(base: u64, n: u64, position: u64, scale: u64, dst: u64) -> u6
     if n == 0 { dst } else {
         if index == 0 || index == n {
             let edge = cell(plus(first, minus(index, 1)));
-            gradient_over(dst, edge, (edge / 16777216) & 255)
+            gradient_blend(dst, edge, edge, 0, 1, light)
         } else {
             let a = cell(plus(base, index));
             let b = cell(plus(first, index));
             let lo = times(a / 4294967296, scale);
             let hi = times(b / 4294967296, scale);
-            let wa = times(minus(hi, position), (a / 16777216) & 255);
-            let wb = times(minus(position, lo), (b / 16777216) & 255);
-            gradient_mix(dst, a, b, wa, wb, times(minus(hi, lo), 255))
+            gradient_blend(dst, a, b, minus(position, lo), minus(hi, lo), light)
         }
     }
+}
+
+fn gradient_lookup(base: u64, n: u64, position: u64, scale: u64, dst: u64) -> u64 needs { native } {
+    gradient_lookup_mode(base, n, position, scale, dst, false)
+}
+
+fn gradient_sample_mode(base: u64, position: u64, dst: u64, light: bool) -> u64 needs { native } {
+    gradient_lookup_mode(base, gradient_count(base), minimum(position, 10000), 1, dst, light)
 }
 
 fn gradient_sample(base: u64, position: u64, dst: u64) -> u64 needs { native } {
@@ -110,8 +223,9 @@ fn gradient_axis(i: u64, length: u64, reverse: bool) -> u64 {
 
 // Clip after computing the gradient span. The 4096 limit bounds the largest
 // weighted color product by 2 * 8192 * 10^6 * 10000 * 255^2 < 2^64.
-fn gradient_fill(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64,
-                 degrees: u64, cx: u64, cy: u64, radius: u64) -> unit needs { native } {
+fn gradient_fill_mode(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64,
+                 degrees: u64, cx: u64, cy: u64, radius: u64, diamond: bool, light: bool) -> unit needs { native } {
+    ensure(radius == 0 || (cx <= 4096 && cy <= 4096 && radius <= 4096), "invalid radial gradient");
     let n = gradient_count(base);
     ensure(w <= 4096 && h <= 4096, "oversized gradient");
     let round = minimum(corner, minimum(w, h) / 2);
@@ -134,14 +248,22 @@ fn gradient_fill(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64,
                         let horizontal = times(sx, gradient_axis(i, w, angle >= 180));
                         times(10000, plus(horizontal, vertical))
                     } else {
-                        minimum(times(radius, 10000), gradient_distance(distance(cx, i), distance(cy, j)))
+                        let rx = distance(cx, i);
+                        let ry = distance(cy, j);
+                        let d = if diamond { times(plus(rx, ry), 10000) } else { gradient_distance(rx, ry) };
+                        minimum(times(radius, 10000), d)
                     };
                     let address = plus(row, i);
-                    set_cell(address, gradient_lookup(base, n, p, scale, cell(address)))
+                    set_cell(address, gradient_lookup_mode(base, n, p, scale, cell(address), light))
                 }
             }
         }
     }
+}
+
+fn gradient_fill(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64,
+                 degrees: u64, cx: u64, cy: u64, radius: u64) -> unit needs { native } {
+    gradient_fill_mode(base, x, y, w, h, corner, degrees, cx, cy, radius, false, false)
 }
 
 fn gradient_linear(base: u64, x: u64, y: u64, w: u64, h: u64, corner: u64, degrees: u64) -> unit needs { native } {
