@@ -1,8 +1,8 @@
 // A field log arriving in three chunks. The document owns 41000..44507.
-// Chunk number and focused task row are the only additional state.
+// Chunk and task at 44508..9, reader and internal clipboard at 44510..45021.
 fn markdown_chunk(i: u64) -> bytes {
     if i == 0 {
-        "# North Ridge\n\nFollow **trail 6** to [Ridge Lake](map/6).\n\n- [~] Pack `map` and compass\n- [ ] Check *wind* at ridge\n\n| Landmark | Miles | Elevation |\n|---|---|---|\n| Pine Fork | 1.2 | 4200 ft |\n| Ridge Lake | 3.6 | 5100 ft |\n\n```sh\nroute show"
+        "# North Ridge\n\nFollow **trail 6** to [Ridge Lake](map/6).\n\n- [~] Pack `map` and compass\n- [ ] Check *wind* at ridge\n\n| Landmark | Miles | Elevation |\n|:---|:---:|---:|\n| Pine Fork | 1.2 | 4200 ft |\n| Ridge Lake | 3.6 | 5100 ft |\n\n```sh\nroute show"
     } else {
         if i == 1 { " ridge\n```\n\n**Sunset" } else { " at 19:42** - [ridge map](map/6)" }
     }
@@ -18,19 +18,21 @@ fn markdown_load(i: u64) -> unit needs { native } {
         ok(n) { set_cell(44508, i) }
         err(code) { let bad = fault("markdown chunk", code); }
     };
+    markdown_reader_reset(44510);
     let search = markdown_find(b, "ridge", false, true);
 }
 
 fn markdown_scene_setup() -> unit needs { native } {
     surface(496, 368, markdown_paper());
-    markdown_load(0)
+    markdown_load(0);
+    markdown_reader_init(41000, 44510)
 }
 
 fn markdown_top(i: u64) -> u64 {
     if i == 0 { 58 } else { plus(63, times(i, 28)) }
 }
 
-fn markdown_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+fn markdown_controls(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if equal(key, "left") || equal(key, "right") { markdown_next(41000, equal(key, "left"), true) } else {
             if equal(key, "tab") || equal(key, "back") {
@@ -50,6 +52,57 @@ fn markdown_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     }
 }
 
+fn markdown_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if equal(key, "ctrl+c") || equal(key, "copy") {
+        markdown_copy(41000, 44510, allowed)
+    } else {
+        if equal(key, "ctrl+a") || equal(key, "selectall") || equal(key, "escape") {
+            markdown_select(41000, 44510, 0, if equal(key, "escape") { 0 } else { markdown_length(41000) }, allowed)
+        } else { markdown_controls(key, allowed) }
+    }
+}
+
+fn markdown_scene_row(y: u64) -> u64 needs { native } {
+    let last = minus(markdown_rows(41000), 1);
+    if y < 84 { 0 } else { minimum(last, plus(1, minus(y, 84) / 28)) }
+}
+
+fn markdown_scene_point(x: u64, y: u64) -> u64 needs { native } {
+    let i = markdown_scene_row(y);
+    let top = markdown_top(i);
+    if y < 51 { 0 } else {
+        if y >= plus(top, if i == 0 { 26 } else { 21 }) { markdown_length(41000) } else {
+            markdown_point(41000, i, minus(x, 24), 448)
+        }
+    }
+}
+
+fn markdown_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    markdown_hover(44510, if inside && x >= 24 { markdown_scene_point(x, y) / 2048 } else { 0 })
+}
+
+fn markdown_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let i = markdown_scene_row(y);
+    let task = markdown_kind(41000, i) == 10;
+    let hit = x >= 20 && x < 476 && y >= 51 && y < plus(markdown_top(i), if i == 0 { 26 } else { 21 });
+    if !allowed { err(1) } else {
+        if equal(phase, "down") && (!hit || (task && x < 52)) { err(2) } else {
+            let point = markdown_scene_point(x, y);
+            let toggle = equal(phase, "up") && task && hit && markdown_click(44510, x, y) &&
+                markdown_scene_row(cell(44519)) == i;
+            match markdown_pointer(44510, phase, point, x, y, true) {
+                ok(n) {
+                    if toggle {
+                        set_cell(44509, i);
+                        markdown_scene_key("press", true)
+                    } else { ok(n) }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
 fn markdown_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if x >= 336 && x < 476 && y >= 8 && y < 40 { markdown_scene_key("enter", true) } else {
@@ -59,13 +112,48 @@ fn markdown_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } 
                 if x >= 20 && x < 476 && y >= 112 && y < 168 {
                     set_cell(44509, if y < 140 { 2 } else { 3 });
                     markdown_scene_key("press", true)
-                } else { err(2) }
+                } else {
+                    if x >= 288 && x < 476 && y >= 326 && y < 358 && markdown_hovered(44510) == 0 {
+                        markdown_copy(41000, 44510, true)
+                    } else {
+                        match markdown_scene_pointer("down", x, y, true) {
+                            ok(n) { markdown_scene_pointer("up", x, y, true) }
+                            err(code) { err(code) }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 fn markdown_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn markdown_status() -> unit needs { native } {
+    let r = 44510;
+    let pressed = markdown_pressed(r);
+    let hover = markdown_hovered(r);
+    let id = if pressed != 0 { pressed } else { if hover != 0 { hover } else { markdown_activated(r) } };
+    if id > 0 {
+        let label = if pressed != 0 { "PRESSED" } else { if hover != 0 { "LINK" } else { "ACTIVATED" } };
+        text(288, 339, label, 1, markdown_gold());
+        for j in range(10) {
+            let p = plus(id, j);
+            if markdown_style(41000, p) == 128 {
+                letter(plus(358, times(j, 12)), 335, markdown_byte(41000, p), 2, markdown_paper())
+            }
+        }
+    } else {
+        if markdown_low(r) < markdown_high(r) {
+            panel(288, 326, 188, 32, 6, markdown_gold());
+            text(304, 335, if markdown_copied(r) { "COPIED" } else { "COPY" }, 2, markdown_ink());
+            text(416, 339, "CTRL+C", 1, markdown_ink())
+        } else {
+            text(288, 331, "DRAG TO SELECT", 1, markdown_gold());
+            text(288, 346, "TAB  TASK     SPACE  TOGGLE", 1, markdown_paper())
+        }
+    }
+}
 
 fn markdown_scene_paint() -> unit needs { native } {
     surface(496, 368, markdown_paper());
@@ -86,7 +174,7 @@ fn markdown_scene_paint() -> unit needs { native } {
     text(348, 17, if cell(44508) == 2 { "RESET" } else { "+ MORE" }, 2, pine);
     text(434, 21, "ENTER", 1, pine);
     for i in range(markdown_rows(41000)) {
-        markdown_paint_row(41000, i, 24, markdown_top(i), 448, cell(44509) == i)
+        markdown_reader_row(41000, 44510, i, 24, markdown_top(i), 448, cell(44509) == i)
     };
     panel(0, 316, 496, 52, 0, pine);
     text(22, 339, "FIND", 1, gold);
@@ -102,8 +190,70 @@ fn markdown_scene_paint() -> unit needs { native } {
             panel(plus(x, plus(13, dx)), plus(335, k), 4, 2, 0, paper)
         }
     };
-    text(294, 339, "TAB  TASK", 1, paper);
-    text(372, 339, "SPACE  TOGGLE", 1, gold)
+    markdown_status()
+}
+
+fn markdown_json_byte(c: u64) -> unit needs { native, stdout } {
+    if c == 10 || c == 9 { write(if c == 10 { "\\n" } else { "\\t" }) } else {
+        if c == 34 || c == 92 { let slash = emit_byte(92); };
+        let sent = emit_byte(c);
+    }
+}
+
+fn markdown_link_tree(b: u64, i: u64, id: u64, p: u64) -> unit needs { native, stdout } {
+    write("{\"role\":\"link\",\"key\":\"doc-link-");
+    write(id);
+    write("\",\"label\":\"");
+    let count = fold j in range(minus(markdown_end(b, i), p)) with n = 0 {
+        let pos = plus(p, j);
+        if markdown_destination(b, pos) == id {
+            markdown_json_byte(markdown_byte(b, pos));
+            plus(n, 1)
+        } else { n }
+    };
+    write("\",\"destination\":\"");
+    let end = fold j in range(minus(markdown_end(b, i), id)) with pos = id {
+        if markdown_style(b, pos) == 128 {
+            markdown_json_byte(markdown_byte(b, pos));
+            plus(pos, 1)
+        } else { pos }
+    };
+    write("\",\"hovered\":");
+    write(if markdown_hovered(44510) == id { "true" } else { "false" });
+    write(",\"pressed\":");
+    write(if markdown_pressed(44510) == id { "true" } else { "false" });
+    write(",\"activated\":");
+    write(if markdown_activated(44510) == id { "true" } else { "false" });
+    write(",\"bounds\":[");
+    write(plus(24, markdown_x(b, i, p, 448)));
+    write(",");
+    write(minus(markdown_top(i), 7));
+    write(",");
+    write(times(count, 12));
+    write(",28]}")
+}
+
+fn markdown_row_tree(b: u64, i: u64) -> unit needs { native, stdout } {
+    if markdown_kind(b, i) >= 12 {
+        write(",\"alignments\":[");
+        for col in range(markdown_meta(b, i)) {
+            if col != 0 { write(",") };
+            let align = markdown_alignment(b, i, col);
+            write(if align == 3 { "\"right\"" } else { if align == 2 { "\"center\"" } else { "\"left\"" } })
+        };
+        write("]")
+    };
+    let s = markdown_start(b, i);
+    let last = fold j in range(minus(markdown_end(b, i), s)) with prev = 0 {
+        let p = plus(s, j);
+        let id = markdown_destination(b, p);
+        if id == 0 || id == prev { prev } else {
+            write(if prev == 0 { ",\"children\":[" } else { "," });
+            markdown_link_tree(b, i, id, p);
+            id
+        }
+    };
+    if last != 0 { write("]") }
 }
 
 fn markdown_label(b: u64, i: u64) -> unit needs { native, stdout } {
@@ -112,11 +262,7 @@ fn markdown_label(b: u64, i: u64) -> unit needs { native, stdout } {
         let p = plus(s, j);
         let st = markdown_style(b, p);
         if st == 64 { write(" / ") };
-        if st & 1 == 1 {
-            let c = markdown_byte(b, p);
-            if c == 34 || c == 92 { let slash = emit_byte(92); };
-            let sent = emit_byte(c);
-        }
+        if st & 1 == 1 { markdown_json_byte(markdown_byte(b, p)) }
     }
 }
 
@@ -126,6 +272,15 @@ fn markdown_scene_tree() -> unit needs { native, stdout } {
     write(plus(cell(44508), 1));
     write(",\"bytes\":");
     write(markdown_length(b));
+    write(",\"selectable\":true,\"copied\":");
+    write(if markdown_copied(44510) { "true" } else { "false" });
+    write(",\"selection\":[");
+    write(markdown_low(44510));
+    write(",");
+    write(markdown_high(44510));
+    write("],\"clipboard\":\"");
+    for j in range(markdown_clip_length(44510)) { markdown_json_byte(markdown_clip_byte(44510, j)) };
+    write("\"");
     write(",\"find\":\"ridge\",\"matches\":");
     write(markdown_matches(b));
     write(",\"active\":\"doc-match-");
@@ -173,7 +328,12 @@ fn markdown_scene_tree() -> unit needs { native, stdout } {
         markdown_label(b, i);
         write("\",\"bounds\":[20,");
         write(minus(markdown_top(i), 7));
-        write(if k == 2 { ",456,33]}" } else { ",456,28]}" })
+        write(if k == 2 { ",456,33]" } else { ",456,28]" });
+        markdown_row_tree(b, i);
+        write("}")
+    };
+    if markdown_low(44510) < markdown_high(44510) && markdown_hovered(44510) == 0 {
+        write(",{\"role\":\"button\",\"label\":\"Copy\",\"bounds\":[288,326,188,32]}")
     };
     write(",{\"role\":\"button\",\"label\":\"");
     write(if markdown_finished(b) { "Reset" } else { "More" });

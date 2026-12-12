@@ -10,14 +10,32 @@ Use Left and Right or the footer arrows to cycle through occurrences of
 Space, Press or a tap on a task toggles it. The C key cycles open, active
 and done. Try the [replay](../tests/markdown.replay) in the gallery.
 
+Drag in either direction to select text across rows, or use Ctrl+A.
+Ctrl+C or **Copy** saves the rendered text to the scene's internal
+clipboard. It keeps case, separates rows with LF and cells with tabs,
+and skips markup and URLs. Escape clears the selection. Loading a chunk
+also clears it. The copied text survives both actions.
+
+Hover a link to see its destination. Press for a dark highlight, then
+release on the same link to record activation locally. Moving off the
+link or more than four pixels starts a selection instead. Escape during
+a drag restores the prior selection. Neither link opens an external page.
+
 ```sh
 out/gallery tree markdown enter right tap 33 126 tab space
+out/gallery tree markdown grab 354 98 move 24 91 release 24 91
+out/gallery tree markdown grab 24 91 release 292 119 ctrl+c escape
+out/gallery tree markdown enter enter move 248 96 move 248 286
+out/gallery tree markdown grab 248 96 escape grab 248 96 release 248 96
+out/gallery tree markdown grab 229 210 release 461 210 tap 312 343
 out/gallery png markdown enter enter > field-log.png
 ```
 
 The document tree includes a heading level, task keys based on source
 offsets, mixed and checked states, rendered row labels, control bounds,
-the active match key and half-open highlight ranges in source bytes.
+the active match key and half-open highlight and selection ranges in
+source bytes. Inspect `clipboard`, each table row's `alignments` and the
+`hovered`, `pressed` and `activated` states on each link.
 
 ## Model
 
@@ -96,6 +114,30 @@ heading and 28 elsewhere. Table columns share the width equally. Long
 lines clip at whole glyphs. The Crude font uppercases letters and draws
 boxes for unsupported punctuation.
 
+Use `markdown_alignment(b, i, column)` for the zero-based column's rule.
+Values 0–3 mean default (left), explicit left, center and right. The
+field log uses `|:---|:---:|---:|` for both header and body.
+
+## Optional reader
+
+Reserve another disjoint `12 + cap` cells in the same workspace and call
+`markdown_reader_init(b, r)`. Call `markdown_reader_reset(r)` after a
+reparse to clear transient state while keeping the clipboard.
+
+- `markdown_point(b, i, x, width)` takes a row-relative x. Its low 11
+  bits give the insertion offset. Divide by 2048 for the link destination
+  offset, or zero outside a complete link. Pass that ID to
+  `markdown_hover(r, id)`, using zero on exit. Pass the whole point to
+  `markdown_pointer(r, phase, point, x, y, allowed)` with viewport coordinates.
+- `markdown_select(b, r, anchor, focus, allowed)` accepts source offsets.
+  `markdown_low(r)` and `markdown_high(r)` return the ordered endpoints.
+  `markdown_reader_row(b, r, i, x, y, width, focus)` paints the interaction
+  state over the search results.
+- `markdown_copy(b, r, allowed)` returns the copied length or error 2 for
+  empty text. Read the snapshot with `markdown_clip_length(r)` and
+  `markdown_clip_byte(r, index)`. There is no OS clipboard integration,
+  raw Markdown copy mode or keyboard link traversal.
+
 ## Reference and limits
 
 [Oil tests](../tests/markdown.oil) adapt Rune's
@@ -111,7 +153,6 @@ The comparison does not execute Rune's parser or renderer.
 This subset uses one physical line per row. Inline matching uses simple
 delimiter pairs, including single and double backticks, and simple inline
 links. Lists are flat. Fences use backticks or tildes. Tables require a
-leading pipe on each line and ignore excess body cells. Alignment colons
-are accepted but columns are left-aligned. There is no multiline inline
-syntax, full CommonMark precedence, Unicode input, link activation,
+leading pipe on each line and ignore excess body cells. There is no
+multiline inline syntax, full CommonMark precedence, Unicode input,
 HTML, image loading, syntax highlighting, wrapping or scrolling.

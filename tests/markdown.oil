@@ -223,6 +223,101 @@ fn markdown_scene_checks() -> unit needs { native } {
     ensure(bytes_remaining() == space, "frame allocated bytes")
 }
 
+fn markdown_clip_check(r: u64, want: bytes) -> unit needs { native } {
+    ensure(markdown_clip_length(r) == len(want) && markdown_clip_byte(r, len(want)) == 0, "clipboard size");
+    for i in range(len(want)) {
+        ensure(markdown_clip_byte(r, i) == byte_or(want, i, 0), "clipboard byte")
+    }
+}
+
+fn markdown_layout_checks() -> unit needs { native } {
+    let b = 41000;
+    let r = 45000;
+    markdown_doc("|A|B|C|D|\n| - | :- | :-: | -: |\n|a|b|**cd**|[e](url)|", true);
+    for i in range(2) {
+        for j in range(4) { ensure(markdown_alignment(b, i, j) == j, "table alignment") };
+        ensure(markdown_alignment(b, i, 4) == 0 && markdown_meta(b, i) == 4, "table columns")
+    };
+    let s = markdown_start(b, 1);
+    ensure(markdown_x(b, 1, plus(s, 7), 400) == 238, "center ignores markup");
+    ensure(markdown_x(b, 1, plus(s, 13), 400) == 378, "right inset");
+    ensure(markdown_point(b, 1, 377, 400) / 2048 == 0 && markdown_point(b, 1, 378, 400) / 2048 == plus(s, 16) &&
+        markdown_point(b, 1, 390, 400) / 2048 == 0 && markdown_point(b, 1, 70, 80) / 2048 == 0, "link bounds and clip");
+    markdown_reader_init(b, r);
+    markdown_ok(markdown_select(b, r, markdown_length(b), 0, true), 0);
+    let plain = "A\tB\tC\tD\na\tb\tcd\te";
+    markdown_ok(markdown_copy(b, r, true), len(plain));
+    markdown_clip_check(r, plain);
+    markdown_error(markdown_select(b, r, 0, 999, true), 2);
+    markdown_doc("see [**docs**](url", false);
+    ensure(markdown_destination(b, 7) == 0, "incomplete destination inert");
+    markdown_ok(markdown_append(b, markdown_length(b), ")", true, true), 19);
+    ensure(markdown_destination(b, 7) == 15 && markdown_destination(b, 10) == 15, "styled label");
+    markdown_reader_reset(r);
+    markdown_error(markdown_copy(b, r, true), 2);
+    markdown_clip_check(r, plain)
+}
+
+fn markdown_reader_checks() -> unit needs { native } {
+    let b = 41000;
+    let r = 44510;
+    let space = bytes_remaining();
+    markdown_scene_setup();
+    markdown_error(markdown_scene_key("ctrl+a", false), 1);
+    markdown_error(markdown_scene_pointer("down", 244, 96, false), 1);
+    markdown_error(markdown_scene_pointer("down", 33, 126, true), 2);
+    markdown_error(markdown_scene_pointer("move", 244, 96, true), 3);
+    markdown_ok(markdown_scene_pointer("down", 354, 98, true), 0);
+    markdown_ok(markdown_scene_pointer("move", 24, 91, true), 0);
+    markdown_ok(markdown_scene_pointer("up", 24, 91, true), 0);
+    ensure(markdown_low(r) == 15 && markdown_high(r) == 48 && markdown_activated(r) == 0, "reverse selection");
+    markdown_scene_paint();
+    ensure(cell(pixel_index(239, 89)) == rgb(149, 211, 244) && markdown_hit(b, 38) == 2, "selection over search");
+    markdown_error(markdown_scene_key("ctrl+c", false), 1);
+    markdown_error(markdown_scene_tap(300, 340, false), 1);
+    ensure(markdown_clip_length(r) == 0, "denied clipboard");
+    markdown_ok(markdown_scene_key("ctrl+c", true), 28);
+    markdown_clip_check(r, "Follow trail 6 to Ridge Lake");
+    markdown_ok(markdown_scene_pointer("down", 250, 96, true), 0);
+    markdown_error(markdown_scene_pointer("cancel", 0, 0, false), 1);
+    ensure(markdown_pressed(r) == 50 && markdown_activated(r) == 0, "pending press");
+    markdown_scene_paint();
+    ensure(cell(pixel_index(239, 89)) == rgb(29, 73, 138), "press color");
+    markdown_ok(markdown_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(markdown_pressed(r) == 0 && markdown_activated(r) == 0 && markdown_low(r) == 15 &&
+        markdown_high(r) == 48 && markdown_copied(r), "cancel restores selection");
+    markdown_ok(markdown_scene_pointer("down", 248, 96, true), 0);
+    markdown_ok(markdown_scene_pointer("move", 368, 96, true), 0);
+    markdown_ok(markdown_scene_pointer("up", 248, 96, true), 0);
+    ensure(markdown_activated(r) == 0, "drag back cannot activate");
+    markdown_ok(markdown_scene_tap(248, 96, true), 0);
+    ensure(markdown_activated(r) == 50, "release activates");
+    markdown_ok(markdown_scene_key("enter", true), 512);
+    markdown_ok(markdown_scene_key("enter", true), 512);
+    markdown_clip_check(r, "Follow trail 6 to Ridge Lake");
+    ensure(markdown_activated(r) == 0 && markdown_scene_hover(240, 84, true) &&
+        !markdown_scene_hover(359, 111, true) && markdown_hovered(r) == 50, "hover link box");
+    markdown_scene_paint();
+    ensure(cell(pixel_index(239, 89)) == rgb(207, 232, 254), "hover color");
+    ensure(markdown_scene_hover(240, 286, true) && markdown_hovered(r) != 50 &&
+        markdown_scene_hover(240, 286, false) && markdown_hovered(r) == 0, "same URL distinct targets and exit");
+    markdown_ok(markdown_scene_pointer("down", 229, 210, true), 0);
+    markdown_ok(markdown_scene_pointer("up", 461, 210, true), 0);
+    markdown_ok(markdown_scene_tap(312, 343, true), 11);
+    markdown_clip_check(r, "1.2\t4200 ft");
+    markdown_ok(markdown_scene_pointer("down", 52, 119, true), 0);
+    markdown_ok(markdown_scene_pointer("up", 292, 119, true), 0);
+    markdown_ok(markdown_scene_key("ctrl+c", true), 20);
+    markdown_clip_check(r, "Pack map and compass");
+    ensure(markdown_task(b, 61) == 1, "task drag does not toggle");
+    markdown_ok(markdown_scene_key("ctrl+a", true), 0);
+    ensure(markdown_high(r) == markdown_length(b), "select all");
+    markdown_ok(markdown_scene_key("escape", true), 0);
+    markdown_error(markdown_scene_key("copy", true), 2);
+    markdown_clip_check(r, "Pack map and compass");
+    ensure(bytes_remaining() == space, "reader allocated bytes")
+}
+
 fn main() -> unit needs { native } {
     markdown_stream_checks();
     markdown_blocks();
@@ -230,5 +325,7 @@ fn main() -> unit needs { native } {
     markdown_checked();
     markdown_prefixes("## Heading\n\nIntro **bold**\n\n| File | Change |\n|---|---|\n| a.rs | **x** |\n\n- an _item\n- more\n\n```rust\n# raw\n\n```\nlast *words");
     markdown_prefixes(markdown_chunk(0));
-    markdown_scene_checks()
+    markdown_scene_checks();
+    markdown_layout_checks();
+    markdown_reader_checks()
 }
