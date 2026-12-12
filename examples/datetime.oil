@@ -1,0 +1,220 @@
+// A local departure time. The field owns 41000..41030, no paint scratch.
+fn datetime_ink() -> u64 { rgb(13, 22, 32) }
+fn datetime_mint() -> u64 { rgb(109, 231, 192) }
+fn datetime_muted() -> u64 { rgb(157, 181, 200) }
+fn datetime_warn() -> u64 { rgb(255, 150, 118) }
+
+fn datetime_scene_setup() -> unit needs { native } {
+    surface(496, 368, datetime_ink());
+    ensure(datetime_init(41000, 20240131140730, 20000101000000, 20991231235959, true), "departure");
+    ensure(datetime_format(41000, 0, 12, true, 5, 1), "departure format");
+    datetime_settle(41000, 2)
+}
+
+fn datetime_cycle(cycle: u64) -> result needs { native } {
+    if datetime_format(41000, 0, cycle, true, 5, 1) { ok(datetime_focus(41000) & 7) } else { err(3) }
+}
+
+fn datetime_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "h") || equal(key, "H") {
+            datetime_cycle(if datetime_h12(41000) { 24 } else { 12 })
+        } else { datetime_key(41000, key, true) }
+    }
+}
+
+fn datetime_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn datetime_left(seg: u64) -> u64 needs { native } {
+    if seg <= 3 {
+        if seg == 1 { 24 } else { if seg == 2 { 228 } else { 360 } }
+    } else { plus(24, times(minus(seg, 4), if datetime_h12(41000) { 116 } else { 156 })) }
+}
+
+fn datetime_width(seg: u64) -> u64 needs { native } {
+    if seg <= 3 { if seg == 1 { 184 } else { 112 } } else {
+        if datetime_h12(41000) { 100 } else { 136 }
+    }
+}
+
+fn datetime_top(seg: u64) -> u64 { if seg <= 3 { 89 } else { 184 } }
+
+fn datetime_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if x >= 340 && x < 472 && y >= 18 && y < 56 {
+            datetime_cycle(if x < 406 { 12 } else { 24 })
+        } else {
+            let hit = fold i in range(datetime_count(41000)) with found = 0 {
+                let seg = plus(i, 1);
+                let left = datetime_left(seg);
+                let top = datetime_top(seg);
+                if x >= left && x < plus(left, datetime_width(seg)) && y >= top && y < plus(top, 62) {
+                    seg
+                } else { found }
+            };
+            if hit == 0 { err(2) } else { datetime_select(41000, hit, true) }
+        }
+    }
+}
+
+fn datetime_label(seg: u64) -> bytes {
+    if seg <= 3 {
+        if seg == 1 { "Year" } else { if seg == 2 { "Month" } else { "Day" } }
+    } else {
+        if seg <= 5 { if seg == 4 { "Hour" } else { "Minute" } } else {
+            if seg == 6 { "Second" } else { "AM/PM" }
+        }
+    }
+}
+
+fn datetime_suffix(seg: u64) -> bytes {
+    if seg <= 3 {
+        if seg == 1 { "year" } else { if seg == 2 { "month" } else { "day" } }
+    } else {
+        if seg <= 5 { if seg == 4 { "hour" } else { "minute" } } else {
+            if seg == 6 { "second" } else { "period" }
+        }
+    }
+}
+
+fn datetime_number(x: u64, y: u64, n: u64, digits: u64, scale: u64, color: u64) -> unit needs { native } {
+    let rest = fold i in range(digits) with v = n {
+        let offset = times(minus(minus(digits, 1), i), times(6, scale));
+        letter(plus(x, offset), y, if n == 10000 { 45 } else { 48 + v % 10 }, scale, color);
+        v / 10
+    };
+}
+
+fn datetime_paint_part(seg: u64) -> unit needs { native } {
+    let x = datetime_left(seg);
+    let y = datetime_top(seg);
+    let w = datetime_width(seg);
+    let cx = plus(x, w / 2);
+    let active = seg == datetime_focus(41000);
+    let accent = if datetime_invalid(41000) { datetime_warn() } else { datetime_mint() };
+    let label = datetime_label(seg);
+    let val = datetime_display(41000, seg);
+    let digits = if seg == 1 { 4 } else { 2 };
+    let ink = if active { datetime_ink() } else { if val == 10000 { datetime_muted() } else { ivory() } };
+    text(minus(cx, times(len(label), 3)), minus(y, 16), label, 1, if active { accent } else { datetime_muted() });
+    panel(x, y, w, 62, 10, if active { accent } else { rgb(34, 49, 65) });
+    let left = minus(plus(cx, 2), times(12, digits));
+    if seg == 7 && val != 10000 {
+        text(left, plus(y, 17), if val == 1 { "PM" } else { "AM" }, 4, ink)
+    } else { datetime_number(left, plus(y, 17), val, digits, 4, ink) };
+    if active && datetime_digits(41000) > 0 {
+        panel(left, plus(y, 51), minus(times(24, digits), 4), 2, 1, ink)
+    };
+    if seg == 2 || seg == 3 { panel(minus(x, 15), plus(y, 30), 10, 3, 1, datetime_muted()) };
+    if seg == 5 || seg == 6 {
+        let dot = minus(x, if datetime_h12(41000) { 8 } else { 10 });
+        circle(dot, plus(y, 24), 2, datetime_muted());
+        circle(dot, plus(y, 38), 2, datetime_muted())
+    }
+}
+
+fn datetime_status() -> bytes needs { native } {
+    if datetime_invalid(41000) { "YEAR 2000-2099" } else {
+        if datetime_value(41000) == 0 { "INCOMPLETE" } else {
+            if datetime_digits(41000) > 0 || datetime_value(41000) != datetime_committed(41000) {
+                "EDITING"
+            } else { "SAVED" }
+        }
+    }
+}
+
+fn datetime_scene_paint() -> unit needs { native } {
+    surface(496, 368, datetime_ink());
+    let mint = datetime_mint();
+    let muted = datetime_muted();
+    circle(42, 37, 17, mint);
+    circle(42, 37, 14, datetime_ink());
+    panel(41, 26, 3, 13, 1, mint);
+    for i in range(8) { panel(41 + i, plus(36, i / 2), 3, 3, 1, mint) };
+    text(74, 27, "DEPARTURE", 3, ivory());
+    panel(340, 18, 132, 38, 10, rgb(34, 49, 65));
+    for i in range(2) {
+        let x = 340 + 66 * i;
+        let active = datetime_h12(41000) == (i == 0);
+        if active { panel(x + 3, 21, 60, 32, 8, mint) };
+        text(x + 16, 30, if i == 0 { "12H" } else { "24H" }, 2, if active { datetime_ink() } else { muted })
+    };
+    for i in range(datetime_count(41000)) { datetime_paint_part(plus(i, 1)) };
+    let v = datetime_committed(41000);
+    let status = datetime_status();
+    let color = if datetime_invalid(41000) { datetime_warn() } else {
+        if equal(status, "SAVED") { mint } else { amber() }
+    };
+    panel(24, 266, 448, 52, 10, rgb(23, 36, 49));
+    circle(43, 292, 4, color);
+    text(57, if equal(status, "SAVED") { 285 } else { 278 }, "SAVED", 2, muted);
+    if !equal(status, "SAVED") { text(57, 300, status, 1, color) };
+    if v != 0 {
+        for i in range(6) {
+            let x = if i == 0 { 224 } else { plus(248, i * 36) };
+            if i != 0 && i != 3 { text(minus(x, 12), 285, if i < 3 { "-" } else { ":" }, 2, muted) };
+            datetime_number(x, 285, datetime_part(v, i + 1), if i == 0 { 4 } else { 2 }, 2, ivory())
+        }
+    } else { text(370, 285, "NOT SET", 2, muted) };
+    text(24, 339, "TAB  NEXT", 1, muted);
+    text(113, 339, "UP/DOWN  STEP", 1, muted);
+    text(228, 339, "H  CLOCK", 1, muted);
+    text(312, 339, "ENTER  SAVE", 1, mint);
+    text(415, 339, "ESC  UNDO", 1, muted)
+}
+
+fn datetime_write_number(n: u64, year: bool) -> unit needs { stdout } {
+    if year && n < 1000 { write("0") };
+    if year && n < 100 { write("0") };
+    if n < 10 { write("0") };
+    write(n)
+}
+
+fn datetime_iso(v: u64) -> unit needs { stdout } {
+    if v == 0 { write("null") } else {
+        write("\"");
+        for i in range(6) {
+            if i != 0 { write(if i < 3 { "-" } else { if i == 3 { "T" } else { ":" } }) };
+            datetime_write_number(datetime_part(v, i + 1), i == 0)
+        };
+        write("\"")
+    }
+}
+
+fn datetime_bool(x: bool) -> unit needs { stdout } { write(if x { "true" } else { "false" }) }
+
+fn datetime_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Departure\",\"value\":"); datetime_iso(datetime_value(41000));
+    write(",\"committed\":"); datetime_iso(datetime_committed(41000));
+    write(",\"draft\":"); datetime_iso(datetime_draft(41000));
+    write(",\"invalid\":"); datetime_bool(datetime_invalid(41000));
+    write(",\"digits\":"); write(datetime_digits(41000));
+    write(",\"status\":\""); write(datetime_status());
+    write("\",\"hourCycle\":"); write(datetime_get(41000, 13));
+    write(",\"children\":[");
+    for i in range(datetime_count(41000)) {
+        let s = plus(i, 1);
+        let v = datetime_display(41000, s);
+        if i != 0 { write(",") };
+        write("{\"role\":\"spinbutton\",\"key\":\"departure-"); write(datetime_suffix(s));
+        write("\",\"label\":\""); write(datetime_label(s)); write("\",\"value\":\"");
+        if v == 10000 { write("empty") } else {
+            if s == 7 { write(if v == 1 { "PM" } else { "AM" }) } else { datetime_write_number(v, s == 1) }
+        };
+        write("\",\"focused\":"); datetime_bool(datetime_focus(41000) == s);
+        write(",\"invalid\":"); datetime_bool(datetime_invalid(41000));
+        if s != 7 {
+            let lo = datetime_min(41000, s);
+            write(",\"range\":["); write(if v != 10000 { v } else { if s == 1 { 2026 } else { lo } });
+            write(","); write(lo); write(","); write(datetime_max(41000, s)); write(",1]")
+        };
+        write(",\"bounds\":["); write(datetime_left(s)); write(","); write(datetime_top(s));
+        write(","); write(datetime_width(s)); write(",62]}")
+    };
+    for i in range(2) {
+        write(",{\"role\":\"button\",\"label\":\""); write(if i == 0 { "12" } else { "24" });
+        write(" hour clock\",\"pressed\":"); datetime_bool(datetime_h12(41000) == (i == 0));
+        write(",\"bounds\":["); write(340 + i * 66); write(",18,66,38]}")
+    };
+    print("]}")
+}

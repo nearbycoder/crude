@@ -1,0 +1,252 @@
+// 41000..41027 palette, 41028 focus, 41029..41031 checked indices.
+fn palette_pick(group: u64) -> u64 needs { native } { cell(plus(41029, group)) }
+fn palette_swatch(i: u64) -> u64 needs { native } { palette_color(41000, i) }
+
+fn palette_accent(i: u64) -> u64 {
+    if i == 0 { rgb(229,72,77) } else {
+        if i == 1 { rgb(255,184,77) } else {
+            if i == 2 { rgb(68,201,157) } else {
+                if i == 3 { rgb(85,161,245) } else { rgb(183,142,255) }
+            }
+        }
+    }
+}
+
+fn palette_apply(group: u64, i: u64) -> result needs { native } {
+    set_cell(41028, group);
+    set_cell(plus(41029, group), i);
+    let dark = palette_pick(0) == 0;
+    let paper = palette_pick(1);
+    let bg = if paper == 0 { if dark { rgb(10,10,10) } else { 16777215 } } else {
+        if paper == 1 { if dark { 0 } else { rgb(232,228,220) } }
+        else { if dark { rgb(16,23,37) } else { rgb(236,242,250) } }
+    };
+    let fg = if paper == 0 { if dark { rgb(237,237,237) } else { rgb(23,23,23) } } else {
+        if paper == 1 { if dark { rgb(243,231,207) } else { 0 } }
+        else { if dark { rgb(234,243,255) } else { rgb(19,31,50) } }
+    };
+    match palette_from(41000, bg, fg, palette_accent(palette_pick(2))) {
+        ok(base) { ok(group & 3) }
+        err(code) { err(code) }
+    }
+}
+
+fn palette_scene_setup() -> unit needs { native } {
+    set_cell(41030, 2);
+    set_cell(41031, 2);
+    match palette_apply(0, 0) {
+        ok(i) { surface(496, 368, palette_swatch(0)) }
+        err(e) { let failed = fault("palette setup", e); }
+    }
+}
+
+fn palette_count(g: u64) -> u64 { if g == 0 { 2 } else { if g == 1 { 3 } else { 5 } } }
+fn palette_top(g: u64) -> u64 { if g == 0 { 18 } else { 90 } }
+fn palette_width(g: u64) -> u64 { if g == 0 { 88 } else { if g == 1 { 76 } else { 36 } } }
+
+fn palette_left(g: u64, i: u64) -> u64 {
+    let start = if g == 0 { 292 } else { if g == 1 { 24 } else { 276 } };
+    plus(start, times(i, plus(4, palette_width(g))))
+}
+
+fn palette_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let g = cell(41028);
+        let next = equal(key, "tab") || equal(key, "down");
+        if next || equal(key, "back") || equal(key, "up") {
+            let focus = plus(g, if next { 1 } else { 2 }) % 3;
+            set_cell(41028, focus);
+            ok(focus)
+        } else {
+            let count = palette_count(g);
+            let last = minus(count, 1);
+            let i = palette_pick(g);
+            if equal(key, "press") || equal(key, "space") || equal(key, "right") || equal(key, "enter") {
+                palette_apply(g, if i == last { 0 } else { plus(i, 1) })
+            } else {
+                if equal(key, "left") { palette_apply(g, if i == 0 { last } else { minus(i, 1) }) } else {
+                    if equal(key, "home") || equal(key, "end") {
+                        palette_apply(g, if equal(key, "home") { 0 } else { last })
+                    } else { err(3) }
+                }
+            }
+        }
+    }
+}
+
+fn palette_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let g = if y < 90 { 0 } else { if x < 276 { 1 } else { 2 } };
+        let top = palette_top(g);
+        let hit = fold i in range(palette_count(g)) with found = 5 {
+            let left = palette_left(g, i);
+            if x >= left && x < plus(left, palette_width(g)) { i } else { found }
+        };
+        if y < top || y >= plus(top, 36) || hit == 5 { err(2) } else { palette_apply(g, hit) }
+    }
+}
+
+fn palette_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn palette_label(g: u64, i: u64) -> bytes {
+    if g == 0 { if i == 0 { "DARK" } else { "LIGHT" } } else {
+        if g == 1 {
+            if i == 0 { "ASH" } else { if i == 1 { "SAND" } else { "SLATE" } }
+        } else {
+            if i == 0 { "RED" } else {
+                if i == 1 { "GOLD" } else {
+                    if i == 2 { "MINT" } else { if i == 3 { "SKY" } else { "IRIS" } }
+                }
+            }
+        }
+    }
+}
+
+fn palette_role(i: u64) -> bytes {
+    if i == 0 { "SUCCESS" } else {
+        if i == 1 { "WARNING" } else { if i == 2 { "DANGER" } else { "INFO" } }
+    }
+}
+
+fn palette_option(g: u64, i: u64) -> unit needs { native } {
+    let x = palette_left(g, i);
+    let y = palette_top(g);
+    let w = palette_width(g);
+    let chosen = palette_pick(g) == i;
+    let bg = palette_swatch(0);
+    let ink = palette_swatch(1);
+    let focused = chosen && cell(41028) == g;
+    let edge = if focused { palette_swatch(9) } else { if chosen { ink } else { palette_swatch(3) } };
+    if g == 2 {
+        let cx = plus(x, 18);
+        if chosen { circle(cx, 108, 17, edge); circle(cx, 108, 15, bg) };
+        circle(cx, 108, 12, palette_accent(i));
+        if chosen { circle(cx, 108, 4, bg) }
+    } else {
+        panel(x, y, w, 36, 9, edge);
+        if focused { panel(plus(x, 2), plus(y, 2), minus(w, 4), 32, 7, bg) };
+        if chosen { panel(plus(x, 4), plus(y, 4), minus(w, 8), 28, 5, ink) };
+        let label = palette_label(g, i);
+        text(minus(plus(plus(x, w / 2), 1), times(len(label), 6)), plus(y, 11), label, 2,
+            if chosen { bg } else { palette_swatch(7) })
+    }
+}
+
+fn palette_hex(x: u64, y: u64, c: u64, ink: u64) -> unit needs { native } {
+    let rest = fold i in range(6) with value = c {
+        letter(plus(x, times(minus(5, i), 6)), y, byte_or("0123456789ABCDEF", value & 15, 48), 1, ink);
+        value / 16
+    };
+}
+
+fn palette_ratio_at(i: u64) -> u64 needs { native } {
+    let c = palette_swatch(if i == 0 { 1 } else { plus(6, i) });
+    minimum(palette_contrast(c, palette_swatch(0)), palette_contrast(c, palette_swatch(3)))
+}
+
+fn palette_sample(i: u64) -> unit needs { native } {
+    let x = plus(40, times(i, 148));
+    let c = palette_swatch(if i == 0 { 1 } else { plus(6, i) });
+    let name = if i == 0 { "BASE" } else { if i == 1 { "MUTED" } else { "FAINT" } };
+    text(x, 239, name, 2, c);
+    let ratio = palette_ratio_at(i);
+    let left = number_right(plus(x, 96), 239, ratio / 100, 2, c);
+    text(plus(x, 97), 239, ".", 2, c);
+    letter(plus(x, 109), 239, plus(48, (ratio / 10) % 10), 2, c)
+}
+
+fn palette_badge(i: u64) -> unit needs { native } {
+    let x = plus(24, times(i, 114));
+    let bg = palette_state(41000, i, 0);
+    let fg = palette_state(41000, i, 1);
+    panel(x, 282, 106, 38, 9, palette_state(41000, i, 2));
+    panel(plus(x, 1), 283, 104, 36, 8, bg);
+    let cx = plus(x, 21);
+    circle(cx, 301, 9, fg);
+    if i == 0 {
+        for j in range(4) { panel(plus(minus(cx, 5), j), plus(300, j), 2, 2, 0, bg) };
+        for j in range(7) { panel(plus(minus(cx, 2), j), minus(303, j), 2, 2, 0, bg) }
+    } else {
+        if i == 2 { text(minus(cx, 2), 298, "X", 1, bg) } else {
+            panel(minus(cx, 1), if i == 1 { 296 } else { 300 }, 3, 6, 1, bg);
+            circle(cx, if i == 1 { 305 } else { 297 }, 1, bg)
+        }
+    };
+    text(plus(x, 40), 298, palette_role(i), 1, palette_legible(fg, bg, 450))
+}
+
+fn palette_scene_paint() -> unit needs { native } {
+    let bg = palette_token(41000, "page");
+    let ink = palette_token(41000, "text_base");
+    let accent = palette_token(41000, "bg_accent");
+    let muted = palette_token(41000, "text_muted");
+    surface(496, 368, bg);
+    for j in range(3) {
+        panel(plus(24, times(j, 9)), minus(29, times(j, 4)), 6, plus(15, times(j, 4)), 3,
+            if j == 2 { accent } else { if j == 1 { ink } else { muted } })
+    };
+    text(62, 26, "TONE LAB", 3, ink);
+    text(26, 74, "NEUTRALS", 1, muted);
+    text(280, 74, "ACCENT", 1, muted);
+    for g in range(3) { for i in range(palette_count(g)) { palette_option(g, i) } };
+    for i in range(5) {
+        let x = plus(24, times(90, i));
+        let fill = if i == 4 { accent } else { palette_swatch(plus(3, i)) };
+        let c = if i == 4 { palette_legible(bg, accent, 450) } else { ink };
+        panel(x, 148, 88, 66, 8, fill);
+        if i == 4 { text(plus(x, 13), 163, "ACC", 2, c) } else {
+            text(plus(x, 13), 163, "L0", 2, c);
+            letter(plus(x, 37), 163, plus(i, 49), 2, c)
+        };
+        palette_hex(plus(x, 13), 191, fill, c)
+    };
+    panel(24, 222, 448, 48, 9, palette_swatch(3));
+    for i in range(3) { palette_sample(i) };
+    for i in range(4) { palette_badge(i) };
+    text(25, 342, "TAB / FOCUS", 1, muted);
+    text(169, 342, "LEFT RIGHT / CHANGE", 1, muted);
+    text(335, 342, "MIN CONTRAST / PAGE L01", 1, muted)
+}
+
+fn palette_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Tone Lab\",\"rgb\":[");
+    for i in range(15) {
+        if i != 0 { write(",") };
+        write(palette_swatch(i))
+    };
+    write("],\"contrastHundredths\":{");
+    for j in range(3) {
+        if j != 0 { write(",") };
+        write(if j == 0 { "\"base\":" } else { if j == 1 { "\"muted\":" } else { "\"faint\":" } });
+        write(palette_ratio_at(j))
+    };
+    write("},\"children\":[");
+    for g in range(3) {
+        write("{\"role\":\"radiogroup\",\"label\":\"");
+        write(if g == 0 { "Appearance" } else { if g == 1 { "Neutrals" } else { "Accent" } });
+        write("\",\"children\":[");
+        for i in range(palette_count(g)) {
+            if i != 0 { write(",") };
+            let selected = i == palette_pick(g);
+            write("{\"role\":\"radio\",\"label\":\"");
+            write(palette_label(g, i));
+            write("\",\"checked\":");
+            write(if selected { "true" } else { "false" });
+            write(",\"focused\":");
+            write(if selected && cell(41028) == g { "true" } else { "false" });
+            write(",\"bounds\":[");
+            write(palette_left(g, i)); write(","); write(palette_top(g)); write(",");
+            write(palette_width(g)); write(",36]}")
+        };
+        write("]},")
+    };
+    for i in range(4) {
+        if i != 0 { write(",") };
+        write("{\"role\":\"group\",\"label\":\"");
+        write(palette_role(i));
+        write("\",\"background\":"); write(palette_state(41000, i, 0));
+        write(",\"foreground\":"); write(palette_state(41000, i, 1));
+        write(",\"border\":"); write(palette_state(41000, i, 2)); write("}")
+    };
+    print("]}")
+}

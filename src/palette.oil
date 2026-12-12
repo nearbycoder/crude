@@ -1,0 +1,422 @@
+// Opaque sRGB24 at the API. Linear channels and matrix coefficients use
+// 1e8 units. Signed products are two's complement until rounded or clipped.
+fn palette_round(x: u64) -> u64 {
+    if x > 9223372036854775807 {
+        wrap_sub(0, plus(wrap_sub(0, x), 50000000) / 100000000)
+    } else { plus(x, 50000000) / 100000000 }
+}
+
+// Decode half-byte steps so encoding can search the exact rounding boundaries.
+// x^2.4 = x^2 * fifth_root(x^2), with Newton iterations from above.
+fn palette_decode(half: u64) -> u64 {
+    if half <= 20 { times(half, 10000000000) / 658920 } else {
+        let x = times(plus(times(half, 500), 14025), 100000000) / 269025;
+        let square = palette_round(times(x, x));
+        let root = fold i in range(11) with y = 100000000 {
+            let yy = palette_round(times(y, y));
+            let fourth = palette_round(times(yy, yy));
+            if fourth > 0 { plus(times(y, 4), times(square, 100000000) / fourth) / 5 } else { y }
+        };
+        palette_round(times(square, root))
+    }
+}
+
+fn palette_linear(c: u64) -> u64 { palette_decode(times(c & 255, 2)) }
+
+fn palette_step(first: u64, i: u64) -> u64 {
+    fold j in range(i) with step = first { step / 2 }
+}
+
+fn palette_encode(value: u64) -> u64 {
+    fold i in range(8) with n = 0 {
+        let mid = plus(n, palette_step(128, i));
+        if value >= palette_decode(minus(times(mid, 2), 1)) { mid } else { n }
+    }
+}
+
+fn palette_y(r: u64, g: u64, b: u64) -> u64 {
+    plus(plus(times(r, 2126), times(g, 7152)), times(b, 722)) / 10000
+}
+
+fn palette_luminance(c: u64) -> u64 {
+    palette_y(palette_linear(c / 65536), palette_linear(c / 256), palette_linear(c))
+}
+
+// Contrast in ten-thousandths internally, hundredths (rounded down) for UI.
+fn palette_ratio(a: u64, b: u64) -> u64 {
+    let low = minimum(a, b);
+    let high = plus(low, distance(a, b));
+    let divisor = plus(low, 5000000);
+    if divisor > 0 { times(plus(high, 5000000), 10000) / divisor } else { 0 }
+}
+
+fn palette_contrast(a: u64, b: u64) -> u64 {
+    palette_ratio(palette_luminance(a), palette_luminance(b)) / 100
+}
+
+// OKLab packed as three 21-bit lanes, 2,000,000 units per 1.0.
+// Offset a and b by 1,000,000 so unsigned interpolation works on all lanes.
+fn palette_lab(l: u64, a: u64, b: u64) -> u64 {
+    times(l, 4398046511104) | times(a, 2097152) | b
+}
+
+fn palette_l(c: u64) -> u64 { c / 4398046511104 }
+fn palette_a(c: u64) -> u64 { (c / 2097152) & 2097151 }
+fn palette_b(c: u64) -> u64 { c & 2097151 }
+
+fn palette_cbrt(sum: u64) -> u64 {
+    if sum == 0 { 0 } else {
+        fold i in range(16) with y = 100000000 {
+            let square = palette_round(times(y, y));
+            if square > 0 { plus(plus(times(y, 2), sum / square), 1) / 3 } else { y }
+        }
+    }
+}
+
+fn palette_to_lab(r: u64, g: u64, b: u64) -> u64 {
+    let l = palette_cbrt(plus(plus(times(r, 41222147), times(g, 53633255)), times(b, 5144599)));
+    let m = palette_cbrt(plus(plus(times(r, 21190350), times(g, 68069950)), times(b, 10739696)));
+    let s = palette_cbrt(plus(plus(times(r, 8830246), times(g, 28171885)), times(b, 62997870)));
+    let light = minus(plus(times(l, 21045426), times(m, 79361780)), times(s, 407205));
+    let a = wrap_sub(plus(times(l, 197799850), times(s, 45059370)), times(m, 242859220));
+    let blue = wrap_sub(plus(times(l, 2590404), times(m, 78277177)), times(s, 80867577));
+    palette_lab(plus(light, 2500000000) / 5000000000,
+        wrap_add(a, 5000002500000000) / 5000000000, wrap_add(blue, 5000002500000000) / 5000000000)
+}
+
+fn palette_oklab(c: u64) -> u64 {
+    palette_to_lab(palette_linear(c / 65536), palette_linear(c / 256), palette_linear(c))
+}
+
+fn palette_cube(x: u64) -> u64 {
+    palette_round(times(x, palette_round(times(x, x))))
+}
+
+fn palette_clip(x: u64) -> u64 {
+    if x > 9223372036854775807 { 0 } else { minimum(x, 100000000) }
+}
+
+// Project once and consume the linear channels before byte quantization.
+// 0 RGB24, 1 clipped OKLab, 2 luminance, 3 largest linear gamut overshoot.
+fn palette_project(lab: u64, mode: u64) -> u64 {
+    let light = times(palette_l(lab), 50);
+    let a = times(wrap_sub(palette_a(lab), 1000000), 50);
+    let b = times(wrap_sub(palette_b(lab), 1000000), 50);
+    let l = palette_cube(wrap_add(light, palette_round(wrap_add(times(a, 39633778), times(b, 21580376)))));
+    let m = palette_cube(wrap_sub(light, palette_round(wrap_add(times(a, 10556135), times(b, 6385417)))));
+    let s = palette_cube(wrap_sub(light, palette_round(wrap_add(times(a, 8948418), times(b, 129148550)))));
+    let r = palette_round(wrap_sub(wrap_add(times(l, 407674170), times(s, 23096994)), times(m, 330771160)));
+    let g = palette_round(wrap_sub(times(m, 260975740), wrap_add(times(l, 126843800), times(s, 34131938))));
+    let blue = palette_round(wrap_sub(times(s, 170761470), wrap_add(times(l, 419609), times(m, 70341860))));
+    let cr = palette_clip(r);
+    let cg = palette_clip(g);
+    let cb = palette_clip(blue);
+    if mode == 0 { rgb(palette_encode(cr), palette_encode(cg), palette_encode(cb)) } else {
+        if mode == 1 { palette_to_lab(cr, cg, cb) } else {
+            if mode == 2 { palette_y(cr, cg, cb) } else {
+                let dr = distance(wrap_add(r, 1000000000), plus(cr, 1000000000));
+                let dg = distance(wrap_add(g, 1000000000), plus(cg, 1000000000));
+                let db = distance(wrap_add(blue, 1000000000), plus(cb, 1000000000));
+                if dr > dg && dr > db { dr } else { if dg > db { dg } else { db } }
+            }
+        }
+    }
+}
+
+fn palette_mix_lane(x: u64, y: u64, t: u64) -> u64 {
+    plus(plus(times(x, minus(1000000, t)), times(y, t)), 500000) / 1000000
+}
+
+fn palette_mix_lab(x: u64, y: u64, t: u64) -> u64 {
+    palette_lab(palette_mix_lane(palette_l(x), palette_l(y), t),
+        palette_mix_lane(palette_a(x), palette_a(y), t), palette_mix_lane(palette_b(x), palette_b(y), t))
+}
+
+fn palette_mix(x: u64, y: u64, percent: u64) -> u64 {
+    palette_project(palette_mix_lab(palette_oklab(x), palette_oklab(y), times(minimum(percent, 100), 10000)), 0)
+}
+
+fn palette_sq(x: u64, y: u64) -> u64 { times(distance(x, y), distance(x, y)) }
+
+fn palette_dist(x: u64, y: u64) -> u64 {
+    plus(palette_sq(palette_l(x), palette_l(y)), plus(palette_sq(palette_a(x), palette_a(y)),
+        palette_sq(palette_b(x), palette_b(y))))
+}
+
+fn palette_tone(tint: u64, light: u64) -> u64 {
+    palette_lab(light, palette_a(tint), palette_b(tint))
+}
+
+// During contrast correction keep L and hue, reducing chroma as needed.
+fn palette_gamut(lab: u64) -> u64 {
+    if palette_project(lab, 3) <= 1000 { lab } else {
+        let gray = palette_lab(palette_l(lab), 1000000, 1000000);
+        let amount = fold i in range(20) with low = 0 {
+            let mid = plus(low, palette_step(524288, i));
+            if mid <= 1000000 && palette_project(palette_mix_lab(gray, lab, mid), 3) == 0 { mid } else { low }
+        };
+        palette_mix_lab(gray, lab, amount)
+    }
+}
+
+fn palette_toward(start: u64, white: bool, fill: u64, goal: u64) -> u64 {
+    let end = palette_lab(if white { 2000000 } else { 0 }, 1000000, 1000000);
+    let last = fold i in range(20) with low = 0 {
+        let mid = plus(low, palette_step(524288, i));
+        if mid >= 1000000 { low } else {
+            let y = palette_project(palette_gamut(palette_mix_lab(start, end, mid)), 2);
+            if (y >= fill) == white && palette_ratio(y, fill) >= goal { low } else { mid }
+        }
+    };
+    palette_gamut(palette_mix_lab(start, end, plus(last, 1)))
+}
+
+// The page and first layer are adjacent. To clear both, darker ink has
+// to clear the darker surface, lighter ink the lighter surface.
+fn palette_resolve(start: u64, y1: u64, y2: u64, floor: u64) -> u64 {
+    let y = palette_project(start, 2);
+    let lo = minimum(y1, y2);
+    let hi = plus(lo, distance(y1, y2));
+    let black = palette_ratio(0, lo);
+    let white = palette_ratio(100000000, hi);
+    let goal = times(minimum(floor, 2100), 101);
+    if minimum(palette_ratio(y, lo), palette_ratio(y, hi)) >= times(floor, 100) { start } else {
+        if black < goal && white < goal {
+            palette_lab(if black >= white { 0 } else { 2000000 }, 1000000, 1000000)
+        } else {
+            if black >= goal && white >= goal {
+                let d = palette_toward(start, false, lo, goal);
+                let l = palette_toward(start, true, hi, goal);
+                if palette_dist(start, d) <= palette_dist(start, l) { d } else { l }
+            } else {
+                if black >= goal { palette_toward(start, false, lo, goal) }
+                else { palette_toward(start, true, hi, goal) }
+            }
+        }
+    }
+}
+
+// Single-fill correction prefers the ink's current side. Determine ties
+// before converting to OKLab so tiny matrix errors cannot flip the pole.
+fn palette_legible(ink: u64, fill: u64, floor: u64) -> u64 {
+    let y = palette_luminance(fill);
+    let start = palette_luminance(ink);
+    if palette_ratio(start, y) / 100 >= floor { ink } else {
+        let black = palette_ratio(0, y);
+        let white = palette_ratio(100000000, y);
+        let limit = times(minimum(floor, 2101), 100);
+        let dark = if start <= y { black >= minimum(limit, white) } else { white < minimum(limit, black) };
+        let reach = if dark { black } else { white };
+        if reach < limit { if dark { 0 } else { 16777215 } } else {
+            let goal = minimum(times(floor, 101), reach);
+            palette_project(palette_toward(palette_oklab(ink), !dark, y, goal), 0)
+        }
+    }
+}
+
+fn palette_secondary(candidate: u64, bg: u64, layer: u64, floor: u64) -> u64 {
+    let y = palette_luminance(bg);
+    let start = palette_project(candidate, 1);
+    let resolved = palette_resolve(start, y, palette_project(layer, 2), floor);
+    let color = palette_project(resolved, 0);
+    let pane = palette_project(layer, 0);
+    // Recheck actual bytes. Rounding can push a just-passing candidate below the floor.
+    let black = minimum(palette_contrast(0, bg), palette_contrast(0, pane));
+    let white = minimum(palette_contrast(16777215, bg), palette_contrast(16777215, pane));
+    if (black < floor && white < floor) ||
+        minimum(palette_contrast(color, bg), palette_contrast(color, pane)) >= floor { color } else {
+        palette_project(palette_resolve(palette_oklab(color), y, palette_luminance(pane), floor), 0)
+    }
+}
+
+// Rune neutral.rs uses four fixed OKLCH hues (150, 80, 25, 256) at
+// C=.15 and L=.75 or .50. These are their clipped, linear-sRGB round
+// trips to OKLab, retaining sub-byte precision for the two state mixes.
+fn palette_role_lab(dark: bool, role: u64) -> u64 {
+    if role == 0 {
+        if dark { palette_lab(1500000, 740192, 1150000) } else { palette_lab(1007222, 753929, 1151892) }
+    } else {
+        if role == 1 {
+            if dark { palette_lab(1500000, 1052095, 1295442) } else { palette_lab(1008106, 1090536, 1205041) }
+        } else {
+            if role == 2 { palette_lab(if dark { 1500000 } else { 1000000 }, 1271892, 1126786) } else {
+                if dark { palette_lab(1487807, 921267, 741354) } else { palette_lab(1000000, 927424, 708911) }
+            }
+        }
+    }
+}
+
+fn palette_lift(tint: u64, dark: bool, step: u64) -> u64 {
+    let base = palette_l(tint);
+    let d = times(step, 2000);
+    palette_tone(tint, if dark { minimum(2000000, plus(base, d)) } else { minus(base, d) })
+}
+
+fn palette_slots() -> u64 { 28 }
+
+fn palette_valid(base: u64) -> bool {
+    base >= 41000 && plus(base, palette_slots()) <= 49000
+}
+
+// RGB slots 0..2 seeds, 3..6 layers, 7..8 secondary inks, 9 focus,
+// 10..14 opaque borders, 15..26 state triples. Slot 27 is the dark flag.
+fn palette_from_focus(base: u64, bg: u64, fg: u64, accent: u64, focus: u64) -> result needs { native } {
+    if !palette_valid(base) || (bg | fg | accent | focus) > 16777215 { err(3) } else {
+        let dark = palette_luminance(fg) > palette_luminance(bg);
+        let back = palette_oklab(bg);
+        let front = palette_oklab(fg);
+        let gray = palette_lab(0, 1000000, 1000000);
+        let cb = palette_dist(palette_tone(back, 0), gray);
+        let cf = palette_dist(palette_tone(front, 0), gray);
+        let light = palette_l(back);
+        let tint = palette_tone(if cb >= cf { back } else { front }, if dark && light < 290000 { 290000 } else { light });
+        let layer = palette_lift(tint, dark, if dark { 40 } else { 20 });
+        let muted = palette_mix_lane(light, palette_l(front), if dark { 720000 } else { 570000 });
+        let faint = palette_mix_lane(light, palette_l(front), if dark { 540000 } else { 360000 });
+        set_cell(base, bg);
+        set_cell(plus(base, 1), fg);
+        set_cell(plus(base, 2), accent);
+        set_cell(plus(base, 3), palette_project(layer, 0));
+        set_cell(plus(base, 4), palette_project(palette_lift(tint, dark, if dark { 70 } else { 45 }), 0));
+        set_cell(plus(base, 5), palette_project(palette_lift(tint, dark, if dark { 100 } else { 65 }), 0));
+        set_cell(plus(base, 6), palette_project(palette_lift(tint, dark, if dark { 130 } else { 100 }), 0));
+        set_cell(plus(base, 7), palette_secondary(palette_tone(tint, muted), bg, layer, 450));
+        set_cell(plus(base, 8), palette_secondary(palette_tone(tint, faint), bg, layer, 300));
+        set_cell(plus(base, 9), focus);
+        set_cell(plus(base, 10), palette_project(palette_lift(tint, dark, 120), 0));
+        set_cell(plus(base, 11), palette_project(palette_lift(tint, dark, 260), 0));
+        set_cell(plus(base, 12), palette_project(palette_lift(tint, dark, 280), 0));
+        set_cell(plus(base, 13), palette_project(palette_lift(tint, dark, 100), 0));
+        set_cell(plus(base, 14), palette_project(palette_lift(tint, dark, if dark { 200 } else { 180 }), 0));
+        let surface_lab = palette_project(tint, 1);
+        for i in range(4) {
+            let pos = plus(plus(base, 15), times(i, 3));
+            let role = palette_role_lab(dark, i);
+            set_cell(pos, palette_project(palette_mix_lab(surface_lab, role, 120000), 0));
+            set_cell(plus(pos, 1), palette_project(role, 0));
+            set_cell(plus(pos, 2), palette_project(palette_mix_lab(surface_lab, role, 350000), 0))
+        };
+        set_cell(plus(base, 27), if dark { 1 } else { 0 });
+        ok(base & 65535)
+    }
+}
+
+fn palette_from(base: u64, bg: u64, fg: u64, accent: u64) -> result needs { native } {
+    // OKLCH blue at hue 264 and chroma .15, L=.70 or .58.
+    let focus = if palette_luminance(fg) > palette_luminance(bg) { rgb(110,155,251) } else { rgb(76,117,210) };
+    palette_from_focus(base, bg, fg, accent, focus)
+}
+
+fn palette_dark(base: u64) -> bool needs { native } {
+    ensure(palette_valid(base), "invalid palette");
+    cell(plus(base, 27)) == 1
+}
+
+fn palette_color(base: u64, slot: u64) -> u64 needs { native } {
+    ensure(palette_valid(base) && slot < 27, "invalid palette token");
+    cell(plus(base, slot))
+}
+
+fn palette_state(base: u64, role: u64, part: u64) -> u64 needs { native } {
+    ensure(role < 4 && part < 3, "invalid state token");
+    palette_color(base, plus(15, plus(times(role, 3), part)))
+}
+
+// Slot aliases follow Rune's Palette fields. Slot 27 means an overlay
+// or constant, resolved by palette_token after the ordinary RGB slots.
+fn palette_ink_slot(k: bytes) -> u64 {
+    if equal(k, "text_muted") || equal(k, "text_weak") || equal(k, "icon_muted") || equal(k, "std_icon") { 7 } else {
+        if equal(k, "text_faint") || equal(k, "icon_faint") || equal(k, "icon_weaker") { 8 } else {
+            if equal(k, "border_focus") { 9 } else {
+                if equal(k, "border_weak") { 10 } else {
+                    if equal(k, "border_hover") { 11 } else {
+                        if equal(k, "border_active") { 12 } else {
+                            if equal(k, "border_disabled") { 13 } else { if equal(k, "std_border") { 14 } else { 27 } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn palette_slot(k: bytes) -> u64 {
+    let page = equal(k, "page") || equal(k, "bg_base") || equal(k, "bg_deep") ||
+        equal(k, "text_inverse") || equal(k, "text_contrast") || equal(k, "text_invert_strong") ||
+        equal(k, "icon_inverse") || equal(k, "icon_contrast") || equal(k, "std_icon_invert") ||
+        equal(k, "submit_fg") || equal(k, "submit_icon");
+    let ink = equal(k, "text_base") || equal(k, "text_strong") || equal(k, "std_text") || equal(k, "icon_base") ||
+        equal(k, "std_icon_strong") || equal(k, "bg_inverse") || equal(k, "bg_contrast") ||
+        equal(k, "bg_icon_button_contrast") || equal(k, "knob") || equal(k, "knob_on") || equal(k, "surface_float");
+    let raised = equal(k, "layer_01") || equal(k, "bg_button_neutral") || equal(k, "surface_weak") ||
+        equal(k, "surface_raised") || equal(k, "surface_raised_base");
+    if page { 0 } else {
+        if ink { 1 } else {
+            if equal(k, "bg_accent") || equal(k, "text_accent") || equal(k, "icon_accent") { 2 } else {
+                if raised { 3 } else {
+                    if equal(k, "layer_02") || equal(k, "surface_base") || equal(k, "surface_disabled") { 4 } else {
+                        if equal(k, "layer_03") || equal(k, "surface_raised_hover") { 5 } else {
+                            if equal(k, "layer_04") { 6 } else { palette_ink_slot(k) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Authored overlays. Keep the opacity separate so a hover or border can
+// be painted over any layer, not only the page.
+fn palette_extra_opacity(k: bytes) -> u64 needs { native } {
+    if equal(k, "contrast_hover") { 10 } else {
+        if equal(k, "submit_hover") { 12 } else {
+            if equal(k, "contrast_pressed") || equal(k, "submit_highlight") { 20 } else {
+                if equal(k, "scrim") { 30 } else {
+                    if equal(k, "depth_bottom") { 0 } else { fault("unknown palette overlay", 0) }
+                }
+            }
+        }
+    }
+}
+
+fn palette_opacity(base: u64, name: bytes) -> u64 needs { native } {
+    let dark = palette_dark(base);
+    if equal(name, "border_muted") { 8 } else {
+        if equal(name, "border_base") { if dark { 11 } else { 10 } } else {
+            if equal(name, "border_strong") { 20 } else {
+                if equal(name, "hover") || equal(name, "surface_hover") { if dark { 6 } else { 5 } } else {
+                    if equal(name, "pressed") { if dark { 10 } else { 8 } } else {
+                        palette_extra_opacity(name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn palette_overlay_ink(base: u64, k: bytes) -> u64 needs { native } {
+    if equal(k, "contrast_hover") || equal(k, "contrast_pressed") || equal(k, "submit_hover") {
+        palette_color(base, 0)
+    } else {
+        if equal(k, "submit_highlight") || equal(k, "depth_bottom") { 16777215 } else {
+            if equal(k, "scrim") { 0 } else { palette_color(base, 1) }
+        }
+    }
+}
+
+fn palette_over(base: u64, name: bytes, fill: u64) -> u64 needs { native } {
+    let fg = palette_overlay_ink(base, name);
+    let t = times(palette_opacity(base, name), 10000);
+    rgb(palette_mix_lane(fill / 65536, fg / 65536, t),
+        palette_mix_lane((fill / 256) & 255, (fg / 256) & 255, t),
+        palette_mix_lane(fill & 255, fg & 255, t))
+}
+
+fn palette_token(base: u64, k: bytes) -> u64 needs { native } {
+    let slot = palette_slot(k);
+    if slot < 27 { palette_color(base, slot) } else {
+        if equal(k, "white") || equal(k, "depth_top") { 16777215 } else {
+            if equal(k, "black") { 0 } else { palette_over(base, k, palette_color(base, 0)) }
+        }
+    }
+}

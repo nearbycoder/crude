@@ -1,0 +1,473 @@
+// Local civil YYYYMMDD and YYYYMMDDhhmmss. Zero denotes no date or value.
+fn datetime_days(y: u64, m: u64) -> u64 {
+    if y == 0 || y > 9999 || m == 0 || m > 12 { 0 } else {
+        if m == 2 {
+            if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { 29 } else { 28 }
+        } else { if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 } }
+    }
+}
+
+fn datetime_date(y: u64, m: u64, d: u64) -> u64 {
+    if d == 0 || d > datetime_days(y, m) { 0 } else {
+        plus(plus(times(y, 10000), times(m, 100)), d)
+    }
+}
+
+fn datetime_valid_date(date: u64) -> bool {
+    date != 0 && datetime_date(date / 10000, date / 100 % 100, date % 100) == date
+}
+
+fn datetime_local(date: u64, h: u64, m: u64, s: u64) -> u64 {
+    if !datetime_valid_date(date) || h > 23 || m > 59 || s > 59 { 0 } else {
+        plus(times(date, 1000000), plus(plus(times(h, 10000), times(m, 100)), s))
+    }
+}
+
+fn datetime_valid(v: u64) -> bool {
+    v != 0 && datetime_local(v / 1000000, v / 10000 % 100, v / 100 % 100, v % 100) == v
+}
+
+// March-based Gregorian eras (Hinnant's civil calendar algorithm). The
+// unsigned epoch is March 1 of year zero, 306 days before our first date.
+fn datetime_serial(date: u64) -> u64 {
+    if !datetime_valid_date(date) { 0 } else {
+        let m = date / 100 % 100;
+        let y = minus(date / 10000, if m <= 2 { 1 } else { 0 });
+        let march = (m + 9) % 12;
+        let days = plus(times(y, 365), plus(minus(y / 4, y / 100), y / 400));
+        plus(days, minus(plus((153 * march + 2) / 5, date % 100), 1))
+    }
+}
+
+fn datetime_weekday(date: u64) -> u64 {
+    let n = datetime_serial(date);
+    if n == 0 { 7 } else { plus(n, 3) % 7 }
+}
+
+fn datetime_from_serial(n: u64) -> u64 {
+    if n < 306 || n > 3652364 { 0 } else {
+        let era = n / 146097;
+        let d = n % 146097;
+        let y = minus(plus(minus(d, d / 1460), d / 36524), d / 146096) / 365;
+        let day = minus(d, minus(plus(times(y, 365), y / 4), y / 100));
+        let march = plus(times(day, 5), 2) / 153;
+        let year = plus(plus(times(era, 400), y), if march >= 10 { 1 } else { 0 });
+        datetime_date(year, plus(march, 2) % 12 + 1, minus(plus(day, 1), plus(times(153, march), 2) / 5))
+    }
+}
+
+fn datetime_add_days(date: u64, n: u64, back: bool) -> u64 {
+    let start = datetime_serial(date);
+    if start == 0 { 0 } else {
+        datetime_from_serial(if back { minus(start, n) } else { plus(start, n) })
+    }
+}
+
+fn datetime_add_months(date: u64, n: u64, back: bool) -> u64 {
+    let start = plus(times(date / 10000, 12), date / 100 % 100);
+    let target = if back { minus(start, n) } else { plus(start, n) };
+    if !datetime_valid_date(date) || target < 13 || target > 120000 { 0 } else {
+        let y = minus(target, 1) / 12;
+        let m = minus(target, 1) % 12 + 1;
+        datetime_date(y, m, minimum(date % 100, datetime_days(y, m)))
+    }
+}
+
+fn datetime_add_years(date: u64, n: u64, back: bool) -> u64 {
+    if n > 9998 { 0 } else { datetime_add_months(date, times(n, 12), back) }
+}
+
+fn datetime_add_seconds(v: u64, n: u64, back: bool) -> u64 {
+    if !datetime_valid(v) { 0 } else {
+        let sec = v / 10000 % 100 * 3600 + v / 100 % 100 * 60 + v % 100;
+        let total = plus(times(datetime_serial(v / 1000000), 86400), sec);
+        let t = if back { minus(total, n) } else { plus(total, n) };
+        datetime_local(datetime_from_serial(t / 86400), t / 3600 % 24, t / 60 % 60, t % 60)
+    }
+}
+
+// 31 caller-owned cells. Focus (0 idle), slots 1..7 (Y M D h m s PM,
+// 10000 empty), accepted/committed, min/max, order, cycle, seconds,
+// allow-empty, minute/second step, buffer, digits, invalid, saved slots
+// 21..27, read-only, RTL, initialization marker.
+fn datetime_cells() -> u64 { 31 }
+fn datetime_get(b: u64, i: u64) -> u64 needs { native } { cell(plus(b, i)) }
+fn datetime_put(b: u64, i: u64, v: u64) -> unit needs { native } { set_cell(plus(b, i), v) }
+fn datetime_ready(b: u64) -> bool needs { native } {
+    b >= 41000 && plus(b, datetime_cells()) <= 49000 && datetime_get(b, 30) == datetime_cells()
+}
+fn datetime_focus(b: u64) -> u64 needs { native } { datetime_get(b, 0) }
+fn datetime_value(b: u64) -> u64 needs { native } { datetime_get(b, 8) }
+fn datetime_committed(b: u64) -> u64 needs { native } { datetime_get(b, 9) }
+fn datetime_invalid(b: u64) -> bool needs { native } { datetime_get(b, 20) != 0 }
+fn datetime_h12(b: u64) -> bool needs { native } { datetime_get(b, 13) == 12 }
+fn datetime_digits(b: u64) -> u64 needs { native } { datetime_get(b, 19) }
+
+fn datetime_part(v: u64, seg: u64) -> u64 {
+    if v == 0 { 10000 } else {
+        if seg == 7 { v / 10000 % 100 / 12 } else {
+            let raw = fold i in range(minus(6, seg)) with n = v { n / 100 };
+            if seg == 1 { raw } else { raw % 100 }
+        }
+    }
+}
+
+fn datetime_load(b: u64, v: u64) -> unit needs { native } {
+    for i in range(7) { datetime_put(b, i + 1, datetime_part(v, i + 1)) }
+}
+
+fn datetime_save(b: u64) -> unit needs { native } {
+    datetime_put(b, 9, datetime_value(b));
+    for i in range(7) { datetime_put(b, i + 21, datetime_get(b, i + 1)) }
+}
+
+fn datetime_settle(b: u64, seg: u64) -> unit needs { native } {
+    datetime_put(b, 0, seg);
+    datetime_put(b, 18, 0);
+    datetime_put(b, 19, 0)
+}
+
+fn datetime_clamp(b: u64, v: u64) -> u64 needs { native } {
+    let lo = datetime_get(b, 10);
+    let hi = datetime_get(b, 11);
+    if v < lo { lo } else { if hi != 0 && v > hi { hi } else { v } }
+}
+
+// A host replacement, like initial state, is independent of the editing
+// bounds and keeps the field's configuration and active segment.
+fn datetime_set_value(b: u64, v: u64) -> bool needs { native } {
+    if !datetime_ready(b) || (v != 0 && !datetime_valid(v)) { false } else {
+        datetime_settle(b, datetime_focus(b));
+        datetime_load(b, v);
+        datetime_put(b, 8, v);
+        datetime_put(b, 20, 0);
+        datetime_save(b);
+        true
+    }
+}
+
+fn datetime_init(b: u64, v: u64, lo: u64, hi: u64, allow_empty: bool) -> bool needs { native } {
+    if b < 41000 || plus(b, datetime_cells()) > 49000 || (lo != 0 && !datetime_valid(lo)) ||
+        (hi != 0 && !datetime_valid(hi)) || (v != 0 && !datetime_valid(v)) { false } else {
+        for i in range(datetime_cells()) { datetime_put(b, i, 0) };
+        datetime_put(b, 30, datetime_cells());
+        datetime_put(b, 10, lo);
+        datetime_put(b, 11, if hi != 0 && hi < lo { lo } else { hi });
+        datetime_put(b, 13, 24);
+        datetime_put(b, 15, if allow_empty { 1 } else { 0 });
+        datetime_put(b, 16, 1);
+        datetime_put(b, 17, 1);
+        datetime_set_value(b, v)
+    }
+}
+
+fn datetime_count(b: u64) -> u64 needs { native } {
+    plus(datetime_get(b, 14), if datetime_h12(b) { 6 } else { 5 })
+}
+
+// One-based visual position to stable segment ID.
+fn datetime_segment(b: u64, pos: u64) -> u64 needs { native } {
+    let order = datetime_get(b, 12);
+    if pos == 0 || pos > datetime_count(b) { 0 } else {
+        if pos <= 3 && order != 0 {
+            if order == 1 { pos % 3 + 1 } else { minus(4, pos) }
+        } else { if pos == 6 && datetime_get(b, 14) == 0 { 7 } else { pos } }
+    }
+}
+
+fn datetime_position(b: u64, seg: u64) -> u64 needs { native } {
+    fold i in range(datetime_count(b)) with found = 0 {
+        if datetime_segment(b, plus(i, 1)) == seg { plus(i, 1) } else { found }
+    }
+}
+
+fn datetime_step_size(n: u64) -> u64 {
+    if n == 0 { 1 } else { minimum(n, 59) }
+}
+
+fn datetime_format(b: u64, order: u64, cycle: u64, seconds: bool, minutes: u64, secs: u64) -> bool needs { native } {
+    if !datetime_ready(b) || order > 2 || (cycle != 12 && cycle != 24) { false } else {
+        datetime_put(b, 12, order);
+        datetime_put(b, 13, cycle);
+        datetime_put(b, 14, if seconds { 1 } else { 0 });
+        datetime_put(b, 16, datetime_step_size(minutes));
+        datetime_put(b, 17, datetime_step_size(secs));
+        let seg = datetime_focus(b);
+        datetime_settle(b, if seg != 0 && datetime_position(b, seg) == 0 { 5 } else { seg });
+        true
+    }
+}
+
+fn datetime_options(b: u64, read_only: bool, rtl: bool) -> unit needs { native } {
+    ensure(datetime_ready(b), "datetime storage");
+    datetime_put(b, 28, if read_only { 1 } else { 0 });
+    datetime_put(b, 29, if rtl { 1 } else { 0 })
+}
+
+fn datetime_min(b: u64, seg: u64) -> u64 needs { native } {
+    if seg <= 3 || (seg == 4 && datetime_h12(b)) { 1 } else { 0 }
+}
+
+fn datetime_max(b: u64, seg: u64) -> u64 needs { native } {
+    if seg == 1 { 9999 } else {
+        if seg == 3 {
+            let y = datetime_get(b, 1);
+            let m = datetime_get(b, 2);
+            datetime_days(if y == 10000 { 2026 } else { y }, if m == 10000 { 1 } else { m })
+        } else {
+            if seg == 2 || (seg == 4 && datetime_h12(b)) { 12 } else {
+                if seg == 4 { 23 } else { if seg == 7 { 1 } else { 59 } }
+            }
+        }
+    }
+}
+
+fn datetime_shown(b: u64, seg: u64) -> u64 needs { native } {
+    let v = datetime_get(b, seg);
+    if seg == 4 && datetime_h12(b) && v != 10000 { plus(v, 11) % 12 + 1 } else { v }
+}
+
+fn datetime_display(b: u64, seg: u64) -> u64 needs { native } {
+    if seg == datetime_focus(b) && datetime_digits(b) > 0 { datetime_get(b, 18) } else { datetime_shown(b, seg) }
+}
+
+fn datetime_draft(b: u64) -> u64 needs { native } {
+    let date = datetime_date(datetime_get(b, 1), datetime_get(b, 2), datetime_get(b, 3));
+    let s = datetime_get(b, 6);
+    if datetime_h12(b) && datetime_get(b, 7) == 10000 { 0 } else {
+        datetime_local(date, datetime_get(b, 4), datetime_get(b, 5),
+            if s == 10000 && datetime_get(b, 14) == 0 { 0 } else { s })
+    }
+}
+
+// Digit edits retain an out-of-bounds draft alongside the accepted value.
+// Steps and limits normalize immediately. Enter also settles incomplete input.
+fn datetime_sync(b: u64, clamp: bool) -> unit needs { native } {
+    // The embedded time can become complete before the date.
+    let h = datetime_get(b, 4);
+    if h < 24 && datetime_get(b, 5) < 60 && (!datetime_h12(b) || datetime_get(b, 7) != 10000) {
+        if datetime_get(b, 14) == 0 && datetime_get(b, 6) == 10000 { datetime_put(b, 6, 0) };
+        if datetime_get(b, 6) < 60 { datetime_put(b, 7, h / 12) }
+    };
+    let v = datetime_draft(b);
+    let empty = datetime_get(b, 15) != 0;
+    if v == 0 {
+        datetime_put(b, 20, if !empty && datetime_value(b) != 0 { 1 } else { 0 });
+        if empty { datetime_put(b, 8, 0) }
+    } else {
+        let next = datetime_clamp(b, v);
+        let invalid = v != next && !clamp;
+        datetime_put(b, 20, if invalid { 1 } else { 0 });
+        if !invalid {
+            datetime_put(b, 8, next);
+            datetime_load(b, next)
+        }
+    }
+}
+
+fn datetime_commit(b: u64) -> unit needs { native } {
+    datetime_sync(b, true);
+    if datetime_draft(b) == 0 && datetime_get(b, 15) == 0 {
+        let v = datetime_value(b);
+        let next = if v == 0 { 0 } else { datetime_clamp(b, v) };
+        datetime_load(b, next);
+        datetime_put(b, 8, next);
+        datetime_put(b, 20, 0)
+    };
+    datetime_settle(b, datetime_focus(b));
+    datetime_save(b)
+}
+
+fn datetime_cancel(b: u64) -> unit needs { native } {
+    for i in range(7) { datetime_put(b, i + 1, datetime_get(b, i + 21)) };
+    datetime_put(b, 8, datetime_committed(b));
+    datetime_put(b, 20, 0);
+    datetime_settle(b, datetime_focus(b))
+}
+
+fn datetime_select(b: u64, seg: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !datetime_ready(b) || (seg != 0 && datetime_position(b, seg) == 0) { err(2) } else {
+            if seg != datetime_focus(b) {
+                if seg == 0 && datetime_get(b, 28) == 0 { datetime_commit(b) };
+                datetime_settle(b, seg)
+            };
+            ok(seg & 7)
+        }
+    }
+}
+
+fn datetime_move(b: u64, back: bool, tab: bool) -> unit needs { native } {
+    let pos = datetime_position(b, datetime_focus(b));
+    let next = datetime_segment(b, if back { minus(pos, 1) } else { plus(pos, 1) });
+    if next != 0 { datetime_settle(b, next) } else {
+        if tab {
+            if pos != 0 && datetime_get(b, 28) == 0 { datetime_commit(b) };
+            datetime_settle(b, datetime_segment(b, if back { datetime_count(b) } else { 1 }))
+        }
+    }
+}
+
+// Store an hour canonically. A period may be present before the hour.
+fn datetime_hour(b: u64, h: u64) -> unit needs { native } {
+    datetime_put(b, 4, h);
+    datetime_put(b, 7, h / 12)
+}
+
+fn datetime_assign(b: u64, seg: u64, n: u64) -> unit needs { native } {
+    let lo = datetime_min(b, seg);
+    let x = if n < lo { lo } else { minimum(n, datetime_max(b, seg)) };
+    if seg == 4 {
+        let half = if datetime_get(b, 7) == 1 { 12 } else { 0 };
+        datetime_hour(b, if datetime_h12(b) { x % 12 + half } else { x })
+    } else {
+        datetime_put(b, seg, x);
+        if seg == 7 && datetime_get(b, 4) != 10000 {
+            datetime_put(b, 4, plus(datetime_get(b, 4) % 12, times(x, 12)))
+        };
+        if seg <= 2 && datetime_get(b, 1) != 10000 && datetime_get(b, 2) != 10000 && datetime_get(b, 3) != 10000 {
+            datetime_put(b, 3, minimum(datetime_get(b, 3), datetime_max(b, 3)))
+        }
+    }
+}
+
+fn datetime_clear(b: u64, seg: u64) -> unit needs { native } {
+    datetime_settle(b, seg);
+    if datetime_get(b, 15) != 0 { datetime_put(b, seg, 10000) } else {
+        let reset = if seg == 1 { 2026 } else { if seg == 4 && datetime_h12(b) { 12 } else { 0 } };
+        datetime_assign(b, seg, reset)
+    };
+    datetime_sync(b, false)
+}
+
+fn datetime_digit(b: u64, seg: u64, digit: u64) -> unit needs { native } {
+    let n = plus(times(datetime_get(b, 18), 10), digit);
+    let count = plus(datetime_digits(b), 1);
+    let advance = count >= (if seg == 1 { 4 } else { 2 }) || times(n, 10) > datetime_max(b, seg);
+    if advance { datetime_settle(b, seg) } else {
+        datetime_put(b, 18, n);
+        datetime_put(b, 19, count)
+    };
+    if advance || n >= datetime_min(b, seg) {
+        datetime_assign(b, seg, if n == 0 && seg == 4 && datetime_h12(b) { 12 } else { n });
+        datetime_sync(b, false);
+        if advance { datetime_move(b, false, false) }
+    }
+}
+
+// Snap to the next grid line in the requested direction. A wrap spans
+// the aligned grid, even when the last line is below the natural maximum.
+fn datetime_step_grid(cur: u64, low: u64, high: u64, step: u64, count: u64, back: bool, wrap: bool) -> u64 {
+    let offset = minus(cur, low);
+    let span = if step > 0 { times(plus(minus(high, low) / step, 1), step) } else { 0 };
+    let aligned = if step > 0 { minus(offset, offset % step) } else { offset };
+    let origin = if back && aligned != offset { plus(aligned, step) } else { aligned };
+    let delta = times(step, count);
+    let next = if back { minus(plus(origin, if wrap { span } else { 0 }), delta) } else { plus(origin, delta) };
+    plus(low, if wrap { if span > 0 { next % span } else { 0 } } else { minimum(next, minus(high, low)) })
+}
+
+fn datetime_step(b: u64, seg: u64, back: bool, page: bool) -> unit needs { native } {
+    let bounded = datetime_get(b, 10) != 0 || datetime_get(b, 11) != 0;
+    let raw = datetime_get(b, seg);
+    let seed = datetime_get(b, if back { 11 } else { 10 });
+    if seg == 7 {
+        datetime_assign(b, seg, if raw == 0 || (raw == 10000 && back) { 1 } else { 0 })
+    } else {
+        let canonical = seg == 4 && bounded;
+        let lo = if canonical { 0 } else { datetime_min(b, seg) };
+        let hi = if canonical { 23 } else { datetime_max(b, seg) };
+        let step = if seg >= 5 { datetime_get(b, plus(11, seg)) } else { 1 };
+        let grid = if seg >= 5 && page && step < 10 { 10 } else { step };
+        let jump = if !page || seg >= 5 { 1 } else {
+            if seg == 1 { 10 } else { if seg == 3 { 7 } else { 3 } }
+        };
+        let next = if raw == 10000 && seg != 1 {
+            if seg <= 3 && seed != 0 { datetime_part(seed, seg) } else {
+                if seg == 4 && !bounded && datetime_h12(b) { if back { 11 } else { 12 } } else {
+                    if back { if grid > 0 { minus(hi, minus(hi, lo) % grid) } else { hi } } else { lo }
+                }
+            }
+        } else {
+            let cur = if raw == 10000 {
+                if datetime_get(b, 10) == 0 { 2026 } else { datetime_part(datetime_get(b, 10), 1) }
+            } else { if canonical { raw } else { datetime_shown(b, seg) } };
+            datetime_step_grid(cur, lo, hi, grid, jump, back, !bounded && seg != 1)
+        };
+        if canonical { datetime_hour(b, next) } else {
+            // Rune seeds a cleared day verbatim from the bound. A 31 in
+            // February stays incomplete until a subsequent edit resolves it.
+            if seg == 3 && raw == 10000 { datetime_put(b, 3, next) } else { datetime_assign(b, seg, next) }
+        }
+    }
+}
+
+fn datetime_finish_step(b: u64, seg: u64) -> unit needs { native } {
+    datetime_settle(b, seg);
+    datetime_sync(b, true);
+    datetime_save(b)
+}
+
+fn datetime_set(b: u64, seg: u64, n: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !datetime_ready(b) || datetime_get(b, 28) != 0 || seg >= 7 || datetime_position(b, seg) == 0 { err(3) } else {
+            datetime_assign(b, seg, n);
+            datetime_finish_step(b, seg);
+            ok(seg & 7)
+        }
+    }
+}
+
+fn datetime_edit(b: u64, seg: u64, key: bytes) -> bool needs { native } {
+    let up = equal(key, "up") || equal(key, "increment") || equal(key, "pageup");
+    let down = equal(key, "down") || equal(key, "decrement") || equal(key, "pagedown");
+    let edge = equal(key, "home") || equal(key, "end");
+    let ch = byte_or(key, 0, 0);
+    let digit = len(key) == 1 && ch >= 48 && ch <= 57 && seg != 7;
+    let am = equal(key, "a") || equal(key, "A");
+    let pm = equal(key, "p") || equal(key, "P");
+    let period = seg == 7 && (am || pm || equal(key, "space") || equal(key, " "));
+    let clear = equal(key, "delete") || equal(key, "backspace");
+    let commit = equal(key, "enter") || equal(key, "press");
+    let cancel = equal(key, "escape");
+    if up || down { datetime_step(b, seg, down, equal(key, "pageup") || equal(key, "pagedown")) };
+    if edge {
+        let high = equal(key, "end");
+        let bound = datetime_get(b, if high { 11 } else { 10 });
+        let target = if high { datetime_max(b, seg) } else { datetime_min(b, seg) };
+        datetime_assign(b, seg, if seg == 1 && bound != 0 { datetime_part(bound, 1) } else { target })
+    };
+    if up || down || edge { datetime_finish_step(b, seg) };
+    if digit { datetime_digit(b, seg, minus(ch, 48)) };
+    if period {
+        datetime_settle(b, seg);
+        datetime_assign(b, 7, if pm || (!am && datetime_get(b, 7) != 1) { 1 } else { 0 });
+        datetime_sync(b, true)
+    };
+    if clear { datetime_clear(b, seg) };
+    if commit { datetime_commit(b) };
+    if cancel { datetime_cancel(b) };
+    up || down || edge || digit || period || clear || commit || cancel
+}
+
+fn datetime_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !datetime_ready(b) { err(3) } else {
+            let seg = datetime_focus(b);
+            let tab = equal(key, "tab") || equal(key, "back");
+            let arrow = equal(key, "left") || equal(key, "right");
+            let separator = if seg <= 3 {
+                equal(key, "-") || equal(key, "/") || equal(key, "space") || equal(key, " ")
+            } else { equal(key, ":") };
+            if tab || (seg != 0 && (arrow || separator)) {
+                let back = equal(key, "back") || (arrow && (equal(key, "left") != (datetime_get(b, 29) != 0)));
+                datetime_move(b, back, tab);
+                ok(datetime_focus(b) & 7)
+            } else {
+                if seg != 0 && datetime_get(b, 28) == 0 && datetime_edit(b, seg, key) {
+                    ok(datetime_focus(b) & 7)
+                } else { err(3) }
+            }
+        }
+    }
+}
