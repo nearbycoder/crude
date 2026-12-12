@@ -73,6 +73,62 @@ fn codeedit_reference_cases() -> unit needs { native } {
     codeedit_check(b, "  \n    abc", 5, 5)
 }
 
+fn codeedit_test_words() -> unit needs { native } {
+    let b = 41000;
+    let s = "foo.bar_baz qux";
+    codeedit_ok(codeedit_init(b, 48, 4, 6, 2, 4, s));
+    codeedit_press(b, "ctrl+shift+left");
+    codeedit_check(b, s, 15, 12);
+    codeedit_press(b, "ctrl+shift+left");
+    codeedit_check(b, s, 15, 4);
+    codeedit_press(b, "ctrl+left");
+    codeedit_check(b, s, 4, 4);
+    codeedit_press(b, "ctrl+shift+left");
+    codeedit_check(b, s, 4, 3);
+    codeedit_press(b, "ctrl+shift+right");
+    codeedit_press(b, "ctrl+shift+right");
+    codeedit_check(b, s, 4, 12);
+    codeedit_press(b, "ctrl+right");
+    codeedit_check(b, s, 12, 12);
+    codeedit_error(codeedit_key(b, "ctrl+backspace", false), 1);
+    codeedit_press(b, "ctrl+backspace");
+    codeedit_check(b, "foo.qux", 4, 4);
+    codeedit_press(b, "ctrl+delete");
+    codeedit_check(b, "foo.", 4, 4);
+    codeedit_press(b, "ctrl+delete");
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, "foo.qux", 4, 4);
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, s, 12, 12);
+    codeedit_press(b, "ctrl+y");
+    codeedit_check(b, "foo.qux", 4, 4);
+    codeedit_ok(codeedit_select(b, 5, 2, true));
+    codeedit_press(b, "ctrl+delete");
+    codeedit_check(b, "foux", 2, 2);
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, "foo.qux", 5, 2);
+    let lines = "can't // 1,000.50  \n\tx";
+    codeedit_ok(codeedit_init(b, 48, 4, 6, 1, 4, lines));
+    codeedit_press(b, "ctrl+home");
+    codeedit_press(b, "ctrl+backspace");
+    codeedit_press(b, "ctrl+right");
+    codeedit_check(b, lines, 6, 6);
+    codeedit_press(b, "ctrl+right");
+    codeedit_check(b, lines, 9, 9);
+    codeedit_press(b, "ctrl+right");
+    codeedit_check(b, lines, 17, 17);
+    codeedit_press(b, "ctrl+right");
+    codeedit_press(b, "ctrl+right");
+    codeedit_check(b, lines, 20, 20);
+    codeedit_press(b, "ctrl+right");
+    codeedit_press(b, "ctrl+left");
+    codeedit_check(b, lines, 20, 20);
+    codeedit_press(b, "ctrl+backspace");
+    codeedit_check(b, "can't // \tx", 9, 9);
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, lines, 20, 20)
+}
+
 fn codeedit_test_history() -> unit needs { native } {
     let b = minus(49000, codeedit_cells(8, 2));
     codeedit_error(codeedit_init(40999, 8, 2, 4, 2, 4, ""), 3);
@@ -223,6 +279,7 @@ fn codeedit_test_pan() -> unit needs { native } {
 
 fn main() -> unit needs { native } {
     codeedit_reference_cases();
+    codeedit_test_words();
     codeedit_test_history();
     codeedit_test_view();
     codeedit_test_scene();
