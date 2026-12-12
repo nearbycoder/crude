@@ -1,0 +1,234 @@
+fn markdown_ok(r: result, value: u64) -> unit needs { native } {
+    match r {
+        ok(v) { if v != value { let bad = fault("markdown value", v); } }
+        err(code) { let bad = fault("markdown rejected", code); }
+    }
+}
+
+fn markdown_error(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(v) { let bad = fault("markdown accepted", v); }
+        err(code) { ensure(code == expected, "markdown error") }
+    }
+}
+
+fn markdown_doc(src: bytes, finish: bool) -> unit needs { native } {
+    markdown_init(41000, 350);
+    markdown_ok(markdown_append(41000, 0, src, finish, true), len(src))
+}
+
+// Compare the unpadded text of a row, using / for cell boundaries.
+fn markdown_shown(b: u64, i: u64, want: bytes) -> unit needs { native } {
+    let s = markdown_start(b, i);
+    let count = fold j in range(minus(markdown_end(b, i), s)) with n = 0 {
+        let p = plus(s, j);
+        let style = markdown_style(b, p);
+        if style & 1 != 0 || style == 64 {
+            let c = if style == 64 { 47 } else { markdown_byte(b, p) };
+            if c != byte_or(want, n, 0) { let bad = fault(want, p); };
+            plus(n, 1)
+        } else { n }
+    };
+    ensure(count == len(want), want)
+}
+
+// Rune's rune-kit-core/src/markdown/stream_tests.rs, adapted to ASCII.
+fn markdown_stream_checks() -> unit needs { native } {
+    let b = 41000;
+    markdown_doc("Open **Settings*", false);
+    markdown_shown(b, 0, "Open Settings");
+    ensure(markdown_style(b, 7) == 5, "partial strong");
+    markdown_ok(markdown_append(b, 16, "* now", true, true), 21);
+    markdown_shown(b, 0, "Open Settings now");
+    markdown_doc("**bold _and em", false);
+    markdown_shown(b, 0, "bold and em");
+    ensure(markdown_style(b, 8) == 7, "nested styles");
+    markdown_doc("Run `cargo te", false);
+    markdown_shown(b, 0, "Run cargo te");
+    ensure(markdown_style(b, 5) == 9, "live code");
+    markdown_doc("an _important", false);
+    ensure(markdown_style(b, 4) == 3, "live em");
+    markdown_doc("was ~~old", false);
+    ensure(markdown_style(b, 6) == 33, "live strike");
+    markdown_doc("see [the **docs**](https://ex", false);
+    markdown_shown(b, 0, "see the docs");
+    ensure(markdown_style(b, 11) == 21 && markdown_style(b, 21) == 128, "live destination");
+    markdown_doc("xs[0", false);
+    markdown_shown(b, 0, "xs[0");
+    markdown_doc("2 * 3 and snake_case_name", false);
+    markdown_shown(b, 0, "2 * 3 and snake_case_name");
+    markdown_doc("a **b** _", false);
+    markdown_shown(b, 0, "a b");
+    markdown_doc("a **b\n\nc", false);
+    markdown_shown(b, 0, "a **b");
+    markdown_doc("a **b", false);
+    markdown_shown(b, 0, "a b");
+    markdown_ok(markdown_append(b, 5, "", true, true), 5);
+    markdown_shown(b, 0, "a **b");
+    markdown_doc("A `` a`b `` and `**x**` plus \\*end", true);
+    markdown_shown(b, 0, "A a`b and **x** plus *end")
+}
+
+fn markdown_blocks() -> unit needs { native } {
+    let b = 41000;
+    markdown_doc("## Title\n- item *one*\n+ more\n42) ordered\n###### Six\n#no", true);
+    ensure(markdown_rows(b) == 6 && markdown_kind(b, 0) == 3 && markdown_kind(b, 4) == 7 &&
+        markdown_kind(b, 5) == 1, "heading levels");
+    markdown_shown(b, 0, "Title");
+    ensure(markdown_kind(b, 1) == 8 && markdown_kind(b, 2) == 8 &&
+        markdown_kind(b, 3) == 9 && markdown_meta(b, 3) == 42, "markers");
+    markdown_shown(b, 1, "item one");
+    markdown_shown(b, 3, "ordered");
+    markdown_doc("~~~~rust\n| File\n\n~~~\n# **raw**\n~~~~\n# title", true);
+    ensure(markdown_rows(b) == 5 && markdown_kind(b, 3) == 11 && markdown_kind(b, 4) == 2, "fence extent");
+    markdown_shown(b, 0, "| File");
+    markdown_shown(b, 1, "");
+    markdown_shown(b, 2, "~~~");
+    markdown_shown(b, 3, "# **raw**");
+    markdown_doc("| File |\n|", false);
+    ensure(markdown_rows(b) == 0, "hold one column");
+    markdown_doc("| File | Change", false);
+    ensure(markdown_kind(b, 0) == 12 && markdown_meta(b, 0) == 2, "pending table");
+    markdown_shown(b, 0, "File/Change");
+    markdown_doc("| File |\n|---|\n", false);
+    ensure(markdown_meta(b, 0) == 1 && markdown_kind(b, 0) == 12, "one column");
+    markdown_doc("| A | B |\n|:---|---:|\n| a \\| b | **c", false);
+    ensure(markdown_rows(b) == 2 && markdown_kind(b, 1) == 13, "table body");
+    markdown_shown(b, 1, "a | b/c");
+    ensure(markdown_style(b, minus(markdown_length(b), 1)) == 5, "pending cell");
+    markdown_doc("| A | B |\n|---|---|\n|a|b|c|", true);
+    markdown_shown(b, 1, "a/b");
+    markdown_ok(markdown_find(b, "ab", false, true), 0);
+    markdown_doc("| A | B |\n|---|\n", true);
+    ensure(markdown_kind(b, 0) == 1, "mismatched delimiter")
+}
+
+// rune-headless/src/markdown/tests.rs task offsets and highlight cycle.
+fn markdown_actions() -> unit needs { native } {
+    let b = 41000;
+    markdown_doc("- [ ] ship primitives\n- [X] done\n", true);
+    ensure(markdown_meta(b, 0) == 2 && markdown_meta(b, 1) == 24, "task byte offsets");
+    markdown_ok(markdown_toggle(b, 2, true, true), 1);
+    ensure(markdown_byte(b, 3) == 126, "active rewrite");
+    markdown_error(markdown_toggle(b, 2, false, false), 1);
+    ensure(markdown_task(b, 2) == 1, "denied toggle");
+    markdown_ok(markdown_toggle(b, 2, false, true), 2);
+    ensure(markdown_byte(b, 3) == 120, "done rewrite");
+    markdown_ok(markdown_toggle(b, 24, false, true), 0);
+    ensure(markdown_byte(b, 25) == 32, "open rewrite");
+    markdown_error(markdown_toggle(b, 0, true, true), 2);
+    markdown_error(markdown_toggle(b, 999, true, true), 2);
+    markdown_doc("```\n- [ ] literal\n```", true);
+    markdown_error(markdown_toggle(b, 6, true, true), 2);
+    markdown_doc("Hello **World** and world!", true);
+    markdown_ok(markdown_find(b, "world", false, true), 2);
+    for i in range(markdown_length(b)) {
+        let want = if i >= 8 && i < 13 { 1 } else { if i >= 20 && i < 25 { 2 } else { 0 } };
+        ensure(markdown_hit(b, i) == want, "source ranges")
+    };
+    ensure(markdown_active(b) == 0, "first match");
+    markdown_ok(markdown_next(b, false, true), 1);
+    markdown_ok(markdown_next(b, false, true), 0);
+    markdown_ok(markdown_next(b, true, true), 1);
+    markdown_error(markdown_next(b, true, false), 1);
+    markdown_error(markdown_find(b, "", true, false), 1);
+    ensure(markdown_active(b) == 1 && markdown_matches(b) == 2, "denied search");
+    markdown_ok(markdown_find(b, "world", true, true), 1);
+    markdown_ok(markdown_find(b, "", false, true), 0);
+    markdown_error(markdown_next(b, false, true), 2);
+    markdown_doc("A **bold** [link](hidden)\n\naaaaa", true);
+    markdown_ok(markdown_find(b, "bold link", false, true), 1);
+    ensure(markdown_hit(b, 4) == 1 && markdown_hit(b, 8) == 0 && markdown_hit(b, 12) == 1, "split hit");
+    markdown_ok(markdown_find(b, "hidden", false, true), 0);
+    markdown_ok(markdown_find(b, "aa", true, true), 2)
+}
+
+fn markdown_checked() -> unit needs { native } {
+    ensure(markdown_cells(1141) == 7995 && markdown_cells(0) == 0 && markdown_cells(1142) == 0, "capacity");
+    let b = 48936;
+    markdown_init(b, 8);
+    markdown_ok(markdown_append(b, 0, "abc", false, true), 3);
+    markdown_ok(markdown_find(b, "a", false, true), 1);
+    markdown_error(markdown_append(b, 0, "bad", true, false), 1);
+    markdown_error(markdown_append(b, 2, "bad", true, true), 2);
+    markdown_error(markdown_append(b, 3, "x\t", true, true), 3);
+    markdown_error(markdown_append(b, 3, "é", true, true), 3);
+    markdown_error(markdown_append(b, 3, "123456", true, true), 4);
+    ensure(!markdown_finished(b) && markdown_length(b) == 3 && markdown_hit(b, 0) == 1, "atomic rejection");
+    markdown_ok(markdown_append(b, 3, "defgh", true, true), 8);
+    markdown_error(markdown_append(b, 8, "", true, true), 2);
+    ensure(markdown_matches(b) == 0 && markdown_hit(b, 0) == 0, "invalidate hits");
+    markdown_shown(b, 0, "abcdefgh")
+}
+
+// The test harness snapshots prefixes. Neither the model nor its view
+// allocates bytes. Verify every row and source style after every append.
+fn markdown_prefixes(src: bytes) -> unit needs { native } {
+    let a = 41000;
+    let b = 44000;
+    markdown_init(a, 350);
+    for i in range(len(src)) {
+        set_cell(plus(48000, i), byte_or(src, i, 0));
+        let n = plus(i, 1);
+        markdown_ok(markdown_append(a, i, bytes_from_cells(plus(48000, i), 1), false, true), n);
+        markdown_init(b, 350);
+        markdown_ok(markdown_append(b, 0, bytes_from_cells(48000, n), false, true), n);
+        ensure(markdown_rows(a) == markdown_rows(b), "stream row count");
+        for j in range(markdown_rows(a)) {
+            for k in range(4) {
+                ensure(cell(plus(markdown_row(a, j), k)) == cell(plus(markdown_row(b, j), k)), "stream row")
+            }
+        };
+        for p in range(n) {
+            ensure(markdown_byte(a, p) == markdown_byte(b, p) && markdown_style(a, p) == markdown_style(b, p), "stream source map")
+        }
+    }
+}
+
+fn markdown_scene_checks() -> unit needs { native } {
+    let b = 41000;
+    let space = bytes_remaining();
+    markdown_scene_setup();
+    markdown_scene_paint();
+    ensure(width() == 496 && height() == 368 && markdown_matches(b) == 4, "initial log");
+    ensure(cell(pixel_index(131, 56)) == markdown_gold() && cell(pixel_index(28, 175)) == markdown_teal(), "title and table");
+    markdown_error(markdown_scene_key("unknown", false), 1);
+    markdown_error(markdown_scene_key("enter", false), 1);
+    markdown_error(markdown_scene_key("right", false), 1);
+    markdown_error(markdown_scene_key("tab", false), 1);
+    markdown_error(markdown_scene_key("press", false), 1);
+    markdown_error(markdown_scene_tap(40, 150, false), 1);
+    markdown_error(markdown_scene_tap(400, 22, false), 1);
+    markdown_error(markdown_scene_key("unknown", true), 3);
+    markdown_error(markdown_scene_tap(0, 0, true), 2);
+    ensure(markdown_task(b, 61) == 1 && markdown_task(b, 90) == 0 && cell(44509) == 2 &&
+        markdown_active(b) == 0 && cell(44508) == 0, "denied replay");
+    markdown_ok(markdown_scene_key("enter", true), 512);
+    markdown_ok(markdown_scene_key("right", true), 1);
+    markdown_ok(markdown_scene_tap(33, 126, true), 2);
+    markdown_ok(markdown_scene_key("tab", true), 512);
+    markdown_ok(markdown_scene_key("space", true), 2);
+    markdown_scene_paint();
+    ensure(markdown_active(b) == 1 && markdown_matches(b) == 5 && cell(44509) == 3 &&
+        markdown_task(b, 61) == 2 && markdown_task(b, 90) == 2, "replay state");
+    ensure(cell(pixel_index(131, 56)) != markdown_gold() && cell(pixel_index(239, 89)) == markdown_gold(), "active highlight");
+    markdown_shown(b, 8, "Sunset");
+    markdown_ok(markdown_scene_tap(202, 337, true), 0);
+    markdown_ok(markdown_scene_tap(242, 337, true), 1);
+    markdown_ok(markdown_scene_tap(355, 20, true), 512);
+    markdown_shown(b, 8, "Sunset at 19:42 - ridge map");
+    ensure(markdown_finished(b) && markdown_matches(b) == 6, "final chunk");
+    markdown_ok(markdown_scene_key("enter", true), 512);
+    ensure(!markdown_finished(b) && markdown_task(b, 61) == 1 && markdown_rows(b) == 8 && !markdown_scene_tick(999), "reset");
+    ensure(bytes_remaining() == space, "frame allocated bytes")
+}
+
+fn main() -> unit needs { native } {
+    markdown_stream_checks();
+    markdown_blocks();
+    markdown_actions();
+    markdown_checked();
+    markdown_prefixes("## Heading\n\nIntro **bold**\n\n| File | Change |\n|---|---|\n| a.rs | **x** |\n\n- an _item\n- more\n\n```rust\n# raw\n\n```\nlast *words");
+    markdown_prefixes(markdown_chunk(0));
+    markdown_scene_checks()
+}
