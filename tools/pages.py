@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build a new static Pages directory from checked native and Wasm Oil programs."""
+import argparse
 import hashlib
 import json
 import os
@@ -9,7 +10,6 @@ import shlex
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import zlib
 
@@ -118,7 +118,10 @@ def pages(out, work):
     compiler = build(work / "oil-wasm", *(OIL_HOME / "bootstrap/targets/wasm" / f"{stem}.oil"
                                            for stem in ("source", "binary", "compile")))
     gallery = work / "gallery"
-    run("tools/build-gallery.sh", gallery)
+    # Make a direct (unpinned) invocation use this same checkout for
+    # native comparisons, even when the caller omitted OIL_HOME.
+    subprocess.run(["tools/build-gallery.sh", gallery], check=True, timeout=60,
+                   env={**os.environ, "OIL_HOME": str(OIL_HOME), "OIL": str(OIL)})
     entries = [line.split("|") for line in Path("site/catalog.txt").read_text().splitlines()
                if line and not line.startswith("#")]
     expected = set(json.loads(run(gallery, "--list-scenes", "--json"))) | STANDALONE.keys()
@@ -182,7 +185,12 @@ def pages(out, work):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: python3 tools/pages.py NEW_OUTPUT_DIRECTORY")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--reference-out", type=Path, help="save the native RGB hashes and trees for an Oil comparison")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        pages(Path(sys.argv[1]).resolve(), Path(tmp))
+        pages(args.output.resolve(), Path(tmp))
+        if args.reference_out:
+            with args.reference_out.open("xb") as dest:
+                dest.write((Path(tmp) / "reference.json").read_bytes())

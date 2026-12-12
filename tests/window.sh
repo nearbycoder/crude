@@ -7,7 +7,6 @@ case "$(uname -m)" in
     aarch64) host=linux-arm64 ;;
     *) exit 1 ;;
 esac
-oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
 server=${XVFB:-Xvfb}
 d=$(mktemp -d)
 pid=
@@ -16,6 +15,8 @@ cleanup() {
     rm -rf "$d"
 }
 trap cleanup EXIT
+source tools/oil-env.sh "$d" "$host"
+oil=$OIL
 lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil examples/playback.oil)
 window=("${lib[@]}" src/x11.oil src/x11_controls.oil examples/window_loop.oil)
 "$oil" build "${lib[@]}" src/script.oil examples/slider.oil -o "$d/headless" --target "$host"

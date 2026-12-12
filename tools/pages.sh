@@ -8,11 +8,10 @@ if (( $# > 1 )) || [[ -n ${1:-} && $1 != --publish ]]; then
 fi
 mkdir -p out
 work=$(mktemp -d "$PWD/out/pages.XXXXXXXX")
-pin=0172b6bc6dbe07f25565f24ae96548b3654ba7c7
-git -C "${OIL_HOME:-../oil}" archive "$pin" bootstrap/seeds bootstrap/lib/fixed bootstrap/targets/wasm |
-    tar -xf - -C "$work"
+tools/oil-snapshot.sh "$work/oil"
 unset OIL
-OIL_HOME=$work python3 tools/pages.py "$work/public"
+OIL_HOME="$work/oil" python3 tools/pages.py "$work/public"
+cp "$work/oil/oil.lock" "$work/public/oil.lock"
 echo "Built $work/public"
 if [[ ${1:-} == --publish ]]; then
     # Publish only the generated files. Use an independent index and keep

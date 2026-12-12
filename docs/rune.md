@@ -152,8 +152,9 @@ to save PNGs without redirecting JSON replies.
 accepts 4 MiB of combined source and 1,048,576 token slots.
 The desktop inspector uses [Oil bb988d6](https://github.com/nearbycoder/oil/commit/bb988d65d141900fefe3bcd46dbb46f79f68656a)
 for a nonblocking accepted stream alongside the X11 connection.
-Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
-include fractional layout beyond the slider model, typed
-records and callback values, multiple independent buffers and executable
-targets beyond Linux. Integer coordinates, numbered cells, synchronous
-effects and a single active viewport remain the current implementation limits.
+
+Crude [tests Oil updates](oil.md) on Linux and in WebAssembly before
+changing the toolchain. The Linux compiler supports records and enums.
+Shared gallery code still uses the portable subset, including numbered
+cells, synchronous effects and a single active viewport. Native adapters
+for additional operating systems remain separate work.

@@ -20,7 +20,9 @@ JSON
 
 The build script resolves paths from the repository root. Its first argument
 is a new executable path. Its optional second argument is `linux-arm64` or
-`linux-x64`. The default is the host. Set `OIL` to override the host compiler.
+`linux-x64`. The default is the host. The build extracts [the locked Oil
+toolchain](oil.md). Set `OIL_HOME` to try a working tree or `OIL` to
+override the host compiler.
 [The registry generator](../tools/registry.oil) emits static dispatch in Oil
 so every call is checked for its argument types and effects. The resulting
 executable needs no scripts, dynamic libraries, fonts or assets to run.

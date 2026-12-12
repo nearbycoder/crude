@@ -41,17 +41,19 @@ arena. Reset the demo to release its state.
 ## Build and check
 
 Use a Linux x64 or ARM64 checkout with Python 3, Bash, Git, tar, Node.js
-and a sibling Oil clone containing
-[the pinned Wasm compiler](https://github.com/nearbycoder/oil/tree/0172b6bc6dbe07f25565f24ae96548b3654ba7c7/bootstrap/targets/wasm).
-Set `OIL_HOME` to another Oil clone if needed.
+and an Oil clone containing the commit in [oil.lock](../oil.lock).
+Set `OIL_HOME` to point at that clone if it is outside `../oil`.
+The [published lock](https://nearbycoder.github.io/crude/oil.lock)
+identifies the toolchain that built the live site.
 
 ```sh
 tools/pages.sh
 ```
 
 The command prints the new static directory under `out/`. It reads the
-pinned compiler sources and seeds from Git without changing Oil. To test a
-different local compiler checkout, set `OIL_HOME` and run
+pinned compiler sources and seeds from Git without changing Oil. Use
+[the upgrade check](oil.md) to compare a candidate with the current pin.
+For a one-off build from a working tree, set `OIL_HOME` and run
 `python3 tools/pages.py out/my-build` with a new destination.
 All links and assets resolve relative to the Pages project path.
 

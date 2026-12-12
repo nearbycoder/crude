@@ -6,10 +6,12 @@ case "$(uname -m)" in
     aarch64) host=linux-arm64 ;;
     *) exit 1 ;;
 esac
-oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
 lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/list.oil src/slider.oil)
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
+source tools/oil-env.sh "$d" "$host"
+oil=$OIL
+tests/oil.sh
 
 reject() {
     local status=0

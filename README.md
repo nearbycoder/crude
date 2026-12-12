@@ -17,23 +17,26 @@ run in a [native Linux window](#linux-window) and in the browser.
 
 Clone the repositories side by side. The compiler and example run on Linux
 x64 or ARM64. The commands below use the x64 compiler. For ARM64, use
-`oil-linux-arm64`. Seeds before [430ec69](https://github.com/nearbycoder/oil/commit/430ec69)
-also require `--target linux-arm64` on each ARM64 build.
+`oil-linux-arm64`. The [Oil lock](oil.lock) identifies the tested compiler,
+seeds and library sources. Read Oil's [verification and provenance notes](https://github.com/nearbycoder/oil/tree/main/bootstrap#verification-and-provenance)
+before running a prebuilt compiler.
 
 ```sh
 git clone https://github.com/nearbycoder/oil
 git clone https://github.com/nearbycoder/crude
 cd crude
-../oil/bootstrap/seeds/oil-linux-x64 build ../oil/bootstrap/oil.oil -o oil
+mkdir -p out
+tools/oil-snapshot.sh out/toolchain
+out/toolchain/bootstrap/seeds/oil-linux-x64 build out/toolchain/bootstrap/oil.oil -o oil
 ./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil examples/console.oil -o crude
 ./crude tree
 ./crude tree tab press
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil bb988d6](https://github.com/nearbycoder/oil/tree/bb988d65d141900fefe3bcd46dbb46f79f68656a/bootstrap)
-or a compatible newer seed. See its verification and provenance notes before
-running a prebuilt compiler. Output binary paths must be new.
+Choose fresh output paths for the snapshot and binaries. The gallery and
+test scripts prepare their own snapshots. Run `tools/check-oil.sh` to
+[compare a new Oil revision](docs/oil.md) with the lock without changing it.
 
 ## Component gallery
 
@@ -72,8 +75,9 @@ out/gallery --scene motion --fps 2 --frames 8 --cols 2 --strip out/ride.png
 out/gallery --scene motion --fps 8 --frames 16 --trace out/ride.jsonl
 ```
 
-The gallery compiles Oil's fixed and decimal source files from the same
-checkout. Set `OIL_HOME` if that checkout is outside `../oil`.
+The native gallery and Pages use the same locked Oil revision by default.
+For local native development, set `OIL_HOME` to use a specific working
+tree, including its fixed and decimal source files.
 The [gallery guide](docs/gallery.md) includes all controls, script syntax,
 [window instructions](docs/gallery.md#desktop) and example-specific limits.
 To inspect the model behind a visible window, append

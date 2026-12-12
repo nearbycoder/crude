@@ -11,9 +11,10 @@ if (( $# < 1 || $# > 3 )); then
     echo "Usage: $0 OUTPUT [TARGET [window-test]]" >&2
     exit 1
 fi
-oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
+source tools/oil-env.sh "$d" "$host"
+oil=$OIL
 mapfile -t scenes <examples/scenes.txt
 "$oil" build tools/registry.oil -o "$d/registry" --target "$host"
 # Optional entry points use the same declaration style as the six required

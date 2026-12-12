@@ -14,10 +14,9 @@ case "$(uname -m)" in
     aarch64) host=linux-arm64 ;;
     *) exit 1 ;;
 esac
-export OIL_HOME=${OIL_HOME:-"$PWD/../oil"}
-export OIL=${OIL:-"$OIL_HOME/bootstrap/seeds/oil-$host"}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+source tools/oil-env.sh "$work" "$host"
 for check in tests/*{reference,compare}.{py,sh}; do
     [[ -f "$check" ]] || continue
     echo "Comparing $check"

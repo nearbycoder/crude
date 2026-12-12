@@ -62,8 +62,10 @@ def oil_source():
         add.append(f"let commit{version} = keyed_commit(41000, true, true);")
         if not version:
             add.append("let focus = keyed_focus(41000, 4, true);")
+    # Full-width results take two live slots. Release the path fixtures
+    # before generating the focus cases in the same workspace.
     return """
-    fn main() -> unit needs { native, stdout } {
+    fn compare_paths() -> unit needs { native, stdout } {
         let init = keyed_init(41000, 32);
         keyed_begin(41000);
         let root = keyed_plain(41000, 0, 0, 0, false);
@@ -71,6 +73,9 @@ def oil_source():
         let commit = keyed_commit(41000, true, true);
         let t = keyed_live(41000);
         for i in range(minus(cell(t), 1)) { keyed_path(t, plus(i, 2)); print("") };
+    }
+    fn main() -> unit needs { native, stdout } {
+        compare_paths();
         for mask in range(64) {
     """ + "\n".join(add) + """
             print(keyed_focused(41000))

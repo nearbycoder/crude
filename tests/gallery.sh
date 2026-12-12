@@ -6,9 +6,10 @@ case "$(uname -m)" in
     aarch64) host=linux-arm64 ;;
     *) exit 1 ;;
 esac
-oil=${OIL:-../oil/bootstrap/seeds/oil-$host}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
+source tools/oil-env.sh "$d" "$host"
+oil=$OIL
 lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/list.oil src/slider.oil)
 mapfile -t scenes <examples/scenes.txt
 tools/build-gallery.sh "$d/app" "$host"
