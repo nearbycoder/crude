@@ -1,0 +1,580 @@
+// Studio week, June 15-19, 2026. Event metadata follows stable booking IDs.
+fn planner_weekday(d: u64) -> bytes {
+    if d < 2 { if d == 0 { "Mon" } else { "Tue" } } else {
+        if d == 2 { "Wed" } else { if d == 3 { "Thu" } else { "Fri" } }
+    }
+}
+
+fn planner_date(d: u64) -> bytes {
+    if d < 2 { if d == 0 { "Mon, Jun 15" } else { "Tue, Jun 16" } } else {
+        if d == 2 { "Wed, Jun 17" } else { if d == 3 { "Thu, Jun 18" } else { "Fri, Jun 19" } }
+    }
+}
+
+fn planner_time(t: u64) -> bytes {
+    if t < 8 {
+        if t < 4 {
+            if t < 2 { if t == 0 { "09:00" } else { "09:30" } } else { if t == 2 { "10:00" } else { "10:30" } }
+        } else {
+            if t < 6 { if t == 4 { "11:00" } else { "11:30" } } else { if t == 6 { "12:00" } else { "12:30" } }
+        }
+    } else {
+        if t < 12 {
+            if t < 10 { if t == 8 { "13:00" } else { "13:30" } } else { if t == 10 { "14:00" } else { "14:30" } }
+        } else {
+            if t < 14 { if t == 12 { "15:00" } else { "15:30" } } else {
+                if t == 14 { "16:00" } else { if t == 15 { "16:30" } else { "17:00" } }
+            }
+        }
+    }
+}
+
+fn planner_name(id: u64) -> bytes {
+    if id <= 8 {
+        if id <= 4 {
+            if id <= 2 { if id == 1 { "Team sync" } else { "Wireframes" } } else {
+                if id == 3 { "Atlas kickoff" } else { "User research" }
+            }
+        } else {
+            if id <= 6 { if id == 5 { "Lunch run" } else { "Prototyping" } } else {
+                if id == 7 { "Roadmap" } else { "Design crit" }
+            }
+        }
+    } else {
+        if id <= 12 {
+            if id <= 10 { if id == 9 { "Coffee walk" } else { "1:1 with Jo" } } else {
+                if id == 11 { "Photo shoot" } else { "Client review" }
+            }
+        } else {
+            if id <= 14 { if id == 13 { "Yoga" } else { "Studio retro" } } else {
+                if id == 15 { "Lunch with Ali" } else { "Handoff" }
+            }
+        }
+    }
+}
+
+// Studio (0), team (1), clients (2), personal (3).
+fn planner_category(id: u64) -> u64 { minus(byte_or(" 1022301031023131", id, 48), 48) }
+
+fn planner_group(k: u64) -> bytes {
+    if k < 2 { if k == 0 { "Studio" } else { "Team" } } else { if k == 2 { "Clients" } else { "Personal" } }
+}
+
+fn planner_location(id: u64) -> bytes {
+    if id <= 8 {
+        if id <= 4 {
+            if id <= 2 { if id == 1 { "Studio B" } else { "Home office" } } else {
+                if id == 3 { "Atlas HQ" } else { "Video call" }
+            }
+        } else {
+            if id <= 6 { if id == 5 { "Riverwalk" } else { "Studio A" } } else {
+                if id == 7 { "Video call" } else { "Studio B" }
+            }
+        }
+    } else {
+        if id <= 12 {
+            if id <= 10 { if id == 9 { "Lake Street" } else { "Corner Cafe" } } else {
+                if id == 11 { "West Loop" } else { "Video call" }
+            }
+        } else {
+            if id <= 14 { if id == 13 { "Flow Loft" } else { "Studio A" } } else {
+                if id == 15 { "Olive & Rye" } else { "Video call" }
+            }
+        }
+    }
+}
+
+fn planner_agenda(id: u64) -> bytes {
+    if id <= 8 {
+        if id <= 4 {
+            if id <= 2 { if id == 1 { "Set priorities for the launch." } else { "Map the new checkout flow." } } else {
+                if id == 3 { "Agree on scope and milestones." } else { "Interview three Atlas customers." }
+            }
+        } else {
+            if id <= 6 { if id == 5 { "Run the 5K loop with Leo." } else { "Link the onboarding screens." } } else {
+                if id == 7 { "Review the July release plan." } else { "Bring two concepts for the home page." }
+            }
+        }
+    } else {
+        if id <= 12 {
+            if id <= 10 { if id == 9 { "Meet Nina by the station." } else { "Catch up on mentoring goals." } } else {
+                if id == 11 { "Capture portraits for the team page." } else { "Walk through the Atlas prototype." }
+            }
+        } else {
+            if id <= 14 { if id == 13 { "Slow flow class with Ana." } else { "Review the sprint with Jo and Sam." } } else {
+                if id == 15 { "Table for two on the patio." } else { "Share assets with engineering." }
+            }
+        }
+    }
+}
+
+fn planner_book(day: u64, slot: u64, duration: u64) -> unit needs { native } {
+    ensure(planner_add(41000, day, slot, duration) > 0, "studio booking")
+}
+
+fn planner_paper() -> u64 { rgb(248, 249, 253) }
+fn planner_scene_setup() -> unit needs { native } {
+    surface(992, 736, planner_paper());
+    ensure(planner_init(41000), "planner workspace");
+    planner_book(0, 0, 2);
+    planner_book(0, 3, 4);
+    planner_book(0, 10, 3);
+    planner_book(1, 1, 3);
+    planner_book(1, 6, 2);
+    planner_book(1, 11, 4);
+    planner_book(2, 0, 2);
+    planner_book(2, 4, 3);
+    planner_book(2, 9, 2);
+    planner_book(2, 13, 2);
+    planner_book(3, 2, 4);
+    planner_book(3, 8, 3);
+    planner_book(3, 14, 2);
+    planner_book(4, 1, 2);
+    planner_book(4, 5, 3);
+    planner_book(4, 10, 3);
+    let chosen = planner_pick(41000, 8, true);
+}
+
+fn planner_scene_tick(ms: u64) -> bool needs { native } { false }
+fn planner_scene_key(key: bytes, allowed: bool) -> result needs { native } { planner_key(41000, key, allowed) }
+
+fn planner_x(day: u64) -> u64 { plus(108, times(172, day)) }
+fn planner_y(slot: u64) -> u64 { plus(152, times(30, slot)) }
+fn planner_h(id: u64) -> u64 needs { native } { minus(times(30, planner_duration(41000, id)), 6) }
+fn planner_inside(x: u64, y: u64, l: u64, t: u64, w: u64, h: u64) -> bool {
+    x >= l && x < plus(l, w) && y >= t && y < plus(t, h)
+}
+
+fn planner_hit(x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(planner_count(41000)) with hit = 0 {
+        let id = plus(i, 1);
+        let at = planner_start(41000, id);
+        if planner_inside(x, y, plus(planner_x(at / 16), 5), plus(planner_y(at % 16), 3), 162, planner_h(id)) {
+            id
+        } else { hit }
+    }
+}
+
+fn planner_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let day = if planner_inside(x, y, 108, 152, 860, 480) { minus(x, 108) / 172 } else { 5 };
+    planner_pointer(41000, phase, planner_hit(x, y), day, x, y, 30, allowed)
+}
+
+fn planner_dialog_tap(x: u64, y: u64) -> result needs { native } {
+    if planner_inside(x, y, 522, 466, 174, 46) { planner_scene_key("m", true) } else {
+        if planner_inside(x, y, 654, 220, 42, 42) || !planner_inside(x, y, 268, 196, 456, 344) {
+            planner_scene_key("escape", true)
+        } else { err(2) }
+    }
+}
+
+fn planner_grid_tap(x: u64, y: u64) -> result needs { native } {
+    let day = minus(x, 108) / 172;
+    if planner_phase(41000) == 2 {
+        let slot = if y < 152 { planner_view(41000, planner_selected(41000)) % 16 } else { minus(y, 152) / 30 };
+        planner_place(41000, day, slot, true)
+    } else {
+        let id = planner_hit(x, y);
+        if id != 0 { planner_pick(41000, id, true) } else { planner_select_day(41000, day, true) }
+    }
+}
+
+fn planner_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let mode = planner_phase(41000);
+    if !allowed { err(1) } else {
+        if mode == 1 { planner_dialog_tap(x, y) } else {
+            if planner_inside(x, y, 108, 88, 860, 544) { planner_grid_tap(x, y) } else {
+                if mode == 0 && planner_undo_id(41000) != 0 && planner_inside(x, y, 542, 665, 96, 46) {
+                    planner_scene_key("z", true)
+                } else {
+                    if planner_selected(41000) == 0 || mode >= 3 { err(2) } else {
+                        if planner_inside(x, y, 650, 665, 116, 46) {
+                            planner_scene_key(if mode == 2 { "escape" } else { "enter" }, true)
+                        } else {
+                            if planner_inside(x, y, 778, 665, 174, 46) {
+                                planner_scene_key(if mode == 2 { "enter" } else { "m" }, true)
+                            } else { err(2) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn planner_ink() -> u64 { rgb(30, 34, 58) }
+fn planner_muted() -> u64 { rgb(96, 103, 128) }
+fn planner_white() -> u64 { rgb(255, 255, 255) }
+fn planner_violet() -> u64 { rgb(91, 73, 213) }
+fn planner_rule() -> u64 { rgb(227, 230, 240) }
+
+fn planner_fill(k: u64) -> u64 {
+    if k < 2 { if k == 0 { rgb(235, 229, 255) } else { rgb(222, 237, 255) } } else {
+        if k == 2 { rgb(255, 233, 214) } else { rgb(214, 245, 236) }
+    }
+}
+
+fn planner_color(k: u64) -> u64 {
+    if k < 2 { if k == 0 { rgb(132, 95, 235) } else { rgb(60, 135, 229) } } else {
+        if k == 2 { rgb(239, 133, 67) } else { rgb(23, 173, 141) }
+    }
+}
+
+fn planner_dark(k: u64) -> u64 {
+    if k < 2 { if k == 0 { rgb(81, 48, 162) } else { rgb(29, 79, 150) } } else {
+        if k == 2 { rgb(151, 67, 22) } else { rgb(9, 105, 84) }
+    }
+}
+
+fn planner_center(cx: u64, y: u64, label: bytes, size: u64, bold: bool, ink: u64) -> unit needs { native } {
+    hd_text(minus(cx, hd_measure(label, size, bold) / 2), y, label, size, bold, ink)
+}
+
+fn planner_range(x: u64, y: u64, id: u64, size: u64, ink: u64) -> unit needs { native } {
+    let slot = planner_view(41000, id) % 16;
+    let start = planner_time(slot);
+    hd_text(x, y, start, size, false, ink);
+    let edge = plus(x, hd_measure(start, size, false));
+    hd_line(plus(edge, 6), plus(y, size / 2), plus(edge, 14), plus(y, size / 2), 1, ink);
+    hd_text(plus(edge, 20), y, planner_time(plus(slot, planner_duration(41000, id))), size, false, ink)
+}
+
+// Calendar page, clock, location and action glyphs share the text baseline.
+fn planner_calendar(x: u64, y: u64, ink: u64, bg: u64) -> unit needs { native } {
+    hd_panel(x, y, 22, 20, 5, ink);
+    hd_panel(plus(x, 2), plus(y, 2), 18, 16, 3, bg);
+    hd_line(plus(x, 1), plus(y, 7), plus(x, 20), plus(y, 7), 2, ink);
+    for i in range(2) {
+        let left = plus(plus(x, 6), times(10, i));
+        hd_line(left, minus(y, 2), left, plus(y, 3), 2, ink)
+    };
+    hd_panel(plus(x, 5), plus(y, 10), 5, 5, 1, ink)
+}
+
+fn planner_clock(cx: u64, cy: u64, ink: u64, bg: u64) -> unit needs { native } {
+    hd_circle(cx, cy, 11, ink);
+    hd_circle(cx, cy, 9, bg);
+    hd_line(cx, cy, cx, minus(cy, 5), 2, ink);
+    hd_line(cx, cy, plus(cx, 4), plus(cy, 2), 2, ink)
+}
+
+fn planner_place_icon(cx: u64, cy: u64, id: u64, ink: u64, bg: u64) -> unit needs { native } {
+    if equal(planner_location(id), "Video call") {
+        hd_panel(minus(cx, 9), minus(cy, 6), 13, 12, 3, ink);
+        hd_panel(minus(cx, 7), minus(cy, 4), 9, 8, 1, bg);
+        hd_line(plus(cx, 4), minus(cy, 2), plus(cx, 9), minus(cy, 5), 2, ink);
+        hd_line(plus(cx, 4), plus(cy, 2), plus(cx, 9), plus(cy, 5), 2, ink);
+        hd_line(plus(cx, 9), minus(cy, 5), plus(cx, 9), plus(cy, 5), 2, ink)
+    } else {
+        let top = minus(cy, 2);
+        hd_circle(cx, top, 7, ink);
+        hd_line(minus(cx, 5), plus(cy, 2), cx, plus(cy, 8), 3, ink);
+        hd_line(plus(cx, 5), plus(cy, 2), cx, plus(cy, 8), 3, ink);
+        hd_circle(cx, top, 5, bg);
+        hd_circle(cx, top, 2, ink)
+    }
+}
+
+fn planner_header() -> unit needs { native } {
+    let white = planner_white();
+    hd_panel(24, 22, 46, 46, 13, planner_violet());
+    planner_calendar(36, 36, white, planner_violet());
+    hd_text(85, 27, "June 2026", 36, true, planner_ink());
+    let divider = plus(106, hd_measure("June 2026", 36, true));
+    hd_panel(divider, 32, 1, 26, 0, rgb(209, 213, 228));
+    hd_text(plus(divider, 20), 35, "Week 25", 20, false, planner_muted());
+    for i in range(4) {
+        let left = plus(549, times(105, i));
+        hd_circle(left, 45, 6, planner_color(i));
+        hd_text(plus(left, 14), 36, planner_group(i), 18, false, planner_ink())
+    }
+}
+
+fn planner_shown_day() -> u64 needs { native } {
+    if planner_moving(41000) { planner_view(41000, planner_selected(41000)) / 16 } else { planner_day(41000) }
+}
+
+fn planner_grid() -> unit needs { native } {
+    let rule = planner_rule();
+    let muted = planner_muted();
+    let white = planner_white();
+    hd_panel(23, 90, 946, 556, 18, rgb(237, 239, 246));
+    hd_panel(23, 87, 946, 557, 18, rule);
+    hd_panel(24, 88, 944, 555, 17, white);
+    planner_center(66, 112, "CDT", 16, true, muted);
+    for d in range(5) {
+        let x = planner_x(d);
+        let active = planner_shown_day() == d;
+        if active {
+            hd_panel(plus(x, 1), 153, 171, 479, 0, rgb(247, 246, 255));
+            hd_circle(plus(x, 110), 120, 20, planner_violet())
+        };
+        planner_center(plus(x, 61), 110, planner_weekday(d), 20, true, if active { planner_violet() } else { muted });
+        hd_number(plus(x, 99), 109, plus(d, 15), 21, true, if active { white } else { planner_ink() });
+        hd_panel(x, 100, 1, 532, 0, rule)
+    };
+    for i in range(9) {
+        let y = planner_y(times(i, 2));
+        planner_center(66, minus(y, 8), planner_time(times(i, 2)), 17, false, muted);
+        hd_panel(100, y, 868, 1, 0, rule)
+    }
+}
+
+fn planner_card(id: u64, selected: bool) -> unit needs { native } {
+    let start = planner_view(41000, id);
+    let x = plus(planner_x(start / 16), 5);
+    let y = plus(planner_y(start % 16), 3);
+    let h = planner_h(id);
+    let k = planner_category(id);
+    let bad = selected && planner_moving(41000) && planner_notice(41000) != 0;
+    let bg = if selected {
+        if bad { rgb(188, 48, 68) } else { if k == 0 { planner_violet() } else { planner_dark(k) } }
+    } else { planner_fill(k) };
+    let ink = if selected { planner_white() } else { planner_dark(k) };
+    let sub = hd_blend(ink, bg, 226);
+    if selected {
+        hd_panel(minus(x, 2), minus(y, 2), 166, plus(h, 4), 12, hd_blend(bg, planner_white(), 72));
+        hd_panel(minus(x, 1), minus(y, 1), 164, plus(h, 2), 11, planner_white())
+    };
+    hd_panel(x, y, 162, h, 10, bg);
+    hd_panel(plus(x, 6), plus(y, 8), 4, minus(h, 16), 2, if selected { hd_blend(ink, bg, 171) } else { planner_color(k) });
+    let left = plus(x, 18);
+    let top = plus(y, if h > 90 { 14 } else { if h > 60 { 8 } else { 6 } });
+    hd_text(left, top, planner_name(id), 19, true, ink);
+    planner_range(left, plus(top, if h > 90 { 26 } else { 22 }), id, 17, sub);
+    if h > 60 {
+        let row = minus(plus(y, h), if h > 90 { 31 } else { 18 });
+        planner_place_icon(plus(left, 9), row, id, sub, bg);
+        hd_text(plus(left, 24), minus(row, 8), planner_location(id), 16, false, sub)
+    }
+}
+
+fn planner_button(x: u64, y: u64, w: u64, label: bytes, primary: bool, enabled: bool) -> unit needs { native } {
+    let ink = if primary { planner_white() } else { planner_ink() };
+    let bg = if enabled { planner_violet() } else { rgb(163, 166, 186) };
+    hd_panel(x, y, w, 46, 12, if primary { bg } else { rgb(212, 216, 231) });
+    if !primary { hd_panel(plus(x, 1), plus(y, 1), minus(w, 2), 44, 11, planner_white()) };
+    let cx = plus(x, w / 2);
+    if equal(label, "Reschedule") {
+        planner_calendar(plus(x, 16), plus(y, 14), ink, bg);
+        planner_center(plus(cx, 14), plus(y, 13), label, 19, true, ink)
+    } else { planner_center(cx, plus(y, 13), label, 19, true, ink) }
+}
+
+fn planner_blocker() -> u64 needs { native } {
+    let id = planner_selected(41000);
+    if planner_notice(41000) == 1 && planner_moving(41000) {
+        planner_conflict(41000, id, planner_view(41000, id), planner_duration(41000, id))
+    } else { 0 }
+}
+
+fn planner_notice_text() -> bytes needs { native } {
+    let n = planner_notice(41000);
+    if n == 1 { "Time conflict" } else {
+        if n == 2 { "Outside week" } else {
+            if n == 3 { "Saved" } else {
+                if n == 4 { "Undone" } else {
+                    if planner_phase(41000) == 2 { "Tap a slot or use arrows" } else {
+                        if planner_phase(41000) == 4 { "Drop to save" } else { "" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn planner_footer() -> unit needs { native } {
+    let id = planner_selected(41000);
+    let mode = planner_phase(41000);
+    if id == 0 { hd_text(32, 677, "No events on this day", 21, true, planner_ink()) } else {
+        let k = planner_category(id);
+        let at = planner_view(41000, id);
+        hd_panel(32, 664, 48, 48, 14, planner_fill(k));
+        planner_clock(56, 688, planner_dark(k), planner_fill(k));
+        hd_text(96, 662, planner_name(id), 22, true, planner_ink());
+        hd_text(96, 691, planner_date(at / 16), 18, false, planner_muted());
+        hd_circle(211, 700, 2, planner_muted());
+        planner_range(225, 691, id, 18, planner_muted());
+        let n = planner_notice(41000);
+        let blocker = planner_blocker();
+        let warning = rgb(172, 45, 67);
+        if blocker != 0 {
+            hd_text(369, 665, "Conflicts with", 17, false, warning);
+            hd_text(369, 690, planner_name(blocker), 19, true, warning)
+        } else {
+            hd_text(369, 678, planner_notice_text(), 19, true, if n == 1 || n == 2 { warning } else { planner_violet() })
+        };
+        if mode == 4 {
+            hd_text(737, 678, "Esc to cancel", 19, false, planner_muted())
+        } else {
+            planner_button(650, 665, 116, if mode == 2 { "Cancel" } else { "Details" }, false, true);
+            planner_button(778, 665, 174, if mode == 2 { "Save move" } else { "Reschedule" }, true, mode != 2 || n == 0)
+        }
+    };
+    if mode == 0 && planner_undo_id(41000) != 0 { planner_button(542, 665, 96, "Undo", false, true) }
+}
+
+fn planner_dialog() -> unit needs { native } {
+    let id = planner_selected(41000);
+    let k = planner_category(id);
+    let ink = planner_ink();
+    let bg = planner_white();
+    let muted = planner_muted();
+    for i in range(times(width(), height())) {
+        let p = plus(65536, i);
+        set_cell(p, hd_blend(ink, cell(p), 93))
+    };
+    hd_panel(268, 196, 456, 344, 24, bg);
+    hd_circle(303, 241, 7, planner_color(k));
+    hd_text(320, 231, planner_group(k), 19, true, planner_dark(k));
+    hd_circle(675, 241, 21, planner_paper());
+    hd_line(669, 235, 681, 247, 2, ink);
+    hd_line(669, 247, 681, 235, 2, ink);
+    hd_text(296, 272, planner_name(id), 33, true, ink);
+    planner_clock(307, 338, muted, bg);
+    hd_text(332, 328, planner_date(planner_day(41000)), 20, false, ink);
+    hd_circle(463, 338, 2, muted);
+    planner_range(478, 328, id, 20, ink);
+    planner_place_icon(307, 377, id, muted, bg);
+    hd_text(332, 367, planner_location(id), 20, false, ink);
+    hd_panel(296, 404, 400, 1, 0, planner_rule());
+    hd_text(296, 422, planner_agenda(id), 19, false, muted);
+    planner_button(522, 466, 174, "Reschedule", true, true)
+}
+
+fn planner_scene_paint() -> unit needs { native } {
+    surface(992, 736, planner_paper());
+    planner_header();
+    planner_grid();
+    let id = planner_selected(41000);
+    if planner_moving(41000) && planner_view(41000, id) != planner_start(41000, id) {
+        let old = planner_start(41000, id);
+        let x = plus(planner_x(old / 16), 5);
+        let y = plus(planner_y(old % 16), 3);
+        hd_panel(x, y, 162, planner_h(id), 10, rgb(199, 198, 223));
+        hd_panel(plus(x, 2), plus(y, 2), 158, minus(planner_h(id), 4), 8, planner_paper())
+    };
+    for i in range(planner_count(41000)) { if plus(i, 1) != id { planner_card(plus(i, 1), false) } };
+    if id != 0 { planner_card(id, true) };
+    planner_footer();
+    if planner_phase(41000) == 1 { planner_dialog() }
+}
+
+fn planner_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { stdout } {
+    write(",\"bounds\":[");
+    write(x);
+    write(",");
+    write(y);
+    write(",");
+    write(w);
+    write(",");
+    write(h);
+    write("]")
+}
+
+fn planner_tree_button(label: bytes, x: u64, y: u64, w: u64, h: u64, enabled: bool) -> unit needs { stdout } {
+    write("{\"role\":\"button\",\"label\":\"");
+    write(label);
+    write("\",\"enabled\":");
+    write(if enabled { "true" } else { "false" });
+    planner_bounds(x, y, w, h);
+    write("}")
+}
+
+fn planner_tree_event(id: u64) -> unit needs { native, stdout } {
+    let start = planner_view(41000, id);
+    write("\"label\":\"");
+    write(planner_name(id));
+    write("\",\"eventId\":");
+    write(id);
+    write(",\"date\":\"");
+    write(planner_date(start / 16));
+    write("\",\"start\":\"");
+    write(planner_time(start % 16));
+    write("\",\"end\":\"");
+    write(planner_time(plus(start % 16, planner_duration(41000, id))));
+    write("\",\"category\":\"");
+    write(planner_group(planner_category(id)));
+    write("\",\"location\":\"");
+    write(planner_location(id));
+    write("\"")
+}
+
+fn planner_phase_label(mode: u64) -> bytes {
+    if mode < 2 { if mode == 0 { "browse" } else { "details" } } else {
+        if mode == 2 { "reschedule" } else { if mode == 3 { "pressed" } else { "dragging" } }
+    }
+}
+
+fn planner_scene_tree() -> unit needs { native, stdout } {
+    let mode = planner_phase(41000);
+    let id = planner_selected(41000);
+    write("{\"role\":\"group\",\"label\":\"Studio week, June 15-19, 2026, CDT\",\"bounds\":[0,0,992,736],\"mode\":\"");
+    write(planner_phase_label(mode));
+    write("\",\"day\":\"");
+    write(planner_weekday(planner_shown_day()));
+    write("\",\"selectedId\":");
+    write(id);
+    write(",\"status\":\"");
+    write(planner_notice_text());
+    write("\",\"undoId\":");
+    write(planner_undo_id(41000));
+    if planner_blocker() != 0 {
+        write(",\"conflictWith\":\"");
+        write(planner_name(planner_blocker()));
+        write("\"")
+    };
+    write(",\"children\":[");
+    if mode == 1 {
+        write("{\"role\":\"dialog\",\"modal\":true,");
+        planner_tree_event(id);
+        planner_bounds(268, 196, 456, 344);
+        write(",\"description\":\"");
+        write(planner_agenda(id));
+        write("\",\"children\":[");
+        planner_tree_button("Close", 654, 220, 42, 42, true);
+        write(",");
+        planner_tree_button("Reschedule", 522, 466, 174, 46, true);
+        write("]}")
+    } else {
+        for d in range(5) {
+            if d > 0 { write(",") };
+            write("{\"role\":\"button\",\"label\":\"");
+            write(planner_date(d));
+            write("\",\"selected\":");
+            write(if planner_shown_day() == d { "true" } else { "false" });
+            planner_bounds(planner_x(d), 88, 172, 64);
+            write("}")
+        };
+        for i in range(planner_count(41000)) {
+            let item = plus(i, 1);
+            let start = planner_view(41000, item);
+            write(",{\"role\":\"button\",");
+            planner_tree_event(item);
+            write(",\"selected\":");
+            write(if item == id { "true" } else { "false" });
+            if item == id && planner_moving(41000) {
+                let original = planner_start(41000, id);
+                write(",\"originalDay\":\"");
+                write(planner_weekday(original / 16));
+                write("\",\"originalStart\":\"");
+                write(planner_time(original % 16));
+                write("\"")
+            };
+            planner_bounds(plus(planner_x(start / 16), 5), plus(planner_y(start % 16), 3), 162, planner_h(item));
+            write("}")
+        };
+        if mode == 0 && planner_undo_id(41000) != 0 {
+            write(",");
+            planner_tree_button("Undo", 542, 665, 96, 46, true)
+        };
+        if id != 0 && mode != 4 {
+            write(",");
+            planner_tree_button(if mode == 2 { "Cancel" } else { "Details" }, 650, 665, 116, 46, true);
+            write(",");
+            planner_tree_button(if mode == 2 { "Save move" } else { "Reschedule" }, 778, 665, 174, 46,
+                                mode != 2 || planner_notice(41000) == 0)
+        }
+    };
+    print("]}")
+}

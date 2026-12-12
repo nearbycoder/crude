@@ -1,0 +1,198 @@
+fn planner_ok(r: result) -> unit needs { native } {
+    match r { ok(value) {} err(code) { let ignored = fault("planner action", code); } }
+}
+
+fn planner_error(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(value) { let ignored = fault("unexpected planner action", value); }
+        err(code) { ensure(code == expected, "wrong rejection") }
+    }
+}
+
+fn planner_press(key: bytes) -> unit needs { native } { planner_ok(planner_scene_key(key, true)) }
+fn planner_tap(x: u64, y: u64) -> unit needs { native } { planner_ok(planner_scene_tap(x, y, true)) }
+fn planner_drag(phase: bytes, x: u64, y: u64) -> unit needs { native } {
+    planner_ok(planner_scene_pointer(phase, x, y, true))
+}
+
+fn planner_test_model() -> unit needs { native } {
+    let b = 48824;
+    ensure(!planner_init(40999) && !planner_init(48825) && planner_init(b), "workspace");
+    ensure(planner_add(b, 5, 0, 1) == 0 && planner_add(b, 4, 15, 2) == 0, "outside week");
+    ensure(planner_add(b, 0, 0, 0) == 0 && planner_add(b, 0, 4, 2) == 1, "duration");
+    ensure(planner_add(b, 0, 2, 3) == 0 && planner_add(b, 0, 2, 2) == 2, "overlap and abutment");
+    planner_ok(planner_select_day(b, 0, true));
+    ensure(planner_selected(b) == 2, "first by time");
+    planner_ok(planner_key(b, "right", true));
+    ensure(planner_day(b) == 1 && planner_selected(b) == 0, "empty day");
+    planner_error(planner_key(b, "m", true), 3);
+    planner_ok(planner_key(b, "tab", true));
+    ensure(planner_selected(b) == 2, "wrap past empty days");
+    ensure(planner_init(b), "reset allocation");
+    for i in range(80) { ensure(planner_add(b, i / 16, i % 16, 1) == plus(i, 1), "capacity") };
+    ensure(cell(48999) == 1 && planner_add(b, 4, 15, 1) == 0, "last slot")
+}
+
+fn planner_test_browse() -> unit needs { native } {
+    for i in range(176) { set_cell(plus(41000, i), 999) };
+    planner_scene_setup();
+    ensure(width() == 992 && height() == 736 && planner_count(41000) == 16, "surface and bookings");
+    ensure(planner_day(41000) == 2 && planner_selected(41000) == 8 && planner_phase(41000) == 0, "initial focus");
+    planner_tap(880, 120);
+    ensure(planner_day(41000) == 4 && planner_selected(41000) == 14, "Friday");
+    planner_press("up");
+    ensure(planner_selected(41000) == 16, "last in day");
+    planner_press("tab");
+    ensure(planner_day(41000) == 0 && planner_selected(41000) == 1, "next week wrap");
+    planner_press("shift+tab");
+    planner_press("right");
+    planner_press("down");
+    ensure(planner_selected(41000) == 2, "wrap and select");
+    planner_press("left");
+    ensure(planner_selected(41000) == 14, "wrap back");
+    planner_tap(355, 430);
+    ensure(planner_selected(41000) == 4, "empty time selects day");
+    planner_tap(355, 350);
+    ensure(planner_selected(41000) == 5 && planner_phase(41000) == 0, "pick Lunch run");
+    planner_tap(355, 350);
+    ensure(planner_phase(41000) == 1, "open details");
+    planner_error(planner_scene_key("left", true), 3);
+    planner_error(planner_scene_pointer("down", 180, 180, true), 2);
+    planner_tap(675, 242);
+    planner_tap(700, 690);
+    ensure(planner_phase(41000) == 1 && planner_selected(41000) == 5, "details button");
+    planner_tap(600, 480);
+    ensure(planner_phase(41000) == 2, "reschedule from dialog");
+    planner_press("escape");
+    planner_press("enter");
+    planner_tap(100, 100);
+    ensure(planner_phase(41000) == 0 && planner_selected(41000) == 5, "dismiss without click through");
+    planner_error(planner_scene_tap(992, 736, true), 2)
+}
+
+fn planner_test_cards() -> unit needs { native } {
+    planner_scene_setup();
+    planner_tap(160, 120);
+    for i in range(16) {
+        let id = plus(i, 1);
+        let start = planner_start(41000, id);
+        let x = plus(planner_x(start / 16), 5);
+        let y = plus(planner_y(start % 16), 3);
+        ensure(planner_selected(41000) == id, "week order");
+        ensure(planner_hit(x, y) == id && planner_hit(plus(x, 161), plus(y, minus(planner_h(id), 1))) == id, "card bounds");
+        ensure(planner_hit(minus(x, 1), y) == 0 && planner_hit(x, plus(y, planner_h(id))) == 0, "card gutter");
+        ensure(hd_measure(planner_name(id), 19, true) <= 138, "card title fits");
+        ensure(hd_measure(planner_location(id), 16, false) <= 114, "location fits");
+        ensure(hd_measure(planner_agenda(id), 19, false) <= 400, "agenda fits");
+        planner_press("tab")
+    };
+    ensure(planner_selected(41000) == 1, "week wraps forward");
+    for j in range(16) {
+        planner_press("shift+tab");
+        ensure(planner_selected(41000) == minus(16, j), "reverse chronological order")
+    }
+}
+
+fn planner_test_move() -> unit needs { native } {
+    planner_scene_setup();
+    planner_tap(850, 681);
+    planner_tap(700, 120);
+    ensure(planner_view(41000, 8) == 52 && planner_start(41000, 8) == 36, "day preview");
+    ensure(planner_blocker() == 11, "Photo shoot conflict");
+    planner_tap(850, 681);
+    ensure(planner_phase(41000) == 2 && planner_undo_id(41000) == 0, "blocked save");
+    planner_tap(700, 500);
+    ensure(planner_view(41000, 8) == 59 && planner_notice(41000) == 0, "free half hour");
+    planner_tap(700, 681);
+    ensure(planner_start(41000, 8) == 36 && planner_phase(41000) == 0, "cancel");
+    planner_tap(850, 681);
+    planner_tap(700, 500);
+    planner_tap(850, 681);
+    ensure(planner_start(41000, 8) == 59 && planner_day(41000) == 3 && planner_notice(41000) == 3, "save");
+    planner_press("up");
+    ensure(planner_selected(41000) == 12, "chronological after edit");
+    planner_press("tab");
+    ensure(planner_selected(41000) == 8, "stable id after edit");
+    planner_tap(580, 690);
+    ensure(planner_start(41000, 8) == 36 && planner_undo_id(41000) == 0 && planner_day(41000) == 2, "undo");
+    planner_error(planner_scene_key("z", true), 3);
+    planner_tap(178, 180);
+    planner_press("m");
+    planner_press("right");
+    for i in range(4) { planner_press("down") };
+    planner_press("enter");
+    planner_press("enter");
+    ensure(planner_phase(41000) == 1 && planner_start(41000, 1) == 20, "replay");
+    planner_press("enter");
+    planner_press("z");
+    ensure(planner_start(41000, 1) == 0 && planner_notice(41000) == 4, "keyboard undo");
+    planner_press("m");
+    planner_press("up");
+    planner_press("left");
+    ensure(planner_view(41000, 1) == 0, "clamp start");
+    planner_tap(900, 631);
+    ensure(planner_view(41000, 1) == 78, "clamp end")
+}
+
+fn planner_test_drag() -> unit needs { native } {
+    planner_scene_setup();
+    planner_error(planner_scene_pointer("down", 110, 160, true), 2);
+    planner_drag("down", 180, 180);
+    planner_drag("move", 183, 183);
+    ensure(planner_phase(41000) == 3, "click slop");
+    planner_drag("up", 181, 181);
+    ensure(planner_phase(41000) == 0 && planner_selected(41000) == 1, "click selects");
+    planner_drag("down", 180, 180);
+    planner_drag("up", 180, 180);
+    ensure(planner_phase(41000) == 1, "click again opens");
+    planner_press("escape");
+    planner_drag("down", 520, 310);
+    planner_drag("move", 520, 295);
+    ensure(planner_view(41000, 8) == 35, "negative half rounds up in magnitude");
+    planner_drag("move", 700, 520);
+    ensure(planner_view(41000, 8) == 59 && planner_start(41000, 8) == 36, "anchored drag preview");
+    planner_drag("cancel", 0, 0);
+    ensure(planner_selected(41000) == 1 && planner_start(41000, 8) == 36, "restore prior focus");
+    planner_drag("down", 520, 310);
+    planner_drag("move", 700, 520);
+    planner_drag("up", 700, 310);
+    ensure(planner_notice(41000) == 1 && planner_phase(41000) == 0 && planner_start(41000, 8) == 36, "resample conflict");
+    planner_drag("down", 520, 310);
+    planner_drag("up", 1200, 300);
+    ensure(planner_notice(41000) == 2 && planner_start(41000, 8) == 36, "outside drop");
+    planner_drag("down", 520, 310);
+    planner_drag("up", 700, 520);
+    ensure(planner_start(41000, 8) == 59 && planner_undo_id(41000) == 8, "direct release commits");
+    planner_press("z");
+    ensure(planner_start(41000, 8) == 36, "undo drag")
+}
+
+fn planner_test_integrity() -> unit needs { native } {
+    planner_scene_setup();
+    planner_error(planner_scene_key("m", false), 1);
+    planner_error(planner_scene_tap(180, 180, false), 1);
+    planner_error(planner_scene_pointer("down", 180, 180, false), 1);
+    ensure(planner_selected(41000) == 8 && planner_phase(41000) == 0, "denied focus");
+    planner_drag("down", 520, 310);
+    planner_error(planner_scene_pointer("up", 700, 520, false), 1);
+    ensure(planner_phase(41000) == 3 && planner_start(41000, 8) == 36, "denied release");
+    planner_drag("cancel", 0, 0);
+    planner_press("m");
+    planner_press("right");
+    planner_error(planner_scene_tap(700, 500, false), 1);
+    ensure(planner_view(41000, 8) == 52 && !planner_scene_tick(1000), "denied preview");
+    for i in range(176) { set_cell(plus(42000, i), cell(plus(41000, i))) };
+    planner_scene_paint();
+    for i in range(176) { ensure(cell(plus(42000, i)) == cell(plus(41000, i)), "paint mutation") };
+    planner_scene_setup();
+    ensure(planner_phase(41000) == 0 && planner_notice(41000) == 0 && planner_undo_id(41000) == 0, "clean visit")
+}
+
+fn main() -> unit needs { native } {
+    planner_test_model();
+    planner_test_browse();
+    planner_test_cards();
+    planner_test_move();
+    planner_test_drag();
+    planner_test_integrity()
+}
