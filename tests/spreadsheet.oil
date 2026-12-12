@@ -23,6 +23,11 @@ fn spreadsheet_test_storage() -> unit needs { native } {
     spreadsheet_ok(spreadsheet_resize(b, 7972, 5000, true), 200);
     spreadsheet_ok(spreadsheet_resize(b, 7971, 20, true), 48);
     ensure(spreadsheet_id(b, 0) == 0 && spreadsheet_width(b, 7972) == 200, "prefix overrun");
+    spreadsheet_init(b, 8000, 0, 7974, 0, 2048, 1, 1, 2048, 2048);
+    spreadsheet_ok(spreadsheet_reorder(b, 7973, 0, true), 0);
+    spreadsheet_ok(spreadsheet_resize(b, 0, 1, true), 1);
+    ensure(spreadsheet_column_id(b, 0) == 7973 && spreadsheet_column_id(b, 7973) == 7972, "full column IDs");
+    ensure(spreadsheet_edge(b, 7974) == plus(1, times(7973, 2048)), "full pixel range");
     spreadsheet_init(b, 28, 0, 2, 2, 200, 5, 48, 50, 100);
     ensure(spreadsheet_hit(b, 99) == 1 && spreadsheet_hit(b, 100) == 2, "empty space");
     spreadsheet_error(spreadsheet_key(b, "right", false, true), 2);
@@ -174,10 +179,155 @@ fn spreadsheet_test_replay() -> unit needs { native } {
     ensure(spreadsheet_col(b) == 255 && spreadsheet_row(b) == 241, "last pixel hit")
 }
 
+fn spreadsheet_test_reorder() -> unit needs { native } {
+    let b = 41000;
+    spreadsheet_scene_setup();
+    spreadsheet_ok(spreadsheet_resize(b, 2, 103, true), 103);
+    spreadsheet_ok(spreadsheet_select(b, 4, 4, false, true), 4);
+    spreadsheet_ok(spreadsheet_select(b, 2, 2, true, true), 2);
+    spreadsheet_ok(spreadsheet_sort_column(2), 1);
+    let original = spreadsheet_hash();
+    spreadsheet_error(spreadsheet_reorder(b, 2, 4, false), 1);
+    spreadsheet_error(spreadsheet_reorder(b, 1, 3, true), 3);
+    spreadsheet_error(spreadsheet_reorder(b, 2, 1, true), 3);
+    spreadsheet_error(spreadsheet_reorder(b, 2, 256, true), 2);
+    spreadsheet_ok(spreadsheet_reorder(b, 2, 2, true), 2);
+    ensure(spreadsheet_hash() == original, "invalid or unchanged move");
+    spreadsheet_ok(spreadsheet_reorder(b, 2, 5, true), 5);
+    ensure(spreadsheet_col(b) == 5 && spreadsheet_anchor_col(b) == 3, "move both endpoints");
+    ensure(spreadsheet_direction(b, 5) == 1 && spreadsheet_direction(b, 2) == 0, "sort followed hour");
+    ensure(spreadsheet_column_id(b, 5) == 2 && spreadsheet_width(b, 5) == 103, "width followed hour");
+    ensure(spreadsheet_hit(b, 379) == 4 && spreadsheet_hit(b, 380) == 5, "moved boundaries");
+    ensure(spreadsheet_row(b) == 233 && spreadsheet_id(b, spreadsheet_anchor_row(b)) == 4, "untouched row order");
+    spreadsheet_ok(spreadsheet_reorder(b, 5, 2, true), 2);
+    ensure(spreadsheet_hash() == original, "inverse move");
+    spreadsheet_ok(spreadsheet_reorder(b, 2, 5, true), 5);
+    spreadsheet_ok(spreadsheet_sort_column(5), 2);
+    for j in range(2048) {
+        ensure(cell(plus(44000, j)) == spreadsheet_value(j, 2), "resort by source column")
+    };
+    spreadsheet_ok(spreadsheet_reorder(b, 3, 6, true), 6);
+    ensure(spreadsheet_direction(b, 4) == 2 && spreadsheet_anchor_col(b) == 6, "sort on shifted neighbour")
+}
+
+fn spreadsheet_test_header() -> unit needs { native } {
+    let b = 41000;
+    spreadsheet_scene_setup();
+    let initial = spreadsheet_hash();
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 195, 78, true), 2);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 199, 78, true), 4);
+    ensure(spreadsheet_preview(b) == 256, "four pixel slop");
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 271, 78, true), 4);
+    ensure(spreadsheet_preview(b) == 2, "equal midpoint");
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 272, 78, true), 4);
+    ensure(spreadsheet_preview(b) == 3 && spreadsheet_column_id(b, 2) == 2, "preview before commit");
+    let held = spreadsheet_hash();
+    spreadsheet_scene_paint();
+    ensure(cell(pixel_index(323, 95)) == amber(), "drop marker");
+    spreadsheet_error(spreadsheet_scene_pointer("up", 272, 78, false), 1);
+    spreadsheet_error(spreadsheet_reorder(b, 2, 4, true), 3);
+    spreadsheet_error(spreadsheet_scene_key("alt+left", true), 3);
+    ensure(spreadsheet_hash() == held, "denied drop");
+    spreadsheet_ok(spreadsheet_scene_key("escape", true), 0);
+    ensure(spreadsheet_hash() == initial, "preview cancel");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 195, 78, true), 2);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 355, 78, true), 4);
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 195, 78, true), 4);
+    ensure(spreadsheet_hash() == initial, "return to origin must not sort");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 195, 78, true), 2);
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 355, 78, true), 4);
+    ensure(spreadsheet_column_id(b, 4) == 2 && spreadsheet_col(b) == 2, "drop uses release point");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 355, 78, true), 4);
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 0, 78, true), 4);
+    ensure(spreadsheet_hash() == initial, "drop stops at frozen boundary");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 195, 78, true), 2);
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 199, 78, true), 1);
+    ensure(spreadsheet_direction(b, 2) == 1 && spreadsheet_row(b) == 233, "press sorts once")
+}
+
+fn spreadsheet_test_alt() -> unit needs { native } {
+    let b = 41000;
+    spreadsheet_scene_setup();
+    spreadsheet_ok(spreadsheet_scene_key("shift+left", true), 2);
+    let first = spreadsheet_hash();
+    spreadsheet_error(spreadsheet_scene_key("alt+right", false), 1);
+    spreadsheet_ok(spreadsheet_scene_key("alt+left", true), 2);
+    ensure(spreadsheet_hash() == first, "alt left blocked at first hour");
+    spreadsheet_ok(spreadsheet_scene_key("alt+right", true), 2);
+    ensure(spreadsheet_col(b) == 3 && spreadsheet_anchor_col(b) == 2, "swap range endpoints");
+    spreadsheet_ok(spreadsheet_key(b, "alt+right", true, true), 2);
+    ensure(spreadsheet_hash() == first, "rtl reorder");
+    spreadsheet_ok(spreadsheet_scene_key("home", true), 2);
+    spreadsheet_ok(spreadsheet_scene_key("alt+right", true), 2);
+    ensure(spreadsheet_column_id(b, 0) == 0 && spreadsheet_col(b) == 0, "frozen shortcut");
+    spreadsheet_ok(spreadsheet_select(b, 2, 5, false, true), 2);
+    spreadsheet_ok(spreadsheet_scene_key("alt+right", true), 2);
+    ensure(spreadsheet_offset(b) == 76 && spreadsheet_column_id(b, 6) == 5, "reveal moved column");
+    spreadsheet_ok(spreadsheet_scene_key("end", true), 2);
+    spreadsheet_ok(spreadsheet_scene_key("alt+right", true), 2);
+    ensure(spreadsheet_col(b) == 255 && spreadsheet_column_id(b, 255) == 255, "last hour")
+}
+
+fn spreadsheet_test_vertical() -> unit needs { native } {
+    let b = 41000;
+    spreadsheet_scene_setup();
+    spreadsheet_ok(spreadsheet_scroll(b, 120, 0, true), 0);
+    let initial = spreadsheet_hash();
+    spreadsheet_error(spreadsheet_scene_tap(482, 200, false), 1);
+    spreadsheet_ok(spreadsheet_scene_tap(482, 200, true), 8);
+    spreadsheet_ok(spreadsheet_scene_tap(482, 94, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 482, 102, true), 0);
+    spreadsheet_error(spreadsheet_drag(b, 210, 0, 0, 0, false, true), 3);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 0, 206, true), 5);
+    ensure(spreadsheet_top(b) == 1020 && spreadsheet_vertical_thumb() == 198, "scroll by grab delta");
+    ensure(spreadsheet_offset(b) == 120 && spreadsheet_row(b) == 2, "preserve pan and focus");
+    spreadsheet_ok(spreadsheet_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(spreadsheet_hash() == initial, "vertical cancel");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 482, 102, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 482, 480, true), 5);
+    ensure(spreadsheet_top(b) == 2040 && spreadsheet_vertical_thumb() == 302, "vertical clamp");
+    spreadsheet_ok(spreadsheet_scene_tap(482, 140, true), 2032);
+    spreadsheet_ok(spreadsheet_scroll(b, 120, 234, true), 234);
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 482, 126, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 482, 310, true), 5);
+    ensure(spreadsheet_top(b) == 2040, "rounded thumb reaches bottom exactly")
+}
+
+fn spreadsheet_test_edges() -> unit needs { native } {
+    let b = 41000;
+    spreadsheet_scene_setup();
+    ensure(!spreadsheet_scene_tick(9000), "idle clock");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 195, 106, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 475, 317, true), 2);
+    ensure(!spreadsheet_scene_tick(9079) && spreadsheet_scene_tick(9080), "edge cadence");
+    ensure(!spreadsheet_scene_tick(9080) && spreadsheet_scene_tick(9400), "elapsed time");
+    ensure(spreadsheet_offset(b) == 120 && spreadsheet_top(b) == 5, "pan both axes");
+    ensure(spreadsheet_col(b) == 7 && spreadsheet_row(b) == 12, "re-hit stationary pointer");
+    ensure(spreadsheet_anchor_col(b) == 2 && spreadsheet_anchor_row(b) == 0, "hold anchor");
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 245, 180, true), 2);
+    ensure(!spreadsheet_scene_tick(10000), "interior pauses");
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 172, 94, true), 2);
+    ensure(spreadsheet_scene_tick(10400) && !spreadsheet_scene_tick(10480), "reverse and stop");
+    ensure(spreadsheet_col(b) == 2 && spreadsheet_row(b) == 0, "return to first hour");
+    spreadsheet_ok(spreadsheet_scene_pointer("move", 500, 500, true), 2);
+    ensure(spreadsheet_scene_tick(99999999), "bounded large tick");
+    ensure(spreadsheet_col(b) == 255 && spreadsheet_row(b) == 2047, "last cell");
+    spreadsheet_ok(spreadsheet_scene_key("escape", true), 0);
+    ensure(spreadsheet_top(b) == 0 && spreadsheet_offset(b) == 0 && spreadsheet_col(b) == 3 && spreadsheet_row(b) == 2, "cancel edge selection");
+    spreadsheet_ok(spreadsheet_scene_pointer("down", 195, 106, true), 0);
+    spreadsheet_ok(spreadsheet_scene_pointer("up", 475, 317, true), 2);
+    ensure(!spreadsheet_scene_tick(100000200) && spreadsheet_row(b) == 7, "release stops clock")
+}
+
 fn main() -> unit needs { native } {
     spreadsheet_test_storage();
     spreadsheet_test_selection();
     spreadsheet_test_sort();
     spreadsheet_test_drag();
-    spreadsheet_test_replay()
+    spreadsheet_test_replay();
+    spreadsheet_test_reorder();
+    spreadsheet_test_header();
+    spreadsheet_test_alt();
+    spreadsheet_test_vertical();
+    spreadsheet_test_edges()
 }

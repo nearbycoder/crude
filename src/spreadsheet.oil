@@ -1,6 +1,8 @@
 // 0..6: dimensions and width limits. 7..12: pixel offset, top row,
 // active and anchor coordinates. 13..14: sort. 15..24: drag and rollback.
-// Then columns+1 cumulative widths and one source index per display row.
+// Then a zero edge, one packed right edge per column, and source row IDs.
+// Even 7974 columns at 2048px fit in 24 bits. The upper bits hold the
+// column ID, so resizing a suffix can add a pixel delta without changing IDs.
 fn spreadsheet_size(rows: u64, cols: u64) -> u64 {
     if cols == 0 || cols > 7974 || rows > 7974 { 0 } else { plus(26, plus(rows, cols)) }
 }
@@ -32,6 +34,10 @@ fn spreadsheet_id(b: u64, row: u64) -> u64 needs { native } {
     cell(plus(spreadsheet_order(b), row))
 }
 
+fn spreadsheet_set_edge(b: u64, c: u64, id: u64, right: u64) -> unit needs { native } {
+    set_cell(plus(plus(b, 26), c), plus(times(id, 16777216), right))
+}
+
 fn spreadsheet_init(b: u64, slots: u64, rows: u64, cols: u64, frozen: u64, view: u64, page: u64, low: u64, w: u64, high: u64) -> unit needs { native } {
     ensure(spreadsheet_fits(b, slots, rows, cols), "invalid sheet storage");
     ensure(frozen <= cols && view <= 2048 && page > 0, "invalid sheet viewport");
@@ -45,13 +51,19 @@ fn spreadsheet_init(b: u64, slots: u64, rows: u64, cols: u64, frozen: u64, view:
     set_cell(plus(b, 4), page);
     set_cell(plus(b, 5), low);
     set_cell(plus(b, 6), high);
-    for c in range(plus(cols, 1)) { set_cell(plus(plus(b, 25), c), times(c, w)) };
+    set_cell(plus(b, 25), 0);
+    for c in range(cols) { spreadsheet_set_edge(b, c, c, times(plus(c, 1), w)) };
     for r in range(rows) { set_cell(plus(spreadsheet_order(b), r), r) }
+}
+
+fn spreadsheet_column_id(b: u64, c: u64) -> u64 needs { native } {
+    ensure(c < spreadsheet_cols(b), "invalid sheet column");
+    cell(plus(plus(b, 26), c)) / 16777216
 }
 
 fn spreadsheet_edge(b: u64, c: u64) -> u64 needs { native } {
     ensure(c <= spreadsheet_cols(b), "invalid sheet edge");
-    cell(plus(plus(b, 25), c))
+    cell(plus(plus(b, 25), c)) & 16777215
 }
 
 fn spreadsheet_width(b: u64, c: u64) -> u64 needs { native } {
@@ -66,27 +78,38 @@ fn spreadsheet_max_x(b: u64) -> u64 needs { native } {
     minus(spreadsheet_edge(b, spreadsheet_cols(b)), spreadsheet_view(b))
 }
 
+fn spreadsheet_max_top(b: u64) -> u64 needs { native } {
+    minus(spreadsheet_rows(b), spreadsheet_page(b))
+}
+
 fn spreadsheet_scroll(b: u64, x: u64, top: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         set_cell(plus(b, 7), minimum(x, spreadsheet_max_x(b)));
-        set_cell(plus(b, 8), minimum(top, minus(spreadsheet_rows(b), spreadsheet_page(b))));
+        set_cell(plus(b, 8), minimum(top, spreadsheet_max_top(b)));
         ok(spreadsheet_top(b) & 8191)
     }
 }
 
-// Binary lifting over the prefix array. The exclusive end is the miss sentinel.
-fn spreadsheet_hit(b: u64, x: u64) -> u64 needs { native } {
+// Count right edges at or before x, or midpoints strictly before a
+// doubled drop coordinate. High bits carry the step, low 16 the count.
+fn spreadsheet_search(b: u64, x: u64, midpoints: bool) -> u64 needs { native } {
     let n = spreadsheet_cols(b);
-    let at_x = if x < spreadsheet_pin(b) { x } else { plus(x, spreadsheet_offset(b)) };
-    if x >= spreadsheet_view(b) { n } else {
-        // High bits carry the search step, low 16 bits the index.
-        fold i in range(13) with state = times(4096, 65536) {
-            let step = state / 65536;
-            let found = state & 65535;
-            let next = plus(found, step);
-            let index = if next <= n && spreadsheet_edge(b, next) <= at_x { next } else { found };
-            plus(times(step / 2, 65536), index)
-        }
+    fold i in range(13) with state = times(4096, 65536) {
+        let step = state / 65536;
+        let found = state & 65535;
+        let next = plus(found, step);
+        let earlier = if next > n { false } else {
+            let right = spreadsheet_edge(b, next);
+            if midpoints { plus(spreadsheet_edge(b, minus(next, 1)), right) < x } else { right <= x }
+        };
+        plus(times(step / 2, 65536), if earlier { next } else { found })
+    }
+}
+
+fn spreadsheet_hit(b: u64, x: u64) -> u64 needs { native } {
+    if x >= spreadsheet_view(b) { spreadsheet_cols(b) } else {
+        let at_x = if x < spreadsheet_pin(b) { x } else { plus(x, spreadsheet_offset(b)) };
+        spreadsheet_search(b, at_x, false)
     }
 }
 
@@ -170,7 +193,55 @@ fn spreadsheet_select(b: u64, r: u64, c: u64, extend: bool, allowed: bool) -> re
     }
 }
 
+// Moving one slot only changes the shared boundary and the two IDs.
+fn spreadsheet_swap(b: u64, c: u64) -> unit needs { native } {
+    let next = plus(c, 1);
+    let id = spreadsheet_column_id(b, c);
+    let right = spreadsheet_edge(b, plus(next, 1));
+    let middle = plus(spreadsheet_edge(b, c), spreadsheet_width(b, next));
+    spreadsheet_set_edge(b, c, spreadsheet_column_id(b, next), middle);
+    spreadsheet_set_edge(b, next, id, right)
+}
+
+fn spreadsheet_remap(c: u64, from: u64, to: u64) -> u64 {
+    if c == from { to } else {
+        if !spreadsheet_between(c, from, to) { c } else {
+            if from < to { minus(c, 1) } else { plus(c, 1) }
+        }
+    }
+}
+
+// Both arguments are display slots. Keep manual panning intact on a drop.
+fn spreadsheet_reorder(b: u64, from: u64, to: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if from >= spreadsheet_cols(b) || to >= spreadsheet_cols(b) { err(2) } else {
+            if spreadsheet_capture(b) != 0 || from < spreadsheet_frozen(b) || to < spreadsheet_frozen(b) { err(3) } else {
+                for i in range(distance(from, to)) {
+                    spreadsheet_swap(b, if from < to { plus(from, i) } else { minus(from, plus(i, 1)) })
+                };
+                set_cell(plus(b, 10), spreadsheet_remap(spreadsheet_col(b), from, to));
+                set_cell(plus(b, 12), spreadsheet_remap(spreadsheet_anchor_col(b), from, to));
+                set_cell(plus(b, 13), spreadsheet_remap(cell(plus(b, 13)), from, to));
+                ok(to & 8191)
+            }
+        }
+    }
+}
+
+fn spreadsheet_move_active(b: u64, forward: bool) -> result needs { native } {
+    let c = spreadsheet_col(b);
+    let to = if forward { plus(c, 1) } else { minus(c, 1) };
+    if spreadsheet_rows(b) == 0 { err(2) } else {
+        if c >= spreadsheet_frozen(b) && to >= spreadsheet_frozen(b) && to < spreadsheet_cols(b) && c != to {
+            let moved = spreadsheet_reorder(b, c, to, true);
+            spreadsheet_reveal(b)
+        };
+        ok(spreadsheet_id(b, spreadsheet_row(b)) & 8191)
+    }
+}
+
 fn spreadsheet_key(b: u64, key: bytes, rtl: bool, allowed: bool) -> result needs { native } {
+    let reorder = equal(key, "alt+left") || equal(key, "alt+right");
     let up = equal(key, "up") || equal(key, "shift+up");
     let down = equal(key, "down") || equal(key, "shift+down");
     let left = equal(key, "left") || equal(key, "shift+left");
@@ -182,18 +253,20 @@ fn spreadsheet_key(b: u64, key: bytes, rtl: bool, allowed: bool) -> result needs
     let home = first || equal(key, "home") || equal(key, "shift+home");
     let end = last || equal(key, "end") || equal(key, "shift+end");
     if !allowed { err(1) } else {
-        if spreadsheet_capture(b) != 0 || !(up || down || left || right || prior || next || home || end) { err(3) } else {
-            let r = spreadsheet_row(b);
-            let c = spreadsheet_col(b);
-            let page = spreadsheet_page(b);
-            let dr = if prior || next { page } else { 1 };
-            let nr = if up || prior { minus(r, dr) } else { if down || next { plus(r, dr) } else { r } };
-            let nc = if left || right { if left == rtl { plus(c, 1) } else { minus(c, 1) } } else { c };
-            let row = if first { 0 } else { minimum(minus(spreadsheet_rows(b), 1), if last { spreadsheet_rows(b) } else { nr }) };
-            let col = if home { 0 } else { minimum(minus(spreadsheet_cols(b), 1), if end { spreadsheet_cols(b) } else { nc }) };
-            let shift = byte_or(key, 0, 0) == byte_or("shift", 0, 0) || equal(key, "ctrl+shift+home") || equal(key, "ctrl+shift+end");
-            if first && spreadsheet_rows(b) > 0 { set_cell(plus(b, 7), 0) };
-            spreadsheet_select(b, row, col, shift, true)
+        if spreadsheet_capture(b) != 0 || !(reorder || up || down || left || right || prior || next || home || end) { err(3) } else {
+            if reorder { spreadsheet_move_active(b, equal(key, "alt+left") == rtl) } else {
+                let r = spreadsheet_row(b);
+                let c = spreadsheet_col(b);
+                let page = spreadsheet_page(b);
+                let dr = if prior || next { page } else { 1 };
+                let nr = if up || prior { minus(r, dr) } else { if down || next { plus(r, dr) } else { r } };
+                let nc = if left || right { if left == rtl { plus(c, 1) } else { minus(c, 1) } } else { c };
+                let row = if first { 0 } else { minimum(minus(spreadsheet_rows(b), 1), if last { spreadsheet_rows(b) } else { nr }) };
+                let col = if home { 0 } else { minimum(minus(spreadsheet_cols(b), 1), if end { spreadsheet_cols(b) } else { nc }) };
+                let shift = byte_or(key, 0, 0) == byte_or("shift", 0, 0) || equal(key, "ctrl+shift+home") || equal(key, "ctrl+shift+end");
+                if first && spreadsheet_rows(b) > 0 { set_cell(plus(b, 7), 0) };
+                spreadsheet_select(b, row, col, shift, true)
+            }
         }
     }
 }
@@ -267,17 +340,32 @@ fn spreadsheet_sort(b: u64, c: u64, keys: u64, slots: u64, allowed: bool) -> res
     }
 }
 
-// Resize (1), select (2) and horizontal thumb (3) use the same snapshot.
+// Rune target_column_slot counts other midpoints strictly before the
+// dropped midpoint. Double pixel coordinates to retain odd-width ties.
+fn spreadsheet_target(b: u64, from: u64, start: u64, x: u64) -> u64 needs { native } {
+    if from >= spreadsheet_cols(b) || from < spreadsheet_frozen(b) { from } else {
+        let mid = plus(spreadsheet_edge(b, from), spreadsheet_edge(b, plus(from, 1)));
+        let dx = times(2, minimum(distance(x, start), spreadsheet_edge(b, spreadsheet_cols(b))));
+        let dropped = if x < start { minus(mid, dx) } else { plus(mid, dx) };
+        let before = spreadsheet_search(b, dropped, true);
+        let slot = if before > from { minus(before, 1) } else { before };
+        if slot < spreadsheet_frozen(b) { spreadsheet_frozen(b) } else { slot }
+    }
+}
+
+// Resize (1), select (2), horizontal thumb (3), header (4) and vertical
+// thumb (5) share a snapshot. Slot 18 holds width, time remainder or
+// header target + 1 (zero until the press becomes a drag).
 // Delta is always measured from the original press, even after clamping.
 fn spreadsheet_begin(b: u64, mode: u64, x: u64, r: u64, c: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if spreadsheet_capture(b) != 0 || mode < 1 || mode > 3 { err(3) } else {
+        if spreadsheet_capture(b) != 0 || mode < 1 || mode > 5 || (mode == 4 && c < spreadsheet_frozen(b)) { err(3) } else {
             if c >= spreadsheet_cols(b) || (mode == 2 && r >= spreadsheet_rows(b)) { err(2) } else {
                 for i in range(6) { set_cell(plus(plus(b, 19), i), cell(plus(plus(b, 7), i))) };
                 set_cell(plus(b, 15), mode);
                 set_cell(plus(b, 16), c);
                 set_cell(plus(b, 17), x);
-                set_cell(plus(b, 18), spreadsheet_width(b, c));
+                set_cell(plus(b, 18), if mode == 1 { spreadsheet_width(b, c) } else { 0 });
                 if mode == 2 { spreadsheet_select(b, r, c, false, true) } else { ok(c & 8191) }
             }
         }
@@ -302,11 +390,43 @@ fn spreadsheet_restore(b: u64, allowed: bool) -> result needs { native } {
     }
 }
 
+fn spreadsheet_preview(b: u64) -> u64 needs { native } {
+    if spreadsheet_capture(b) == 4 && cell(plus(b, 18)) > 0 {
+        minus(cell(plus(b, 18)), 1)
+    } else { spreadsheet_cols(b) }
+}
+
+fn spreadsheet_thumb_pixel(value: u64, limit: u64, travel: u64) -> u64 {
+    if limit > 0 { plus(times(travel, value), limit / 2) / limit } else { 0 }
+}
+
+// Preserve the original grab offset. Where a pixel spans multiple rows,
+// hitting either end of the rail must still reach the exact first/last row.
+fn spreadsheet_thumb_drag(b: u64, vertical: bool, travel: u64, start: u64, point: u64) -> unit needs { native } {
+    if travel > 0 {
+        let limit = if vertical { spreadsheet_max_top(b) } else { spreadsheet_max_x(b) };
+        let from = cell(plus(b, if vertical { 20 } else { 19 }));
+        let dx = minimum(distance(point, start), travel);
+        let delta = times(dx, limit) / travel;
+        let pos = if point < start { minus(from, delta) } else { plus(from, delta) };
+        if vertical {
+            let pixel = spreadsheet_thumb_pixel(from, limit, travel);
+            let top = if point < start && dx >= pixel { 0 } else {
+                if point > start && plus(pixel, dx) >= travel { limit } else { pos }
+            };
+            let moved = spreadsheet_scroll(b, spreadsheet_offset(b), top, true);
+        } else {
+            let moved = spreadsheet_scroll(b, pos, spreadsheet_top(b), true);
+        }
+    }
+}
+
 fn spreadsheet_drag(b: u64, x: u64, r: u64, c: u64, travel: u64, release: bool, allowed: bool) -> result needs { native } {
     let mode = spreadsheet_capture(b);
     if !allowed { err(1) } else {
         let invalid = mode == 2 && (r >= spreadsheet_rows(b) || c >= spreadsheet_cols(b));
-        if mode == 0 || invalid || (mode == 3 && (travel == 0 || travel > 2048)) { err(3) } else {
+        let thumb = mode == 3 || mode == 5;
+        if mode == 0 || invalid || (thumb && (travel == 0 || travel > 2048)) { err(3) } else {
             let start = cell(plus(b, 17));
             let dx = distance(start, x);
             if mode == 1 {
@@ -317,19 +437,53 @@ fn spreadsheet_drag(b: u64, x: u64, r: u64, c: u64, travel: u64, release: bool, 
             if mode == 2 {
                 let changed = spreadsheet_select(b, r, c, true, true);
             };
-            if mode == 3 {
-                if travel > 0 {
-                    let delta = times(minimum(dx, travel), spreadsheet_max_x(b)) / travel;
-                    let from = cell(plus(b, 19));
-                    let px = if x < start { minus(from, delta) } else { plus(from, delta) };
-                    let moved = spreadsheet_scroll(b, px, spreadsheet_top(b), true);
-                }
+            if thumb { spreadsheet_thumb_drag(b, mode == 5, travel, start, x) };
+            let source = cell(plus(b, 16));
+            if mode == 4 && (dx > 4 || cell(plus(b, 18)) != 0) {
+                set_cell(plus(b, 18), plus(spreadsheet_target(b, source, start, x), 1))
             };
             if release {
+                let to = spreadsheet_preview(b);
                 spreadsheet_end(b);
-                if mode == 2 { spreadsheet_reveal(b) }
+                if mode == 2 { spreadsheet_reveal(b) };
+                if to < spreadsheet_cols(b) {
+                    let moved = spreadsheet_reorder(b, source, to, true);
+                }
             };
-            ok(mode & 3)
+            ok(mode & 7)
+        }
+    }
+}
+
+// Elapsed milliseconds, local pointer and fixed row pitch. Batch whole
+// steps, then hit-test the stationary pointer once against the new window.
+fn spreadsheet_range_tick(b: u64, x: u64, y: u64, pitch: u64, elapsed: u64) -> bool needs { native } {
+    if spreadsheet_capture(b) != 2 || pitch == 0 || pitch > 2048 { false } else {
+        let pin = spreadsheet_pin(b);
+        let band = minimum(12, minus(spreadsheet_view(b), pin) / 2);
+        let height = times(minimum(spreadsheet_page(b), spreadsheet_rows(b)), pitch);
+        let margin = minimum(12, height / 2);
+        let left = x < band || (x >= pin && x < plus(pin, band));
+        let right = plus(x, band) >= spreadsheet_view(b);
+        let up = y < margin;
+        let down = plus(y, margin) >= height;
+        let ms = if left || right || up || down { plus(cell(plus(b, 18)), elapsed) } else { 0 };
+        set_cell(plus(b, 18), ms % 80);
+        let steps = ms / 80;
+        let dx = times(steps, 24);
+        let old_x = spreadsheet_offset(b);
+        let old_y = spreadsheet_top(b);
+        let px = if left { minus(old_x, dx) } else { if right { plus(old_x, dx) } else { old_x } };
+        let top = if up { minus(old_y, steps) } else { if down { plus(old_y, steps) } else { old_y } };
+        if steps == 0 { false } else {
+            let moved = spreadsheet_scroll(b, px, top, true);
+            if old_x == spreadsheet_offset(b) && old_y == spreadsheet_top(b) { false } else {
+                let c = spreadsheet_hit(b, minimum(x, minus(spreadsheet_view(b), 1)));
+                let index = if pitch > 0 { y / pitch } else { 0 };
+                let r = minimum(plus(spreadsheet_top(b), index), minus(spreadsheet_row_limit(b), 1));
+                let changed = spreadsheet_select(b, r, minimum(c, minus(spreadsheet_cols(b), 1)), true, true);
+                true
+            }
         }
     }
 }

@@ -19,8 +19,18 @@ pub struct Mods { alt:bool, cmd:bool, ctrl:bool, logo:bool, shift:bool }
 pub enum Key { Up, Down, Left, Right, Home, End, PageUp, PageDown }
 pub enum Direction { Ltr, Rtl, Auto }
 pub struct KeyEvent { key:Key, mods:Mods }
-""" + "".join(lines[33:222] + lines[265:268]) + """
+""" + "".join(lines[33:222] + lines[265:288] + lines[302:327]) + """
 fn main() {
+    let mut order: Vec<_> = (0..7).map(|c| c.to_string()).collect();
+    for i in 0..1000 {
+        let widths: Vec<_> = order.iter().map(|id| (61 + id.parse::<usize>().unwrap()*17%79) as f32).collect();
+        let from = i%7;
+        let to = target_column_slot(&widths, from, (i*137%1201) as f32 - 600.);
+        if let Some(next) = reorder_visible_columns(&order, &order, from, to) {
+            order = next;
+        }
+        println!("{} {}", to, order.join(""));
+    }
     let mut s = CellSelection::default();
     s.select(CellCoord::new(2,3));
     let mut sort = None;
@@ -47,6 +57,18 @@ fn main() {
 oil = """
 fn main() -> unit needs { args, native, stdout } {
     let b = 41000;
+    spreadsheet_init(b, 33, 0, 7, 0, 456, 8, 60, 76, 140);
+    for c in range(7) {
+        let size = spreadsheet_resize(b, c, plus(61, times(c, 17) % 79), true);
+    };
+    for j in range(1000) {
+        let from = j % 7;
+        let to = spreadsheet_target(b, from, 600, times(j, 137) % 1201);
+        let moved = spreadsheet_reorder(b, from, to, true);
+        write(to); write(" ");
+        for k in range(7) { write(spreadsheet_column_id(b, k)) };
+        print("")
+    };
     spreadsheet_init(b, 3000, 2048, 256, 2, 456, 8, 60, 76, 140);
     let start = spreadsheet_select(b, 2, 3, false, true);
     for i in range(6) {
@@ -85,4 +107,4 @@ with tempfile.TemporaryDirectory() as path:
     for i, (expected, got) in enumerate(zip(reference, actual, strict=True)):
         if expected != got:
             sys.exit(f"Mismatch at line {i+1}, Rune {expected!r}, Oil {got!r}")
-    print("Matched 2,000 key events, six sort directions and six width clamps")
+    print("Matched 1,000 column drops, 2,000 key events, six sort directions and six width clamps")

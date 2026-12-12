@@ -24,12 +24,14 @@ fn spreadsheet_value(id: u64, c: u64) -> u64 {
 fn spreadsheet_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(13, 19, 26));
     spreadsheet_init(41000, 3000, 2048, 256, 2, 456, 8, 60, 76, 140);
+    set_cell(43330, 0);
     for i in range(spreadsheet_sort_size(2048)) { set_cell(plus(44000, i), 0) };
     let initial = spreadsheet_select(41000, 2, 3, false, true);
 }
 
 fn spreadsheet_sort_column(c: u64) -> result needs { native } {
-    for id in range(spreadsheet_rows(41000)) { set_cell(plus(44000, id), spreadsheet_value(id, c)) };
+    let column = spreadsheet_column_id(41000, c);
+    for id in range(spreadsheet_rows(41000)) { set_cell(plus(44000, id), spreadsheet_value(id, column)) };
     spreadsheet_sort(41000, c, 44000, 5000, true)
 }
 
@@ -46,7 +48,31 @@ fn spreadsheet_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     }
 }
 
-fn spreadsheet_scene_tick(ms: u64) -> bool needs { native } { false }
+// Gallery time is absolute since the visit. Retain the clock across
+// gestures so a press after a long idle period starts with no time debt.
+fn spreadsheet_scene_tick(ms: u64) -> bool needs { native } {
+    let last = cell(43330);
+    if ms <= last { false } else {
+        set_cell(43330, ms);
+        spreadsheet_range_tick(41000, cell(41016), cell(41017), 28, minus(ms, last))
+    }
+}
+
+fn spreadsheet_rail(x: u64, y: u64) -> bool {
+    x >= 477 && x < 491 && y >= 94 && y < 318
+}
+
+fn spreadsheet_vertical_thumb() -> u64 needs { native } {
+    plus(94, spreadsheet_thumb_pixel(spreadsheet_top(41000), spreadsheet_max_top(41000), 208))
+}
+
+fn spreadsheet_page_track(y: u64) -> result needs { native } {
+    let b = 41000;
+    let top = spreadsheet_top(b);
+    let thumb = spreadsheet_vertical_thumb();
+    let next = if y < thumb { minus(top, 8) } else { if y >= plus(thumb, 16) { plus(top, 8) } else { top } };
+    spreadsheet_scroll(b, spreadsheet_offset(b), next, true)
+}
 
 fn spreadsheet_start() -> u64 needs { native } { plus(20, spreadsheet_pin(41000)) }
 fn spreadsheet_travel() -> u64 needs { native } { minus(448, spreadsheet_start()) }
@@ -64,18 +90,39 @@ fn spreadsheet_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native
     let b = 41000;
     if !allowed { err(1) } else {
         if spreadsheet_capture(b) != 0 { err(3) } else {
-            if y >= 318 && y < 338 && x >= spreadsheet_start() && x < 476 {
-                let travel = spreadsheet_travel();
-                let dx = minimum(minus(x, plus(spreadsheet_start(), 14)), travel);
-                let offset = if travel > 0 { times(dx, spreadsheet_max_x(b)) / travel } else { 0 };
-                spreadsheet_scroll(b, offset, spreadsheet_top(b), true)
-            } else {
-                if x < 20 || x >= 476 || y < 64 || y >= 318 { err(2) } else {
-                    let c = spreadsheet_hit(b, minus(x, 20));
-                    if y < 94 {
-                        if minus(spreadsheet_handle(c), x) <= 8 { err(2) } else { spreadsheet_sort_column(c) }
-                    } else {
-                        spreadsheet_select(b, plus(spreadsheet_top(b), minus(y, 94) / 28), c, false, true)
+            if spreadsheet_rail(x, y) { spreadsheet_page_track(y) } else {
+                if y >= 318 && y < 338 && x >= spreadsheet_start() && x < 476 {
+                    let travel = spreadsheet_travel();
+                    let dx = minimum(minus(x, plus(spreadsheet_start(), 14)), travel);
+                    let offset = if travel > 0 { times(dx, spreadsheet_max_x(b)) / travel } else { 0 };
+                    spreadsheet_scroll(b, offset, spreadsheet_top(b), true)
+                } else {
+                    if x < 20 || x >= 476 || y < 64 || y >= 318 { err(2) } else {
+                        let c = spreadsheet_hit(b, minus(x, 20));
+                        if y < 94 {
+                            if minus(spreadsheet_handle(c), x) <= 8 { err(2) } else { spreadsheet_sort_column(c) }
+                        } else {
+                            spreadsheet_select(b, plus(spreadsheet_top(b), minus(y, 94) / 28), c, false, true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn spreadsheet_scene_down(x: u64, y: u64, r: u64, c: u64) -> result needs { native } {
+    let b = 41000;
+    if spreadsheet_rail(x, y) && y >= spreadsheet_vertical_thumb() && y < plus(spreadsheet_vertical_thumb(), 16) {
+        spreadsheet_begin(b, 5, y, 0, 0, true)
+    } else {
+        if y >= 318 && y < 338 && x >= spreadsheet_thumb() && x < plus(spreadsheet_thumb(), 28) {
+            spreadsheet_begin(b, 3, x, 0, 0, true)
+        } else {
+            if x < 20 || x >= 476 || y < 64 || y >= 318 { err(2) } else {
+                if y >= 94 { spreadsheet_begin(b, 2, x, r, c, true) } else {
+                    if minus(spreadsheet_handle(c), x) <= 8 { spreadsheet_begin(b, 1, x, 0, c, true) } else {
+                        if c < spreadsheet_frozen(b) { err(2) } else { spreadsheet_begin(b, 4, x, 0, c, true) }
                     }
                 }
             }
@@ -86,24 +133,34 @@ fn spreadsheet_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native
 fn spreadsheet_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     let b = 41000;
     if !allowed { err(1) } else {
-        let c = spreadsheet_hit(b, minimum(455, minus(x, 20)));
-        let r = plus(spreadsheet_top(b), minimum(7, minus(y, 94) / 28));
-        if equal(phase, "down") {
-            if y >= 318 && y < 338 && x >= spreadsheet_thumb() && x < plus(spreadsheet_thumb(), 28) {
-                spreadsheet_begin(b, 3, x, 0, 0, true)
-            } else {
-                if x < 20 || x >= 476 || y < 64 || y >= 318 { err(2) } else {
-                    if y >= 94 { spreadsheet_begin(b, 2, x, r, c, true) } else {
-                        if minus(spreadsheet_handle(c), x) <= 8 { spreadsheet_begin(b, 1, x, 0, c, true) } else { err(2) }
-                    }
-                }
-            }
-        } else {
+        let local_x = minus(x, 20);
+        let local_y = minus(y, 94);
+        let c = spreadsheet_hit(b, minimum(455, local_x));
+        let r = plus(spreadsheet_top(b), minimum(7, local_y / 28));
+        let mode = spreadsheet_capture(b);
+        let up = equal(phase, "up");
+        let action = if equal(phase, "down") { spreadsheet_scene_down(x, y, r, c) } else {
             if equal(phase, "cancel") { spreadsheet_restore(b, true) } else {
-                if equal(phase, "move") || equal(phase, "up") {
-                    spreadsheet_drag(b, x, r, c, spreadsheet_travel(), equal(phase, "up"), true)
+                if equal(phase, "move") || up {
+                    let click = mode == 4 && up && spreadsheet_preview(b) == spreadsheet_cols(b)
+                        && distance(x, cell(41017)) <= 4 && c == cell(41016) && x < 476 && y >= 64 && y < 94;
+                    let dragged = if mode == 5 { spreadsheet_drag(b, y, r, c, 208, up, true) } else {
+                        spreadsheet_drag(b, x, r, c, spreadsheet_travel(), up, true)
+                    };
+                    if click { spreadsheet_sort_column(c) } else { dragged }
                 } else { err(3) }
             }
+        };
+        match action {
+            ok(index) {
+                // Range drags only need the latest local point for the clock.
+                if spreadsheet_capture(b) == 2 {
+                    set_cell(41016, local_x);
+                    set_cell(41017, local_y)
+                };
+                ok(index)
+            }
+            err(code) { err(code) }
         }
     }
 }
@@ -122,10 +179,12 @@ fn spreadsheet_heading(c: u64, x: u64, w: u64) -> unit needs { native } {
     let color = if dir != 0 { amber() } else { spreadsheet_muted() };
     let edge = plus(x, w);
     let grip = spreadsheet_capture(41000) == 1 && cell(41016) == c;
-    panel(x, 64, w, 30, 0, rgb(37, 50, 65));
+    let held = spreadsheet_capture(41000) == 4 && cell(41016) == c;
+    let column = spreadsheet_column_id(41000, c);
+    panel(x, 64, w, 30, 0, if held { rgb(24, 79, 74) } else { rgb(37, 50, 65) });
     if c < 2 { text(plus(x, 9), 75, if c == 0 { "SITE" } else { "UNIT" }, 1, color) } else {
         text(plus(x, 9), 75, "H", 1, color);
-        spreadsheet_digits(plus(x, 15), 75, minus(c, 1), 1, color)
+        spreadsheet_digits(plus(x, 15), 75, minus(column, 1), 1, color)
     };
     if dir != 0 {
         for i in range(4) {
@@ -140,11 +199,12 @@ fn spreadsheet_paint_column(c: u64) -> unit needs { native } {
     let b = 41000;
     let w = spreadsheet_width(b, c);
     let x = minus(spreadsheet_handle(c), w);
+    let column = spreadsheet_column_id(b, c);
     spreadsheet_heading(c, x, w);
     for i in range(8) {
         let row = plus(spreadsheet_top(b), i);
         let id = spreadsheet_id(b, row);
-        let n = spreadsheet_value(id, c);
+        let n = spreadsheet_value(id, column);
         let y = plus(94, times(i, 28));
         let active = row == spreadsheet_row(b) && c == spreadsheet_col(b);
         let stripe = if i % 2 == 0 { rgb(21, 29, 39) } else { rgb(24, 33, 44) };
@@ -189,15 +249,21 @@ fn spreadsheet_scene_paint() -> unit needs { native } {
     panel(476, 64, 20, 254, 0, bg);
     let pin = spreadsheet_start();
     panel(minus(pin, 1), 64, 1, 254, 0, ink);
-    panel(481, 94, 3, 224, 1, rgb(43, 56, 69));
-    panel(481, plus(94, times(208, spreadsheet_top(b)) / 2040), 3, 16, 1, spreadsheet_muted());
+    let to = spreadsheet_preview(b);
+    if to < spreadsheet_cols(b) {
+        let edge = if to > cell(41016) { spreadsheet_handle(to) } else { plus(20, spreadsheet_left(b, to)) };
+        let mark = spreadsheet_clamp(minus(edge, 1), pin, 473);
+        panel(mark, 64, 3, 254, 0, amber())
+    };
+    panel(481, 94, 5, 224, 2, rgb(43, 56, 69));
+    panel(480, spreadsheet_vertical_thumb(), 7, 16, 3, if spreadsheet_capture(b) == 5 { amber() } else { ink });
     text(20, 324, "2 FROZEN", 1, ink);
     panel(pin, 326, minus(476, pin), 4, 2, rgb(43, 56, 69));
     panel(spreadsheet_thumb(), 324, 28, 8, 4, ink);
-    text(20, 348, "ARROWS", 1, ink);
-    text(64, 348, "MOVE", 1, spreadsheet_muted());
-    text(128, 348, "DRAG", 1, ink);
-    text(160, 348, "SELECT", 1, spreadsheet_muted());
+    text(20, 348, "DRAG HOUR", 1, ink);
+    text(80, 348, "REORDER", 1, spreadsheet_muted());
+    text(144, 348, "DRAG", 1, ink);
+    text(176, 348, "SELECT", 1, spreadsheet_muted());
     text(239, 348, "ENTER", 1, ink);
     text(277, 348, "SORT", 1, spreadsheet_muted());
     text(350, 348, "DRAG EDGE", 1, ink);
@@ -232,11 +298,12 @@ fn spreadsheet_cell_key(r: u64, c: u64) -> unit needs { stdout } {
 }
 
 fn spreadsheet_header_tree(c: u64, x: u64, right: u64) -> unit needs { native, stdout } {
+    let column = spreadsheet_column_id(41000, c);
     let dir = spreadsheet_direction(41000, c);
     write("{\"role\":\"columnheader\",\"key\":\"sheet-col-");
-    write(c);
+    write(column);
     write("\",\"label\":\"");
-    spreadsheet_label(c);
+    spreadsheet_label(column);
     write("\",\"sort\":\"");
     if dir == 0 { write("none") } else { write(if dir == 1 { "ascending" } else { "descending" }) };
     write("\",\"width\":");
@@ -245,9 +312,9 @@ fn spreadsheet_header_tree(c: u64, x: u64, right: u64) -> unit needs { native, s
     let left = spreadsheet_clamp(minus(handle, 8), x, right);
     if left < right {
         write(",\"children\":[{\"role\":\"separator\",\"key\":\"sheet-resize-");
-        write(c);
+        write(column);
         write("\",\"label\":\"Resize ");
-        spreadsheet_label(c);
+        spreadsheet_label(column);
         write("\"");
         spreadsheet_bounds(left, 64, minus(right, left), 30);
         write("}]")
@@ -273,21 +340,24 @@ fn spreadsheet_strip(strip: u64, start: u64, end: u64) -> unit needs { native, s
     write(",\"children\":[");
     for i in range(plus(3, minus(end, start))) {
         let c = if i < 2 { i } else { plus(start, minus(i, 2)) };
+        let column = spreadsheet_column_id(b, c);
         let x = plus(20, spreadsheet_left(b, c));
         let right = minimum(476, spreadsheet_handle(c));
         if i != 0 { write(",") };
         if header { spreadsheet_header_tree(c, x, right) } else {
             write("{\"role\":\"gridcell\",\"key\":");
-            spreadsheet_cell_key(r, c);
+            spreadsheet_cell_key(r, column);
             write(",\"value\":");
             if c == 0 {
                 write("\"");
                 write(spreadsheet_site(id));
                 write("\"")
-            } else { write(spreadsheet_value(id, c)) };
+            } else { write(spreadsheet_value(id, column)) };
             write(",\"selected\":");
             write(if spreadsheet_selected(b, r, c) { "true" } else { "false" })
         };
+        write(",\"columnId\":");
+        write(column);
         write(",\"columnIndex\":");
         write(plus(c, 1));
         spreadsheet_bounds(x, y, minus(right, x), h);
@@ -310,6 +380,15 @@ fn spreadsheet_scene_tree() -> unit needs { native, stdout } {
     write(spreadsheet_offset(b));
     write(",\"capture\":");
     write(spreadsheet_capture(b));
+    if spreadsheet_capture(b) == 4 {
+        write(",\"columnDrag\":{\"from\":");
+        write(cell(41016));
+        write(",\"to\":");
+        if spreadsheet_preview(b) == spreadsheet_cols(b) { write("null") } else { write(spreadsheet_preview(b)) };
+        write("}")
+    };
+    write(",\"sortColumnId\":");
+    if cell(41014) == 0 { write("null") } else { write(spreadsheet_column_id(b, cell(41013))) };
     write(",\"sortColumn\":");
     if cell(41014) == 0 { write("null") } else { write(cell(41013)) };
     write(",\"sort\":");
@@ -322,7 +401,15 @@ fn spreadsheet_scene_tree() -> unit needs { native, stdout } {
     write(spreadsheet_max_x(b));
     write("]");
     spreadsheet_bounds(spreadsheet_thumb(), 324, 28, 8);
-    write("},\"activeId\":");
+    write("},\"verticalScroll\":{\"role\":\"scrollbar\",\"orientation\":\"vertical\",\"label\":\"Arrays\",\"range\":[");
+    write(spreadsheet_top(b));
+    write(",0,2040]");
+    spreadsheet_bounds(480, spreadsheet_vertical_thumb(), 7, 16);
+    write("},\"activeColumnId\":");
+    write(spreadsheet_column_id(b, c));
+    write(",\"anchorColumnId\":");
+    write(spreadsheet_column_id(b, spreadsheet_anchor_col(b)));
+    write(",\"activeId\":");
     write(spreadsheet_id(b, r));
     write(",\"active\":[");
     write(r);
@@ -333,9 +420,9 @@ fn spreadsheet_scene_tree() -> unit needs { native, stdout } {
     write(",");
     write(spreadsheet_anchor_col(b));
     write("]");
-    if c < 2 || (c >= start && c <= end) {
+    if r >= spreadsheet_top(b) && r < spreadsheet_row_limit(b) && (c < 2 || (c >= start && c <= end)) {
         write(",\"activeDescendant\":");
-        spreadsheet_cell_key(r, c)
+        spreadsheet_cell_key(r, spreadsheet_column_id(b, c))
     };
     write(",\"children\":[");
     for i in range(9) {
