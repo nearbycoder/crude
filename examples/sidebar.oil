@@ -1,0 +1,316 @@
+// Trail Log. Eight entries including both headers. The illustration,
+// distances and climbs follow stable route IDs through moves and edits.
+fn sidebar_scene_setup() -> unit needs { native } {
+    surface(496, 368, 0);
+    sidebar_init(41000, 8, 32, true, 80);
+    sidebar_add(41000, "Day hikes", true);
+    sidebar_add(41000, "Pine Lake", false);
+    sidebar_add(41000, "Blue Mesa", false);
+    sidebar_add(41000, "Red Bluff", false);
+    sidebar_add(41000, "Overnight", true);
+    sidebar_add(41000, "Bear Pass", false);
+    sidebar_add(41000, "Skyline", false);
+    sidebar_add(41000, "Twin Falls", false)
+}
+
+fn sidebar_scene_tick(ms: u64) -> bool needs { native } {
+    sidebar_tick(41000, ms);
+    false
+}
+
+fn sidebar_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    sidebar_text(41000, value, allowed)
+}
+
+fn sidebar_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if !sidebar_busy(41000) && (equal(key, "ctrl+1") || equal(key, "ctrl+2")) {
+            sidebar_disclose(41000, if equal(key, "ctrl+1") { 0 } else { 4 }, true)
+        } else { sidebar_key(41000, key, true) }
+    }
+}
+
+fn sidebar_top(i: u64) -> u64 needs { native } {
+    let skip = if i >= 4 && !sidebar_open(41000, 0) { 3 } else { 0 };
+    plus(56, times(32, minus(i, skip)))
+}
+
+fn sidebar_hit(x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(8) with found = 512 {
+        let top = sidebar_top(i);
+        if sidebar_mode(41000) != 0 && x >= 8 && x < 184 && y >= top && y < plus(top, 28) &&
+            (i % 4 == 0 || sidebar_open(41000, i)) { i } else { found }
+    }
+}
+
+fn sidebar_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(phase, "down") {
+            if x < 160 { err(2) } else { sidebar_press(41000, sidebar_hit(x, y), x, y, true) }
+        } else {
+            // A gallery script may sample only down and up for a whole drag.
+            if equal(phase, "up") && sidebar_from(41000) != 512 && !sidebar_lifted(41000) {
+                sidebar_follow(41000, x, y)
+            };
+            sidebar_drag(41000, phase, x, y, true)
+        }
+    }
+}
+
+fn sidebar_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let b = 41000;
+    if !allowed { err(1) } else {
+        if sidebar_from(b) != 512 { err(3) } else {
+            let slot = sidebar_hit(x, y);
+            let bar = y >= 8 && y < 40;
+            let action = bar && x >= 392 && x < 484;
+            if sidebar_editing(b) {
+                if action { sidebar_rename(b, "commit", true) } else {
+                    if slot == sidebar_slot(b, sidebar_selected(b)) {
+                        let pos = minimum(editor_length(sidebar_draft(b)), minus(x, 22) / 12);
+                        editor_select(sidebar_draft(b), pos, pos, true)
+                    } else {
+                        if x < 496 && y < 368 { sidebar_rename(b, "cancel", true) } else { err(2) }
+                    }
+                }
+            } else {
+                if bar && x >= 12 && x < 48 { sidebar_pane(b, "toggle", true) } else {
+                    if action {
+                        if sidebar_mode(b) == 0 { sidebar_pane(b, "peek", true) } else { sidebar_rename(b, "begin", true) }
+                    } else {
+                        if slot == 512 {
+                            if sidebar_mode(b) == 2 && x >= 192 && x < 496 && y < 368 { sidebar_pane(b, "dismiss", true) } else { err(2) }
+                        } else {
+                            if slot % 4 == 0 { sidebar_disclose(b, slot, true) } else { sidebar_select(b, sidebar_id(b, slot), true) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn sidebar_ink() -> u64 { rgb(24, 47, 48) }
+fn sidebar_mint() -> u64 { rgb(151, 226, 192) }
+fn sidebar_muted() -> u64 { rgb(161, 189, 181) }
+fn sidebar_action() -> bytes needs { native } {
+    if sidebar_editing(41000) { "Save" } else { if sidebar_mode(41000) == 0 { "Peek" } else { "Rename" } }
+}
+
+fn sidebar_name(at: u64, x: u64, y: u64, scale: u64, ink: u64) -> unit needs { native } {
+    let step = times(scale, 6);
+    for i in range(editor_length(at)) {
+        let left = plus(x, times(step, i));
+        if editor_focused(at) && i >= editor_start(at) && i < editor_end(at) {
+            panel(left, minus(y, 4), step, 22, 0, rgb(196, 220, 232))
+        };
+        letter(left, y, editor_byte(at, i), scale, ink)
+    };
+    if editor_focused(at) { panel(minus(plus(x, times(step, editor_caret(at))), 2), minus(y, 4), 2, 22, 0, ink) }
+}
+
+fn sidebar_row(i: u64, top: u64) -> unit needs { native } {
+    let b = 41000;
+    let id = sidebar_id(b, i);
+    let selected = id == sidebar_selected(b);
+    let lifted = sidebar_lifted(b) && sidebar_from(b) == i;
+    let ink = if selected || lifted { sidebar_ink() } else { ivory() };
+    if selected || lifted {
+        panel(8, top, 176, 28, 6, if lifted { amber() } else { sidebar_mint() });
+        if !lifted && sidebar_focus(b) == 0 { panel(0, plus(top, 6), 3, 16, 1, sidebar_mint()) }
+    };
+    let edit = selected && sidebar_editing(b);
+    if edit { panel(10, plus(top, 2), 172, 24, 4, ivory()) };
+    sidebar_name(if edit { sidebar_draft(b) } else { sidebar_label(b, id) }, 22, plus(top, 7), 2, ink);
+    if !edit {
+        for j in range(6) {
+            panel(plus(166, times(5, j % 2)), plus(plus(top, 8), times(5, j / 2)), 2, 2, 0, if selected || lifted { ink } else { sidebar_muted() })
+        }
+    }
+}
+
+fn sidebar_row_y(i: u64) -> u64 needs { native } {
+    let top = sidebar_shifted(41000, i, sidebar_top(i));
+    if top < 48 { 48 } else { minimum(340, top) }
+}
+
+fn sidebar_list() -> unit needs { native } {
+    let b = 41000;
+    panel(0, 48, 192, 320, 0, sidebar_ink());
+    if sidebar_mode(b) == 2 { panel(192, 48, 3, 320, 0, sidebar_mint()) };
+    for i in range(8) {
+        let top = sidebar_top(i);
+        if i % 4 == 0 {
+            let open = sidebar_open(b, i);
+            if !open && sidebar_focus(b) == 0 && sidebar_group(b, sidebar_selected(b)) == i {
+                panel(0, plus(top, 6), 3, 16, 1, sidebar_mint())
+            };
+            for k in range(4) {
+                let n = minus(7, times(k, 2));
+                panel(plus(19, k), plus(plus(top, if open { 12 } else { 10 }), k),
+                    if open { n } else { 1 }, if open { 1 } else { n }, 0, sidebar_muted())
+            };
+            sidebar_name(sidebar_label(b, i), 35, plus(top, 10), 1, sidebar_muted());
+            text(168, plus(top, 10), "3", 1, sidebar_muted())
+        } else {
+            if sidebar_open(b, i) && !(sidebar_lifted(b) && sidebar_from(b) == i) {
+                sidebar_row(i, sidebar_shifted(b, i, top))
+            }
+        }
+    };
+    if sidebar_lifted(b) {
+        let from = sidebar_from(b);
+        sidebar_row(from, sidebar_row_y(from))
+    };
+    if !sidebar_lifted(b) {
+        panel(16, 322, 160, 1, 0, rgb(58, 81, 80));
+        text(19, 341, if sidebar_editing(b) { "ENTER SAVE / ESC CANCEL" } else { "DRAG DOTS OR ALT J/K" }, 1, sidebar_muted())
+    }
+}
+
+fn sidebar_km(id: u64) -> u64 { plus(minus(byte_or("08650973", id, 48), 48), if id > 4 { 10 } else { 0 }) }
+fn sidebar_gain(id: u64) -> u64 { plus(80, times(id, 95)) }
+
+// Lake, sun and three ridgelines. Draw in local coordinates so peeking
+// covers the same landscape and docking changes the actual page width.
+fn sidebar_landscape(left: u64, id: u64) -> unit needs { native } {
+    let w = minus(496, left);
+    let warm = id % 2 == 1;
+    let sky = if warm { rgb(247, 159, 115) } else { rgb(111, 175, 197) };
+    let water = if warm { rgb(251, 193, 135) } else { rgb(174, 215, 215) };
+    panel(left, 48, w, 144, 0, sky);
+    panel(left, 106, w, 86, 0, water);
+    let sun = plus(left, times(w, plus(53, id)) / 100);
+    circle(sun, 99, 25, rgb(255, 237, 181));
+    for j in range(w) {
+        let x = plus(left, j);
+        let t = if w == 0 { 0 } else { times(j, 304) / w };
+        let z = plus(t, times(id, 13));
+        let ripple = distance(z % 14, 7) / 3;
+        let far = plus(plus(93, distance(z % 108, 54) / 2), plus(ripple, distance(z % 29, 15) / 2));
+        let near = plus(minus(147, distance(t, 171) / 4), plus(ripple, distance(z % 60, 30) / 2));
+        panel(x, far, 1, minus(153, far), 0, if warm { rgb(184, 101, 79) } else { rgb(79, 119, 142) });
+        panel(x, near, 1, minus(160, near), 0, rgb(62, 101, 96));
+        let edge = plus(minus(216, distance(t, 152) / 2), ripple);
+        panel(x, edge, 1, minus(192, edge), 0, sidebar_ink())
+    };
+    for k in range(6) {
+        let span = plus(6, times(k, 5));
+        panel(minus(sun, span / 2), plus(161, times(k, 5)), span, 2, 0, ivory())
+    };
+    for p in range(7) {
+        let x = if p < 4 { plus(left, plus(13, times(17, p))) } else { minus(486, times(19, minus(p, 4))) };
+        let h = plus(29, times(7, plus(id, times(3, p)) % 5));
+        let y = minus(171, h);
+        for k in range(h) {
+            let radius = plus(k / 7, k % 9 / 2);
+            panel(minus(x, radius), plus(y, k), plus(times(2, radius), 1), 1, 0, sidebar_ink())
+        }
+    }
+}
+
+fn sidebar_page() -> unit needs { native } {
+    let id = sidebar_selected(41000);
+    let left = if sidebar_mode(41000) == 1 { 192 } else { 0 };
+    let x = plus(left, 20);
+    sidebar_landscape(left, id);
+    let ink = sidebar_ink();
+    let muted = rgb(74, 101, 90);
+    sidebar_name(sidebar_label(41000, sidebar_group(41000, id)), x, 215, 1, muted);
+    sidebar_name(sidebar_label(41000, id), x, 235, 3, ink);
+    panel(x, 277, minus(476, x), 1, 0, rgb(201, 205, 186));
+    text(x, 299, "DISTANCE", 1, muted);
+    text(352, 299, "ELEVATION GAIN", 1, muted);
+    let a = number_right(plus(x, 34), 320, sidebar_km(id), 3, ink);
+    text(plus(x, 43), 327, "KM", 2, muted);
+    let c = number_right(404, 320, sidebar_gain(id), 3, ink);
+    text(414, 327, "M", 2, muted)
+}
+
+fn sidebar_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(249, 246, 231));
+    sidebar_page();
+    if sidebar_mode(41000) != 0 { sidebar_list() };
+    panel(0, 0, 496, 48, 0, rgb(15, 34, 37));
+    let toggle = if sidebar_focus(41000) == 1 { sidebar_mint() } else { ivory() };
+    panel(12, 8, 36, 32, 6, if sidebar_focus(41000) == 1 { rgb(63, 86, 84) } else { sidebar_ink() });
+    panel(19, 16, 22, 16, 3, toggle);
+    panel(21, 18, 18, 12, 1, sidebar_ink());
+    panel(26, 18, 2, 12, 0, toggle);
+    text(62, 17, "TRAIL LOG", 2, ivory());
+    let name = sidebar_action();
+    panel(392, 8, 92, 32, 6, if sidebar_focus(41000) == 2 { amber() } else { sidebar_mint() });
+    text(minus(439, times(len(name), 6)), 17, name, 2, sidebar_ink());
+    if sidebar_lifted(41000) { text(268, 20, if sidebar_target(41000) == 512 { "CANCEL DROP" } else { "MOVING ROUTE" }, 1, amber()) } else {
+        text(265, 20, if sidebar_mode(41000) == 2 { "ESC TO DISMISS" } else { "CTRL SHIFT B" }, 1, sidebar_muted())
+    }
+}
+
+fn sidebar_bool(value: bool) -> unit needs { stdout } { write(if value { "true" } else { "false" }) }
+
+fn sidebar_dump_row(i: u64) -> unit needs { native, stdout } {
+    let b = 41000;
+    let id = sidebar_id(b, i);
+    let selected = id == sidebar_selected(b);
+    let edit = selected && sidebar_editing(b);
+    let lifted = sidebar_lifted(b) && sidebar_from(b) == i;
+    let y = sidebar_row_y(i);
+    write(",{\"role\":\"listitem\",\"key\":\"route-"); write(id);
+    write("\",\"label\":"); editor_write_value(sidebar_label(b, id));
+    write(",\"selected\":"); sidebar_bool(selected);
+    write(",\"focused\":"); sidebar_bool(selected && sidebar_focus(b) == 0 && !edit);
+    write(",\"positionInSet\":"); write(i % 4);
+    write(",\"setSize\":3,\"bounds\":[8,"); write(y); write(",176,28]");
+    if edit {
+        let d = sidebar_draft(b);
+        write(",\"children\":[{\"role\":\"textbox\",\"key\":\"rename\",\"focused\":true,\"label\":");
+        editor_write_value(sidebar_label(b, id));
+        write(",\"value\":"); editor_write_value(d);
+        write(",\"anchor\":"); write(editor_anchor(d));
+        write(",\"caret\":"); write(editor_caret(d)); write("}]")
+    } else {
+        write(",\"handle\":[160,"); write(y); write(",24,28],\"dragging\":"); sidebar_bool(lifted)
+    };
+    write("}")
+}
+
+fn sidebar_scene_tree() -> unit needs { native, stdout } {
+    let b = 41000;
+    let mode = sidebar_mode(b);
+    let id = sidebar_selected(b);
+    write("{\"role\":\"group\",\"label\":\"Trail Log\",\"open\":"); sidebar_bool(mode == 1);
+    write(",\"peeking\":"); sidebar_bool(mode == 2);
+    write(",\"selectedId\":"); write(id);
+    if sidebar_from(b) != 512 {
+        write(",\"fromSlot\":"); write(sidebar_from(b));
+        write(",\"toSlot\":");
+        if sidebar_target(b) == 512 { write("null") } else { write(sidebar_target(b)) }
+    };
+    write(",\"children\":[{\"role\":\"toolbar\",\"children\":[{\"role\":\"button\",\"label\":\"");
+    write(if mode == 1 { "Hide sidebar" } else { "Show sidebar" });
+    write("\",\"bounds\":[12,8,36,32],\"focused\":"); sidebar_bool(sidebar_focus(b) == 1);
+    write("},{\"role\":\"button\",\"label\":\""); write(sidebar_action());
+    write("\",\"bounds\":[392,8,92,32],\"focused\":"); sidebar_bool(sidebar_focus(b) == 2);
+    write("}]}");
+    if mode != 0 {
+        write(",{\"role\":\"list\",\"key\":\"sidebar-list\",\"label\":\"Routes\",\"focused\":");
+        sidebar_bool(sidebar_focus(b) == 0 && !sidebar_open(b, id));
+        write(",\"children\":[");
+        for j in range(2) {
+            let g = times(j, 4);
+            if j != 0 { write(",") };
+            write("{\"role\":\"group\",\"children\":[{\"role\":\"button\",\"label\":");
+            editor_write_value(sidebar_label(b, g));
+            write(",\"description\":\"3 items\",\"expanded\":"); sidebar_bool(sidebar_open(b, g));
+            write(",\"bounds\":[8,"); write(sidebar_top(g)); write(",176,28]}");
+            if sidebar_open(b, g) { for k in range(3) { sidebar_dump_row(plus(plus(g, k), 1)) } };
+            write("]}")
+        };
+        write("]}")
+    };
+    write(",{\"role\":\"main\",\"label\":"); editor_write_value(sidebar_label(b, id));
+    write(",\"distanceKm\":"); write(sidebar_km(id));
+    write(",\"gainM\":"); write(sidebar_gain(id));
+    write(",\"bounds\":"); write(if mode == 1 { "[192,48,304,320]" } else { "[0,48,496,320]" });
+    print("}]}")
+}
