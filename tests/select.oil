@@ -144,8 +144,11 @@ fn select_test_navigation() -> unit needs { native } {
     ensure(select_first(b) == 5, "heading on page up");
     select_ok(select_scene_key("home", true), 0);
     select_ok(select_scene_tap(465, 320, true), 4);
-    select_ok(select_scene_tap(465, 320, true), 9);
+    ensure(select_first(b) == 6, "track pages the viewport");
+    select_ok(select_scene_tap(465, 320, true), 4);
+    ensure(select_first(b) == 6, "thumb tap paged again");
     select_ok(select_scene_tap(465, 110, true), 4);
+    ensure(select_first(b) == 0, "track page up");
     select_ok(select_scene_key("end", true), 9);
     select_ok(select_scene_tap(24, 201, true), 512);
     ensure(select_active(b) == 9 && select_selected(b) == 0, "header tap");
@@ -205,6 +208,8 @@ fn select_test_denied() -> unit needs { native } {
     select_err(select_scene_tap(0, 0, false), 1);
     select_err(select_scene_tap(70, 72, false), 1);
     select_err(select_scene_tap(70, 222, false), 1);
+    select_err(select_scene_pointer("down", 465, 145, false), 1);
+    select_err(select_scene_wheel(100, 200, 1000000000000, 999990000000, 0, false), 1);
     select_err(select_choose(b, 7, false), 1);
     select_err(select_expand(b, false), 1);
     select_err(select_scene_key("unknown", true), 3);
@@ -238,6 +243,117 @@ fn select_test_replay() -> unit needs { native } {
     ensure(select_trigger_focused(b) && select_selected(b) == 6 && cell(pixel_index(100, 134)) != sky, "replay result")
 }
 
+fn select_test_thumb() -> unit needs { native } {
+    let b = 41000;
+    select_scene_setup();
+    select_err(select_scene_pointer("down", 465, 150, true), 2);
+    select_ok(select_scene_key("enter", true), 0);
+    select_err(select_scene_pointer("down", 459, 150, true), 2);
+    select_err(select_scene_pointer("down", 472, 150, true), 2);
+    select_ok(select_scene_pointer("down", 460, 226, true), 0);
+    select_ok(select_scene_pointer("move", 4, 226, true), 0);
+    ensure(select_captured(b) && select_first(b) == 0, "grab jumped");
+    select_ok(select_scene_pointer("move", 4, 273, true), 2);
+    ensure(select_first(b) == 3 && select_thumb_y(b) == 159, "half travel");
+    select_scene_paint();
+    ensure(cell(pixel_index(465, 164)) == select_accent(), "captured thumb");
+    select_err(select_scene_pointer("down", 465, 180, true), 3);
+    select_err(select_scene_key("enter", true), 3);
+    select_err(select_scene_tap(5, 5, true), 3);
+    select_err(select_wheel(b, 100, 200, 999900000000, true), 3);
+    select_err(select_scene_pointer("cancel", 0, 0, false), 1);
+    select_err(select_scene_pointer("up", 0, 0, false), 1);
+    select_err(select_scene_pointer("move", 0, 0, false), 1);
+    ensure(select_first(b) == 3 && select_captured(b), "denied during capture");
+    select_ok(select_scene_pointer("up", 0, 500, true), 4);
+    ensure(!select_captured(b) && select_first(b) == 6 && select_selected(b) == 0, "release outside");
+    select_err(select_scene_pointer("up", 0, 0, true), 3);
+    select_ok(select_scene_key("end", true), 9);
+    select_ok(select_scene_pointer("down", 465, 210, true), 9);
+    select_ok(select_scene_pointer("move", 0, 0, true), 4);
+    select_ok(select_scene_key("escape", true), 9);
+    ensure(select_open(b) && !select_captured(b) && select_first(b) == 6, "escape rollback");
+    select_ok(select_scene_key("escape", true), 512);
+    ensure(select_trigger_focused(b) && select_selected(b) == 0, "escape restored trigger")
+}
+
+fn select_test_wheel_hover() -> unit needs { native } {
+    let b = 41000;
+    let zero = 1000000000000;
+    let half = minus(zero, 7750000);
+    select_scene_setup();
+    select_err(select_wheel(b, 90, 216, half, true), 2);
+    select_ok(select_scene_key("enter", true), 0);
+    select_err(select_wheel(b, 90, 103, half, true), 2);
+    ensure(!select_scene_hover(90, 120, true) && !select_scene_hover(90, 180, true), "heading and disabled");
+    ensure(select_scene_hover(90, 216, true) && !select_scene_hover(95, 216, true), "hover repaint");
+    select_scene_paint();
+    ensure(select_hovered(b) == 2 && select_active(b) == 0 && select_selected(b) == 0, "hover stole focus");
+    ensure(cell(pixel_index(300, 216)) == rgb(41, 74, 75), "hover paint");
+    ensure(select_scene_hover(465, 216, true) && select_hovered(b) == 512, "rail clears hover");
+    ensure(select_scene_hover(90, 216, true) && select_scene_hover(90, 216, false), "leave");
+    select_ok(select_scene_wheel(90, 216, zero, half, 0, true), 0);
+    ensure(select_first(b) == 0, "rounded each event");
+    select_ok(select_scene_pointer("down", 465, 168, true), 0);
+    select_ok(select_scene_pointer("move", 500, 368, true), 4);
+    select_ok(select_scene_pointer("cancel", 0, 0, true), 0);
+    select_ok(select_scene_wheel(465, 180, zero, half, 0, true), 0);
+    ensure(select_first(b) == 1, "cancel lost wheel remainder");
+    ensure(select_scene_hover(90, 180, true) && select_hovered(b) == 2, "scrolled hover");
+    select_ok(select_wheel(b, 90, 216, plus(zero, 1), true), 0);
+    ensure(select_first(b) == 0 && select_hovered(b) == 512, "one millionth reversal");
+    select_ok(select_wheel(b, 90, 216, minus(zero, 999000000), true), 4);
+    select_ok(select_wheel(b, 90, 216, plus(zero, 31000000), true), 4);
+    ensure(select_first(b) == 5 && select_selected(b) == 0, "wheel clamping");
+    select_ok(select_scene_tap(90, 216, true), 6);
+    ensure(select_selected(b) == 6 && select_trigger_focused(b), "scrolled option commit")
+}
+
+fn select_test_track() -> unit needs { native } {
+    let b = 43000;
+    select_init(b, 4, 10, 324, 220, 1);
+    ensure(select_add(b, "a", "A", "", "", true, true), "a");
+    ensure(select_add(b, "b", "B", "Group", "", false, false), "b");
+    ensure(select_add(b, "c", "C", "", "", true, false), "c");
+    ensure(select_add(b, "d", "D", "", "", true, false), "d");
+    select_ok(select_expand(b, true), 0);
+    select_ok(select_pointer(b, "down", 225, 308, true), 512);
+    ensure(select_first(b) == 1 && !select_tick(b, 299), "heading page or early repeat");
+    ensure(select_tick(b, 300) && select_first(b) == 2 && select_active(b) == 512, "disabled page");
+    ensure(select_tick(b, 420) && select_first(b) == 4 && select_active(b) == 3, "sparse repeat");
+    ensure(!select_tick(b, 2000), "repeat past pointer");
+    select_ok(select_pointer(b, "cancel", 0, 0, true), 0);
+    ensure(select_first(b) == 0 && !select_tick(b, 2500), "track rollback");
+    select_ok(select_tap(b, 225, 308, true), 512);
+    select_ok(select_key(b, "down", true), 2);
+    select_ok(select_tap(b, 225, 288, true), 512);
+    select_ok(select_key(b, "up", true), 0);
+    select_ok(select_pointer(b, "down", 225, 288, true), 0);
+    select_disable(b, true);
+    ensure(!select_open(b) && !select_captured(b), "disable retained capture");
+    select_err(select_pointer(b, "move", 225, 308, true), 1);
+    select_disable(b, false);
+    ensure(select_trigger_focused(b), "focus after enabling")
+}
+
+// A one-row viewport has 17 pixels of travel for 51 steps here.
+fn select_test_dense_thumb() -> unit needs { native } {
+    let b = 41000;
+    select_init(b, 52, 0, 0, 176, 1);
+    for i in range(52) {
+        set_cell(48000, plus(65, i));
+        ensure(select_add(b, bytes_from_cells(48000, 1), "Film", "", "", true, i == 5), "dense option")
+    };
+    select_ok(select_expand(b, true), 5);
+    ensure(select_thumb_y(b) == 59 && select_travel(b) == 17, "dense track geometry");
+    select_ok(select_pointer(b, "down", 170, 59, true), 5);
+    select_ok(select_pointer(b, "move", 170, 59, true), 5);
+    select_ok(select_pointer(b, "move", 170, 58, true), 0);
+    select_ok(select_pointer(b, "move", 170, 75, true), 51);
+    select_ok(select_pointer(b, "up", 170, 59, true), 5);
+    ensure(select_selected(b) == 5 && select_first(b) == 5, "drag round trip")
+}
+
 fn main() -> unit needs { native } {
     select_scene_setup();
     select_test_fruit();
@@ -246,5 +362,9 @@ fn main() -> unit needs { native } {
     select_test_navigation();
     select_test_type();
     select_test_denied();
-    select_test_replay()
+    select_test_replay();
+    select_test_thumb();
+    select_test_wheel_hover();
+    select_test_track();
+    select_test_dense_thumb()
 }

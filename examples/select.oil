@@ -23,6 +23,18 @@ fn select_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     select_tap(41000, x, y, allowed)
 }
 
+fn select_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    select_pointer(41000, phase, x, y, allowed)
+}
+
+fn select_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    select_hover(41000, x, y, inside)
+}
+
+fn select_scene_wheel(x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
+    select_wheel(41000, x, y, dy, allowed)
+}
+
 fn select_scene_tick(ms: u64) -> bool needs { native } { select_tick(41000, ms) }
 
 fn select_scene_tree() -> unit needs { native, stdout } {
@@ -107,10 +119,12 @@ fn select_scene_paint() -> unit needs { native } {
     text(371, 27, "35 MM / FRAME 01", 1, select_muted());
     let b = 41000;
     if select_open(b) {
-        text(25, 345, "UP / DOWN", 1, select_muted());
+        text(25, 345, "WHEEL OR DRAG", 1, select_muted());
         if cell(41015) == 0 { text(126, 345, "TYPE TO JUMP", 1, select_muted()) } else {
             text(126, 345, "JUMP /", 1, select_muted());
-            select_letters(41015, 174, 345, 1, 13, select_accent())
+            for i in range(minimum(cell(41015), 13)) {
+                letter(plus(174, times(i, 6)), 345, select_prefix(41016, i), 1, select_accent())
+            }
         };
         text(272, 345, "ENTER TO PICK", 1, select_accent());
         text(395, 345, "ESC TO CANCEL", 1, select_muted())

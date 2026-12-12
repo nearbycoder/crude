@@ -1,7 +1,9 @@
 // Single-choice select. The caller owns the block. Indices exclude headings,
 // physical rows include them. Index 512 denotes no option.
 // Header: capacity, count, x, y, width, page, disabled, open, selected,
-// active, first, row count, step closed, clock, last key, length, prefix[32].
+// active, first, row count, step closed, clock, last key, length, prefix[32]
+// packed two bytes per cell. 32..38: wheel, hover, capture, pointer y,
+// initial first row and active option, next track repeat.
 // Record: disabled, row, header, then length-prefixed id, label, group, detail.
 fn select_cells(capacity: u64) -> u64 {
     if capacity == 0 || capacity > 83 { 0 } else { plus(48, times(95, capacity)) }
@@ -24,7 +26,8 @@ fn select_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, rows: u64) -> unit
     set_cell(plus(b, 4), w);
     set_cell(plus(b, 5), rows);
     set_cell(plus(b, 8), 512);
-    set_cell(plus(b, 9), 512)
+    set_cell(plus(b, 9), 512);
+    set_cell(plus(b, 33), 512)
 }
 
 fn select_count(b: u64) -> u64 needs { native } {
@@ -38,6 +41,8 @@ fn select_open(b: u64) -> bool needs { native } { cell(plus(b, 7)) == 1 }
 fn select_selected(b: u64) -> u64 needs { native } { cell(plus(b, 8)) }
 fn select_active(b: u64) -> u64 needs { native } { cell(plus(b, 9)) }
 fn select_first(b: u64) -> u64 needs { native } { cell(plus(b, 10)) }
+fn select_hovered(b: u64) -> u64 needs { native } { cell(plus(b, 33)) }
+fn select_captured(b: u64) -> bool needs { native } { cell(plus(b, 34)) != 0 }
 fn select_rows(b: u64) -> u64 needs { native } { cell(plus(b, 11)) }
 fn select_row(b: u64, i: u64) -> u64 needs { native } { cell(plus(select_slot(b, i), 1)) }
 fn select_trigger_focused(b: u64) -> bool needs { native } { !select_open(b) && cell(plus(b, 6)) == 0 }
@@ -109,6 +114,7 @@ fn select_step(b: u64, current: u64, down: bool) -> u64 needs { native } {
 }
 
 fn select_reveal(b: u64, i: u64) -> unit needs { native } {
+    set_cell(plus(b, 32), 0);
     set_cell(plus(b, 9), i);
     if i != 512 {
         let row = select_row(b, i);
@@ -126,7 +132,10 @@ fn select_close(b: u64) -> unit needs { native } {
     set_cell(plus(b, 7), 0);
     set_cell(plus(b, 9), 512);
     set_cell(plus(b, 10), 0);
-    set_cell(plus(b, 15), 0)
+    set_cell(plus(b, 15), 0);
+    set_cell(plus(b, 32), 0);
+    set_cell(plus(b, 33), 512);
+    set_cell(plus(b, 34), 0)
 }
 
 fn select_disable(b: u64, disabled: bool) -> unit needs { native } {
@@ -161,22 +170,19 @@ fn select_choose(b: u64, i: u64, allowed: bool) -> result needs { native } {
     }
 }
 
-fn select_tick(b: u64, ms: u64) -> bool needs { native } {
-    ensure(ms >= cell(plus(b, 13)), "select time reversed");
-    set_cell(plus(b, 13), ms);
-    let expired = cell(plus(b, 15)) != 0 && minus(ms, cell(plus(b, 14))) > 1000;
-    if expired { set_cell(plus(b, 15), 0) };
-    expired
-}
-
 fn select_lower(c: u64) -> u64 {
     if c >= 65 && c <= 90 { plus(c, 32) } else { c }
+}
+
+fn select_prefix(q: u64, j: u64) -> u64 needs { native } {
+    let pair = cell(plus(q, j / 2));
+    if j % 2 == 0 { pair & 255 } else { pair / 256 }
 }
 
 fn select_starts(p: u64, q: u64, size: u64) -> bool needs { native } {
     if cell(p) < size { false } else {
         fold j in range(size) with same = true {
-            same && select_lower(cell(plus(plus(p, 1), j))) == cell(plus(q, j))
+            same && select_lower(cell(plus(plus(p, 1), j))) == select_prefix(q, j)
         }
     }
 }
@@ -187,9 +193,12 @@ fn select_type(b: u64, c: u64) -> unit needs { native } {
     let q = plus(b, 16);
     let size = cell(plus(b, 15));
     let ch = select_lower(c);
-    if size < 32 { set_cell(plus(q, size), ch) };
+    if size < 32 {
+        let pair = plus(q, size / 2);
+        set_cell(pair, if size % 2 == 0 { ch } else { plus(cell(pair), times(ch, 256)) })
+    };
     let cycle = fold j in range(minimum(size, 32)) with same = size <= 33 {
-        same && cell(plus(q, j)) == ch
+        same && select_prefix(q, j) == ch
     };
     let length = if size < 32 { plus(size, 1) } else { if cycle { 33 } else { 34 } };
     set_cell(plus(b, 15), length);
@@ -207,12 +216,28 @@ fn select_type(b: u64, c: u64) -> unit needs { native } {
     if found != 512 { select_reveal(b, found) }
 }
 
+// First enabled option in a half-open range of physical rows, in either direction.
+fn select_in_rows(b: u64, low: u64, high: u64, down: bool) -> u64 needs { native } {
+    let n = select_count(b);
+    fold k in range(n) with hit = 512 {
+        let i = if down { k } else { minus(n, plus(k, 1)) };
+        let row = select_row(b, i);
+        if hit == 512 && row >= low && row < high && cell(select_slot(b, i)) == 0 { i } else { hit }
+    }
+}
+
 // A page includes both endpoints and intervening headings and disabled rows.
 // If nothing fits in that distance, move at least one enabled option.
 fn select_move(b: u64, down: bool, page: bool, edge: bool) -> unit needs { native } {
     set_cell(plus(b, 15), 0);
     let from = select_active(b);
-    if from != 512 {
+    if from == 512 {
+        // A short viewport can contain only headings or disabled options.
+        let low = if down && !edge { select_first(b) } else { 0 };
+        let high = if down || edge { select_rows(b) } else { select_first(b) };
+        let near = select_in_rows(b, low, high, down);
+        select_reveal(b, if near == 512 && !page { select_step(b, 512, down) } else { near })
+    } else {
         let next = select_step(b, from, down);
         if edge || (!page && next == 512) {
             select_reveal(b, select_step(b, 512, down))
@@ -241,26 +266,25 @@ fn select_trigger_key(b: u64, key: bytes, arrow: bool, press: bool) -> result ne
     }
 }
 
-fn select_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
-    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
-        let arrow = equal(key, "up") || equal(key, "down");
-        let press = equal(key, "enter") || equal(key, "press") || equal(key, "space") || equal(key, " ");
-        let edge = equal(key, "home") || equal(key, "end");
-        let page = equal(key, "pageup") || equal(key, "pagedown");
-        let typed = len(key) == 1 && select_printable(key, 1) && !press;
-        let escape = equal(key, "escape");
-        if !press && !arrow && !edge && !page && !typed && !escape && !equal(key, "tab") &&
-            !equal(key, "back") && !equal(key, "alt+down") { err(3) } else {
-            if !select_open(b) { select_trigger_key(b, key, arrow, press) } else {
-                if press && select_active(b) != 512 { select_choose(b, select_active(b), true) } else {
-                    if escape { select_close(b) };
-                    if arrow || page || edge {
-                        let down = equal(key, "down") || equal(key, "pagedown") || equal(key, "home");
-                        select_move(b, down, page, edge)
-                    };
-                    if typed { select_type(b, byte_or(key, 0, 0)) };
-                    ok(select_active(b) & 1023)
-                }
+fn select_handle_key(b: u64, key: bytes) -> result needs { native } {
+    let arrow = equal(key, "up") || equal(key, "down");
+    let press = equal(key, "enter") || equal(key, "press") || equal(key, "space") || equal(key, " ");
+    let edge = equal(key, "home") || equal(key, "end");
+    let page = equal(key, "pageup") || equal(key, "pagedown");
+    let typed = len(key) == 1 && select_printable(key, 1) && !press;
+    let escape = equal(key, "escape");
+    if !press && !arrow && !edge && !page && !typed && !escape && !equal(key, "tab") &&
+        !equal(key, "back") && !equal(key, "alt+down") { err(3) } else {
+        set_cell(plus(b, 33), 512);
+        if !select_open(b) { select_trigger_key(b, key, arrow, press) } else {
+            if press && select_active(b) != 512 { select_choose(b, select_active(b), true) } else {
+                if escape { select_close(b) };
+                if arrow || page || edge {
+                    let down = equal(key, "down") || equal(key, "pagedown") || equal(key, "home");
+                    select_move(b, down, page, edge)
+                };
+                if typed { select_type(b, byte_or(key, 0, 0)) };
+                ok(select_active(b) & 1023)
             }
         }
     }
@@ -286,47 +310,218 @@ fn select_thumb(b: u64) -> u64 needs { native } {
     if rows > 0 { plus(6, times(span, select_visible(b)) / rows) } else { 0 }
 }
 
+fn select_limit(b: u64) -> u64 needs { native } {
+    minus(select_rows(b), select_visible(b))
+}
+
+fn select_travel(b: u64) -> u64 needs { native } {
+    minus(minus(select_height(b), 16), select_thumb(b))
+}
+
+fn select_thumb_offset(b: u64, first: u64) -> u64 needs { native } {
+    let limit = select_limit(b);
+    if limit > 0 { times(select_travel(b), first) / limit } else { 0 }
+}
+
 fn select_thumb_y(b: u64) -> u64 needs { native } {
-    let travel = minus(select_rows(b), select_visible(b));
-    let span = minus(minus(select_height(b), 16), select_thumb(b));
-    let offset = if travel > 0 { times(span, select_first(b)) / travel } else { 0 };
-    plus(plus(select_top(b), 8), offset)
+    plus(plus(select_top(b), 8), select_thumb_offset(b, select_first(b)))
+}
+
+fn select_inside(b: u64, x: u64, y: u64) -> bool needs { native } {
+    let left = cell(plus(b, 2));
+    let top = select_top(b);
+    select_open(b) && x >= left && x < plus(left, cell(plus(b, 4))) &&
+        y >= top && y < plus(top, select_height(b))
+}
+
+fn select_rail(b: u64, x: u64) -> bool needs { native } {
+    select_limit(b) > 0 && x >= minus(plus(cell(plus(b, 2)), cell(plus(b, 4))), 12)
+}
+
+fn select_hit(b: u64, y: u64) -> u64 needs { native } {
+    let top = plus(select_top(b), 4);
+    let row = minus(y, top) / 31;
+    if y < top || row >= select_visible(b) { 512 } else {
+        fold i in range(select_count(b)) with hit = 512 {
+            if select_row(b, i) == plus(select_first(b), row) { i } else { hit }
+        }
+    }
+}
+
+fn select_hover(b: u64, x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let hit = if inside && !select_captured(b) && select_inside(b, x, y) && !select_rail(b, x) {
+        select_hit(b, y)
+    } else { 512 };
+    let next = if hit != 512 && cell(select_slot(b, hit)) == 0 { hit } else { 512 };
+    if next == select_hovered(b) { false } else {
+        set_cell(plus(b, 33), next);
+        true
+    }
+}
+
+fn select_in_view(b: u64, row: u64) -> bool needs { native } {
+    row >= select_first(b) && row < plus(select_first(b), select_visible(b))
+}
+
+// Keep focus on the same option while visible, otherwise use the nearest
+// enabled edge. An entirely inert viewport gives focus to the listbox.
+fn select_scroll_to(b: u64, first: u64, anchor: u64, down: bool) -> unit needs { native } {
+    set_cell(plus(b, 10), first);
+    set_cell(plus(b, 33), 512);
+    let active = if anchor != 512 && select_in_view(b, select_row(b, anchor)) { anchor } else {
+        select_in_rows(b, first, plus(first, select_visible(b)), down)
+    };
+    set_cell(plus(b, 9), active)
+}
+
+fn select_wheel(b: u64, x: u64, y: u64, dy: u64, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
+        if select_captured(b) { err(3) } else {
+            if !select_inside(b, x, y) { err(2) } else {
+                let first = select_first(b);
+                let next = wheel_offset(plus(b, 32), first, select_limit(b), 31, dy);
+                if next != first {
+                    select_scroll_to(b, next, select_active(b), next > first);
+                    set_cell(plus(b, 15), 0)
+                };
+                ok(select_active(b) & 1023)
+            }
+        }
+    }
+}
+
+// 1 catches the thumb. 2 and 3 page the viewport toward the press.
+fn select_track_part(b: u64, y: u64) -> u64 needs { native } {
+    let thumb = select_thumb_y(b);
+    if y < thumb { 2 } else { if y >= plus(thumb, select_thumb(b)) { 3 } else { 1 } }
+}
+
+fn select_page_track(b: u64, mode: u64) -> unit needs { native } {
+    let step = plus(times(9, select_visible(b)), 5) / 10;
+    let first = select_first(b);
+    let next = if mode == 2 { minus(first, step) } else { minimum(select_limit(b), plus(first, step)) };
+    if next != first { select_scroll_to(b, next, select_active(b), mode == 3) }
+}
+
+fn select_tick(b: u64, ms: u64) -> bool needs { native } {
+    ensure(ms >= cell(plus(b, 13)), "select time reversed");
+    set_cell(plus(b, 13), ms);
+    let expired = cell(plus(b, 15)) != 0 && minus(ms, cell(plus(b, 14))) > 1000;
+    if expired { set_cell(plus(b, 15), 0) };
+    let before = select_first(b);
+    let mode = cell(plus(b, 34));
+    let due = cell(plus(b, 38));
+    if mode >= 2 && ms >= due {
+        // Catch up from the last deadline, bounded by the full row count.
+        let elapsed = minus(ms, due);
+        for j in range(minimum(select_rows(b), plus(1, elapsed / 60))) {
+            if select_track_part(b, cell(plus(b, 35))) == mode { select_page_track(b, mode) }
+        };
+        set_cell(plus(b, 38), plus(ms, minus(60, elapsed % 60)))
+    };
+    expired || before != select_first(b)
+}
+
+// Measure displacement from the press so a stationary grab never jumps,
+// even when one pixel represents several rows. The up sample also counts.
+fn select_drag_to(b: u64, y: u64) -> unit needs { native } {
+    let start = cell(plus(b, 35));
+    let first = cell(plus(b, 36));
+    let travel = select_travel(b);
+    let limit = select_limit(b);
+    let offset = select_thumb_offset(b, first);
+    let pixels = minimum(travel, distance(start, y));
+    let delta = times(pixels, limit);
+    let rows = if travel > 0 { plus(delta, travel / 2) / travel } else { 0 };
+    // The rendered offset truncates fractional pixels. Snap at either end.
+    let next = if y < start {
+        if pixels >= offset { 0 } else { minus(first, rows) }
+    } else {
+        if pixels >= minus(travel, offset) { limit } else { minimum(limit, plus(first, rows)) }
+    };
+    select_scroll_to(b, next, cell(plus(b, 37)), next >= first)
+}
+
+fn select_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let mode = cell(plus(b, 34));
+    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
+        if mode == 0 {
+            if !equal(phase, "down") { err(3) } else {
+                if !select_inside(b, x, y) || !select_rail(b, x) { err(2) } else {
+                    let part = select_track_part(b, y);
+                    set_cell(plus(b, 33), 512);
+                    set_cell(plus(b, 34), part);
+                    set_cell(plus(b, 35), y);
+                    set_cell(plus(b, 36), select_first(b));
+                    set_cell(plus(b, 37), select_active(b));
+                    if part != 1 {
+                        set_cell(plus(b, 38), plus(cell(plus(b, 13)), 300));
+                        select_page_track(b, part)
+                    };
+                    ok(select_active(b) & 1023)
+                }
+            }
+        } else {
+            if equal(phase, "cancel") {
+                set_cell(plus(b, 10), cell(plus(b, 36)));
+                set_cell(plus(b, 9), cell(plus(b, 37)));
+                set_cell(plus(b, 34), 0);
+                ok(select_active(b) & 1023)
+            } else {
+                let up = equal(phase, "up");
+                if !up && !equal(phase, "move") { err(3) } else {
+                    if mode == 1 { select_drag_to(b, y) } else { set_cell(plus(b, 35), y) };
+                    if up {
+                        set_cell(plus(b, 34), 0);
+                        if select_first(b) != cell(plus(b, 36)) {
+                            set_cell(plus(b, 32), 0);
+                            set_cell(plus(b, 15), 0)
+                        }
+                    };
+                    ok(select_active(b) & 1023)
+                }
+            }
+        }
+    }
+}
+
+fn select_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
+        if select_captured(b) {
+            if equal(key, "escape") { select_pointer(b, "cancel", 0, 0, true) } else { err(3) }
+        } else { select_handle_key(b, key) }
+    }
 }
 
 fn select_tap_list(b: u64, x: u64, y: u64) -> result needs { native } {
-    let right = plus(cell(plus(b, 2)), cell(plus(b, 4)));
-    if select_rows(b) > select_visible(b) && x >= minus(right, 12) {
-        let thumb = select_thumb_y(b);
-        if y < thumb || y >= plus(thumb, select_thumb(b)) {
-            select_move(b, y > thumb, true, false)
-        };
-        ok(select_active(b) & 1023)
-    } else {
-        let top = plus(select_top(b), 4);
-        let row = minus(y, top) / 31;
-        let target = fold i in range(select_count(b)) with hit = 512 {
-            if select_row(b, i) == plus(select_first(b), row) { i } else { hit }
-        };
-        if y < top || row >= select_visible(b) || target == 512 { ok(512) } else {
-            select_choose(b, target, true)
+    if select_rail(b, x) {
+        match select_pointer(b, "down", x, y, true) {
+            ok(i) { select_pointer(b, "up", x, y, true) }
+            err(code) { err(code) }
         }
+    } else {
+        let target = select_hit(b, y);
+        if target == 512 { ok(512) } else { select_choose(b, target, true) }
+    }
+}
+
+fn select_handle_tap(b: u64, x: u64, y: u64) -> result needs { native } {
+    let left = cell(plus(b, 2));
+    let top = cell(plus(b, 3));
+    let inside = x >= left && x < plus(left, cell(plus(b, 4)));
+    if !select_open(b) {
+        if inside && y >= top && y < plus(top, 44) { select_expand(b, true) } else { err(2) }
+    } else {
+        if !select_inside(b, x, y) {
+            select_close(b);
+            ok(512)
+        } else { select_tap_list(b, x, y) }
     }
 }
 
 fn select_tap(b: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed || cell(plus(b, 6)) != 0 { err(1) } else {
-        let left = cell(plus(b, 2));
-        let top = cell(plus(b, 3));
-        let inside = x >= left && x < plus(left, cell(plus(b, 4)));
-        let list = select_top(b);
-        if !select_open(b) {
-            if inside && y >= top && y < plus(top, 44) { select_expand(b, true) } else { err(2) }
-        } else {
-            if !inside || y < list || y >= plus(list, select_height(b)) {
-                select_close(b);
-                ok(512)
-            } else { select_tap_list(b, x, y) }
-        }
+        if select_captured(b) { err(3) } else { select_handle_tap(b, x, y) }
     }
 }
 
@@ -371,10 +566,6 @@ fn select_paint_trigger(b: u64) -> unit needs { native } {
     }
 }
 
-fn select_in_view(b: u64, row: u64) -> bool needs { native } {
-    row >= select_first(b) && row < plus(select_first(b), select_visible(b))
-}
-
 fn select_y(b: u64, row: u64) -> u64 needs { native } {
     plus(plus(select_top(b), 4), times(31, minus(row, select_first(b))))
 }
@@ -398,7 +589,9 @@ fn select_paint_option(b: u64, i: u64) -> unit needs { native } {
         let active = i == select_active(b);
         let disabled = cell(p) != 0;
         let ink = if disabled { rgb(132, 143, 148) } else { if active { rgb(13, 39, 38) } else { ivory() } };
-        if active { panel(plus(x, 5), minus(cy, 14), minus(w, 18), 29, 6, select_accent()) };
+        if active || i == select_hovered(b) {
+            panel(plus(x, 5), minus(cy, 14), minus(w, 18), 29, 6, if active { select_accent() } else { rgb(41, 74, 75) })
+        };
         if disabled {
             circle(cx, cy, 6, ink);
             circle(cx, cy, 4, rgb(23, 32, 38));
@@ -427,7 +620,9 @@ fn select_paint_overlay(b: u64) -> unit needs { native } {
         if rows > select_visible(b) {
             let left = minus(plus(x, w), 8);
             panel(left, plus(y, 8), 3, minus(h, 16), 1, rgb(50, 66, 73));
-            panel(left, select_thumb_y(b), 3, select_thumb(b), 1, select_muted())
+            if select_captured(b) {
+                panel(minus(left, 1), select_thumb_y(b), 5, select_thumb(b), 2, select_accent())
+            } else { panel(left, select_thumb_y(b), 3, select_thumb(b), 1, select_muted()) }
         }
     }
 }
@@ -467,6 +662,19 @@ fn select_option_key(key: bytes, p: u64) -> unit needs { native, stdout } {
     write("\"")
 }
 
+fn select_scrollbar_tree(b: u64) -> unit needs { native, stdout } {
+    let right = plus(cell(plus(b, 2)), cell(plus(b, 4)));
+    let held = select_captured(b);
+    write(",\"scrollbar\":{\"role\":\"scrollbar\",\"orientation\":\"vertical\",\"min\":0,\"max\":");
+    write(select_limit(b)); write(",\"value\":"); write(select_first(b));
+    write(",\"bounds\":["); write(minus(right, 12)); write(","); write(select_top(b));
+    write(",12,"); write(select_height(b)); write("],\"thumb\":[");
+    write(minus(right, if held { 9 } else { 8 })); write(","); write(select_thumb_y(b));
+    write(if held { ",5," } else { ",3," }); write(select_thumb(b));
+    write("],\"captured\":"); select_bool(held);
+    write(",\"dragging\":"); select_bool(cell(plus(b, 34)) == 1); write("}")
+}
+
 fn select_tree(b: u64, key: bytes, name: bytes) -> unit needs { native, stdout } {
     ensure(select_printable(key, 32) && !select_blank(key) && select_printable(name, 80) &&
         !select_blank(name), "invalid select key or label");
@@ -496,6 +704,7 @@ fn select_tree(b: u64, key: bytes, name: bytes) -> unit needs { native, stdout }
             write(",\"activeDescendant\":"); select_option_key(key, select_slot(b, active))
         };
         select_bounds(b, select_top(b), w, select_height(b));
+        if select_limit(b) > 0 { select_scrollbar_tree(b) };
         let row_width = if select_rows(b) > select_visible(b) { minus(w, 12) } else { w };
         write(",\"children\":[");
         for i in range(n) {
@@ -511,6 +720,7 @@ fn select_tree(b: u64, key: bytes, name: bytes) -> unit needs { native, stdout }
             write(",\"disabled\":"); select_bool(cell(p) != 0);
             write(",\"selected\":"); select_bool(i == selected);
             write(",\"focused\":"); select_bool(i == active);
+            if i == select_hovered(b) { write(",\"hovered\":true") };
             if select_in_view(b, row) { select_bounds(b, select_y(b, row), row_width, 31) } else { write(",\"offscreen\":true") };
             write("}")
         };
