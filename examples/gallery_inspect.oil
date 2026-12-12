@@ -174,7 +174,9 @@ fn gallery_rpc_clock(params: u64) -> result needs { native } {
     let mode = json_field(params, "mode");
     let advance = json_field(params, "advance");
     let dt = if advance == 0 { 0 } else { inspect_number(advance, true) };
-    if (mode != 0 && !json_is(mode, "virtual")) || dt > 60000 || plus(cell(82), dt) > 86400000 {
+    let valid_mode = mode == 0 || json_is(mode, if gallery_attached() { "wall" } else { "virtual" });
+    let valid_time = if gallery_attached() { advance == 0 } else { dt <= 60000 && plus(cell(82), dt) <= 86400000 };
+    if !valid_mode || !valid_time {
         err(32602)
     } else {
         if dt > 0 && inspect_read_only() { err(32009) } else {
@@ -191,7 +193,7 @@ fn gallery_rpc_resize(params: u64) -> result needs { native } {
     let w = inspect_number(json_field(params, "width"), false);
     let h = inspect_number(json_field(params, "height"), false);
     if w < 240 || w > 2048 || h < 180 || h > 2016 { err(32602) } else {
-        if cell(83) != 0 || !equal(gallery_name(cell(80)), "adaptive") { err(32008) } else {
+        if gallery_attached() || cell(83) != 0 || !equal(gallery_name(cell(80)), "adaptive") { err(32008) } else {
             adaptive_scene_resize(w, h);
             inspect_changed();
             ok(0)
@@ -213,7 +215,11 @@ fn gallery_rpc_method(method: u64, params: u64) -> result needs { native } {
                 let resize = json_is(method, "window.resize");
                 if !(input || action || resize) { err(32601) } else {
                     if inspect_read_only() { err(32009) } else {
-                        if input { gallery_rpc_input(params) } else {
+                        if input {
+                            if gallery_attached() && cell(114) != 0 && cell(3900018) == 0 {
+                                err(32002)
+                            } else { gallery_rpc_input(params) }
+                        } else {
                             if action { gallery_rpc_action(params) } else { gallery_rpc_resize(params) }
                         }
                     }
@@ -286,7 +292,9 @@ fn gallery_rpc_result(method: u64, params: u64, n: u64, socket: bool) -> unit ne
         write(if inspect_read_only() { "true" } else { "false" });
         write(",\"snapEnabled\":");
         write(if cell(3900010) == 0 { "false" } else { "true" });
-        write(",\"methods\":[\"hello\",\"windows\",\"tree\",\"tree.diff\",\"find\",\"snap\",\"input\",\"action\",\"clock\",\"window.resize\",\"quit\"]")
+        write(",\"methods\":[\"hello\",\"windows\",\"tree\",\"tree.diff\",\"find\",\"snap\",\"input\",\"action\",\"clock\"");
+        if !gallery_attached() { write(",\"window.resize\"") };
+        write(",\"quit\"]")
     };
     if hello || json_is(method, "windows") {
         write(",\"windows\":[{\"id\":\"main\",");
@@ -309,7 +317,9 @@ fn gallery_rpc_result(method: u64, params: u64, n: u64, socket: bool) -> unit ne
         write(",\"tree\":");
         gallery_dump()
     };
-    if json_is(method, "clock") { write(",\"mode\":\"virtual\"") };
+    if json_is(method, "clock") {
+        write(if gallery_attached() { ",\"mode\":\"wall\"" } else { ",\"mode\":\"virtual\"" })
+    };
     if json_is(method, "input") { write(",\"events\":"); write(n) };
     if json_is(method, "action") { write(",\"nodeId\":"); write(n) };
     if json_is(method, "quit") { write(",\"quitting\":true") };
@@ -343,7 +353,12 @@ fn gallery_rpc_reply(handle: u64, size: u64) -> bool needs { native, stdout, loc
                     err(code) { inspect_error(if inspect_valid_id(id) { id } else { 0 }, code) }
                 };
                 match capture_end() {
-                    ok(n) { inspect_send(handle, n) }
+                    ok(n) {
+                        if gallery_attached() {
+                            set_cell(3900017, inspect_compact(n));
+                            true
+                        } else { inspect_send(handle, n) }
+                    }
                     err(code) { false }
                 }
             }
@@ -390,20 +405,23 @@ fn gallery_rpc_server(path: bytes) -> unit needs { native, stdin, stdout, local,
     }
 }
 
-fn gallery_inspect() -> unit needs { args, native, stdin, stdout, local, fs } {
-    let first = equal(arg(0), "--scene");
-    let scene = first || equal(arg(2), "--scene");
-    let count = if scene { 4 } else { 2 };
+fn gallery_rpc_options(count: u64, path: bytes) -> unit needs { args, native } {
     let locked = argc() == plus(count, 1) && equal(arg(count), "--inspect-read-only");
     let files = argc() == plus(count, 2) && equal(arg(count), "--inspect-dir");
-    let path = arg(if first { 3 } else { 1 });
     ensure(len(path) > 0 && (argc() == count || locked || files), "expected --inspect-socket PATH [--scene NAME] [--inspect-read-only | --inspect-dir DIR]");
-    gallery_begin(if scene { arg(if first { 1 } else { 3 }) } else { "gallery" });
     set_cell(3900010, 0);
     if files { gallery_snap_dir(arg(plus(count, 1))) };
     set_cell(3900000, if locked { 1 } else { 0 });
     set_cell(3900001, 0);
     set_cell(3900002, 1);
-    set_cell(3900015, 0);
+    set_cell(3900015, 0)
+}
+
+fn gallery_inspect() -> unit needs { args, native, stdin, stdout, local, fs } {
+    let first = equal(arg(0), "--scene");
+    let scene = first || equal(arg(2), "--scene");
+    let path = arg(if first { 3 } else { 1 });
+    gallery_rpc_options(if scene { 4 } else { 2 }, path);
+    gallery_begin(if scene { arg(if first { 1 } else { 3 }) } else { "gallery" });
     gallery_rpc_server(path)
 }

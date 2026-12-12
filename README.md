@@ -25,7 +25,7 @@ cd crude
 ./crude png tap 350 240 > console.png
 ```
 
-Use [Oil 678e855](https://github.com/nearbycoder/oil/tree/678e855f82c2246c74d7b802522757a5820cb4eb/bootstrap)
+Use [Oil bb988d6](https://github.com/nearbycoder/oil/tree/bb988d65d141900fefe3bcd46dbb46f79f68656a/bootstrap)
 or a compatible newer seed. See its verification and provenance notes before
 running a prebuilt compiler. Output binary paths must be new.
 
@@ -59,6 +59,10 @@ The gallery compiles Oil's fixed and decimal source files from the same
 checkout. Set `OIL_HOME` if that checkout is outside `../oil`.
 The [gallery guide](docs/gallery.md) includes all controls, script syntax,
 [window instructions](docs/gallery.md#desktop) and example-specific limits.
+To inspect the model behind a visible window, append
+`--inspect-socket PATH` to the gallery window command. The
+[desktop inspector](docs/inspect.md#inspect-a-visible-window) shares input,
+revisions and rendering with the person using the window.
 
 [Capture frame strips](docs/strip.md) and [trace movement](docs/trace.md)
 with a virtual clock. [Load a PNG](docs/image.md) with `--image` in the bitmap scene, drive

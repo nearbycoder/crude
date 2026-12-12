@@ -31,6 +31,7 @@ from the reference. The gallery is also available as a fixed-size X11 window. In
 | Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
 | Timed frame strips and pixel crops | [Strip tests](../tests/strip.py) check sampled motion, text, scene changes, padding and cross-target PNGs |
 | Persistent JSON-RPC inspection | [Inspector checks](../tests/inspector.py) reconstruct semantic snapshots from deltas and exercise queries, revision guards, virtual time, batched input, cropped PNGs and private Unix sockets |
+| Inspecting a visible window | [Live checks](../tests/live.py) drive the inspector and a second X11 client concurrently, compare visible pixels and check partial requests, stalled readers and drag ownership |
 | Sampled geometry and RGB changes | [Trace tests](../tests/trace.py) reconstruct element updates and compare counts and bounds with independently sampled frames |
 | PNG assets and RGB regression checks | [Decode tests](../tests/image.py) and [pixel comparisons](../tests/pixeldiff.py) check formats, tolerance and outlier bounds |
 | Generation-checked accessibility actions and variable-height lists | [Studio](semantics.md) and [Build History](virtuallist.md) use shared state for inspection and painting |
@@ -84,7 +85,7 @@ observable check before it can be counted as working.
 |---|---|
 | Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Connect keyed reconciliation to the live gallery. Add fractional layout, flex shrink and adaptive overlays. |
-| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video, desktop attachment and window selection. Extend semantic identity beyond the current tree-order fallback. |
+| Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video and multi-window selection. Extend semantic identity beyond the current tree-order fallback. |
 | Motion, graphics and media | Compare complete frames directly against Rune. Extend spring-driven transitions and compositing. Add video and GPU presentation. |
 | Text and accessibility | Extend grapheme editing to shaped text, bidirectional runs, IME and system clipboard input. Inspect native accessibility actions. |
 | Components and tooling | Extend custom content slots, form adapters, multi-pane shells, rich editing and language services. Add project scaffolding and live reload. |
@@ -114,8 +115,10 @@ The inspector uses [stdout capture](https://github.com/nearbycoder/oil/commit/1d
 to frame tree responses, [local listeners](https://github.com/nearbycoder/oil/commit/9277a6811d5bb2f4ad68df1f33e994a5f0e7ce88)
 to accept a client and [exclusive binary output](https://github.com/nearbycoder/oil/commit/0b8d549dec97914ab3a0c39ccb91df1f76f02f5e)
 to save PNGs without redirecting JSON replies.
-The expanded gallery was verified with [Oil 678e855](https://github.com/nearbycoder/oil/commit/678e855f82c2246c74d7b802522757a5820cb4eb),
-which accepts 4 MiB of combined source and 1,048,576 token slots.
+[Oil 678e855](https://github.com/nearbycoder/oil/commit/678e855f82c2246c74d7b802522757a5820cb4eb)
+accepts 4 MiB of combined source and 1,048,576 token slots.
+The desktop inspector uses [Oil bb988d6](https://github.com/nearbycoder/oil/commit/bb988d65d141900fefe3bcd46dbb46f79f68656a)
+for a nonblocking accepted stream alongside the X11 connection.
 Other dependencies tracked in [Oil](https://github.com/nearbycoder/oil/tree/main/bootstrap#crude-integration)
 include fractional layout beyond the slider model, typed
 records and callback values, multiple independent buffers and executable

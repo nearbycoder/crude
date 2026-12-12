@@ -8,10 +8,7 @@ fn main() -> unit needs { args, native, stdout, stdin, fs, local, clock } {
             gallery_inspect()
         } else {
             if equal(mode, "window") {
-                gallery_window_args();
-                gallery_loop();
-                x_close();
-                gallery_dump()
+                gallery_window_host()
             } else {
                 if byte_or(mode, 0, 0) == 45 {
                     gallery_output(gallery_flags())

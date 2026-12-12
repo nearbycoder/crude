@@ -134,6 +134,9 @@ Only send credentials to your own trusted display. Append `--scene NAME`
 after `--cookie` to open a scene directly. Use `--image PATH` with
 `--scene bitmap` or the browser to load a PNG on startup. Open `--scene adaptive` for a
 resizable Soundcheck window. Other scenes and the browser have fixed sizes.
+Append `--inspect-socket PATH` to opt into [live JSON-RPC inspection](inspect.md#inspect-a-visible-window).
+This requires a private Unix socket path, excludes `--image` and limits
+the inspected mixer to 1024 × 900.
 
 In the browser, click a scene or browse with arrows, Page Up, Page Down, Home and End.
 Type a scene name while the list has focus to jump there. The header shows

@@ -89,6 +89,13 @@ nodes = json.load(sys.stdin)["children"]
 assert not nodes[1]["hovered"] and nodes[2]["hovered"]'
     echo "Verified $target gallery keyboard, pointer, shortcuts and text input"
     echo "Verified $target X11 window readback, input, cancellation and close"
+    "$oil" build src/{surface,png,x11}.oil tests/{display,live}.oil -o "$d/peer-$target" --target "$target"
+    local live="$d/gallery"
+    if [[ $target != "$host" ]]; then
+        live="$d/live-$target"
+        tools/build-gallery.sh "$live" "$target"
+    fi
+    python3 tests/live.py "$socket" "$d/hex" "$d/gallery" "$live" "$d/peer-$target" "$@"
 }
 check_window "$host"
 if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then

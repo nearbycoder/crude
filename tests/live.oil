@@ -1,0 +1,30 @@
+// A second client on the private, authenticated Xvfb used by window.sh.
+// QueryTree must return exactly the single window created by this test.
+fn main() -> unit needs { args, native, local, stdin, stdout } {
+    x_connect(arg(0), true);
+    x_begin(15, 0, 8);
+    x_put32(4, cell(45));
+    x_send();
+    let bytes = x_reply();
+    ensure(bytes == 4 && x_short(16) == 1, "expected one test window");
+    x_transfer(4, false);
+    set_cell(42, x_word(0));
+    let mode = arg(1);
+    if equal(mode, "rgb") {
+        set_cell(0, 496);
+        set_cell(1, 368);
+        read_window()
+    } else {
+        x_keyboard();
+        if equal(mode, "tab") { test_key(65289) };
+        if equal(mode, "quit") { test_modified_key(113, 4) };
+        if equal(mode, "grab") { test_event(4, 1, 123, 218) };
+        if equal(mode, "release") { test_event(5, 1, 210, 100) };
+        if equal(mode, "cancel") { test_key(65307) };
+        if equal(mode, "resize") { test_resize(296, 368) };
+        x_begin(43, 0, 4);
+        x_send();
+        ensure(x_reply() == 0, "expected X11 sync")
+    };
+    x_close()
+}

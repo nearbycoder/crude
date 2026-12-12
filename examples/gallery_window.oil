@@ -73,11 +73,19 @@ fn gallery_key_name() -> bytes needs { native } {
     }
 }
 
+// The desktop inspector stores request bytes above cell 1000000. Cap
+// the resizable surface below that boundary only while it is attached.
+fn gallery_attached() -> bool needs { native } { cell(120) != 0 }
+fn gallery_max_w() -> u64 needs { native } { if gallery_attached() { 1024 } else { 2048 } }
+fn gallery_max_h() -> u64 needs { native } { if gallery_attached() { 900 } else { 2016 } }
+
 fn gallery_open(path: bytes, cookie: bool, name: bytes) -> unit needs { native, stdin, local } {
     gallery_begin(name);
     gallery_render();
     x_connect(path, cookie);
-    if equal(name, "adaptive") { x_window("Crude / Soundcheck", 240, 180) } else {
+    if equal(name, "adaptive") {
+        x_window_limits("Crude / Soundcheck", 240, 180, gallery_max_w(), gallery_max_h())
+    } else {
         let browse = cell(83) == 1;
         x_window_events(if browse { "Crude / Gallery" } else { name }, width(), height(), width(), height(),
             browse || gallery_has_hover(cell(80)))
@@ -94,11 +102,12 @@ fn gallery_viewport() -> unit needs { native } {
 }
 
 // The cookie precedes flag pairs and is read only after argument validation.
-fn gallery_window_args() -> unit needs { args, native, fs, stdin, local } {
+fn gallery_window_args(end: u64) -> unit needs { args, native, fs, stdin, local } {
     let cookie = equal(arg(2), "--cookie");
     let start = if cookie { 3 } else { 2 };
-    let n = minus(argc(), start);
-    ensure(argc() >= start && n % 2 == 0, "expected window SOCKET [--cookie] [--scene NAME] [--image PNG]");
+    let n = minus(end, start);
+    ensure(end >= start && n % 2 == 0, "expected window SOCKET [--cookie] [--scene NAME] [--image PNG]");
+    set_cell(120, if end == argc() { 0 } else { 1 });
     set_cell(68, 0);
     set_cell(87, 0);
     for i in range(n / 2) {
@@ -109,6 +118,7 @@ fn gallery_window_args() -> unit needs { args, native, fs, stdin, local } {
     };
     let name = if cell(68) == 0 { "gallery" } else { arg(cell(68)) };
     if cell(87) != 0 {
+        ensure(!gallery_attached(), "image workspace overlaps inspector");
         ensure(equal(name, "bitmap") || equal(name, "gallery"), "image requires bitmap or gallery scene");
         gallery_image(arg(cell(87)))
     };
@@ -154,8 +164,8 @@ fn gallery_dispatch(event: u64) -> bool needs { native, local } {
 
 fn gallery_configure(event: u64) -> bool needs { native, local } {
     if event == 22 && cell(83) == 0 && equal(gallery_name(cell(80)), "adaptive") {
-        let w = minimum(2048, x_short(20));
-        let h = minimum(2016, x_short(22));
+        let w = minimum(gallery_max_w(), x_short(20));
+        let h = minimum(gallery_max_h(), x_short(22));
         if w >= 240 && h >= 180 && (w != width() || h != height()) {
             adaptive_scene_resize(w, h);
             x_replace_pixmap();
@@ -170,25 +180,38 @@ fn gallery_input(event: u64) -> bool needs { native, local } {
     } else { gallery_configure(event) }
 }
 
+fn gallery_poll(start: u64, timeout: u64, remote_drag: bool) -> bool needs { native, local, clock } {
+    let ready = x_result(local_wait(cell(40), timeout));
+    let elapsed = minus(x_result(monotonic_ms()), start);
+    let changed = gallery_time(elapsed);
+    let input = if ready == 1 {
+        let event = x_packet();
+        if x_closed(event) {
+            set_cell(85, 1);
+            false
+        } else {
+            if remote_drag && (event == 4 || event == 5 || event == 6) { false } else { gallery_input(event) }
+        }
+    } else { false };
+    changed || input
+}
+
+fn gallery_present() -> unit needs { native, local } {
+    gallery_render();
+    x_present();
+    gallery_local()
+}
+
+fn gallery_end_input() -> unit needs { native } {
+    if cell(114) != 0 { let cancelled = gallery_pointer("cancel", 0, 0, true); }
+}
+
 fn gallery_loop() -> unit needs { native, local, clock } {
     let start = x_result(monotonic_ms());
     set_cell(85, 0);
     while cell(85) == 0 {
-        let ready = x_result(local_wait(cell(40), 16));
-        let elapsed = minus(x_result(monotonic_ms()), start);
-        let changed = gallery_time(elapsed);
-        let input = if ready == 1 {
-            let event = x_packet();
-            if x_closed(event) {
-                set_cell(85, 1);
-                false
-            } else { gallery_input(event) }
-        } else { false };
-        if (changed || input) && cell(85) == 0 {
-            gallery_render();
-            x_present();
-            gallery_local()
-        }
+        let changed = gallery_poll(start, 16, false);
+        if changed && cell(85) == 0 { gallery_present() }
     };
-    if cell(114) != 0 { let cancelled = gallery_pointer("cancel", 0, 0, true); }
+    gallery_end_input()
 }

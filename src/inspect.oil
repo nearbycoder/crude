@@ -1,7 +1,8 @@
 // Newline-delimited JSON-RPC on stdin or a single private Unix stream.
 // Cells 1000000..2048575 are one request, 2050000..3557334 hold the parse,
 // 3600000..3862143 hold one complete response. 3900000..3900015 hold
-// session and framing state, 3900100..3904195 hold unread stream bytes.
+// session and framing state. The window host uses 3900016..3900020.
+// 3900100..3904195 hold unread stream bytes.
 // The optional output path uses 3910000..3914095. The host reserves
 // 4000000..4065535 for a model transaction or a captured tree.
 fn inspect_read_only() -> bool needs { native } { cell(3900000) != 0 }
@@ -13,12 +14,30 @@ fn inspect_read(handle: u64) -> result needs { native, stdin, local } {
     if handle == 0 { read_cells(3900100, 4096) } else { local_read(handle, 3900100, 4096) }
 }
 
+// Both transports feed the same framer. The live host yields to X11
+// between reads, even when a client has sent only part of a request.
+fn inspect_request_begin() -> unit needs { native } {
+    set_cell(3900005, 0);
+    set_cell(3900006, 0)
+}
+
+fn inspect_consume() -> unit needs { native } {
+    while cell(3900003) < cell(3900004) && cell(3900006) == 0 {
+        let c = cell(plus(3900100, cell(3900003)));
+        set_cell(3900003, plus(cell(3900003), 1));
+        if c == 10 { set_cell(3900006, 1) } else {
+            let n = cell(3900005);
+            if n < 1048576 { set_cell(plus(1000000, n), c) };
+            set_cell(3900005, minimum(1048577, plus(n, 1)))
+        }
+    }
+}
+
 // A long line is drained through its newline. Do not lose the following
 // request, including when it arrived in the same read. EOF terminates a
 // final unterminated line. An empty stream returns err(0).
 fn inspect_line(handle: u64) -> result needs { native, stdin, local } {
-    set_cell(3900005, 0);
-    set_cell(3900006, 0);
+    inspect_request_begin();
     while cell(3900006) == 0 {
         if cell(3900003) == cell(3900004) {
             match inspect_read(handle) {
@@ -30,15 +49,7 @@ fn inspect_line(handle: u64) -> result needs { native, stdin, local } {
                 err(e) { set_cell(3900006, plus(2, e)) }
             }
         };
-        while cell(3900003) < cell(3900004) && cell(3900006) == 0 {
-            let c = cell(plus(3900100, cell(3900003)));
-            set_cell(3900003, plus(cell(3900003), 1));
-            if c == 10 { set_cell(3900006, 1) } else {
-                let n = cell(3900005);
-                if n < 1048576 { set_cell(plus(1000000, n), c) };
-                set_cell(3900005, minimum(1048577, plus(n, 1)))
-            }
-        }
+        inspect_consume()
     };
     let end = cell(3900006);
     if end == 1 || (end == 2 && cell(3900005) > 0) { ok(cell(3900005) & 2097151) } else {
@@ -48,7 +59,7 @@ fn inspect_line(handle: u64) -> result needs { native, stdin, local } {
 
 // Gallery trees may contain line breaks between elements. Compact the
 // captured response in place. JSON strings contain only escaped controls.
-fn inspect_send(handle: u64, size: u64) -> bool needs { native, stdout, local } {
+fn inspect_compact(size: u64) -> u64 needs { native } {
     let count = fold i in range(size) with n = 0 {
         let c = cell(plus(3600000, i));
         if c == 10 || c == 13 { n } else {
@@ -58,10 +69,15 @@ fn inspect_send(handle: u64, size: u64) -> bool needs { native, stdout, local } 
     };
     set_cell(plus(3600000, count), 10);
     set_cell(3900007, 0);
-    while cell(3900007) <= count {
+    plus(count, 1)
+}
+
+fn inspect_send(handle: u64, size: u64) -> bool needs { native, stdout, local } {
+    let count = inspect_compact(size);
+    while cell(3900007) < count {
         let offset = cell(3900007);
         let start = plus(3600000, offset);
-        let chunk = minimum(4096, minus(plus(count, 1), offset));
+        let chunk = minimum(4096, minus(count, offset));
         let sent = if handle == 0 {
             let done = write_cells(start, chunk);
             chunk
@@ -73,7 +89,7 @@ fn inspect_send(handle: u64, size: u64) -> bool needs { native, stdout, local } 
         };
         set_cell(3900007, if sent > 0 { plus(offset, sent) } else { plus(count, 2) })
     };
-    cell(3900007) == plus(count, 1)
+    cell(3900007) == count
 }
 
 // Return one past uint32 for a missing or invalid parameter. Times take

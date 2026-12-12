@@ -1,10 +1,11 @@
 # Inspect a running gallery
 
-Keep one headless model alive while an agent reads its tree, sends input
-and advances time. The inspector speaks newline-delimited JSON-RPC 2.0 on
-stdin and stdout or a private Unix socket. Each request takes one line.
+Inspect a headless session or the model behind a visible X11 gallery.
+The inspector speaks newline-delimited JSON-RPC 2.0 on stdin and stdout
+or a private Unix socket. Each request takes one line.
 It implements a subset of [Rune’s inspector protocol](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/inspect_socket/protocol.rs)
-with Crude's own tree and a virtual clock. It runs separately from X11.
+with Crude's own tree. Headless sessions use a virtual clock. A visible
+window uses elapsed time from the system's monotonic clock.
 
 ## Try Studio
 
@@ -29,13 +30,13 @@ with origin (272, 88) in the browser. State persists until the process exits.
 | Method | Parameters and result |
 |---|---|
 | `hello`, `windows` | Discover the transport, available methods or current window. |
-| `tree` | `result.tree` is the same JSON object as the [gallery CLI](gallery.md). Every result includes the scene, window dimensions, revision and virtual `timeMs`. |
+| `tree` | `result.tree` is the same JSON object as the [gallery CLI](gallery.md). Every result includes the scene, window dimensions, revision and elapsed `timeMs`. |
 | `tree.diff` | Get a compact semantic snapshot or compare with a previous `sinceRevision`. Optionally allow specific keys as node names with `allowKeys`. |
 | `find` | Supply one or more of `key`, `role`, `label` and `text`. Roles ignore ASCII case. Keys match strings exactly. Label and text use case-sensitive substrings, including accessible names and string values. |
 | `action` | Studio accepts `revision`, a string `key` or numeric `nodeId`, and one of `focus`, `click`, `increment` and `decrement`. The target must support that action and be enabled. |
 | `input` | Submit one event, `{"event":{...}}` or `{"events":[...]}`. A rejected event restores the whole batch's model and revision. |
-| `clock` | Query with no parameters. Set `mode` to `virtual` or advance by `advance` seconds, from 0 to 60 in millisecond increments. The session clock runs for up to one day. |
-| `window.resize` | Set integer `width` and `height` on a direct [adaptive](adaptive.md) scene, between 240 × 180 and 2048 × 2016. |
+| `clock` | Query with no parameters. Headless sessions accept `mode` of `virtual` or `advance` in seconds, from 0 to 60 in millisecond increments. The virtual clock runs for up to one day. |
+| `window.resize` | In a headless [adaptive](adaptive.md) scene, set integer `width` and `height` between 240 × 180 and 2048 × 2016. |
 | `snap` | Save to a new PNG basename in the directory granted at launch. Optionally pass an integer `rect` of `[x,y,width,height]`. |
 | `quit` | Send `{"confirm":true}` to close the server after its response. EOF ends a stdin session. |
 
@@ -58,7 +59,7 @@ example, these two requests leave the station log halfway open in
 {"jsonrpc":"2.0","id":2,"method":"clock","params":{"advance":0.15}}
 ```
 
-The frame and revision counters advance for each accepted input batch,
+The headless frame and revision counters advance for each accepted input batch,
 action, positive clock step or resize. These are logical updates. Rendering
 is on demand. A missing request ID makes a notification and skips the
 response. An explicit null ID still gets a reply.
@@ -93,6 +94,58 @@ descendants omit names. Text, labels and values are excluded, so changing
 only a value can yield an empty delta. Use `tree` when those fields matter.
 The ordinary `tree` and `find` requests still expose model data.
 
+## Inspect a visible window
+
+Start a [gallery window](gallery.md#desktop) on a trusted local X11 or
+XWayland display. Put the inspector flags last. This example starts Studio
+and grants a client permission to save snapshots in the private directory.
+
+```sh
+session=$(mktemp -d)
+number=${DISPLAY#:}
+socket="/tmp/.X11-unix/X${number%%.*}"
+printf 'Inspector socket %s\n' "$session/control"
+xauth list "$DISPLAY" | awk '$2 == "MIT-MAGIC-COOKIE-1" {print $3; exit}' |
+  out/gallery window "$socket" --cookie --scene semantics \
+    --inspect-socket "$session/control" --inspect-dir "$session"
+```
+
+From a second terminal, pass the printed inspector path to a Unix socket
+client. For example, replace `/path/to/control` in this Python command.
+
+```sh
+python3 - /path/to/control <<'PY'
+import json, socket, sys
+with socket.socket(socket.AF_UNIX) as client:
+    client.connect(sys.argv[1])
+    with client.makefile("rb") as replies:
+        for i, (method, params) in enumerate([
+            ("tree.diff", {}),
+            ("input", {"type": "key", "name": "Tab"}),
+            ("snap", {"path": "studio.png"}),
+        ]):
+            req = {"jsonrpc": "2.0", "id": i, "method": method, "params": params}
+            client.sendall((json.dumps(req) + "\n").encode())
+            print(json.loads(replies.readline()))
+PY
+```
+
+Desktop and remote input share one model. Each accepted remote change
+repaints the window. Native input and animation ticks that request a
+repaint also advance the revision. Recheck the revision before an action.
+The clock reports `wall` and rejects manual time advancement. Resize
+Soundcheck through the window manager. The attached maximum is 1024 × 900
+so the surface fits below the request buffer. The same memory limit
+excludes `--image`. Desktop mode accepts a socket path only.
+
+One client can attach at a time. A partial request or a full client receive
+buffer yields to X11 between chunks. Rendering and request processing
+still run on the window thread. A native drag rejects remote input until
+released or cancelled. Native pointer motion and release leave a remote
+drag alone. Escape or focus loss can cancel either. Disconnecting cancels
+the client's drag while keeping the window and model available. Ctrl+Q,
+the window close button or a confirmed `quit` ends the session.
+
 ## Local permissions
 
 Use `--inspect-read-only` after the other flags to deny input, actions,
@@ -109,7 +162,7 @@ Connect a local client to the socket and send the same JSON lines, for
 example `{"jsonrpc":"2.0","id":3,"method":"snap","params":{"path":"log.png"}}`.
 Use a private, trusted directory that other users cannot replace. The
 socket pathname must fit 107 bytes. Oil creates a mode 0600 socket. One
-blocking client runs at a time. Disconnecting cancels a held pointer
+client runs at a time. Disconnecting cancels the client's held pointer
 and allows another connection. A confirmed quit removes the socket if
 it still belongs to this listener. An abrupt exit can leave a stale path.
 
@@ -138,6 +191,7 @@ with fresh CLI runs before and after replay and compare the resulting PNGs
 byte for byte. They exercise split reads, oversize recovery, input
 rollback, stale revisions, Unicode, animation, crops, file refusal,
 reconnection and socket cleanup. [Parser tests](../tests/json.oil) also
-exercise 4,096 nested arrays without recursion. The supported subset
-excludes simultaneous clients, desktop attachment, wall time, tree diffs,
-recording, arbitrary commands and file input.
+exercise 4,096 nested arrays without recursion. [Desktop tests](../tests/live.py)
+run against a private X11 server, check the displayed pixels from a second
+client and interrupt both reads and writes. Simultaneous inspector clients,
+recording, arbitrary commands and file input remain unsupported.

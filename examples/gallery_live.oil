@@ -1,0 +1,147 @@
+// The active X11 connection keeps its blocking stream. The inspector
+// accepts a separate nonblocking client, doing at most one read, request
+// or response chunk per turn through the window loop. Slots 3900016..20
+// store client, queued bytes, remote capture, wait time and quit deadline.
+fn gallery_live_disconnect() -> unit needs { native, local } {
+    let handle = cell(3900016);
+    if handle != 0 {
+        let closed = local_close(handle);
+        set_cell(3900016, 0)
+    };
+    if cell(3900018) != 0 && cell(114) != 0 {
+        gallery_end_input();
+        inspect_changed()
+    };
+    set_cell(3900017, 0);
+    set_cell(3900018, 0)
+}
+
+fn gallery_live_accept(listener: u64) -> bool needs { native, local } {
+    match local_try_accept(listener) {
+        ok(handle) {
+            set_cell(3900016, handle);
+            set_cell(3900003, 0);
+            set_cell(3900004, 0);
+            inspect_request_begin();
+            true
+        }
+        err(code) {
+            if code != 11 && code != 4 && code != 103 {
+                set_cell(3900001, 2)
+            };
+            false
+        }
+    }
+}
+
+fn gallery_live_write(handle: u64) -> bool needs { native, local } {
+    let offset = cell(3900007);
+    let left = minus(cell(3900017), offset);
+    match local_write(handle, plus(3600000, offset), minimum(4096, left)) {
+        ok(n) {
+            if n == 0 { gallery_live_disconnect() } else {
+                set_cell(3900007, plus(offset, n));
+                if n == left { set_cell(3900017, 0) }
+            };
+            true
+        }
+        err(e) {
+            if e != 11 && e != 4 { gallery_live_disconnect() };
+            false
+        }
+    }
+}
+
+// A dropped client cannot complete another client's partial request.
+// As on stdin, a final line can end at EOF without a trailing newline.
+fn gallery_live_read(handle: u64) -> bool needs { native, local } {
+    match local_read(handle, 3900100, 4096) {
+        ok(n) {
+            set_cell(3900003, 0);
+            set_cell(3900004, n);
+            if n == 0 {
+                if cell(3900005) != 0 { set_cell(3900006, 2) } else { gallery_live_disconnect() }
+            };
+            true
+        }
+        err(e) {
+            if e != 11 && e != 4 { gallery_live_disconnect() };
+            false
+        }
+    }
+}
+
+fn gallery_live_step(listener: u64) -> bool needs { native, local, stdout, fs } {
+    let handle = cell(3900016);
+    if handle == 0 { gallery_live_accept(listener) } else {
+        if cell(3900017) != 0 { gallery_live_write(handle) } else {
+            let available = cell(3900003) < cell(3900004);
+            let work = if available { true } else { gallery_live_read(handle) };
+            if work && cell(3900016) != 0 {
+                inspect_consume();
+                if cell(3900006) != 0 {
+                    let held = cell(114) != 0;
+                    let sent = gallery_rpc_reply(handle, cell(3900005));
+                    inspect_request_begin();
+                    if !held && cell(114) != 0 { set_cell(3900018, 1) };
+                    if cell(114) == 0 { set_cell(3900018, 0) };
+                    if !sent { gallery_live_disconnect() };
+                    if !inspect_running() { set_cell(3900020, plus(cell(82), 1000)) }
+                }
+            };
+            work
+        }
+    }
+}
+
+fn gallery_live_loop(listener: u64) -> unit needs { native, local, stdout, fs, clock } {
+    let start = x_result(monotonic_ms());
+    set_cell(85, 0);
+    for j in range(5) { set_cell(plus(3900016, j), 0) };
+    while cell(85) == 0 {
+        let changed = gallery_poll(start, cell(3900019), cell(3900018) != 0);
+        if cell(114) == 0 { set_cell(3900018, 0) };
+        if changed { inspect_changed() };
+        if cell(85) == 0 {
+            let before = inspect_revision();
+            let work = gallery_live_step(listener);
+            set_cell(3900019, if work { 0 } else { 16 });
+            if changed || before != inspect_revision() { gallery_present() };
+            if !inspect_running() && (cell(3900017) == 0 || cell(82) >= cell(3900020)) {
+                set_cell(85, 1)
+            }
+        }
+    };
+    gallery_live_disconnect();
+    gallery_end_input()
+}
+
+// Inspector options are a suffix. Validate everything before reading a
+// display cookie and bind only after a successful window setup.
+fn gallery_window_host() -> unit needs { args, native, stdin, stdout, fs, local, clock } {
+    let start = if equal(arg(2), "--cookie") { 3 } else { 2 };
+    let option = fold i in range(argc()) with index = argc() {
+        if i >= start && i < index && minus(i, start) % 2 == 0 && equal(arg(i), "--inspect-socket") {
+            i
+        } else { index }
+    };
+    if option == argc() {
+        gallery_window_args(option);
+        gallery_loop()
+    } else {
+        let path = arg(plus(option, 1));
+        ensure(!equal(path, "stdin") && len(path) <= 107, "a desktop inspector needs a private socket path");
+        gallery_rpc_options(plus(option, 2), path);
+        gallery_window_args(option);
+        match local_listen(path) {
+            ok(listener) {
+                gallery_live_loop(listener);
+                let closed = x_result(local_close(listener));
+                ensure(cell(3900001) != 2, "could not accept inspector connection")
+            }
+            err(code) { let failed = fault("inspect listen errno", code); }
+        }
+    };
+    x_close();
+    gallery_dump()
+}
