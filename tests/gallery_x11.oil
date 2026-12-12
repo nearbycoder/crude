@@ -204,6 +204,20 @@ fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout
 
 fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
     let scene = arg(1);
+    if equal(scene, "direct2x") {
+        set_cell(125, 2);
+        gallery_open(arg(0), true, "colorpicker");
+        test_event(4, 1, 620, 370);
+        test_event(6, 0, 580, 328);
+        test_event(5, 1, 580, 328);
+        test_event(33, 32, 0, 0);
+        gallery_loop();
+        read_window();
+        x_close()
+    } else { gallery_regular_test(scene) }
+}
+
+fn gallery_regular_test(scene: bytes) -> unit needs { args, native, local, stdin, stdout, clock } {
     if equal(scene, "store") || equal(scene, "board") || equal(scene, "checkbox") ||
         equal(scene, "sortable") || equal(scene, "spreadsheet") || equal(scene, "sidebar") ||
         equal(scene, "richtext") || equal(scene, "codeedit") || equal(scene, "rangepair") ||

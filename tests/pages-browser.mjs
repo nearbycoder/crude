@@ -19,8 +19,8 @@ async function checkBackends() {
   const {renderer} = await import("./renderer.mjs")
   const entries = await (await fetch("catalog.json")).json()
   let count = 0
-  for (const key of ["bitmap", ...entries.filter(e => e.hidpi).map(e => e.name)]) {
-    const info = entries.find(item => item.name === key)
+  for (const info of entries) {
+    const key = info.name
     const module = await WebAssembly.compile(await (await fetch("modules/" + key + ".wasm")).arrayBuffer())
     const capture = document.createElement("canvas")
     capture.width = info.width
@@ -101,11 +101,11 @@ try {
   await page.click("#exit")
   await page.fill("#search", "no such control here")
   await page.click("#clear")
-  await page.getByRole("button", {name:"HiDPI", exact:true}).click()
-  assert.equal(new URL(page.url()).searchParams.get("category"), "HiDPI")
+  await page.getByRole("button", {name:"Showcases", exact:true}).click()
+  assert.equal(new URL(page.url()).searchParams.get("category"), "Showcases")
   await page.reload()
   await page.waitForSelector(".card")
-  const hd = entries.filter(info => info.hidpi)
+  const hd = entries.filter(info => info.pixelRatio === 1)
   assert(hd.some(info => info.name === "material"))
   assert.equal(await page.locator(".card:visible").count(), hd.length)
   for (const info of hd) {
@@ -165,6 +165,21 @@ try {
       document.querySelector("dialog").scrollWidth === document.querySelector("dialog").clientWidth
   }))
   await page.click("#size")
+  await page.click("#exit")
+  await page.click(".card[href='#button']")
+  await page.waitForSelector("canvas")
+  const tray = await page.locator("canvas").boundingBox()
+  assert.deepEqual(await page.locator("canvas").evaluate(c => [c.width, c.height]), [992, 736])
+  await page.mouse.click(tray.x + tray.width * 300/496, tray.y + tray.height * 280/368)
+  await page.click("#inspect")
+  assert.equal((await state()).dice.length, 4)
+  await page.click("#controls")
+  await page.click("#size")
+  const full = await page.locator("canvas").boundingBox()
+  assert.equal(full.width, 992)
+  await page.mouse.click(full.x + 2 * 72, full.y + 2 * 280)
+  await page.click("#inspect")
+  assert((await state()).children[0].focused)
   await page.click("#exit")
   await page.click(".card[href='#list']")
   await page.click("#keys")

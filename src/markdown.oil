@@ -729,8 +729,10 @@ fn markdown_reader_glyph(b: u64, r: u64, p: u64, x: u64, y: u64, scale: u64, ink
         }
     };
     let c = markdown_byte(b, p);
-    letter(x, y, c, scale, tone);
-    if st & 4 != 0 { letter(plus(x, 1), y, c, scale, tone) };
+    if !styled_letter(x, y, c, scale, tone, st & 4 != 0 || scale > 2, st & 2 != 0) {
+        letter(x, y, c, scale, tone);
+        if st & 4 != 0 { letter(plus(x, 1), y, c, scale, tone) }
+    };
     if st & 16 != 0 { panel(x, plus(y, plus(h, 2)), w, if hover { 2 } else { 1 }, 0, tone) };
     if st & 32 != 0 { panel(x, plus(y, h / 2), w, 2, 0, tone) }
 }

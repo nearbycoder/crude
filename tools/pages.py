@@ -24,7 +24,16 @@ STANDALONE = {"list": "down enter up", "slider": "right right right tab pageup t
 EXTRA = {"grapheme": ["utf8", "grapheme_data"], "richtext": ["utf8", "grapheme_data", "grapheme"],
          "diffview": ["utf8"], "sidebar": ["editor"], "numberfield": ["editor"]}
 HIGHRES = set(Path("examples/highres.txt").read_text().splitlines())
-EXTRA.update({name: ["hd_font", "hd"] for name in HIGHRES})
+HD = [Path("src/hd_font.oil"), Path("src/hd.oil")]
+
+
+def drawing(name, work):
+    if name in HIGHRES:
+        return [*COMMON, *HD]
+    grid = work / "grid.oil"
+    if not grid.exists():
+        grid.write_bytes(run("tools/density.sh"))
+    return [grid, Path("src/density.oil"), *HD, *COMMON[3:]]
 
 
 def walkthroughs():
@@ -82,8 +91,8 @@ def bundle(name, work):
             assert found
             core = work / f"{name}-core.oil"
             core.write_text(prefix)
-        return [*COMMON, core, Path("site", name + ".oil")]
-    files = COMMON.copy()
+        return [*drawing(name, work), core, Path("site", name + ".oil")]
+    files = drawing(name, work)
     if name in ("precision", "rangepair"):
         files.extend(OIL_HOME / "bootstrap/lib/fixed" / f"{part}.oil" for part in ("fixed", "decimal"))
     files.extend(Path("src", stem + ".oil") for stem in EXTRA.get(name, []))
@@ -127,10 +136,10 @@ def pages(out, work):
     expected = set(json.loads(run(gallery, "--list-scenes", "--json"))) | STANDALONE.keys()
     if len(entries) != len(expected) or set(row[0] for row in entries) != expected:
         raise ValueError(f"Update site/catalog.txt for {expected ^ set(row[0] for row in entries)}")
-    # A scene can belong to a subject category and the HiDPI filter.
-    hd_cards = {row[0] for row in entries if row[1] == "HiDPI"}
+    # Full-size designs use native coordinates. Compact models render at 2x.
+    hd_cards = {row[0] for row in entries if row[1] == "Showcases"}
     if not hd_cards <= HIGHRES <= expected:
-        raise ValueError("Keep the HiDPI catalog and examples/highres.txt in sync")
+        raise ValueError("Check full-size designs in the catalog and examples/highres.txt")
     if tours.keys() - expected:
         raise ValueError(f"Unknown walkthroughs {tours.keys() - expected}")
     items, reference = [], {}
@@ -148,7 +157,7 @@ def pages(out, work):
         run(compiler, "--runtime", *files, dispatch, "site/host.oil", "-o", module)
         if name in STANDALONE:
             extra = ["src/script.oil", "examples/playback.oil"] if name == "slider" else []
-            driver = build(work / name, *COMMON, *extra, f"examples/{name}.oil")
+            driver = build(work / name, *drawing(name, work), *extra, f"examples/{name}.oil")
             args = []
             replay = STANDALONE[name].split()
         else:
@@ -161,12 +170,15 @@ def pages(out, work):
             if run(driver, "denied", name, *tokens) != run(driver, "tree", name, *clock):
                 raise ValueError(f"Denied walkthrough changed {name}: {tour['title']}")
         checks = []
+        ratio = 1 if name in HIGHRES else 2
+        png_mode, rgb_mode = ("png", "rgb") if name in STANDALONE else ("png2x", "rgb2x")
         for steps in [[], replay, *(tour["tokens"] for tour in tours.get(name, []))]:
             if not steps or name in STANDALONE:
-                packed, digest, w, h = compress(run(driver, "png", *args, *steps))
-                assert ((w, h) == (992, 736)) == (name in HIGHRES), name
+                packed, digest, w, h = compress(run(driver, png_mode, *args, *steps))
+                expected_size = {"console": (1488, 960), "list": (960, 768)}.get(name, (992, 736))
+                assert (w, h) == expected_size, (name, w, h)
             else:
-                pixels = run(driver, "rgb", *args, *steps)
+                pixels = run(driver, rgb_mode, *args, *steps)
                 assert len(pixels) == w*h*3
                 digest = hashlib.sha256(pixels).hexdigest()
             if not steps:
@@ -176,7 +188,7 @@ def pages(out, work):
             checks.append([digest, json.loads(run(driver, mode, *args, *steps))])
         reference[name] = checks
         items.append(dict(name=name, category=category, title=title, hint=hint, hooks=hooks, replay=replay,
-                          width=w, height=h, hidpi=name in HIGHRES, revision=revision, tours=tours.get(name, [])))
+                          width=w, height=h, hidpi=True, pixelRatio=ratio, revision=revision, tours=tours.get(name, [])))
     (out / "catalog.json").write_text(json.dumps(items, ensure_ascii=False, indent=1))
     version_assets(out, "gallery.mjs", ("catalog.json", "runtime.mjs", "renderer.mjs"))
     version_assets(out, "index.html", ("gallery.mjs", "style.css"))

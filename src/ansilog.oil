@@ -680,17 +680,19 @@ fn ansilog_dim(f: u64, b: u64) -> u64 {
 }
 
 fn ansilog_glyph(x: u64, y: u64, c: u64, ink: u64, flags: u64) -> unit needs { native } {
-    let data = glyph(if c >= 97 && c <= 122 { minus(c, 32) } else { c });
-    for i in range(5) {
-        let k = times(i, 2);
-        let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
-        let rest = fold j in range(7) with bits = mask {
-            if (bits & 1) != 0 {
-                let slant = if (flags & 4) != 0 && j < 3 { 1 } else { 0 };
-                panel(plus(x, plus(times(i, 2), slant)), plus(y, times(j, 2)), plus(2, flags & 1), 2, 0, ink)
+    if !styled_letter(x, y, c, 2, ink, flags & 1 != 0, flags & 4 != 0) {
+        let data = glyph(if c >= 97 && c <= 122 { minus(c, 32) } else { c });
+        for i in range(5) {
+            let k = times(i, 2);
+            let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+            let rest = fold j in range(7) with bits = mask {
+                if (bits & 1) != 0 {
+                    let slant = if (flags & 4) != 0 && j < 3 { 1 } else { 0 };
+                    panel(plus(x, plus(times(i, 2), slant)), plus(y, times(j, 2)), plus(2, flags & 1), 2, 0, ink)
+                };
+                bits / 2
             };
-            bits / 2
-        };
+        }
     }
 }
 

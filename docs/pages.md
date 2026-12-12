@@ -10,9 +10,10 @@ filter by category, or share a direct link such as
   F1 moves focus to the replay controls. Escape cancels a drag or closes
   the viewer. Use **Keys** to send Escape to the example itself, type on
   touch devices or try arrows, Tab and Enter.
-- The [HiDPI filter](https://nearbycoder.github.io/crude/?category=HiDPI)
-  shows ten [high-resolution examples](hd.md). Liquid metal appears in
-  both Graphics and HiDPI. **Full size** displays one canvas pixel per CSS
+- Every card opens a [high-resolution example](hd.md). The
+  [Showcases filter](https://nearbycoder.github.io/crude/?category=Showcases)
+  groups ten full-size designs, including Liquid metal from Graphics.
+  **Full size** displays one canvas pixel per CSS
   pixel. **Fit view** returns to the responsive preview. Use **PNG** to
   export the current Oil frame at native size.
 - **Walkthrough** offers five extra scenarios on each of 40 demos.
@@ -33,8 +34,10 @@ Oil handles all scene input, layout, model state, drawing and tree output.
 The browser hosts the canvas, time, input and display through standard APIs.
 The [material lab](material.md) evaluates its finishes in fragment shaders
 on the GPU paths. Other scenes present their Oil RGB output through a
-texture or a 2D canvas. The web gallery uses a fixed example size scaled
-to the viewer. It does not connect to the X11 inspector. It does not send
+texture or a 2D canvas. The web gallery scales the canvas to the viewer.
+The catalog records physical `width` and `height` and the number of output
+pixels per logical unit in `pixelRatio`. Pointer input goes through the
+canvas bounds and that ratio. Tree bounds and replays stay in logical units. It does not connect to the X11 inspector. It does not send
 input text to a server. Each Wasm instance has an 8 MiB byte snapshot
 arena. Reset the demo to release its state.
 
@@ -63,7 +66,8 @@ and losslessly recompresses native PNG previews. Content hashes in the
 URLs keep cached scripts, catalog data, previews and modules in sync.
 [The Node test](../tests/pages.mjs) checks each module. Both its initial
 and final replay frames must match all native RGB bytes and tree fields.
-The builder repeats this check for all 200 walkthroughs. Refusing input
+The builder repeats this check for all 200 walkthroughs. The initial frame
+of every 2× scene must also contain detail within its 2 × 2 sample blocks. Refusing input
 must leave the native tree unchanged apart from recorded clock ticks.
 Standalone switches, list and slider examples have small adapters in
 `site/`. The native and browser drivers share the same models and painters.

@@ -4,8 +4,8 @@ fn playback_loop() -> unit needs { native, local } {
     x_present();
     while x_next() {
         if (x_byte(0) & 127) == 22 {
-            let w = minimum(2048, x_short(20));
-            let h = minimum(2016, x_short(22));
+            let w = minimum(2048, x_logical(x_short(20)));
+            let h = minimum(2016, x_logical(x_short(22)));
             if w >= 384 && h >= 368 && (w != width() || h != height()) {
                 resize_playback(w, h);
                 paint();

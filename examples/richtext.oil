@@ -156,17 +156,19 @@ fn richtext_mint() -> u64 { rgb(119, 231, 194) }
 fn richtext_muted() -> u64 { rgb(160, 175, 193) }
 
 fn richtext_letter(x: u64, y: u64, ch: u64, mark: u64, tone: u64) -> unit needs { native } {
-    let upper = if ch >= 97 && ch <= 122 { minus(ch, 32) } else { ch };
-    let data = if ch == 64 { "3e415d551e" } else { glyph(upper) };
-    let weight = if (mark & 1) != 0 { 3 } else { 2 };
-    for i in range(5) {
-        let k = times(i, 2);
-        let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
-        let rest = fold j in range(7) with bits = mask {
-            let tilt = if (mark & 2) != 0 { minus(6, j) / 3 } else { 0 };
-            if (bits & 1) != 0 { panel(plus(x, plus(times(i, 2), tilt)), plus(y, times(j, 2)), weight, 2, 0, tone) };
-            bits / 2
-        };
+    if !styled_letter(x, y, ch, 2, tone, mark & 1 != 0, mark & 2 != 0) {
+        let upper = if ch >= 97 && ch <= 122 { minus(ch, 32) } else { ch };
+        let data = if ch == 64 { "3e415d551e" } else { glyph(upper) };
+        let weight = if (mark & 1) != 0 { 3 } else { 2 };
+        for i in range(5) {
+            let k = times(i, 2);
+            let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+            let rest = fold j in range(7) with bits = mask {
+                let tilt = if (mark & 2) != 0 { minus(6, j) / 3 } else { 0 };
+                if (bits & 1) != 0 { panel(plus(x, plus(times(i, 2), tilt)), plus(y, times(j, 2)), weight, 2, 0, tone) };
+                bits / 2
+            };
+        }
     };
     if (mark & 4) != 0 { panel(minus(x, 1), plus(y, 17), 12, 2, 0, tone) };
     if (mark & 8) != 0 { panel(minus(x, 1), plus(y, 6), 12, 2, 0, tone) }

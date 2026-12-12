@@ -1,0 +1,216 @@
+// A second sample grid for compact layouts. The logical surface is still
+// available to readers, compositors and hit tests. Its 2x image lives in
+// Oil's separate packed pixel arena, so scene-owned layers are untouched.
+// 125 selects the default (0), legacy output (1) or gallery 2x (2).
+// 126 is the physical stride, 127 the end of the mirrored logical pixels.
+fn dense() -> bool needs { native } { cell(126) != 0 }
+
+fn dense_put(i: u64, ink: u64) -> unit needs { native } {
+    let stored = pixel_store(i, ink & 16777215);
+}
+
+fn raster_scale() -> u64 needs { native } { if dense() { 2 } else { 1 } }
+
+fn raster_read(base: u64, offset: u64) -> u64 needs { native } {
+    if !dense() { grid_raster_read(base, offset) } else {
+        pixel_load(plus(times(4, minus(base, 65536)), offset))
+    }
+}
+
+fn raster_write(base: u64, offset: u64, ink: u64) -> unit needs { native } {
+    if !dense() { grid_raster_write(base, offset, ink) } else {
+        dense_put(plus(times(4, minus(base, 65536)), offset), ink);
+        let stride = cell(126);
+        if stride > 0 {
+            if base == 65536 && offset & 1 != 0 && (offset / stride) & 1 != 0 {
+                grid_set_cell(pixel_index((offset % stride) / 2, offset / stride / 2), ink)
+            }
+        }
+    }
+}
+
+fn dense_block(p: u64, ink: u64) -> unit needs { native } {
+    let stride = cell(126);
+    let second = plus(p, stride);
+    dense_put(p, ink);
+    dense_put(plus(p, 1), ink);
+    dense_put(second, ink);
+    dense_put(plus(second, 1), ink)
+}
+
+// Direct RGB writes (bitmap samples, compositing and custom shaders) are
+// logical pixels. The antialiased paths below write each sample directly.
+fn set_cell(i: u64, value: u64) -> unit needs { native } {
+    grid_set_cell(i, value);
+    if i >= 65536 && i < cell(127) {
+        let w = width();
+        let n = minus(i, 65536);
+        if w > 0 { dense_block(times(2, plus(n, times(n / w, w))), value) }
+    }
+}
+
+fn surface(w: u64, h: u64, background: u64) -> unit needs { native } {
+    grid_set_cell(126, 0);
+    grid_set_cell(127, 0);
+    grid_surface(w, h, background);
+    if cell(125) != 1 && !(cell(125) == 2 && w == 992 && h == 736) {
+        let count = times(w, h);
+        grid_set_cell(126, times(2, w));
+        ensure(plus(65536, count) <= hd_scratch(), "surface overlaps HD glyph storage");
+        grid_set_cell(127, plus(65536, count));
+        for i in range(times(4, count)) { dense_put(i, background) }
+    }
+}
+
+fn dense_over(x: u64, y: u64, color: u64, alpha: u64) -> unit needs { native } {
+    if alpha != 0 && x < cell(126) && y < times(2, height()) {
+        let p = plus(times(y, cell(126)), x);
+        let ink = if alpha >= 255 { color } else { hd_blend(color, pixel_load(p), alpha) };
+        dense_put(p, ink);
+        if x & 1 != 0 && y & 1 != 0 { grid_set_cell(pixel_index(x / 2, y / 2), ink) }
+    }
+}
+
+fn panel(x: u64, y: u64, w: u64, h: u64, r: u64, color: u64) -> unit needs { native } {
+    if !dense() { grid_panel(x, y, w, h, r, color) } else {
+        let radius = minimum(r, minimum(w, h) / 2);
+        let cols = minimum(w, minus(width(), x));
+        let rows = minimum(h, minus(height(), y));
+        for j in range(rows) {
+            let py = plus(y, j);
+            let row = pixel_index(x, py);
+            let start = times(2, plus(times(py, cell(126)), x));
+            let side = if outside(j, h, radius) > 0 { radius } else { 0 };
+            let last = minimum(cols, minus(w, side));
+            for k in range(minus(last, side)) {
+                let i = plus(k, side);
+                grid_set_cell(plus(row, i), color);
+                dense_block(plus(start, times(i, 2)), color)
+            };
+            if side != 0 {
+                for v in range(2) {
+                    let yy = plus(times(2, j), v);
+                    let dy = outside(yy, times(2, h), times(2, side));
+                    let dy2 = hd_square(minus(times(dy, 16), 8));
+                    for u in range(times(2, minimum(cols, side))) {
+                        let dx = minus(times(32, side), plus(times(16, u), 8));
+                        let a = hd_alpha(plus(hd_square(dx), dy2), times(32, radius));
+                        let top = plus(times(2, y), yy);
+                        dense_over(plus(times(2, x), u), top, color, a);
+                        dense_over(minus(times(2, plus(x, w)), plus(u, 1)), top, color, a)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn circle(cx: u64, cy: u64, r: u64, color: u64) -> unit needs { native } {
+    if !dense() { grid_circle(cx, cy, r, color) } else {
+        let left = times(2, minus(cx, r));
+        let top = times(2, minus(cy, r));
+        let diameter = plus(times(2, r), 1);
+        let cols = minus(minimum(cell(126), times(2, plus(plus(cx, r), 1))), left);
+        let rows = minus(minimum(times(2, height()), times(2, plus(plus(cy, r), 1))), top);
+        for j in range(rows) {
+            let y = plus(top, j);
+            let dy = distance(plus(times(16, y), 8), plus(times(32, cy), 16));
+            for i in range(cols) {
+                let x = plus(left, i);
+                let dx = distance(plus(times(16, x), 8), plus(times(32, cx), 16));
+                dense_over(x, y, color, hd_alpha(plus(hd_square(dx), hd_square(dy)), times(16, diameter)))
+            }
+        }
+    }
+}
+
+// Fit Fira Sans outlines to the original label boxes. The height remains
+// constant across a run, even when a wide glyph needs a narrower advance.
+fn dense_glyph(x: u64, y: u64, s: bytes, size: u64, em: u64, sub: u64,
+               italic: bool, ink: u64) -> unit needs { native } {
+    let span = plus(2, times(3, size) / 2);
+    let left = plus(times(em, 250), 500) / 1000;
+    let top = plus(times(size, 200), 500) / 1000;
+    if len(s) > 2 && x < plus(cell(126), left) && y < plus(times(height(), 2), top) {
+        hd_scan(s, size, em, sub, span);
+        for j in range(span) {
+            if plus(y, j) >= top && hd_coverage(j, span) {
+                let origin = plus(x, if italic { minus(size, j) / 6 } else { 0 });
+                for i in range(span) {
+                    let alpha = cell(hd_column(i));
+                    if alpha != 0 && plus(origin, i) >= left {
+                        dense_over(minus(plus(origin, i), left), minus(plus(y, j), top), ink, alpha)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn dense_size(scale: u64) -> u64 { minimum(80, if scale == 1 { 20 } else { times(18, scale) }) }
+fn dense_top(y: u64, scale: u64, size: u64) -> u64 {
+    minus(plus(times(y, 2), times(7, scale)), plus(times(size, 45), 50) / 100)
+}
+
+// Individual letters keep the exact cell pitch for carets and selections.
+fn styled_letter(x: u64, y: u64, ch: u64, scale: u64, ink: u64, bold: bool, italic: bool) -> bool needs { native } {
+    if !dense() { false } else {
+        let g = hd_glyph(ch, bold);
+        let size = dense_size(scale);
+        let box = times(scale, if italic { 11000 } else { 12000 });
+        let advance = hd_pair(g, 0);
+        let em = if advance > 0 { minimum(size, box / advance) } else { size };
+        let pos = minus(box, times(em, advance)) / 2;
+        dense_glyph(plus(times(2, x), pos / 1000), dense_top(y, scale, size), g, size, em, pos % 1000, italic, ink);
+        true
+    }
+}
+
+fn letter(x: u64, y: u64, ch: u64, scale: u64, ink: u64) -> unit needs { native } {
+    ensure(scale > 0 && scale <= 16, "invalid text scale");
+    if !styled_letter(x, y, ch, scale, ink, scale >= 2, false) { grid_letter(x, y, ch, scale, ink) }
+}
+
+fn text(x: u64, y: u64, label: bytes, scale: u64, ink: u64) -> unit needs { native } {
+    if !dense() { grid_text(x, y, label, scale, ink) } else {
+        ensure(scale > 0 && scale <= 16, "invalid text scale");
+        let bold = scale >= 2;
+        let size = dense_size(scale);
+        let top = dense_top(y, scale, size);
+        let budget = times(times(scale, 12000), len(label));
+        let units = fold i in range(len(label)) with total = 0 {
+            plus(total, hd_pair(hd_glyph(byte_or(label, i, 32), bold), 0))
+        };
+        let em = if units > 0 { minimum(size, budget / units) } else { size };
+        let end = fold i in range(len(label)) with pos = 0 {
+            let g = hd_glyph(byte_or(label, i, 32), bold);
+            dense_glyph(plus(times(2, x), pos / 1000), top, g, size, em, pos % 1000, false, ink);
+            plus(pos, times(em, hd_pair(g, 0)))
+        };
+    }
+}
+
+fn png() -> unit needs { native, stdout } {
+    if !dense() { grid_png() } else {
+        let w = cell(126);
+        let h = times(2, height());
+        png_header(w, h);
+        for y in range(h) {
+            png_row(w, plus(y, 1) == h);
+            for x in range(w) { png_pixel(pixel_load(plus(times(y, w), x))) }
+        };
+        png_end()
+    }
+}
+
+fn raw_rgb() -> unit needs { native, stdout } {
+    if !dense() { grid_raw_rgb() } else {
+        for i in range(times(cell(126), times(2, height()))) {
+            let color = pixel_load(i);
+            send(color / 65536);
+            send(color / 256);
+            send(color)
+        };
+        flush()
+    }
+}

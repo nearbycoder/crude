@@ -79,6 +79,11 @@ fn gallery_max_w() -> u64 needs { native } { if gallery_attached() { 1024 } else
 fn gallery_max_h() -> u64 needs { native } { if gallery_attached() { 900 } else { 2016 } }
 
 fn gallery_open(path: bytes, cookie: bool, name: bytes) -> unit needs { native, stdin, local } {
+    if cell(125) != 2 { set_cell(125, 1) } else {
+        // A resizable mixer can pass through 992x736 without switching
+        // from logical coordinates to a full-size showcase.
+        if equal(name, "adaptive") { set_cell(125, 0) }
+    };
     gallery_begin(name);
     gallery_render();
     x_connect(path, cookie);
@@ -116,6 +121,9 @@ fn gallery_window_args(end: u64) -> unit needs { args, native, fs, stdin, local 
         set_cell(slot, plus(index, 1))
     };
     let name = if cell(68) == 0 { "gallery" } else { arg(cell(68)) };
+    if cell(125) == 2 {
+        ensure(!gallery_attached(), "use window for inspector capture")
+    };
     if cell(87) != 0 {
         ensure(!gallery_attached(), "image workspace overlaps inspector");
         ensure(equal(name, "bitmap") || equal(name, "gallery"), "image requires bitmap or gallery scene");
@@ -196,8 +204,8 @@ fn gallery_dispatch(event: u64) -> bool needs { native, local } {
 
 fn gallery_configure(event: u64) -> bool needs { native, local } {
     if event == 22 && cell(83) == 0 && equal(gallery_name(cell(80)), "adaptive") {
-        let w = minimum(gallery_max_w(), x_short(20));
-        let h = minimum(gallery_max_h(), x_short(22));
+        let w = minimum(gallery_max_w(), x_logical(x_short(20)));
+        let h = minimum(gallery_max_h(), x_logical(x_short(22)));
         if w >= 240 && h >= 180 && (w != width() || h != height()) {
             adaptive_scene_resize(w, h);
             x_replace_pixmap();

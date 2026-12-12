@@ -702,16 +702,18 @@ fn codeedit_masks(c: u64) -> bytes {
 }
 
 fn codeedit_glyph(x: u64, y: u64, c: u64, ink: u64) -> unit needs { native } {
-    if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) { letter(x, y, c, 2, ink) } else {
-        let masks = codeedit_masks(c);
-        let base = if c < 48 { 32 } else { if c < 65 { 58 } else { if c < 97 { 91 } else { 97 } } };
-        for i in range(5) {
-            let at = plus(times(minus(c, base), 10), times(i, 2));
-            let mask = plus(times(16, hex_value(byte_or(masks, at, 48))), hex_value(byte_or(masks, plus(at, 1), 48)));
-            let rest = fold j in range(7) with bits = mask {
-                if (bits & 1) != 0 { panel(plus(x, times(i, 2)), plus(y, times(j, 2)), 2, 2, 0, ink) };
-                bits / 2
-            };
+    if !styled_letter(x, y, c, 2, ink, false, false) {
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) { letter(x, y, c, 2, ink) } else {
+            let masks = codeedit_masks(c);
+            let base = if c < 48 { 32 } else { if c < 65 { 58 } else { if c < 97 { 91 } else { 97 } } };
+            for i in range(5) {
+                let at = plus(times(minus(c, base), 10), times(i, 2));
+                let mask = plus(times(16, hex_value(byte_or(masks, at, 48))), hex_value(byte_or(masks, plus(at, 1), 48)));
+                let rest = fold j in range(7) with bits = mask {
+                    if (bits & 1) != 0 { panel(plus(x, times(i, 2)), plus(y, times(j, 2)), 2, 2, 0, ink) };
+                    bits / 2
+                };
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-// Local X11 wire protocol, little endian. The host owns cells 40..49,
+// Local X11 wire protocol, little endian. The host owns cells 40..50,
 // a packet buffer at 50000..62999 and a key map at 63000..63511.
 // No display connection is needed to compile or run the headless views.
 fn x_result(r: result) -> u64 needs { native } {
@@ -203,13 +203,23 @@ fn x_property(name: u64, kind: u64, format: u64, count: u64) -> unit needs { nat
     x_put32(20, count)
 }
 
+// The window keeps its density while the browser visits scenes with
+// different local coordinate systems. Size hints and events use this scale.
+fn x_physical(n: u64) -> u64 needs { native } {
+    if cell(50) == 2 { times(2, n) } else { n }
+}
+
+fn x_logical(n: u64) -> u64 needs { native } {
+    if cell(50) == 2 { n / 2 } else { n }
+}
+
 fn x_pixmap() -> unit needs { native, local } {
     // Upload to a server pixmap, then copy a complete frame in one request.
     x_begin(53, 24, 16);
     x_put32(4, cell(44));
     x_put32(8, cell(42));
-    x_put16(12, width());
-    x_put16(14, height());
+    x_put16(12, x_physical(width()));
+    x_put16(14, x_physical(height()));
     x_send()
 }
 
@@ -224,6 +234,7 @@ fn x_window_events(title: bytes, min_width: u64, min_height: u64, max_width: u64
     ensure(width() <= max_width && height() <= max_height, "window larger than requested maximum");
     ensure(min_width <= width() && min_height <= height(), "window smaller than requested minimum");
     ensure(len(title) <= 220 && width() > 0 && height() > 0, "invalid window");
+    set_cell(50, raster_scale());
     x_keyboard();
     set_cell(48, x_atom("WM_PROTOCOLS"));
     set_cell(49, x_atom("WM_DELETE_WINDOW"));
@@ -231,8 +242,8 @@ fn x_window_events(title: bytes, min_width: u64, min_height: u64, max_width: u64
     x_begin(1, 0, 40);
     x_put32(4, cell(42));
     x_put32(8, cell(45));
-    x_put16(16, width());
-    x_put16(18, height());
+    x_put16(16, x_physical(width()));
+    x_put16(18, x_physical(height()));
     x_put16(22, 1);
     x_put32(28, 2050);
     x_put32(32, cell(65536));
@@ -248,10 +259,10 @@ fn x_window_events(title: bytes, min_width: u64, min_height: u64, max_width: u64
     // WM_NORMAL_HINTS carries app minima and the software surface limits.
     x_property(40, 41, 32, 18);
     x_put32(24, 48);
-    x_put32(44, min_width);
-    x_put32(48, min_height);
-    x_put32(52, max_width);
-    x_put32(56, max_height);
+    x_put32(44, x_physical(min_width));
+    x_put32(48, x_physical(min_height));
+    x_put32(52, x_physical(max_width));
+    x_put32(56, x_physical(max_height));
     x_send();
     x_pixmap();
     x_begin(55, 0, 20);
@@ -277,17 +288,18 @@ fn x_expose() -> unit needs { native, local } {
     x_put32(4, cell(44));
     x_put32(8, cell(42));
     x_put32(12, cell(43));
-    x_put16(24, width());
-    x_put16(26, height());
+    x_put16(24, x_physical(width()));
+    x_put16(26, x_physical(height()));
     x_send()
 }
 
 fn x_present() -> unit needs { native, local } {
     // A PutImage header and at most 1018 pixels fit one 4096-byte write.
-    for y in range(height()) {
-        for tile in range(plus(width(), 1017) / 1018) {
+    let stride = x_physical(width());
+    for y in range(x_physical(height())) {
+        for tile in range(plus(stride, 1017) / 1018) {
             let x = times(tile, 1018);
-            let n = minimum(1018, minus(width(), x));
+            let n = minimum(1018, minus(stride, x));
             x_begin(72, 2, plus(24, times(n, 4)));
             x_put32(4, cell(44));
             x_put32(8, cell(43));
@@ -296,9 +308,9 @@ fn x_present() -> unit needs { native, local } {
             x_put16(16, x);
             x_put16(18, y);
             x_put(21, 24);
-            let row = pixel_index(x, y);
+            let row = plus(times(stride, y), x);
             for j in range(n) {
-                let color = cell(plus(row, j));
+                let color = raster_read(65536, plus(row, j));
                 let slot = plus(50024, times(4, j));
                 set_cell(slot, color);
                 set_cell(plus(slot, 1), color / 256);
@@ -354,7 +366,7 @@ fn x_key() -> bytes needs { native } {
 // or top edge. Saturate to the same endpoint used by scripted input.
 fn x_coordinate(offset: u64) -> u64 needs { native } {
     let raw = x_short(offset);
-    if raw >= 32768 { 0 } else { raw }
+    if raw >= 32768 { 0 } else { x_logical(raw) }
 }
 
 fn x_applied(action: result) -> bool {

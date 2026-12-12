@@ -34,7 +34,8 @@ for scene in "${scenes[@]}"; do
     hooks+=("$mask")
 done
 "$d/registry" "${scenes[@]}" -- "${hooks[@]}" >"$d/dispatch.oil"
-files=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil
+tools/density.sh >"$d/grid.oil"
+files=("$d/grid.oil" src/density.oil src/ui.oil src/widgets.oil
        src/list.oil src/slider.oil src/hd_font.oil src/hd.oil src/script.oil src/x11.oil
        src/inflate.oil src/image.oil src/strip.oil src/trace.oil)
 fixed=${OIL_HOME:-../oil}/bootstrap/lib/fixed

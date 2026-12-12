@@ -134,10 +134,12 @@ fn transition_layer(layer: u64, w: u64, h: u64) -> bool needs { native } {
 fn transition_capture(layer: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
     ensure(transition_layer(layer, w, h) && plus(x, w) <= width() && plus(y, h) <= height(),
         "invalid transition capture");
-    for j in range(h) {
-        let dst = plus(layer, times(j, w));
-        let src = pixel_index(x, plus(y, j));
-        for i in range(w) { set_cell(plus(dst, i), cell(plus(src, i))) }
+    let scale = raster_scale();
+    let cols = times(w, scale);
+    for j in range(times(h, scale)) {
+        let dst = times(j, cols);
+        let src = plus(times(x, scale), times(plus(times(y, scale), j), times(width(), scale)));
+        for i in range(cols) { raster_write(layer, plus(dst, i), raster_read(65536, plus(src, i))) }
     }
 }
 
@@ -184,19 +186,20 @@ fn transition_paint(b: u64, first: u64, second: u64, x: u64, y: u64,
     ensure(travel <= w && transition_layer(second, w, h) &&
         (first == 0 || transition_layer(first, w, h)), "invalid transition layers");
     let p = cell(b);
-    let shift = transition_shift(b, travel);
-    let inset = transition_inset(b, travel);
-    for j in range(minimum(h, minus(height(), y))) {
-        let row = pixel_index(x, plus(y, j));
-        let a = plus(first, times(w, j));
-        let z = plus(second, times(w, j));
-        for i in range(minimum(w, minus(width(), x))) {
+    let scale = raster_scale();
+    let cols = times(w, scale);
+    let shift = times(transition_shift(b, travel), scale);
+    let inset = times(transition_inset(b, travel), scale);
+    for j in range(times(scale, minimum(h, minus(height(), y)))) {
+        let row = plus(times(x, scale), times(plus(times(y, scale), j), times(width(), scale)));
+        let src = times(cols, j);
+        for i in range(times(scale, minimum(w, minus(width(), x)))) {
             let dst = plus(row, i);
-            let under = cell(dst);
+            let under = raster_read(65536, dst);
             let left = plus(i, shift);
-            let old = if first != 0 && left < w && p < 1000000 { cell(plus(a, left)) } else { under };
-            let next = if i >= inset && p > 0 { cell(plus(z, minus(i, inset))) } else { under };
-            set_cell(dst, transition_mix(old, next, p))
+            let old = if first != 0 && left < cols && p < 1000000 { raster_read(first, plus(src, left)) } else { under };
+            let next = if i >= inset && p > 0 { raster_read(second, plus(src, minus(i, inset))) } else { under };
+            raster_write(65536, dst, transition_mix(old, next, p))
         }
     }
 }

@@ -376,6 +376,11 @@ fn pathdraw_hit(s: u64, x: u64, up: bool) -> unit needs { native } {
     set_cell(end, plus(cell(end), 1))
 }
 
+// The coverage buffer has room for 2048 output columns.
+fn pathdraw_density() -> u64 needs { native } {
+    if width() <= 1024 { raster_scale() } else { 1 }
+}
+
 fn pathdraw_scan(s: u64, y: u64, odd: bool, right: u64) -> unit needs { native } {
     let base = plus(s, 3600);
     set_cell(plus(s, 6), base);
@@ -404,14 +409,15 @@ fn pathdraw_scan(s: u64, y: u64, odd: bool, right: u64) -> unit needs { native }
     // then one full pixel thereafter. Coincident transitions cancel.
     let wind = fold j in range(minus(cell(plus(s, 6)), base)) with w = 0 {
         let hit = cell(plus(base, j));
+        let sample = times(hit / 2, pathdraw_density());
         let next = if hit % 2 == 1 { wrap_add(w, 1) } else { wrap_sub(w, 1) };
         let inside = if odd { w % 2 == 1 } else { w != 0 };
-        if (odd || inside != (next != 0)) && hit / 512 < right {
-            let k = plus(plus(s, 5392), hit / 512);
-            let f = (hit / 2) % 256;
+        if (odd || inside != (next != 0)) && sample / 256 < right {
+            let k = plus(plus(s, 5392), sample / 256);
+            let f = sample % 256;
             let portion = minus(256, f);
             set_cell(k, if inside { wrap_sub(cell(k), portion) } else { wrap_add(cell(k), portion) });
-            if plus(hit / 512, 1) < right {
+            if plus(sample / 256, 1) < right {
                 let l = plus(k, 1);
                 set_cell(l, if inside { wrap_sub(cell(l), f) } else { wrap_add(cell(l), f) })
             }
@@ -471,10 +477,11 @@ fn pathdraw_channel(base: u64, a: u64, b: u64, weight: u64) -> u64 needs { nativ
 }
 
 fn pathdraw_render(s: u64, odd: bool, color: u64, alpha: u64, r: u64) -> unit needs { native } {
-    let left = cell(plus(s, 1));
-    let top = cell(plus(s, 2));
-    let right = minimum(width(), plus(cell(plus(s, 3)), 255) / 256);
-    let bottom = minimum(height(), plus(cell(plus(s, 4)), 255) / 256);
+    let scale = pathdraw_density();
+    let left = times(scale, cell(plus(s, 1)));
+    let top = times(scale, cell(plus(s, 2)));
+    let right = minimum(times(width(), scale), plus(times(scale, cell(plus(s, 3))), 255) / 256);
+    let bottom = minimum(times(height(), scale), plus(times(scale, cell(plus(s, 4))), 255) / 256);
     let base = plus(s, 7440);
     let row = plus(plus(s, 5392), left);
     // Extra vertical samples keep subpixel horizontal strokes visible.
@@ -486,7 +493,8 @@ fn pathdraw_render(s: u64, odd: bool, color: u64, alpha: u64, r: u64) -> unit ne
             let y = plus(top, j);
             for t in range(times(8, rate)) {
                 let sub = plus(stride / 2, times(stride, t));
-                pathdraw_scan(s, plus(plus(2097152, times(256, y)), sub), odd, right)
+                let sample = plus(times(256, y), sub);
+                pathdraw_scan(s, plus(2097152, if scale == 2 { sample / 2 } else { sample }), odd, right)
             };
             let area = fold i in range(minus(right, left)) with sum = 0 {
                 let k = plus(row, i);
@@ -494,13 +502,14 @@ fn pathdraw_render(s: u64, odd: bool, color: u64, alpha: u64, r: u64) -> unit ne
                 set_cell(k, 0);
                 let weight = plus(times(cov, alpha), rate / 2) / rate;
                 if weight > 0 {
-                    let at = pixel_index(plus(left, i), y);
-                    let back = cell(at);
-                    set_cell(at, if weight == 522240 { color } else {
+                    let at = plus(times(times(width(), scale), y), plus(left, i));
+                    let back = if scale == 2 { raster_read(65536, at) } else { cell(plus(65536, at)) };
+                    let ink = if weight == 522240 { color } else {
                         rgb(pathdraw_channel(base, back / 65536, color / 65536, weight),
                             pathdraw_channel(base, back / 256, color / 256, weight),
                             pathdraw_channel(base, back, color, weight))
-                    })
+                    };
+                    if scale == 2 { raster_write(65536, at, ink) } else { set_cell(plus(65536, at), ink) }
                 };
                 cov
             };

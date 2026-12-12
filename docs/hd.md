@@ -1,10 +1,83 @@
 # High-resolution drawing
 
-[Open the HiDPI gallery](https://nearbycoder.github.io/crude/?category=HiDPI)
-to try ten 992 × 736 interfaces. Each paints 730,112 pixels in Oil.
-The original 496 × 368 examples paint 182,528. Use **Full size** for a
-one-to-one mapping to CSS pixels, **Fit view** to fit the panel, or
-**PNG** to save the current frame at its original resolution.
+[Open the gallery](https://nearbycoder.github.io/crude/) to try all 80
+examples. **Full size** maps one output pixel to one CSS pixel. **Fit view**
+fits the panel, and **PNG** saves the current frame at full resolution.
+
+| Examples | Layout and input | Rendered frame |
+|---|---|---|
+| 67 compact gallery scenes and [Playback](https://nearbycoder.github.io/crude/#slider) | 496 × 368 | 992 × 736 |
+| [Settings console](https://nearbycoder.github.io/crude/#console) | 744 × 480 | 1488 × 960 |
+| [Single-selection list](https://nearbycoder.github.io/crude/#list) | 480 × 384 | 960 × 768 |
+| [Ten showcases](https://nearbycoder.github.io/crude/?category=Showcases) | 992 × 736 | 992 × 736 |
+
+## Run a scene
+
+From the repository root, build once and replay the same input in each
+output mode. This example removes a die from the tray.
+
+```sh
+mkdir -p out
+tools/build-gallery.sh out/gallery
+out/gallery png2x button tap 300 280 > out/tray.png
+out/gallery rgb2x button tap 300 280 > out/tray.rgb
+out/gallery tree button tap 300 280
+out/gallery png2x gallery > out/browser.png
+```
+
+The original `png` and `rgb` modes retain each layout's dimensions and
+pixel font where applicable. The [desktop gallery](gallery.md#desktop)
+offers `window2x` alongside `window`. Use `window` for live inspection.
+Existing flag-based snapshots, traces and strips keep their original scale.
+
+## Standalone examples
+
+Use [build-hd.sh](../tools/build-hd.sh) with an example name and a new
+output path. The optional third argument is `linux-x64` or `linux-arm64`.
+The build uses the [locked compiler](oil.md) by default. The resulting
+program uses its usual commands.
+
+```sh
+tools/build-hd.sh slider out/playback-hd
+out/playback-hd png grab 155 126 release 215 600 > out/playback-hd.png
+tools/build-hd.sh history out/history-hd
+out/history-hd png end > out/last-build.png
+```
+
+The other names are `console`, `list`, `studio`, `adaptive`, `grapheme` and
+`window`. The last one builds the [Playback desktop client](../README.md#linux-window).
+Studio renders at 992 × 824 and the standalone history at 1120 × 960.
+The adaptive and Playback clients accept sizes in logical units.
+
+## How 2× rendering works
+
+[The build helper](../tools/density.sh) gives the small surface, text and
+PNG implementations internal names, then the build links the
+[2× painter](../src/density.oil) and Fira Sans outlines. Applications that
+compile the small sources directly keep their original dependency set.
+
+The painter fits each label into its existing box. Individual characters
+keep the original cell pitch for carets and selections. It computes coverage
+for each physical sample of glyphs, rounded panels and circles. The path
+and antialiased vector examples scan the denser grid. Layer copies in the
+transition, navigation and swipe examples retain the physical samples.
+Bitmap images, pixel art and direct logical RGB writes keep their source
+detail. Each such write fills a 2 × 2 block.
+
+Logical dimensions remain in cells 0 and 1. Cells 125–127 hold the output
+mode, physical stride and end of the logical RGB buffer. The 2× frame
+uses four packed RGB words per logical pixel in Oil's separate pixel arena.
+For layer work, `raster_scale()` returns the sample count per axis and
+`raster_read(base, offset)` and `raster_write(base, offset, ink)` address
+physical samples relative to a logical layer base. The screen base is
+65536. In standalone 2× builds, keep cells [4180000, 4193000) clear for
+glyph work. The fixed gallery uses [983000, 996000) to leave space for
+imported images.
+
+## Showcases
+
+These ten designs already use full-resolution coordinates. Both gallery
+output modes render the same 992 × 736 frame.
 
 | Demo | Try it | Model and controls |
 |---|---|---|
@@ -23,7 +96,7 @@ These are local examples. Playback and meters are simulated, mail and
 purchases stay in memory and no booking or payment is sent anywhere.
 Each has five additional walkthroughs with a matching gallery command.
 
-## Run a scene
+### Preview coordinates
 
 Use the [gallery build](gallery.md) and the same inputs in the terminal
 or the browser. To try the three finishes in the shop, open the first
@@ -41,8 +114,9 @@ The 800 × 512 gallery shell draws its 496 × 368 preview at (272, 88).
 Each output color channel is the rounded mean of a 2 × 2 source block.
 The preview group publishes `"scale":0.5`. Subtract the origin and double
 both coordinates to map window input to the scene. Taps, drag capture,
-hover and wheel origins use this transform. A standalone X11 window,
-headless frame or Wasm canvas keeps the full 992 × 736 surface.
+hover and wheel origins use this transform. The 1600 × 1024 browser
+places the full 992 × 736 preview at physical pixel (544, 176). Both
+browser sizes accept the same command-line events.
 
 ## Build a custom view
 

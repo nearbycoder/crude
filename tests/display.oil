@@ -52,18 +52,18 @@ fn test_resize(w: u64, h: u64) -> unit needs { native, local } {
 
 // Read the actual window, independent of the client's surface and pixmap.
 fn read_window() -> unit needs { native, local, stdout } {
-    for y in range(height()) {
+    for y in range(x_physical(height())) {
         x_begin(73, 2, 20);
         x_put32(4, cell(42));
         x_put16(10, y);
-        x_put16(12, width());
+        x_put16(12, x_physical(width()));
         x_put16(14, 1);
         x_put32(16, 4294967295);
         x_send();
         let bytes = x_reply();
-        ensure(bytes == times(width(), 4) && x_byte(1) == 24, "unexpected window image");
+        ensure(bytes == times(x_physical(width()), 4) && x_byte(1) == 24, "unexpected window image");
         x_transfer(bytes, false);
-        for x in range(width()) {
+        for x in range(x_physical(width())) {
             let color = x_word(times(x, 4));
             send(color / 65536);
             send(color / 256);

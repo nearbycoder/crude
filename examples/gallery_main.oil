@@ -1,5 +1,8 @@
 fn main() -> unit needs { args, native, stdout, stdin, fs, local, clock } {
-    let mode = arg(0);
+    let command = arg(0);
+    let hi = equal(command, "png2x") || equal(command, "rgb2x");
+    set_cell(125, if hi || equal(command, "window2x") { 2 } else { 1 });
+    let mode = if hi { if equal(command, "png2x") { "png" } else { "rgb" } } else { command };
     if equal(mode, "--list-scenes") {
         ensure(argc() == 1 || (argc() == 2 && equal(arg(1), "--json")), "expected --list-scenes [--json]");
         gallery_list(argc() == 2)
@@ -7,7 +10,7 @@ fn main() -> unit needs { args, native, stdout, stdin, fs, local, clock } {
         if equal(mode, "--inspect-socket") || (equal(mode, "--scene") && equal(arg(2), "--inspect-socket")) {
             gallery_inspect()
         } else {
-            if equal(mode, "window") {
+            if equal(mode, "window") || equal(mode, "window2x") {
                 gallery_window_host()
             } else {
                 if byte_or(mode, 0, 0) == 45 {

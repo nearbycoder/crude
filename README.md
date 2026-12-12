@@ -6,7 +6,7 @@ graphics library, system fonts or PNG library. The same controls also
 run in a [native Linux window](#linux-window) and in the browser.
 
 **[Try 80 live demos](https://nearbycoder.github.io/crude/)** ·
-[HiDPI examples](https://nearbycoder.github.io/crude/?category=HiDPI) ·
+[Showcases](https://nearbycoder.github.io/crude/?category=Showcases) ·
 [Liquid metal](https://nearbycoder.github.io/crude/#material) ·
 [Code editor](https://nearbycoder.github.io/crude/#codeedit) ·
 [Docking workspace](https://nearbycoder.github.io/crude/#dock)
@@ -45,8 +45,9 @@ Try the controls, step through a recorded interaction and inspect its UI
 tree. The [material lab](docs/material.md) has twelve finishes and two
 shapes. Switch between WebGPU, WebGL 2 and software rendering.
 
-Ten [HiDPI examples](docs/hd.md) use 992 × 736 surfaces, antialiased
-shapes and proportional type. Try the [lighting store](https://nearbycoder.github.io/crude/#store),
+All 80 demos render in [high resolution](docs/hd.md). The gallery scenes
+and Playback export at 992 × 736, the list at 960 × 768 and the settings
+console at 1488 × 960. Try the [lighting store](https://nearbycoder.github.io/crude/#store),
 [mixing console](https://nearbycoder.github.io/crude/#mixdesk) or [week planner](https://nearbycoder.github.io/crude/#planner).
 The gallery includes 200 additional walkthroughs across 40 demos.
 
@@ -65,15 +66,19 @@ out/gallery tree calendar right
 out/gallery tree gallery d o c k enter
 out/gallery tree rangepair grab 123 218 move 198 100 release 210 100
 out/gallery tree tooltip move 360 292 at 300
-out/gallery png spreadsheet grab 194 106 release 25 158 > out/selection.png
-out/gallery png fxlayer right right > out/radio.png
+out/gallery png2x spreadsheet grab 194 106 release 25 158 > out/selection.png
+out/gallery png2x fxlayer right right > out/radio.png
 out/gallery tree grapheme ctrl+a paste "é🇯🇵👩🏽‍💻" shift+left
 out/gallery --scene adaptive --size 296x368 --snap out/mixer.png
-out/gallery png vector right > out/fox.png
+out/gallery png2x vector right > out/fox.png
 out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/car.png
 out/gallery --scene motion --fps 2 --frames 8 --cols 2 --strip out/ride.png
 out/gallery --scene motion --fps 8 --frames 16 --trace out/ride.jsonl
 ```
+
+Use `png2x`, `rgb2x` or `window2x` for high-resolution gallery output.
+The same taps, drags and tree coordinates work in both sizes. The original
+`png`, `rgb` and `window` commands keep their existing dimensions.
 
 The native gallery and Pages use the same locked Oil revision by default.
 For local native development, set `OIL_HOME` to use a specific working
@@ -108,8 +113,11 @@ Read-only mode denies edits. PNG writes require an explicit output directory.
 
 ## Input, services and views
 
-![A rendered Crude panel with three settings](examples/console.png)
+[![A rendered Crude panel with three settings](examples/console-2x.png)](https://nearbycoder.github.io/crude/#console)
 
+Build this view with `tools/build-hd.sh console out/console` and run
+`out/console png > out/console.png`. The [standalone build guide](docs/hd.md#standalone-examples)
+covers the other examples.
 
 `tab` and `back` move focus, `press` toggles the focused control,
 and `tap X Y` activates the control containing a pixel. Each invocation starts
@@ -160,7 +168,7 @@ and a loop range with two independently focusable handles. Run the same
 edit with the keyboard and pointer. Both replays leave volume at 40,
 position at 160 and the loop at 25–75 with its upper handle focused.
 
-![The initial Playback panel](examples/slider.png)
+[![The initial Playback panel](examples/slider-2x.png)](https://nearbycoder.github.io/crude/#slider)
 
 ```sh
 ./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/script.oil examples/playback.oil examples/slider.oil -o slider
@@ -246,8 +254,9 @@ fields and malformed scripts fail before opening the destination.
 local X11 or XWayland server. It uses Oil's local stream API to speak
 the [X11 protocol](https://www.x.org/releases/X11R7.7/doc/xproto/x11protocol.html)
 directly. The server must have a little-endian 24-bit TrueColor root
-visual with 32-bit pixels. The window uses the same size range as
-headless Playback. Resizing cancels any active drag and calls
+visual with 32-bit pixels. The default window uses the same size range as
+headless Playback. For a 2× window, use `tools/build-hd.sh window out/playback`
+and launch `out/playback` with the same socket and cookie arguments. Resizing cancels any active drag and calls
 `reflow_column` to reposition the controls while retaining their keys,
 focus and committed values.
 

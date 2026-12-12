@@ -46,3 +46,26 @@ for target in targets:
     for restored in ("button", "store"):
         assert run(target, "rgb", "gallery", *"store", "home", *restored) == run(target, "rgb", "gallery", *restored)
 print("Verified HiDPI preview pixels, scene switches, taps, hover and drag on", len(targets), "target(s)")
+
+# Check the packed frame after a full replay in every scene. The ten
+# full-size scenes must not be scaled again. Input stays in logical pixels.
+scenes = Path("examples/scenes.txt").read_text().splitlines()
+for name in scenes:
+    replay = Path(f"tests/{name}.replay").read_text().split()
+    pixels = run(host, "rgb2x", name, *replay)
+    assert len(pixels) == 992 * 736 * 3, name
+    if name in names:
+        assert pixels == run(host, "rgb", name, *replay), name
+    for target in targets[1:]:
+        assert pixels == run(target, "rgb2x", name, *replay), name
+
+for name in ("button", "store", "transition"):
+    pixels = run(host, "rgb2x", name)
+    for target in targets:
+        shell = run(target, "rgb2x", "gallery", *name)
+        assert len(shell) == 1600 * 1024 * 3
+        for y in range(736):
+            start = ((176 + y) * 1600 + 544) * 3
+            row = y * 992 * 3
+            assert shell[start:start+992*3] == pixels[row:row+992*3], (name, y)
+print("Verified", len(scenes), "full-resolution replays and 1:1 embedded previews on", len(targets), "target(s)")

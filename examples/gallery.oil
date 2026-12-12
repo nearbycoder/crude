@@ -275,10 +275,12 @@ fn gallery_frame() -> unit needs { native } {
     text(43, 476, "PAGE UP", 1, if page == 0 { dim() } else { ivory() });
     text(159, 476, "PAGE DOWN", 1, if plus(page, 10) >= gallery_count() { dim() } else { ivory() });
     panel(270, 86, 500, 372, 2, if sidebar { edge } else { gold });
-    for y in range(368) {
-        let row = pixel_index(272, plus(y, 88));
-        let source = plus(800000, times(y, 496));
-        for x in range(496) { set_cell(plus(row, x), cell(plus(source, x))) }
+    if cell(125) != 2 {
+        for y in range(368) {
+            let row = pixel_index(272, plus(y, 88));
+            let source = plus(800000, times(y, 496));
+            for x in range(496) { set_cell(plus(row, x), cell(plus(source, x))) }
+        }
     };
     text(274, 478, if sidebar { "ARROWS / BROWSE    ENTER / INTERACT" } else { "F1 / BACK TO GALLERY" }, 1, gold);
     text(681, 478, "CTRL + Q / EXIT", 1, dim())
@@ -299,16 +301,31 @@ fn gallery_sample(p: u64) -> u64 needs { native } {
 fn gallery_render() -> unit needs { native } {
     gallery_paint(cell(80));
     if cell(83) != 0 {
-        if cell(124) == 2 {
-            for y in range(368) {
-                let row = pixel_index(0, times(y, 2));
-                let target = plus(800000, times(y, 496));
-                for x in range(496) { set_cell(plus(target, x), gallery_sample(plus(row, times(x, 2)))) }
+        if cell(125) == 2 {
+            // Preserve the full preview above the 1600 x 1024 shell.
+            for i in range(times(992, 736)) {
+                let rgb = if cell(124) == 2 { cell(plus(65536, i)) } else { pixel_load(i) };
+                let saved = pixel_store(plus(4000000, i), rgb);
             }
         } else {
-            for i in range(times(496, 368)) { set_cell(plus(800000, i), cell(plus(65536, i))) }
+            if cell(124) == 2 {
+                for y in range(368) {
+                    let row = pixel_index(0, times(y, 2));
+                    let target = plus(800000, times(y, 496));
+                    for x in range(496) { set_cell(plus(target, x), gallery_sample(plus(row, times(x, 2)))) }
+                }
+            } else {
+                for i in range(times(496, 368)) { set_cell(plus(800000, i), cell(plus(65536, i))) }
+            }
         };
-        gallery_frame()
+        gallery_frame();
+        if cell(125) == 2 {
+            for y in range(736) {
+                let row = plus(544, times(1600, plus(y, 176)));
+                let src = plus(4000000, times(992, y));
+                for x in range(992) { let copied = pixel_store(plus(row, x), pixel_load(plus(src, x))); }
+            }
+        }
     }
 }
 

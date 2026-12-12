@@ -134,7 +134,9 @@ fn vector_line(ax: u64, ay: u64, bx: u64, by: u64, radius: u64, color: u64) -> b
         for i in range(plus(span, 1)) {
             let x = vector_sample(ax, bx, i, span);
             let y = vector_sample(ay, by, i, span);
-            if radius == 0 { pixel(x, y, color) } else {
+            if raster_scale() == 2 || radius == 0 {
+                circle(x, y, radius, color)
+            } else {
                 let left = minus(x, radius);
                 let top = minus(y, radius);
                 for j in range(plus(1, minus(plus(y, radius), top))) {
@@ -273,10 +275,13 @@ fn vector_fill_aa(p: u64, even_odd: bool, color: u64) -> bool needs { native } {
     let n = vector_count(p);
     if n > 512 || color > 16777215 { false } else {
         let row = plus(p, 1026);
-        let top = vector_bound(p, n, true, false);
-        let bottom = vector_bound(p, n, true, true);
-        let left = vector_bound(p, n, false, false);
-        let right = vector_bound(p, n, false, true);
+        // Preserve four samples per physical axis within the 2048 lane row.
+        let scale = if width() <= 1024 { raster_scale() } else { 1 };
+        let sign = times(16384, scale);
+        let top = times(vector_bound(p, n, true, false), scale);
+        let bottom = times(vector_bound(p, n, true, true), scale);
+        let left = times(vector_bound(p, n, false, false), scale);
+        let right = times(vector_bound(p, n, false, true), scale);
         let bias = 4400195043840;
         let unit = 17592186044416;
         for k in range(minus(right, left)) { set_cell(plus(row, plus(left, k)), bias) };
@@ -284,12 +289,12 @@ fn vector_fill_aa(p: u64, even_odd: bool, color: u64) -> bool needs { native } {
             let y = plus(top, j);
             for sub in range(4) {
                 for i in range(n) {
-                    let c = vector_grid_crossing(p, i, plus(times(y, 4), sub), 4);
-                    let x = (c & 16383) / 4;
-                    if c < 32768 && x < right {
+                    let c = vector_grid_crossing(p, i, plus(times(y, 4), sub), times(4, scale));
+                    let x = (c & minus(sign, 1)) / 4;
+                    if c < times(sign, 2) && x < right {
                         let key = plus(row, x);
                         let step = vector_lane(c & 3);
-                        set_cell(key, if c < 16384 { plus(cell(key), step) } else { minus(cell(key), step) })
+                        set_cell(key, if c < sign { plus(cell(key), step) } else { minus(cell(key), step) })
                     }
                 };
                 let winding = fold k in range(minus(right, left)) with w = 0 {
@@ -313,8 +318,15 @@ fn vector_fill_aa(p: u64, even_odd: bool, color: u64) -> bool needs { native } {
                     if sub == 3 {
                         let count = cell(key) / unit;
                         if count > 0 {
-                            let index = pixel_index(x, y);
-                            set_cell(index, if count == 16 { color } else { vector_mix(cell(index), color, count) })
+                            let offset = plus(times(times(width(), scale), y), x);
+                            if scale == 1 {
+                                let index = plus(65536, offset);
+                                set_cell(index, if count == 16 { color } else { vector_mix(cell(index), color, count) })
+                            } else {
+                                raster_write(65536, offset, if count == 16 { color } else {
+                                    vector_mix(raster_read(65536, offset), color, count)
+                                })
+                            }
                         };
                         set_cell(key, bias)
                     };

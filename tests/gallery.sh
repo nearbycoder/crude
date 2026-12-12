@@ -255,6 +255,7 @@ if (( ${#arm[@]} )); then
     "$QEMU_AARCH64" "$d/hd-arm"
 fi
 python3 tests/hd.py "$app" "${arm[@]}"
+tests/standalone-hd.sh
 python3 tests/inspector.py "$app" "${arm[@]}"
 python3 tests/scene_input.py "$app" "${arm[@]}"
 python3 tests/gestures.py "$app" "${arm[@]}"

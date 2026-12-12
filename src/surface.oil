@@ -54,6 +54,18 @@ fn pixel_index(x: u64, y: u64) -> u64 needs { native } {
     plus(65536, plus(times(width(), y), x))
 }
 
+// Physical samples for scan converters and offscreen layers. A layer
+// starts at its logical cell address and offsets count physical pixels.
+fn raster_scale() -> u64 needs { native } { 1 }
+
+fn raster_read(base: u64, offset: u64) -> u64 needs { native } {
+    cell(plus(base, offset))
+}
+
+fn raster_write(base: u64, offset: u64, ink: u64) -> unit needs { native } {
+    set_cell(plus(base, offset), ink)
+}
+
 fn pixel(x: u64, y: u64, color: u64) -> unit needs { native } {
     if x < width() && y < height() {
         set_cell(pixel_index(x, y), color)

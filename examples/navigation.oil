@@ -471,23 +471,30 @@ fn navigation_scene_paint() -> unit needs { native } {
         let cover = minus(496, x);
         set_cell(41314, plus(under, 2));
         navigation_paint_page();
-        for y in range(368) {
-            let row = pixel_index(0, y);
-            for i in range(cover) { set_cell(plus(plus(row, 200000), i), cell(plus(row, i))) }
+        let scale = raster_scale();
+        let stride = times(496, scale);
+        let edge = times(x, scale);
+        for y in range(times(368, scale)) {
+            let row = times(y, stride);
+            for i in range(times(cover, scale)) {
+                raster_write(265536, plus(row, i), raster_read(65536, plus(row, i)))
+            }
         };
         set_cell(41314, plus(under, 1));
         navigation_paint_page();
         set_cell(41314, 0);
-        let shift = times(cover, 30) / 100;
+        let shift = times(times(cover, scale), 30) / 100;
         let light = minus(1000, times(cover, 140) / 496);
-        for y in range(368) {
-            let row = pixel_index(0, y);
-            for i in range(x) {
-                let c = cell(plus(row, plus(i, shift)));
-                set_cell(plus(row, i), rgb(times(c / 65536, light) / 1000,
+        for y in range(times(368, scale)) {
+            let row = times(y, stride);
+            for i in range(edge) {
+                let c = raster_read(65536, plus(row, plus(i, shift)));
+                raster_write(65536, plus(row, i), rgb(times(c / 65536, light) / 1000,
                     times((c / 256) & 255, light) / 1000, times(c & 255, light) / 1000))
             };
-            for i in range(cover) { set_cell(plus(row, plus(x, i)), cell(plus(plus(row, 200000), i))) }
+            for i in range(times(cover, scale)) {
+                raster_write(65536, plus(row, plus(edge, i)), raster_read(265536, plus(row, i)))
+            }
         }
     }
 }

@@ -286,11 +286,15 @@ fn swiperow_slide(i: u64, offset: u64) -> unit needs { native } {
     let w = distance(offset, swiperow_zero());
     let right = offset > swiperow_zero();
     // Copy away from the exposed edge, preserving unread source pixels.
-    for j in range(72) {
-        let start = pixel_index(20, plus(swiperow_y(i), j));
-        for k in range(minus(456, w)) {
-            let src = plus(start, if right { minus(minus(455, w), k) } else { plus(w, k) });
-            set_cell(if right { plus(src, w) } else { minus(src, w) }, cell(src))
+    let scale = raster_scale();
+    let dx = times(w, scale);
+    let keep = times(minus(456, w), scale);
+    for j in range(times(72, scale)) {
+        let y = plus(times(swiperow_y(i), scale), j);
+        let start = plus(times(20, scale), times(y, times(width(), scale)));
+        for k in range(keep) {
+            let src = plus(start, if right { minus(minus(keep, 1), k) } else { plus(dx, k) });
+            raster_write(65536, if right { plus(src, dx) } else { minus(src, dx) }, raster_read(65536, src))
         }
     };
     if right { swiperow_button(i, 1, 20, w) } else {

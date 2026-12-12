@@ -1,5 +1,6 @@
 // Smooth RGB drawing on a Crude surface. Text uses cells [983000,996000)
-// for scanline intersections and coverage. Keep this clear of the surface.
+// for scanline intersections and coverage. Standalone 2x builds use the top of
+// the workspace instead, above the standalone million-row history model.
 fn hd_mix(a: u64, b: u64, k: u64) -> u64 {
     plus(127, plus(times(a & 255, k), times(b & 255, minus(255, k)))) / 255
 }
@@ -39,7 +40,9 @@ fn hd_measure(s: bytes, size: u64, bold: bool) -> u64 {
 
 // One sorted, even-length list for each of four samples per row. Intersect
 // at the sample center, counting exactly one endpoint at a shared vertex.
-fn hd_row(n: u64) -> u64 { plus(983000, times(n, 24)) }
+fn hd_scratch() -> u64 needs { native } { if raster_scale() == 2 && cell(125) == 0 { 4180000 } else { 983000 } }
+fn hd_row(n: u64) -> u64 needs { native } { plus(hd_scratch(), times(n, 24)) }
+fn hd_column(n: u64) -> u64 needs { native } { plus(plus(hd_scratch(), 12000), n) }
 
 fn hd_edge(x: u64, y: u64, x2: u64, y2: u64) -> unit needs { native } {
     let dy = minus(y2, y);
@@ -63,11 +66,11 @@ fn hd_edge(x: u64, y: u64, x2: u64, y2: u64) -> unit needs { native } {
     }
 }
 
-fn hd_path(s: bytes, size: u64, sub: u64) -> unit needs { native } {
+fn hd_outline(s: bytes, size: u64, em: u64, sub: u64) -> unit needs { native } {
     let last = fold i in range(minus(len(s), 2) / 4) with prev = 0 {
         let n = plus(2, times(i, 4));
         let code = hd_pair(s, n);
-        let x = plus(500, times(64, plus(sub, times(code & 2047, size)))) / 1000;
+        let x = plus(500, times(64, plus(sub, times(code & 2047, em)))) / 1000;
         let y = plus(500, times(times(64, size), hd_pair(s, plus(n, 2)))) / 1000;
         let py = prev / 16384;
         let px = prev % 16384;
@@ -76,6 +79,10 @@ fn hd_path(s: bytes, size: u64, sub: u64) -> unit needs { native } {
         };
         plus(times(y, 16384), x)
     };
+}
+
+fn hd_path(s: bytes, size: u64, sub: u64) -> unit needs { native } {
+    hd_outline(s, size, size, sub)
 }
 
 // Horizontal coverage in 64ths of a pixel, accumulated across four scans.
@@ -88,10 +95,25 @@ fn hd_cover(row: u64) -> unit needs { native } {
             let col = plus(a / 64, j);
             let x = times(col, 64);
             let n = minus(minimum(64, minus(b, x)), minus(a, x));
-            let p = plus(995000, col);
+            let p = hd_column(col);
             set_cell(p, plus(cell(p), n))
         }
     }
+}
+
+fn hd_scan(s: bytes, size: u64, em: u64, sub: u64, span: u64) -> unit needs { native } {
+    for i in range(times(span, 4)) { set_cell(hd_row(i), 0) };
+    hd_outline(s, size, em, sub)
+}
+
+fn hd_coverage(j: u64, span: u64) -> bool needs { native } {
+    let row = times(j, 4);
+    let count = fold k in range(4) with total = 0 { plus(total, cell(hd_row(plus(row, k)))) };
+    if count != 0 {
+        for i in range(span) { set_cell(hd_column(i), 0) };
+        for k in range(4) { hd_cover(hd_row(plus(row, k))) }
+    };
+    count != 0
 }
 
 fn hd_draw(x: u64, y: u64, s: bytes, size: u64, sub: u64, ink: u64) -> unit needs { native } {
@@ -99,16 +121,11 @@ fn hd_draw(x: u64, y: u64, s: bytes, size: u64, sub: u64, ink: u64) -> unit need
     let left = plus(times(size, 250), 500) / 1000;
     let top = plus(times(size, 200), 500) / 1000;
     if len(s) > 2 && x < plus(width(), left) && y < plus(height(), top) {
-        for i in range(times(span, 4)) { set_cell(hd_row(i), 0) };
-        hd_path(s, size, sub);
+        hd_scan(s, size, size, sub, span);
         for j in range(span) {
-            let row = times(j, 4);
-            let count = fold k in range(4) with total = 0 { plus(total, cell(hd_row(plus(row, k)))) };
-            if count != 0 && plus(y, j) >= top {
-                for i in range(span) { set_cell(plus(995000, i), 0) };
-                for k in range(4) { hd_cover(hd_row(plus(row, k))) };
+            if plus(y, j) >= top && hd_coverage(j, span) {
                 for i in range(span) {
-                    let alpha = cell(plus(995000, i));
+                    let alpha = cell(hd_column(i));
                     if alpha != 0 && plus(x, i) >= left {
                         hd_over(minus(plus(x, i), left), minus(plus(y, j), top), ink, alpha)
                     }

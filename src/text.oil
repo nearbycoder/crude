@@ -344,6 +344,12 @@ fn hex_value(c: u64) -> u64 {
     }
 }
 
+// Custom bitmap alphabets keep their masks unless the optional outline
+// renderer handles the character. It preserves the same fixed cell pitch.
+fn styled_letter(x: u64, y: u64, ch: u64, scale: u64, ink: u64, bold: bool, italic: bool) -> bool needs { native } {
+    false
+}
+
 fn letter(x: u64, y: u64, ch: u64, scale: u64, color: u64) -> unit needs { native } {
     ensure(scale > 0 && scale <= 16, "invalid text scale");
     let upper = if ch >= 97 && ch <= 122 {

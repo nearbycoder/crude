@@ -11,7 +11,7 @@ mkdir -p out
 tools/build-gallery.sh out/gallery
 out/gallery --list-scenes --json
 out/gallery tree combo s f tap 88 130
-out/gallery png gallery pagedown pagedown down down down down > out/lookout.png
+out/gallery png2x gallery pagedown pagedown down down down down > out/lookout.png
 out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/car.png
 out/gallery --scene editor --script - --tree - <<'JSON'
 [{"type":"type","text":"South"},{"t":0.4,"type":"key","name":"End"}]
@@ -65,10 +65,15 @@ in `src/`, `examples/` and `tests/` use the scene name.
 
 ## Input and output
 
-Use `out/gallery MODE NAME [ACTIONS...]`. Most scenes draw at 496 × 368.
-[HiDPI scenes](hd.md) draw at 992 × 736. Their embedded preview uses half
-scale, with a `scale` field on the parent group. Their own trees and
-standalone inputs always use the original scene coordinates.
+Use `out/gallery MODE NAME [ACTIONS...]`. For a full-resolution frame,
+choose `png2x` or `rgb2x`. Both produce 992 × 736 pixels for any scene
+or 1600 × 1024 for the gallery browser. The [drawing guide](hd.md)
+explains how the renderer keeps the same input coordinates at both sizes.
+
+The original `png` and `rgb` modes keep the size of the layout. Most scenes
+use 496 × 368. Ten [showcases](../examples/highres.txt) use 992 × 736.
+Their embedded preview uses half scale, with a `scale` field on the
+parent group. Trees and scripts always use original scene coordinates.
 For Soundcheck, use `--scene adaptive --size 296x368` with any flag output.
 The supported range is 240 × 180 through 2048 × 2016.
 The special name `gallery` opens the 800 × 512 browser. Coordinates within
@@ -165,6 +170,10 @@ Only send credentials to your own trusted display. Append `--scene NAME`
 after `--cookie` to open a scene directly. Use `--image PATH` with
 `--scene bitmap` or the browser to load a PNG on startup. Open `--scene adaptive` for a
 resizable Soundcheck window. Other scenes and the browser have fixed sizes.
+Replace `window` with `window2x` to open the high-resolution browser or
+a single high-resolution scene. The desktop client converts pointer events
+and resize requests to logical coordinates. Use the original `window` mode
+for the desktop inspector.
 Append `--inspect-socket PATH` to opt into [live JSON-RPC inspection](inspect.md#inspect-a-visible-window).
 This requires a private Unix socket path, excludes `--image` and limits
 the inspected mixer to 1024 × 900.
@@ -217,8 +226,9 @@ Shift, 4 for Ctrl or Cmd and 8 for Alt. Use `wheel_offset` with one cleared
 cell per axis to retain partial rows across wheel events.
 
 Register a new 992 × 736 scene in [highres.txt](../examples/highres.txt)
-as well as [scenes.txt](../examples/scenes.txt). This includes the HD
-renderer in standalone builds. Add the scene to the [web catalog](../site/catalog.txt)
+as well as [scenes.txt](../examples/scenes.txt) when its input coordinates
+already span the full canvas. A 496 × 368 layout gets the 2× renderer
+automatically on the web and in high-resolution gallery modes. Add the scene to the [web catalog](../site/catalog.txt)
 and supply independent logic tests and a
 one-line `.replay` with a key and a tap. [The suite](../tests/gallery.sh)
 checks output before and after replay, denied actions and painting. With
