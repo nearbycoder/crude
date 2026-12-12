@@ -1,13 +1,13 @@
-// A menu owns a ten-cell header and one record per row, including
+// A menu owns a 48-cell header and one record per row, including
 // record zero for its button. IDs follow insertion order across both levels.
 fn menu_cells(items: u64) -> u64 needs { native } {
     ensure(items <= 63, "menu item limit");
-    plus(42, times(32, items))
+    plus(80, times(32, items))
 }
 
 fn menu_row(base: u64, id: u64) -> u64 needs { native } {
     ensure(id <= cell(base), "unknown menu row");
-    plus(plus(base, 10), times(32, id))
+    plus(plus(base, 48), times(32, id))
 }
 
 fn menu_label(row: u64, label: bytes, w: u64) -> unit needs { native } {
@@ -22,13 +22,16 @@ fn menu_label(row: u64, label: bytes, w: u64) -> unit needs { native } {
 
 // Header: size, capacity, focus, visible submenu owner, popup width,
 // trigger left, top, width, pointer opener, hidden highlight.
+// 10..13: RTL, point mode, physical x/y. 14..16: clock, hover ID, entry time.
+// 17..42: last text time, length, ASCII prefix[24].
+// 43..47: scrollbar owner + 1, starting y, first row, focus and expansion.
 // Record: owner, kind, disabled, checked,
-// sibling index, child count, name length and ASCII bytes.
+// sibling index, child count, name length, ASCII bytes[24], first visible child.
 fn menu_init(base: u64, size: u64, title: bytes, x: u64, y: u64, button: u64, popup: u64) -> unit needs { native } {
-    ensure(base >= 41000 && plus(base, size) <= 49000 && size >= 42, "menu storage");
+    ensure(base >= 41000 && plus(base, size) <= 49000 && size >= 80, "menu storage");
     ensure(plus(x, button) <= width() && plus(y, 40) <= height() && popup <= width(), "menu outside surface");
-    for i in range(42) { set_cell(plus(base, i), 0) };
-    set_cell(plus(base, 1), minimum(63, minus(size, 42) / 32));
+    for i in range(80) { set_cell(plus(base, i), 0) };
+    set_cell(plus(base, 1), minimum(63, minus(size, 80) / 32));
     set_cell(plus(base, 4), popup);
     set_cell(plus(base, 5), x);
     set_cell(plus(base, 6), y);
@@ -46,35 +49,98 @@ fn menu_kind(base: u64, id: u64) -> u64 needs { native } { cell(plus(menu_row(ba
 fn menu_disabled(base: u64, id: u64) -> bool needs { native } { cell(plus(menu_row(base, id), 2)) != 0 }
 fn menu_checked(base: u64, id: u64) -> bool needs { native } { cell(plus(menu_row(base, id), 3)) != 0 }
 
+fn menu_rtl(base: u64) -> bool needs { native } { cell(plus(base, 10)) != 0 }
+fn menu_context(base: u64) -> bool needs { native } { cell(plus(base, 11)) != 0 }
+fn menu_hovered(base: u64) -> u64 needs { native } { cell(plus(base, 15)) }
+fn menu_count(base: u64, owner: u64) -> u64 needs { native } { cell(plus(menu_row(base, owner), 5)) }
+fn menu_first(base: u64, owner: u64) -> u64 needs { native } { cell(plus(menu_row(base, owner), 31)) }
+
+fn menu_below(base: u64) -> u64 needs { native } {
+    if menu_context(base) { cell(plus(base, 13)) } else { plus(cell(plus(base, 6)), 46) }
+}
+
+fn menu_above(base: u64) -> u64 needs { native } {
+    if menu_context(base) { cell(plus(base, 13)) } else { minus(cell(plus(base, 6)), 6) }
+}
+
+// Root panels fit on the roomier side of their anchor. Submenus have the
+// full window height. Only overlap the trigger if neither side fits a row.
+fn menu_page(base: u64, owner: u64) -> u64 needs { native } {
+    let above = minus(menu_above(base), 8);
+    let below = minus(height(), plus(menu_below(base), 8));
+    let side = if above > below { above } else { below };
+    let room = if owner == 0 && side >= 52 { side } else { minus(height(), 16) };
+    minimum(menu_count(base, owner), if room < 52 { 1 } else { minus(room, 12) / 40 })
+}
+
 fn menu_height(base: u64, owner: u64) -> u64 needs { native } {
-    plus(12, times(40, cell(plus(menu_row(base, owner), 5))))
+    plus(12, times(40, menu_page(base, owner)))
+}
+
+fn menu_clamp(pos: u64, size: u64, extent: u64) -> u64 {
+    let room = minus(extent, size);
+    let pad = minimum(8, room / 2);
+    if pos < pad { pad } else { minimum(pos, minus(room, pad)) }
 }
 
 fn menu_left(base: u64, owner: u64) -> u64 needs { native } {
     let w = menu_width(base);
-    let x = cell(plus(base, 5));
-    let left = if plus(x, w) <= width() { x } else { minus(plus(x, cell(plus(base, 7))), w) };
-    let next = plus(left, plus(w, 4));
+    let point = menu_context(base);
+    let x = cell(plus(base, if point { 12 } else { 5 }));
+    let end = if point { x } else { plus(x, cell(plus(base, 7))) };
+    let start_fits = plus(plus(x, w), 8) <= width();
+    let end_fits = end >= plus(w, 8);
+    let align_end = if menu_rtl(base) { end_fits || !start_fits } else { !start_fits && end_fits };
+    let left = menu_clamp(if align_end { minus(end, w) } else { x }, w, width());
     if owner == 0 { left } else {
-        if plus(next, w) <= width() { next } else { minus(left, plus(w, 4)) }
+        let gap = plus(w, 4);
+        let before = minus(left, 8);
+        let after = minus(width(), plus(plus(left, w), 8));
+        let on_left = if menu_rtl(base) { before >= gap || before > after } else { after < gap && before > after };
+        menu_clamp(if on_left { minus(left, gap) } else { plus(left, gap) }, w, width())
     }
 }
 
+fn menu_index(base: u64, id: u64) -> u64 needs { native } { cell(plus(menu_row(base, id), 4)) }
+
+fn menu_visible(base: u64, id: u64) -> bool needs { native } {
+    let owner = menu_owner(base, id);
+    let first = menu_first(base, owner);
+    let i = menu_index(base, id);
+    i >= first && i < plus(first, menu_page(base, owner))
+}
+
 fn menu_offset(base: u64, id: u64) -> u64 needs { native } {
-    times(40, cell(plus(menu_row(base, id), 4)))
+    times(40, minus(menu_index(base, id), menu_first(base, menu_owner(base, id))))
 }
 
 fn menu_top(base: u64, owner: u64) -> u64 needs { native } {
-    let y = cell(plus(base, 6));
     let h = menu_height(base, 0);
-    let top = if plus(plus(y, 46), h) <= height() { plus(y, 46) } else { minus(y, plus(h, 6)) };
+    let below = menu_below(base);
+    let above = menu_above(base);
+    let flip = plus(plus(below, h), 8) > height() && above > minus(height(), below);
+    let top = menu_clamp(if flip { minus(above, h) } else { below }, h, height());
     if owner == 0 { top } else {
-        minimum(plus(top, menu_offset(base, owner)), minus(height(), menu_height(base, owner)))
+        let row = plus(top, menu_offset(base, owner));
+        let child = menu_height(base, owner);
+        let end = plus(row, 52);
+        let align_end = plus(plus(row, child), 8) > height() && end >= plus(child, 8);
+        menu_clamp(if align_end { minus(end, child) } else { row }, child, height())
     }
 }
 
 fn menu_y(base: u64, id: u64) -> u64 needs { native } {
     plus(plus(menu_top(base, menu_owner(base, id)), 6), menu_offset(base, id))
+}
+
+fn menu_reveal(base: u64, id: u64) -> unit needs { native } {
+    let owner = menu_owner(base, id);
+    let i = menu_index(base, id);
+    let first = menu_first(base, owner);
+    let page = menu_page(base, owner);
+    if i < first || i >= plus(first, page) {
+        set_cell(plus(menu_row(base, owner), 31), if i < first { i } else { minus(plus(i, 1), page) })
+    }
 }
 
 fn menu_check_radio(base: u64, id: u64) -> unit needs { native } {
@@ -91,7 +157,7 @@ fn menu_add(base: u64, owner: u64, label: bytes, kind: u64, disabled: bool, chec
     ensure(!menu_is_open(base) && cell(base) < cell(plus(base, 1)), "menu open or full");
     ensure(kind <= 3 && (owner == 0 || (menu_kind(base, owner) == 2 && kind != 2)), "invalid submenu");
     let w = menu_width(base);
-    if owner != 0 { ensure(distance(menu_left(base, owner), menu_left(base, 0)) >= plus(w, 4), "no room for submenu") };
+    ensure(height() >= 52, "no room for a menu row");
     let count = plus(menu_row(base, owner), 5);
     let id = plus(cell(base), 1);
     set_cell(base, id);
@@ -104,9 +170,7 @@ fn menu_add(base: u64, owner: u64, label: bytes, kind: u64, disabled: bool, chec
     set_cell(plus(row, 5), 0);
     menu_label(row, label, w);
     set_cell(count, plus(cell(count), 1));
-    let h = menu_height(base, owner);
-    let y = cell(plus(base, 6));
-    ensure(h <= height() && (owner != 0 || plus(y, plus(46, h)) <= height() || y >= plus(h, 6)), "menu too tall");
+    set_cell(plus(row, 31), 0);
     if kind == 3 && checked { menu_check_radio(base, id) };
     id
 }
@@ -139,10 +203,29 @@ fn menu_next(base: u64, owner: u64, start: u64, back: bool) -> u64 needs { nativ
     }
 }
 
-fn menu_move(base: u64, id: u64, expanded: u64) -> result needs { native } {
+fn menu_set_rtl(base: u64, rtl: bool) -> unit needs { native } {
+    set_cell(plus(base, 10), if rtl { 1 } else { 0 });
+    set_cell(plus(base, 15), 0)
+}
+
+fn menu_focus_row(base: u64, id: u64, expanded: u64) -> unit needs { native } {
+    if expanded != 0 && expanded != menu_expanded(base) {
+        set_cell(plus(menu_row(base, expanded), 31), 0)
+    };
     set_cell(plus(base, 2), id);
     set_cell(plus(base, 3), expanded);
     set_cell(plus(base, 9), if id == 0 { cell(plus(base, 8)) } else { 0 });
+    if id == 0 { set_cell(plus(base, 11), 0) } else {
+        if expanded != 0 { menu_reveal(base, expanded) };
+        menu_reveal(base, id)
+    }
+}
+
+fn menu_move(base: u64, id: u64, expanded: u64) -> result needs { native } {
+    set_cell(plus(base, 15), 0);
+    set_cell(plus(base, 18), 0);
+    set_cell(plus(base, 43), 0);
+    menu_focus_row(base, id, expanded);
     ok(0)
 }
 
@@ -150,6 +233,8 @@ fn menu_show(base: u64, last: bool, pointer: bool, allowed: bool) -> result need
     if !allowed { err(1) } else {
         let id = menu_next(base, 0, 0, last);
         if id == 0 { err(2) } else {
+            set_cell(plus(base, 11), 0);
+            set_cell(plus(menu_row(base, 0), 31), 0);
             let focused = menu_move(base, id, 0);
             let hide = if pointer { 1 } else { 0 };
             set_cell(plus(base, 8), hide);
@@ -161,6 +246,20 @@ fn menu_show(base: u64, last: bool, pointer: bool, allowed: bool) -> result need
 
 fn menu_open(base: u64, last: bool, allowed: bool) -> result needs { native } {
     menu_show(base, last, false, allowed)
+}
+
+fn menu_open_at(base: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    match menu_show(base, false, true, allowed) {
+        ok(id) {
+            set_cell(plus(base, 11), 1);
+            set_cell(plus(base, 12), minimum(x, width()));
+            set_cell(plus(base, 13), minimum(y, height()));
+            set_cell(plus(menu_row(base, 0), 31), 0);
+            menu_reveal(base, menu_focus(base));
+            ok(0)
+        }
+        err(code) { err(code) }
+    }
 }
 
 fn menu_close(base: u64, allowed: bool) -> result needs { native } {
@@ -197,6 +296,60 @@ fn menu_activate(base: u64, id: u64, pointer: bool, allowed: bool) -> result nee
     }
 }
 
+// Page through physical rows, skipping disabled entries. At least one
+// enabled step is taken when the next focusable row is beyond the page.
+fn menu_page_target(base: u64, id: u64, back: bool) -> u64 needs { native } {
+    let owner = menu_owner(base, id);
+    let page = menu_page(base, owner);
+    fold j in range(cell(base)) with best = id {
+        let i = if back { minus(cell(base), j) } else { plus(j, 1) };
+        if (if back { i < id } else { i > id }) && menu_owner(base, i) == owner && !menu_disabled(base, i) &&
+           (best == id || distance(menu_index(base, i), menu_index(base, id)) < page) { i } else { best }
+    }
+}
+
+fn menu_lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { plus(c, 32) } else { c }
+}
+
+fn menu_matches(base: u64, id: u64, size: u64) -> bool needs { native } {
+    let name = plus(menu_row(base, id), 6);
+    if size > cell(name) { false } else {
+        fold i in range(size) with same = true {
+            same && menu_lower(cell(plus(name, plus(1, i)))) == cell(plus(base, plus(19, i)))
+        }
+    }
+}
+
+// Rune cycles repeated letters from the next row, but scans from the
+// beginning for a mixed prefix. A miss still extends the live prefix.
+fn menu_type(base: u64, c: u64) -> result needs { native } {
+    let size = cell(plus(base, 18));
+    let prefix = plus(base, 19);
+    let ch = menu_lower(c);
+    let cycle = fold i in range(minimum(size, 24)) with same = size <= 25 {
+        same && cell(plus(prefix, i)) == ch
+    };
+    if size < 24 { set_cell(plus(prefix, size), ch) };
+    // 25 is an overlong run of one letter, 26 an unmatchable mixed prefix.
+    let length = if size < 24 { plus(size, 1) } else { if cycle { 25 } else { 26 } };
+    set_cell(plus(base, 18), length);
+    set_cell(plus(base, 17), cell(plus(base, 14)));
+    set_cell(plus(base, 15), 0);
+    let id = menu_focus(base);
+    let owner = menu_owner(base, id);
+    let n = cell(base);
+    let start = if cycle { id } else { 0 };
+    let found = fold j in range(n) with hit = 0 {
+        let pos = plus(start, plus(j, 1));
+        let i = if pos > n { minus(pos, n) } else { pos };
+        if hit == 0 && menu_owner(base, i) == owner && !menu_disabled(base, i) &&
+           menu_matches(base, i, if cycle { 1 } else { length }) { i } else { hit }
+    };
+    if found != 0 { menu_focus_row(base, found, owner) };
+    ok(0)
+}
+
 fn menu_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
     let id = menu_focus(base);
     let press = equal(key, "press") || equal(key, "enter") || equal(key, "space");
@@ -209,22 +362,32 @@ fn menu_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
             let sub = menu_expanded(base);
             let home = equal(key, "home");
             let end = equal(key, "end");
-            if up || down || home || end {
+            let page = equal(key, "pageup") || equal(key, "pagedown");
+            let c = byte_or(key, 0, 0);
+            let forward = if menu_rtl(base) { "left" } else { "right" };
+            let back = if menu_rtl(base) { "right" } else { "left" };
+            if up || down || home || end || page {
                 let owner = menu_owner(base, id);
                 // The first Down after a pointer open reveals the current item.
                 let edge = home || end || (down && !menu_focus_visible(base));
-                let next = menu_next(base, owner, if edge { 0 } else { id }, up || end);
+                let next = if page { menu_page_target(base, id, equal(key, "pageup")) } else {
+                    menu_next(base, owner, if edge { 0 } else { id }, up || end)
+                };
                 menu_move(base, next, owner)
             } else {
-                if sub != 0 && (equal(key, "left") || equal(key, "escape")) {
+                if sub != 0 && (equal(key, back) || equal(key, "escape")) {
                     menu_move(base, sub, 0)
                 } else {
                     if equal(key, "escape") || equal(key, "tab") || equal(key, "back") {
                         menu_close(base, true)
                     } else {
-                        if press || (equal(key, "right") && menu_kind(base, id) == 2) {
-                            menu_activate(base, id, false, true)
-                        } else { err(3) }
+                        if press || (equal(key, forward) && menu_kind(base, id) == 2) {
+                            if menu_visible(base, id) { menu_activate(base, id, false, true) } else {
+                                menu_move(base, id, menu_owner(base, id))
+                            }
+                        } else {
+                            if len(key) == 1 && c > 32 && c < 127 { menu_type(base, c) } else { err(3) }
+                        }
                     }
                 }
             }
@@ -240,20 +403,171 @@ fn menu_contains(base: u64, owner: u64, x: u64, y: u64) -> bool needs { native }
     menu_inside(x, y, menu_left(base, owner), menu_top(base, owner), menu_width(base), menu_height(base, owner))
 }
 
+fn menu_panel_at(base: u64, x: u64, y: u64) -> u64 needs { native } {
+    let sub = menu_expanded(base);
+    if sub != 0 && menu_contains(base, sub, x, y) { sub } else { 0 }
+}
+
+fn menu_hit(base: u64, owner: u64, x: u64, y: u64) -> u64 needs { native } {
+    let top = plus(menu_top(base, owner), 6);
+    if !menu_inside(x, y, plus(menu_left(base, owner), 6), top, minus(menu_width(base), 12),
+                    times(40, menu_page(base, owner))) { 0 } else {
+        let index = plus(menu_first(base, owner), minus(y, top) / 40);
+        fold j in range(cell(base)) with hit = 0 {
+            let id = plus(j, 1);
+            if menu_owner(base, id) == owner && menu_index(base, id) == index { id } else { hit }
+        }
+    }
+}
+
+fn menu_hover(base: u64, x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let id = if inside && menu_is_open(base) && cell(plus(base, 43)) == 0 {
+        menu_hit(base, menu_panel_at(base, x, y), x, y)
+    } else { 0 };
+    if menu_hovered(base) == id { false } else {
+        set_cell(plus(base, 15), id);
+        set_cell(plus(base, 16), cell(plus(base, 14)));
+        if id != 0 && !menu_disabled(base, id) {
+            // Pointer and keyboard share a cursor. Expansion alone waits.
+            set_cell(plus(base, 18), 0);
+            set_cell(plus(base, 2), id);
+            set_cell(plus(base, 9), 0)
+        };
+        true
+    }
+}
+
+fn menu_tick(base: u64, ms: u64) -> bool needs { native } {
+    if ms < cell(plus(base, 14)) { false } else {
+        set_cell(plus(base, 14), ms);
+        if minus(ms, cell(plus(base, 17))) > 1000 { set_cell(plus(base, 18), 0) };
+        let id = menu_hovered(base);
+        let sub = menu_expanded(base);
+        let delay = if sub == 0 { 200 } else { 100 };
+        if id == 0 || id == sub || menu_owner(base, id) != 0 || minus(ms, cell(plus(base, 16))) < delay {
+            false
+        } else {
+            let open = !menu_disabled(base, id) && menu_kind(base, id) == 2 && menu_next(base, id, 0, false) != 0;
+            if open || sub != 0 {
+                set_cell(plus(base, 18), 0);
+                let focus = menu_focus(base);
+                let target = if menu_owner(base, focus) == 0 { focus } else { sub };
+                menu_focus_row(base, target, if open { id } else { 0 });
+                true
+            } else { false }
+        }
+    }
+}
+
+fn menu_limit(base: u64, owner: u64) -> u64 needs { native } {
+    minus(menu_count(base, owner), menu_page(base, owner))
+}
+
+// Scroll independently of the keyboard cursor. Never leave a submenu
+// anchored to an invisible parent.
+fn menu_scroll(base: u64, owner: u64, first: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let sub = menu_expanded(base);
+        if !menu_is_open(base) || (owner != 0 && owner != sub) { err(2) } else {
+            set_cell(plus(base, 15), 0);
+            set_cell(plus(menu_row(base, owner), 31), minimum(first, menu_limit(base, owner)));
+            if owner == 0 && sub != 0 && !menu_visible(base, sub) {
+                if menu_owner(base, menu_focus(base)) != 0 { set_cell(plus(base, 2), sub) };
+                set_cell(plus(base, 3), 0);
+                set_cell(plus(base, 18), 0)
+            };
+            ok(0)
+        }
+    }
+}
+
+fn menu_rail_x(base: u64, owner: u64) -> u64 needs { native } {
+    plus(menu_left(base, owner), if menu_rtl(base) { 0 } else { minus(menu_width(base), 6) })
+}
+
+fn menu_on_rail(base: u64, owner: u64, x: u64, y: u64) -> bool needs { native } {
+    menu_limit(base, owner) != 0 && menu_inside(x, y, menu_rail_x(base, owner),
+        plus(menu_top(base, owner), 6), 6, times(menu_page(base, owner), 40))
+}
+
+fn menu_thumb_size(base: u64, owner: u64) -> u64 needs { native } {
+    let page = menu_page(base, owner);
+    let n = menu_count(base, owner);
+    let size = if n == 0 { 0 } else { times(times(page, 40), page) / n };
+    if size < 16 { 16 } else { size }
+}
+
+fn menu_travel(base: u64, owner: u64) -> u64 needs { native } {
+    minus(times(40, menu_page(base, owner)), menu_thumb_size(base, owner))
+}
+
+fn menu_thumb_y(base: u64, owner: u64) -> u64 needs { native } {
+    let limit = menu_limit(base, owner);
+    let top = plus(menu_top(base, owner), 6);
+    if limit == 0 { top } else { plus(top, times(menu_travel(base, owner), menu_first(base, owner)) / limit) }
+}
+
+fn menu_track(base: u64, owner: u64, y: u64) -> result needs { native } {
+    let thumb = menu_thumb_y(base, owner);
+    let first = menu_first(base, owner);
+    let page = menu_page(base, owner);
+    let next = if y < thumb { minus(first, page) } else {
+        if y >= plus(thumb, menu_thumb_size(base, owner)) { plus(first, page) } else { first }
+    };
+    menu_scroll(base, owner, next, true)
+}
+
+// Only the scrollbar thumb captures. Other presses fall through to tap.
+fn menu_pointer(base: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let capture = cell(plus(base, 43));
+    if !allowed { err(1) } else {
+        if capture == 0 {
+            let owner = menu_panel_at(base, x, y);
+            if !equal(phase, "down") { err(3) } else {
+                if !menu_is_open(base) || !menu_on_rail(base, owner, x, y) ||
+                    !menu_inside(x, y, menu_rail_x(base, owner), menu_thumb_y(base, owner), 6, menu_thumb_size(base, owner)) {
+                    err(2)
+                } else {
+                    set_cell(plus(base, 15), 0);
+                    set_cell(plus(base, 43), plus(owner, 1));
+                    set_cell(plus(base, 44), y);
+                    set_cell(plus(base, 45), menu_first(base, owner));
+                    set_cell(plus(base, 46), menu_focus(base));
+                    set_cell(plus(base, 47), menu_expanded(base));
+                    ok(0)
+                }
+            }
+        } else {
+            let owner = minus(capture, 1);
+            let first = cell(plus(base, 45));
+            if equal(phase, "cancel") {
+                set_cell(plus(base, 43), 0);
+                set_cell(plus(base, 2), cell(plus(base, 46)));
+                set_cell(plus(base, 3), cell(plus(base, 47)));
+                menu_scroll(base, owner, first, true)
+            } else {
+                let up = equal(phase, "up");
+                if !up && !equal(phase, "move") { err(3) } else {
+                    let start = cell(plus(base, 44));
+                    let travel = menu_travel(base, owner);
+                    let delta = times(minimum(travel, distance(start, y)), menu_limit(base, owner));
+                    let rows = if travel == 0 { 0 } else { plus(delta, travel / 2) / travel };
+                    if up { set_cell(plus(base, 43), 0) };
+                    menu_scroll(base, owner, if y < start { minus(first, rows) } else { plus(first, rows) }, true)
+                }
+            }
+        }
+    }
+}
+
 fn menu_tap(base: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if x >= width() || y >= height() { err(2) } else {
-            let sub = menu_expanded(base);
-            let owner = if sub != 0 && menu_contains(base, sub, x, y) { sub } else { 0 };
+            let owner = menu_panel_at(base, x, y);
             if menu_is_open(base) && menu_contains(base, owner, x, y) {
-                let id = fold j in range(cell(base)) with hit = 0 {
-                    let i = plus(j, 1);
-                    if menu_owner(base, i) == owner &&
-                       menu_inside(x, y, plus(menu_left(base, owner), 6), menu_y(base, i), minus(menu_width(base), 12), 40) {
-                        i
-                    } else { hit }
-                };
-                menu_activate(base, id, true, true)
+                if menu_on_rail(base, owner, x, y) { menu_track(base, owner, y) } else {
+                    menu_activate(base, menu_hit(base, owner, x, y), true, true)
+                }
             } else {
                 if menu_is_open(base) { menu_close(base, true) } else {
                     if menu_inside(x, y, cell(plus(base, 5)), cell(plus(base, 6)), cell(plus(base, 7)), 40) {
@@ -272,9 +586,22 @@ fn menu_text(base: u64, id: u64, x: u64, y: u64, color: u64) -> unit needs { nat
     }
 }
 
+fn menu_text_x(base: u64, id: u64, x: u64, w: u64) -> u64 needs { native } {
+    if menu_rtl(base) {
+        minus(plus(x, w), plus(17, times(12, cell(plus(menu_row(base, id), 6)))))
+    } else { plus(x, 17) }
+}
+
+fn menu_highlight(base: u64, id: u64) -> bool needs { native } {
+    let hover = menu_hovered(base);
+    if hover != 0 { hover == id && !menu_disabled(base, id) } else {
+        menu_focus(base) == id && menu_focus_visible(base)
+    }
+}
+
 fn menu_mark(base: u64, id: u64, x: u64, y: u64, color: u64) -> unit needs { native } {
     let kind = menu_kind(base, id);
-    let ink = if menu_focus(base) == id && menu_focus_visible(base) { amber() } else { rgb(28, 29, 33) };
+    let ink = if menu_highlight(base, id) { amber() } else { rgb(28, 29, 33) };
     if kind == 1 {
         panel(minus(x, 8), minus(y, 8), 16, 16, 4, color);
         if menu_checked(base, id) {
@@ -286,8 +613,9 @@ fn menu_mark(base: u64, id: u64, x: u64, y: u64, color: u64) -> unit needs { nat
     };
     if kind == 2 {
         for j in range(6) {
-            panel(minus(plus(x, 2), j), plus(y, j), 3, 2, 0, color);
-            panel(minus(plus(x, 2), j), minus(minus(y, 2), j), 3, 2, 0, color)
+            let dx = if menu_rtl(base) { plus(minus(x, 4), j) } else { minus(plus(x, 2), j) };
+            panel(dx, plus(y, j), 3, 2, 0, color);
+            panel(dx, minus(minus(y, 2), j), 3, 2, 0, color)
         }
     };
     if kind == 3 {
@@ -307,9 +635,9 @@ fn menu_paint_panel(base: u64, owner: u64) -> unit needs { native } {
     panel(plus(x, 1), plus(top, 1), minus(w, 2), minus(h, 2), 11, rgb(28, 29, 33));
     for j in range(cell(base)) {
         let id = plus(j, 1);
-        if menu_owner(base, id) == owner {
+        if menu_owner(base, id) == owner && menu_visible(base, id) {
             let y = menu_y(base, id);
-            let focused = id == menu_focus(base) && menu_focus_visible(base);
+            let focused = menu_highlight(base, id);
             let active = id == menu_expanded(base);
             let disabled = menu_disabled(base, id);
             if focused || active {
@@ -318,10 +646,14 @@ fn menu_paint_panel(base: u64, owner: u64) -> unit needs { native } {
             let ink = if disabled { rgb(113, 113, 117) } else {
                 if focused { rgb(32, 27, 19) } else { if active { amber() } else { ivory() } }
             };
-            menu_text(base, id, plus(x, 17), plus(y, 13), ink);
+            menu_text(base, id, menu_text_x(base, id, x, w), plus(y, 13), ink);
             let mark = if focused || disabled { ink } else { if active || menu_checked(base, id) { amber() } else { dim() } };
-            menu_mark(base, id, minus(plus(x, w), 24), plus(y, 20), mark)
+            menu_mark(base, id, if menu_rtl(base) { plus(x, 24) } else { minus(plus(x, w), 24) }, plus(y, 20), mark)
         }
+    };
+    if menu_limit(base, owner) != 0 {
+        let rail = plus(menu_rail_x(base, owner), 1);
+        panel(rail, menu_thumb_y(base, owner), 4, menu_thumb_size(base, owner), 2, dim())
     }
 }
 
@@ -329,15 +661,15 @@ fn menu_paint(base: u64) -> unit needs { native } {
     let x = cell(plus(base, 5));
     let y = cell(plus(base, 6));
     let w = cell(plus(base, 7));
-    let open = menu_is_open(base);
+    let open = menu_is_open(base) && !menu_context(base);
     panel(x, y, w, 40, 10, if open || !menu_focus_visible(base) { rgb(95, 77, 43) } else { amber() });
     panel(plus(x, 2), plus(y, 2), minus(w, 4), 36, 8, rgb(44, 37, 28));
-    menu_text(base, 0, plus(x, 17), plus(y, 13), amber());
+    menu_text(base, 0, menu_text_x(base, 0, x, w), plus(y, 13), amber());
     for i in range(11) {
         let dy = distance(5, i);
-        panel(plus(minus(plus(x, w), 28), i), plus(y, if open { plus(16, dy) } else { minus(21, dy) }), 2, 3, 0, amber())
+        panel(plus(if menu_rtl(base) { plus(x, 16) } else { minus(plus(x, w), 28) }, i), plus(y, if open { plus(16, dy) } else { minus(21, dy) }), 2, 3, 0, amber())
     };
-    if open {
+    if menu_is_open(base) {
         menu_paint_panel(base, 0);
         if menu_expanded(base) != 0 { menu_paint_panel(base, menu_expanded(base)) }
     }
@@ -364,18 +696,29 @@ fn menu_dump_panel(base: u64, owner: u64) -> unit needs { native, stdout } {
     write("{\"role\":\"menu\",\"key\":"); menu_dump_key(base, owner);
     menu_dump_name(base, owner);
     menu_dump_bounds(x, menu_top(base, owner), w, menu_height(base, owner));
+    if menu_rtl(base) { write(",\"direction\":\"rtl\"") };
+    if menu_context(base) && owner == 0 {
+        write(",\"point\":["); write(cell(plus(base, 12))); write(","); write(cell(plus(base, 13))); write("]")
+    };
+    if menu_limit(base, owner) != 0 {
+        write(",\"first\":"); write(menu_first(base, owner));
+        write(",\"page\":"); write(menu_page(base, owner))
+    };
     write(",\"children\":[");
     for j in range(cell(base)) {
         let id = plus(j, 1);
         if menu_owner(base, id) == owner {
-            if menu_offset(base, id) != 0 { write(",") };
+            if menu_index(base, id) != 0 { write(",") };
             let kind = menu_kind(base, id);
             write("{\"role\":\"menu-item");
             if kind == 1 { write("-check-box") };
             if kind == 3 { write("-radio") };
             write("\",\"id\":"); write(id);
             menu_dump_name(base, id);
-            menu_dump_bounds(plus(x, 6), menu_y(base, id), minus(w, 12), 40);
+            if menu_visible(base, id) {
+                menu_dump_bounds(plus(x, 6), menu_y(base, id), minus(w, 12), 40)
+            } else { write(",\"offscreen\":true") };
+            if menu_hovered(base) == id && !menu_disabled(base, id) { write(",\"hovered\":true") };
             write(",\"focused\":"); write(if menu_focus(base) == id { "true" } else { "false" });
             if menu_focus(base) == id && !menu_focus_visible(base) { write(",\"focusVisible\":false") };
             if menu_disabled(base, id) { write(",\"disabled\":true") };
@@ -395,15 +738,18 @@ fn menu_dump_panel(base: u64, owner: u64) -> unit needs { native, stdout } {
 // Emit one group object for embedding alongside application content.
 fn menu_dump(base: u64) -> unit needs { native, stdout } {
     let open = menu_is_open(base);
-    write("{\"role\":\"group\",\"children\":[{\"role\":\"button\",\"hasPopup\":\"menu\",\"controls\":[");
-    menu_dump_key(base, 0);
-    write("]");
-    menu_dump_name(base, 0);
-    menu_dump_bounds(cell(plus(base, 5)), cell(plus(base, 6)), cell(plus(base, 7)), 40);
-    if !open && !menu_focus_visible(base) { write(",\"focusVisible\":false") };
-    write(if open { ",\"expanded\":true,\"focused\":false}" } else { ",\"expanded\":false,\"focused\":true}" });
+    write("{\"role\":\"group\",\"children\":[");
+    if !menu_context(base) {
+        write("{\"role\":\"button\",\"hasPopup\":\"menu\",\"controls\":[");
+        menu_dump_key(base, 0);
+        write("]");
+        menu_dump_name(base, 0);
+        menu_dump_bounds(cell(plus(base, 5)), cell(plus(base, 6)), cell(plus(base, 7)), 40);
+        if !open && !menu_focus_visible(base) { write(",\"focusVisible\":false") };
+        write(if open { ",\"expanded\":true,\"focused\":false}" } else { ",\"expanded\":false,\"focused\":true}" });
+        if open { write(",") }
+    };
     if open {
-        write(",");
         menu_dump_panel(base, 0);
         if menu_expanded(base) != 0 { write(","); menu_dump_panel(base, menu_expanded(base)) }
     };

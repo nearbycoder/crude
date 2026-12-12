@@ -121,6 +121,188 @@ fn menu_test_scene() -> unit needs { native } {
     ensure(menu_focus(b) == 0 && !menu_scene_tick(1000), "restored button")
 }
 
+fn menu_test_scroll() -> unit needs { native } {
+    let b = 41000;
+    menu_scene_setup();
+    menu_reject(menu_scene_key("f2", false), 1);
+    ensure(menu_count(b, 0) == 5, "denied extra rows");
+    menu_expect(menu_scene_key("f2", true), 0);
+    ensure(menu_page(b, 0) == 7 && menu_limit(b, 0) == 3 && menu_top(b, 0) == 64, "bounded root");
+    menu_expect(menu_scene_key("pagedown", true), 0);
+    ensure(menu_focus(b) == 13 && menu_first(b, 0) == 0, "inclusive page");
+    menu_expect(menu_scene_key("down", true), 0);
+    ensure(menu_focus(b) == 14 && menu_first(b, 0) == 1, "minimal reveal");
+    menu_expect(menu_scene_key("end", true), 0);
+    ensure(menu_focus(b) == 16 && menu_first(b, 0) == 3 && !menu_visible(b, 1), "end reveals last");
+    menu_scene_paint();
+    ensure(cell(pixel_index(285, 320)) == amber(), "last row painted");
+    menu_expect(menu_scene_tap(318, 150, true), 0);
+    ensure(menu_expanded(b) == 9 && menu_top(b, 9) == 144, "hit and anchor follow scroll");
+    menu_expect(menu_scene_key("escape", true), 0);
+    menu_expect(menu_scene_key("home", true), 0);
+    menu_reject(menu_scene_pointer("down", 318, 70, true), 2);
+    menu_reject(menu_scene_pointer("down", 469, 70, false), 1);
+    menu_expect(menu_scene_tap(318, 168, true), 0);
+    menu_expect(menu_scene_key("right", true), 0);
+    menu_expect(menu_scene_pointer("down", 469, 70, true), 0);
+    menu_reject(menu_scene_pointer("move", 490, 600, false), 1);
+    ensure(menu_first(b, 0) == 0, "denied drag");
+    menu_expect(menu_scene_pointer("move", 490, 600, true), 0);
+    ensure(menu_first(b, 0) == 3 && menu_expanded(b) == 0, "drag clamps and hides child");
+    menu_expect(menu_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(menu_first(b, 0) == 0 && menu_expanded(b) == 3 && menu_focus(b) == 6, "cancel restores child");
+    menu_expect(menu_scene_key("escape", true), 0);
+    menu_expect(menu_scene_key("home", true), 0);
+    menu_expect(menu_scene_tap(469, 340, true), 0);
+    ensure(menu_first(b, 0) == 3, "page down on track");
+    menu_expect(menu_scene_pointer("down", 469, 320, true), 0);
+    menu_expect(menu_scene_pointer("up", 0, 0, true), 0);
+    ensure(menu_first(b, 0) == 0, "release outside");
+    menu_expect(menu_scroll(b, 0, 3, true), 0);
+    menu_expect(menu_scene_key("press", true), 0);
+    ensure(menu_first(b, 0) == 0 && menu_checked(b, 1), "reveal before offscreen activation");
+    menu_expect(menu_scene_key("c", true), 0);
+    ensure(menu_first(b, 0) == 3 && menu_focus(b) == 16 && !menu_checked(b, 16), "type reveal only");
+    menu_expect(menu_scene_key("down", true), 0);
+    ensure(menu_focus(b) == 1 && menu_first(b, 0) == 0, "wrap reveals first");
+
+    // A tall submenu owns a separate viewport. Exercise the final record.
+    let m = 46000;
+    set_cell(plus(m, menu_cells(63)), 17);
+    menu_init(m, menu_cells(63), "FILE", 8, 8, 112, 160);
+    let sub = menu_submenu(m, "RECENT", false);
+    for i in range(62) { let row = menu_item(m, sub, "DOCUMENT", i == 0); };
+    menu_expect(menu_open(m, false, true), 0);
+    menu_expect(menu_key(m, "right", true), 0);
+    menu_expect(menu_key(m, "end", true), 0);
+    ensure(menu_focus(m) == 63 && menu_first(m, sub) == 54 && menu_first(m, 0) == 0, "last child");
+    menu_reject(menu_scroll(m, sub, 0, false), 1);
+    menu_expect(menu_scroll(m, sub, 999, true), 0);
+    ensure(menu_first(m, sub) == 54 && cell(plus(m, menu_cells(63))) == 17, "scroll bounds and storage");
+    menu_expect(menu_key(m, "pageup", true), 0);
+    ensure(menu_focus(m) == 56, "child page up");
+    menu_expect(menu_key(m, "up", true), 0);
+    ensure(menu_first(m, sub) == 53, "child scroll up");
+    menu_expect(menu_tap(m, 200, menu_y(m, 55), true), 55);
+    menu_reject(menu_scroll(m, sub, 0, true), 2)
+}
+
+fn menu_test_hover() -> unit needs { native } {
+    let b = 41000;
+    menu_scene_setup();
+    menu_expect(menu_scene_key("f2", true), 0);
+    ensure(menu_scene_hover(318, 168, true), "hover map");
+    ensure(!menu_scene_tick(199) && menu_expanded(b) == 0, "brief hover");
+    ensure(!menu_scene_hover(330, 170, true), "same row keeps timer");
+    ensure(menu_scene_tick(200) && menu_expanded(b) == 3 && menu_focus(b) == 3, "hover opens");
+    ensure(menu_scene_hover(318, 288, true), "hover grid");
+    ensure(!menu_scene_tick(299) && menu_expanded(b) == 3, "short switch");
+    ensure(menu_scene_tick(300) && menu_expanded(b) == 9, "switch sibling");
+    ensure(menu_scene_hover(130, 250, true) && !menu_scene_tick(600), "enter child");
+    ensure(menu_expanded(b) == 9 && menu_checked(b, 11), "hover did not activate");
+    ensure(menu_scene_hover(318, 210, true) && menu_scene_tick(700), "disabled sibling closes");
+    ensure(menu_expanded(b) == 0 && menu_focus(b) != 4, "disabled never focused");
+    ensure(menu_scene_hover(318, 168, true) && menu_scene_hover(0, 0, false), "pointer leave");
+    ensure(!menu_scene_tick(1000) && menu_expanded(b) == 0, "leave cancels");
+    ensure(menu_scene_hover(318, 168, true), "pending hover");
+    menu_expect(menu_scene_key("down", true), 0);
+    ensure(menu_focus(b) == 5, "arrow follows hovered row and skips disabled");
+    menu_expect(menu_scene_key("down", true), 0);
+    menu_expect(menu_scene_key("right", true), 0);
+    ensure(!menu_scene_tick(1500) && menu_expanded(b) == 9, "keyboard cancels pending hover");
+    ensure(menu_scene_hover(318, 90, true) && menu_scene_tick(1600), "plain sibling closes");
+    ensure(!menu_scene_tick(1400) && menu_expanded(b) == 0 && menu_checked(b, 1), "no activation or time reversal")
+}
+
+fn menu_test_typeahead() -> unit needs { native } {
+    let b = 42000;
+    menu_init(b, menu_cells(6), "FILE", 8, 8, 112, 160);
+    let first = menu_item(b, 0, "NEW", false);
+    let locked = menu_item(b, 0, "SAVE", true);
+    let send = menu_item(b, 0, "SEND", false);
+    let save = menu_checkbox(b, 0, "Save AS", false, false);
+    let other = menu_item(b, 0, "ABOUT", false);
+    let last = menu_item(b, 0, "EXIT", false);
+    menu_expect(menu_open(b, false, true), 0);
+    menu_expect(menu_key(b, "s", true), 0);
+    ensure(menu_focus(b) == send, "skip disabled prefix");
+    menu_reject(menu_key(b, "x", false), 1);
+    let same = menu_tick(b, 1000);
+    menu_expect(menu_key(b, "A", true), 0);
+    ensure(menu_focus(b) == save && !menu_checked(b, save), "mixed case inclusive timeout");
+    let elapsed = menu_tick(b, 2001);
+    menu_expect(menu_key(b, "a", true), 0);
+    ensure(menu_focus(b) == other, "pause resets prefix");
+    menu_expect(menu_key(b, "home", true), 0);
+    menu_expect(menu_key(b, "S", true), 0);
+    menu_expect(menu_key(b, "s", true), 0);
+    ensure(menu_focus(b) == save, "repeated letter cycles");
+    menu_expect(menu_key(b, "s", true), 0);
+    ensure(menu_focus(b) == send, "cycles wrap");
+    menu_expect(menu_key(b, "x", true), 0);
+    ensure(menu_focus(b) == send, "miss leaves focus");
+    menu_expect(menu_close(b, true), 0);
+    menu_expect(menu_open(b, false, true), 0);
+    menu_expect(menu_key(b, "e", true), 0);
+    ensure(menu_focus(b) == last, "reopen clears prefix")
+}
+
+fn menu_test_rtl() -> unit needs { native } {
+    let b = 42000;
+    menu_init(b, menu_cells(3), "FILE", 200, 20, 112, 140);
+    let sub = menu_submenu(b, "SEND", false);
+    let first = menu_item(b, sub, "MAIL", false);
+    let last = menu_item(b, sub, "SAVE", false);
+    menu_expect(menu_open(b, false, true), 0);
+    ensure(menu_left(b, 0) == 200 && menu_left(b, sub) == 344, "ltr start edge");
+    menu_set_rtl(b, true);
+    ensure(menu_left(b, 0) == 172 && menu_left(b, sub) == 28, "rtl start edge");
+    menu_paint(b);
+    ensure(cell(pixel_index(192, 92)) == rgb(32, 27, 19), "mirrored chevron tip");
+    menu_reject(menu_key(b, "right", true), 3);
+    menu_expect(menu_key(b, "left", true), 0);
+    ensure(menu_focus(b) == first && menu_expanded(b) == sub, "rtl enters");
+    menu_expect(menu_key(b, "s", true), 0);
+    ensure(menu_focus(b) == last, "search confined to child");
+    menu_expect(menu_key(b, "right", true), 0);
+    ensure(menu_focus(b) == sub && menu_expanded(b) == 0, "rtl returns");
+    menu_expect(menu_open_at(b, 100, 30, true), 0);
+    menu_expect(menu_key(b, "left", true), 0);
+    ensure(menu_left(b, sub) == 244 && menu_focus(b) == first, "flipped panel keeps logical arrows")
+}
+
+fn menu_test_context() -> unit needs { native } {
+    let b = 41000;
+    menu_scene_setup();
+    menu_reject(menu_scene_key("ctrl+r", false), 1);
+    menu_reject(menu_open_at(b, 8, 8, false), 1);
+    ensure(!menu_context(b) && !menu_rtl(b), "denied placement");
+    let moved = menu_scene_hover(112, 95, true);
+    menu_expect(menu_scene_key("shift+f10", true), 0);
+    ensure(menu_context(b) && menu_left(b, 0) == 112 && menu_top(b, 0) == 95, "physical point");
+    ensure(!menu_focus_visible(b), "point hides initial highlight");
+    menu_expect(menu_open_at(b, 345, 80, true), 0);
+    ensure(menu_left(b, 0) == 139, "align end when point is near right edge");
+    menu_expect(menu_open_at(b, 200, 300, true), 0);
+    ensure(menu_top(b, 0) == 88, "point flips above");
+    menu_expect(menu_open_at(b, 495, 367, true), 0);
+    ensure(menu_left(b, 0) == 282 && menu_top(b, 0) == 148, "clamp right and bottom");
+    menu_expect(menu_scene_tap(300, 170, true), 1);
+    ensure(!menu_checked(b, 1), "hit at clamped point");
+    menu_expect(menu_scene_key("ctrl+r", true), 0);
+    menu_expect(menu_open_at(b, 400, 0, true), 0);
+    ensure(menu_left(b, 0) == 194 && menu_top(b, 0) == 8, "rtl grows left from physical point");
+    menu_expect(menu_scene_tap(0, 0, true), 0);
+    ensure(!menu_context(b) && !menu_is_open(b), "dismiss point");
+    menu_expect(menu_scene_key("press", true), 0);
+    ensure(menu_left(b, 0) == 266 && menu_top(b, 0) == 64, "original trigger restored")
+}
+
 fn main() -> unit needs { native } {
-    menu_test_scene()
+    menu_test_scene();
+    menu_test_scroll();
+    menu_test_hover();
+    menu_test_typeahead();
+    menu_test_rtl();
+    menu_test_context()
 }
