@@ -1,0 +1,295 @@
+// A model rotates three caller-owned banks: live, previous, draft. Each
+// bank starts with a count. Preorder indices start at 1; 0 is the forest.
+// Record: parent, ordinal, mount id, state, tab stop, previous index,
+// next index, depth, presentation tag, key length (32 = positional), key.
+fn keyed_cells(cap: u64) -> u64 { plus(10, times(123, cap)) }
+fn keyed_live(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn keyed_old(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn keyed_draft(b: u64) -> u64 needs { native } { cell(plus(b, 3)) }
+fn keyed_focused(b: u64) -> u64 needs { native } { cell(plus(b, 5)) }
+
+// Header: capacity, live/old/draft addresses, last mount id, focus,
+// open draft flag. Only successful commits rotate the banks.
+fn keyed_init(b: u64, cap: u64) -> result needs { native } {
+    if cap == 0 || cap > 64 || b < 41000 || plus(b, keyed_cells(cap)) > 49000 {
+        err(3)
+    } else {
+        for j in range(keyed_cells(cap)) { set_cell(plus(b, j), 0) };
+        set_cell(b, cap);
+        for i in range(3) {
+            set_cell(plus(plus(b, 1), i), plus(plus(b, 7), times(i, plus(1, times(41, cap)))))
+        };
+        ok(0)
+    }
+}
+
+fn keyed_slot(t: u64, i: u64) -> u64 { plus(plus(t, 1), times(41, minus(i, 1))) }
+fn keyed_get(t: u64, i: u64, field: u64) -> u64 needs { native } {
+    if i == 0 || i > cell(t) || field >= 41 { 0 } else { cell(plus(keyed_slot(t, i), field)) }
+}
+
+fn keyed_parent(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 0) }
+fn keyed_order(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 1) }
+fn keyed_id(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 2) }
+fn keyed_value(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 3) }
+fn keyed_stop(t: u64, i: u64) -> bool needs { native } { keyed_get(t, i, 4) == 1 }
+fn keyed_from(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 5) }
+fn keyed_to(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 6) }
+fn keyed_depth(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 7) }
+fn keyed_tag(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 8) }
+fn keyed_length(t: u64, i: u64) -> u64 needs { native } { keyed_get(t, i, 9) }
+
+fn keyed_count(t: u64, parent: u64) -> u64 needs { native } {
+    fold j in range(cell(t)) with n = 0 {
+        if keyed_parent(t, plus(j, 1)) == parent { plus(n, 1) } else { n }
+    }
+}
+
+fn keyed_child(t: u64, parent: u64, order: u64) -> u64 needs { native } {
+    fold j in range(cell(t)) with found = 0 {
+        let i = plus(j, 1);
+        if keyed_parent(t, i) == parent && keyed_order(t, i) == order { i } else { found }
+    }
+}
+
+fn keyed_index(t: u64, id: u64) -> u64 needs { native } {
+    fold j in range(cell(t)) with found = 0 {
+        let i = plus(j, 1);
+        if keyed_id(t, i) == id { i } else { found }
+    }
+}
+
+fn keyed_kept(t: u64) -> u64 needs { native } {
+    fold j in range(cell(t)) with kept = 0 {
+        if keyed_from(t, plus(j, 1)) != 0 { plus(kept, 1) } else { kept }
+    }
+}
+
+fn keyed_moved(b: u64, i: u64) -> bool needs { native } {
+    let t = keyed_live(b);
+    let old = keyed_from(t, i);
+    old != 0 && keyed_order(keyed_old(b), old) != keyed_order(t, i)
+}
+
+fn keyed_matches(t: u64, i: u64, key: bytes) -> bool needs { native } {
+    if i == 0 || i > cell(t) || len(key) > 31 || keyed_length(t, i) != len(key) { false } else {
+        fold j in range(len(key)) with same = true {
+            same && keyed_get(t, i, plus(10, j)) == byte_or(key, j, 0)
+        }
+    }
+}
+
+fn keyed_find(t: u64, parent: u64, key: bytes) -> u64 needs { native } {
+    fold j in range(cell(t)) with found = 0 {
+        let i = plus(j, 1);
+        if keyed_parent(t, i) == parent && keyed_matches(t, i, key) { i } else { found }
+    }
+}
+
+fn keyed_begin(b: u64) -> unit needs { native } {
+    set_cell(keyed_draft(b), 0);
+    set_cell(plus(b, 6), 1)
+}
+
+fn keyed_safe(key: bytes) -> bool {
+    if len(key) > 31 { false } else {
+        fold j in range(len(key)) with good = true {
+            let c = byte_or(key, j, 0);
+            good && c >= 32 && c < 127 && c != 34 && c != 92
+        }
+    }
+}
+
+// Match by segment under the matched parent. A new parent's children
+// must never be compared with the roots (both would have old index 0).
+fn keyed_match(b: u64, p: u64, order: u64, key: bytes, named: bool) -> u64 needs { native } {
+    let old = keyed_live(b);
+    let parent = keyed_from(keyed_draft(b), p);
+    if p != 0 && parent == 0 { 0 } else {
+        if named { keyed_find(old, parent, key) } else {
+            let i = keyed_child(old, parent, order);
+            if keyed_length(old, i) == 32 { i } else { 0 }
+        }
+    }
+}
+
+// In preorder, the last node at a shallower depth is the ancestor.
+fn keyed_at_depth(t: u64, i: u64, depth: u64) -> u64 needs { native } {
+    fold j in range(minimum(cell(t), i)) with p = 0 {
+        if keyed_depth(t, plus(j, 1)) == depth { plus(j, 1) } else { p }
+    }
+}
+
+fn keyed_append(b: u64, depth: u64, key: bytes, named: bool, tag: u64, seed: u64, stop: bool) -> result needs { native } {
+    let t = keyed_draft(b);
+    let n = cell(t);
+    let limit = if n == 0 { 0 } else { plus(keyed_depth(t, n), 1) };
+    let parent = if depth == 0 { 0 } else { keyed_at_depth(t, n, minus(depth, 1)) };
+    if cell(plus(b, 6)) != 1 || depth > limit || n >= cell(b) || !keyed_safe(key) ||
+        (named && keyed_find(t, parent, key) != 0) {
+        set_cell(plus(b, 6), 0);
+        err(3)
+    } else {
+        let order = keyed_count(t, parent);
+        let i = plus(n, 1);
+        let a = keyed_slot(t, i);
+        set_cell(a, parent);
+        set_cell(plus(a, 1), order);
+        set_cell(plus(a, 3), seed);
+        set_cell(plus(a, 4), if stop { 1 } else { 0 });
+        set_cell(plus(a, 5), keyed_match(b, parent, order, key, named));
+        set_cell(plus(a, 6), 0);
+        set_cell(plus(a, 7), depth);
+        set_cell(plus(a, 8), tag);
+        set_cell(plus(a, 9), if named { len(key) } else { 32 });
+        for j in range(len(key)) { set_cell(plus(plus(a, 10), j), byte_or(key, j, 0)) };
+        set_cell(t, i);
+        ok(i & 127)
+    }
+}
+
+fn keyed_add(b: u64, depth: u64, key: bytes, tag: u64, seed: u64, stop: bool) -> result needs { native } {
+    keyed_append(b, depth, key, true, tag, seed, stop)
+}
+
+fn keyed_plain(b: u64, depth: u64, tag: u64, seed: u64, stop: bool) -> result needs { native } {
+    keyed_append(b, depth, "", false, tag, seed, stop)
+}
+
+// Find a surviving tab stop in the old document order. Search the
+// innermost scope first: following, preceding, then the parent itself.
+fn keyed_rescue(old: u64, t: u64, lost: u64, scope: u64) -> u64 needs { native } {
+    let end = fold j in range(minus(cell(old), lost)) with limit = plus(cell(old), 1) {
+        let i = plus(plus(lost, 1), j);
+        if scope != 0 && i < limit && keyed_depth(old, i) <= keyed_depth(old, scope) { i } else { limit }
+    };
+    let after = fold j in range(minus(end, plus(lost, 1))) with next = 0 {
+        let i = keyed_to(old, plus(plus(lost, 1), j));
+        if next == 0 && keyed_stop(t, i) { i } else { next }
+    };
+    fold j in range(minus(lost, scope)) with prev = after {
+        let i = keyed_to(old, minus(minus(lost, 1), j));
+        if prev == 0 && keyed_stop(t, i) { i } else { prev }
+    }
+}
+
+fn keyed_restore(old: u64, t: u64, lost: u64, rescue: bool) -> u64 needs { native } {
+    let same = keyed_to(old, lost);
+    if keyed_stop(t, same) { same } else {
+        if !rescue || lost == 0 { 0 } else {
+            let depth = keyed_depth(old, lost);
+            fold j in range(plus(depth, 1)) with found = 0 {
+                let p = if j == depth { 0 } else { keyed_at_depth(old, lost, minus(minus(depth, j), 1)) };
+                if found != 0 || (p != 0 && keyed_to(old, p) == 0) { found } else {
+                    keyed_rescue(old, t, lost, p)
+                }
+            }
+        }
+    }
+}
+
+fn keyed_commit(b: u64, rescue: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(plus(b, 6)) != 1 { err(3) } else {
+            let old = keyed_live(b);
+            let t = keyed_draft(b);
+            for j in range(cell(t)) {
+                let i = plus(j, 1);
+                let a = keyed_slot(t, i);
+                let from = keyed_from(t, i);
+                if from == 0 {
+                    let id = plus(cell(plus(b, 4)), 1);
+                    set_cell(plus(b, 4), id);
+                    set_cell(plus(a, 2), id)
+                } else {
+                    set_cell(plus(a, 2), keyed_id(old, from));
+                    set_cell(plus(a, 3), keyed_value(old, from));
+                    set_cell(plus(keyed_slot(old, from), 6), i)
+                }
+            };
+            set_cell(plus(b, 5), keyed_restore(old, t, keyed_focused(b), rescue));
+            set_cell(plus(b, 3), keyed_old(b));
+            set_cell(plus(b, 2), old);
+            set_cell(plus(b, 1), t);
+            set_cell(plus(b, 6), 0);
+            ok(cell(t) & 127)
+        }
+    }
+}
+
+fn keyed_focus(b: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i != 0 && !keyed_stop(keyed_live(b), i) { err(2) } else {
+            set_cell(plus(b, 5), i);
+            ok(i & 127)
+        }
+    }
+}
+
+fn keyed_tab(b: u64, back: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let t = keyed_live(b);
+        let n = cell(t);
+        if n == 0 { err(2) } else {
+            let focus = keyed_focused(b);
+            let start = if focus == 0 && back { 1 } else { focus };
+            let next = fold j in range(n) with found = 0 {
+                let offset = if back { minus(plus(start, n), plus(j, 2)) } else { plus(start, j) };
+                let i = plus(1, offset % n);
+                if found == 0 && keyed_stop(t, i) { i } else { found }
+            };
+            if next == 0 { err(2) } else { keyed_focus(b, next, true) }
+        }
+    }
+}
+
+fn keyed_set(b: u64, i: u64, value: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let t = keyed_live(b);
+        if i == 0 || i > cell(t) { err(2) } else {
+            set_cell(plus(keyed_slot(t, i), 3), value);
+            ok(i & 127)
+        }
+    }
+}
+
+// Rune runtime/commit/path.rs. Only ambiguous keyed segments are
+// prefixed with #!, and only those segments need percent escaping.
+fn keyed_escape(t: u64, i: u64) -> bool needs { native } {
+    let size = keyed_length(t, i);
+    let hash = size > 1 && keyed_get(t, i, 10) == 35;
+    let second = if size > 1 { keyed_get(t, i, 11) } else { 0 };
+    let slash = fold j in range(size) with found = false {
+        found || keyed_get(t, i, plus(10, j)) == 47
+    };
+    let digits = fold j in range(size) with valid = true {
+        let c = keyed_get(t, i, plus(10, j));
+        valid && (j == 0 || (j == 1 && c == 112) || (c >= 48 && c <= 57))
+    };
+    size != 32 && (size == 0 || slash || (hash && (second == 33 || digits)))
+}
+
+fn keyed_segment(t: u64, i: u64) -> unit needs { native, stdout } {
+    let size = keyed_length(t, i);
+    if size == 32 {
+        write("#"); write(keyed_order(t, i))
+    } else {
+        let escape = keyed_escape(t, i);
+        if escape { write("#!") };
+        for j in range(size) {
+            let c = keyed_get(t, i, plus(10, j));
+            if escape && c == 47 { write("%2F") } else {
+                if escape && c == 37 { write("%25") } else { let sent = emit_byte(c); }
+            }
+        }
+    }
+}
+
+fn keyed_path(t: u64, i: u64) -> unit needs { native, stdout } {
+    if i > 0 && i <= cell(t) {
+        for depth in range(plus(keyed_depth(t, i), 1)) {
+            if depth > 0 { write("/") };
+            keyed_segment(t, keyed_at_depth(t, i, depth))
+        }
+    }
+}

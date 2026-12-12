@@ -1,0 +1,263 @@
+fn keyed_ok(r: result, want: u64) -> unit needs { native } {
+    match r {
+        ok(n) { if n != want { let ignored = fault("unexpected keyed index", n); } }
+        err(code) { let ignored = fault("unexpected keyed failure", code); }
+    }
+}
+
+fn keyed_err(r: result, want: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected keyed success", n); }
+        err(code) { ensure(code == want, "wrong keyed error") }
+    }
+}
+
+// Rune runtime/frame/mount_tests.rs: preorder, no refire on rebuild,
+// and a fresh lifetime for both keyed and positional descendants.
+fn keyed_test_mounts() -> unit needs { native } {
+    let b = 42000;
+    keyed_ok(keyed_init(b, 6), 0);
+    for pass in range(2) {
+        keyed_begin(b);
+        keyed_ok(keyed_add(b, 0, "root", 0, 0, false), 1);
+        keyed_ok(keyed_add(b, 1, "a", 0, 0, false), 2);
+        keyed_ok(keyed_add(b, 2, "a1", pass, 7, true), 3);
+        keyed_ok(keyed_add(b, 2, "a2", 0, 8, true), 4);
+        keyed_ok(keyed_add(b, 1, "b", 0, 0, false), 5);
+        keyed_ok(keyed_plain(b, 2, 0, 9, true), 6);
+        keyed_ok(keyed_commit(b, true, true), 6);
+        let t = keyed_live(b);
+        for j in range(6) {
+            let i = plus(j, 1);
+            ensure(keyed_id(t, i) == i && keyed_from(t, i) == times(i, pass), "mount order or refire");
+            ensure(!keyed_moved(b, i), "spurious reorder")
+        };
+        ensure(keyed_tag(t, 3) == pass, "new props lost");
+        if pass == 0 {
+            keyed_ok(keyed_set(b, 3, 82, true), 3);
+            keyed_ok(keyed_focus(b, 3, true), 3)
+        } else {
+            ensure(keyed_value(t, 3) == 82 && keyed_focused(b) == 3, "rebuild reset state")
+        }
+    };
+    keyed_begin(b);
+    keyed_ok(keyed_commit(b, true, true), 0);
+    ensure(keyed_focused(b) == 0 && keyed_value(keyed_old(b), 3) == 82, "lost cleanup state");
+    for j in range(6) { ensure(keyed_to(keyed_old(b), plus(j, 1)) == 0, "still mounted") };
+    keyed_begin(b);
+    keyed_ok(keyed_add(b, 0, "root", 0, 0, false), 1);
+    keyed_ok(keyed_add(b, 1, "b", 0, 0, false), 2);
+    keyed_ok(keyed_plain(b, 2, 0, 0, true), 3);
+    keyed_ok(keyed_commit(b, true, true), 3);
+    ensure(keyed_id(keyed_live(b), 3) == 9 && keyed_value(keyed_live(b), 3) == 0, "remount resurrected state")
+}
+
+// Same leaf key, same immediate parent key, different grandparent.
+fn keyed_test_scopes() -> unit needs { native } {
+    let b = 43000;
+    keyed_ok(keyed_init(b, 10), 0);
+    for pass in range(2) {
+        keyed_begin(b);
+        for j in range(2) {
+            let name = if j == pass { "left" } else { "right" };
+            keyed_require(keyed_add(b, 0, name, 0, 0, false));
+            keyed_require(keyed_add(b, 1, "box", 0, 0, false));
+            if pass == 1 { keyed_require(keyed_add(b, 2, "new", 0, 55, true)) };
+            keyed_require(keyed_add(b, 2, "card", 0, plus(1, j), true))
+        };
+        if pass == 0 {
+            keyed_ok(keyed_commit(b, true, true), 6);
+            keyed_ok(keyed_focus(b, 3, true), 3)
+        } else {
+            // Edits between describe and commit are also preserved.
+            keyed_ok(keyed_set(b, 3, 99, true), 3);
+            keyed_ok(keyed_commit(b, true, true), 8)
+        }
+    };
+    let t = keyed_live(b);
+    ensure(keyed_find(t, 3, "card") == 0 && keyed_find(t, 6, "card") == 8, "scope lookup");
+    ensure(keyed_value(t, 8) == 99 && keyed_value(t, 4) == 2 && keyed_value(t, 7) == 55, "state alias");
+    ensure(keyed_focused(b) == 8 && keyed_id(t, 8) == 3 && keyed_to(keyed_old(b), 3) == 8, "focus or history lost");
+    ensure(keyed_index(t, 3) == 8 && keyed_child(t, 6, 1) == 8 && keyed_child(t, 6, 2) == 0, "node lookup");
+    ensure(keyed_moved(b, 1) && !keyed_moved(b, 2) && keyed_moved(b, 4), "local order");
+    keyed_begin(b);
+    keyed_require(keyed_add(b, 0, "third", 0, 0, false));
+    keyed_require(keyed_add(b, 1, "box", 0, 0, false));
+    keyed_require(keyed_add(b, 2, "card", 0, 42, true));
+    keyed_ok(keyed_commit(b, true, true), 3);
+    ensure(keyed_from(keyed_live(b), 3) == 0 && keyed_value(keyed_live(b), 3) == 42, "reparent reused old subtree");
+    ensure(keyed_focused(b) == 0 && keyed_to(keyed_old(b), 8) == 0, "retired focus")
+}
+
+// Rune a11y/tests.rs and el/key_tests.rs: slash, positional syntax,
+// escape prefix, an explicit empty string and no key are distinct.
+fn keyed_test_segments() -> unit needs { native } {
+    let b = 41000;
+    keyed_ok(keyed_init(b, 10), 0);
+    keyed_begin(b);
+    keyed_ok(keyed_plain(b, 0, 0, 0, false), 1);
+    keyed_ok(keyed_add(b, 1, "ancestor:a", 0, 0, false), 2);
+    keyed_ok(keyed_plain(b, 2, 0, 0, true), 3);
+    keyed_ok(keyed_add(b, 1, "ancestor:a/#0", 0, 0, true), 4);
+    keyed_ok(keyed_plain(b, 1, 0, 12, true), 5);
+    keyed_ok(keyed_add(b, 1, "#2", 0, 24, true), 6);
+    keyed_ok(keyed_add(b, 1, "ancestor:a%2F#0", 0, 0, true), 7);
+    keyed_ok(keyed_add(b, 1, "#!ancestor:a%2F#0", 0, 0, true), 8);
+    keyed_ok(keyed_add(b, 1, "", 0, 31, true), 9);
+    keyed_ok(keyed_add(b, 1, "#p12", 0, 0, true), 10);
+    keyed_ok(keyed_commit(b, true, true), 10);
+    let t = keyed_live(b);
+    ensure(!keyed_escape(t, 2) && keyed_escape(t, 4) && keyed_escape(t, 6), "slash or index escape");
+    ensure(!keyed_escape(t, 7) && keyed_escape(t, 8) && keyed_escape(t, 9) && keyed_escape(t, 10), "prefix escape");
+    ensure(keyed_find(t, 1, "") == 9 && keyed_find(t, 1, "#2") == 6, "ambiguous identity");
+    keyed_begin(b);
+    keyed_require(keyed_plain(b, 0, 0, 0, false));
+    keyed_require(keyed_add(b, 1, "", 0, 0, true));
+    keyed_require(keyed_add(b, 1, "#2", 0, 0, true));
+    keyed_require(keyed_plain(b, 1, 0, 0, true));
+    keyed_require(keyed_plain(b, 1, 0, 77, true));
+    keyed_ok(keyed_commit(b, true, true), 5);
+    let next = keyed_live(b);
+    ensure(keyed_value(next, 2) == 31 && keyed_value(next, 3) == 24, "empty or literal index");
+    ensure(keyed_value(next, 4) == 12 && keyed_value(next, 5) == 77, "positional match")
+}
+
+// Default neighbor rescue and explicit opt-out in tests/public_api/focus_no_rescue.rs.
+fn keyed_test_focus() -> unit needs { native } {
+    let b = 42000;
+    keyed_ok(keyed_init(b, 6), 0);
+    keyed_err(keyed_tab(b, true, true), 2);
+    for pass in range(5) {
+        keyed_begin(b);
+        keyed_require(keyed_add(b, 0, "outer", 0, 0, false));
+        keyed_require(keyed_add(b, 1, "strip", 0, 0, false));
+        if pass < 3 { keyed_require(keyed_add(b, 2, "before", 0, 0, true)) };
+        if pass == 0 { keyed_require(keyed_add(b, 2, "apply", 0, 0, true)) };
+        keyed_require(keyed_add(b, 2, "after", 0, 0, pass < 2));
+        keyed_require(keyed_add(b, 1, "status", 0, 0, pass < 4));
+        keyed_require(keyed_commit(b, pass < 4, true));
+        if pass == 0 {
+            keyed_ok(keyed_tab(b, true, true), 6);
+            keyed_ok(keyed_tab(b, false, true), 3);
+            keyed_ok(keyed_tab(b, false, true), 4)
+        };
+        if pass == 1 { ensure(keyed_focused(b) == 4 && keyed_matches(keyed_live(b), 4, "after"), "next sibling") };
+        if pass == 2 { ensure(keyed_focused(b) == 3, "prefer previous sibling to outer stop") };
+        if pass == 3 { ensure(keyed_focused(b) == 4, "outer fallback") };
+        if pass == 4 { ensure(keyed_focused(b) == 0, "no tab stop left") }
+    };
+    keyed_scene_setup();
+    keyed_begin(41000);
+    keyed_require(keyed_add(41000, 0, "WEST", 0, 0, true));
+    keyed_ok(keyed_commit(41000, false, true), 1);
+    ensure(keyed_focused(41000) == 0, "opt-out ignored")
+}
+
+fn keyed_test_storage() -> unit needs { native } {
+    keyed_err(keyed_init(40999, 1), 3);
+    keyed_err(keyed_init(41000, 65), 3);
+    keyed_err(keyed_init(41000, 0), 3);
+    keyed_err(keyed_init(9999999, 1), 3);
+    let b = minus(49000, keyed_cells(64));
+    keyed_err(keyed_init(plus(b, 1), 64), 3);
+    set_cell(minus(b, 1), 88);
+    keyed_ok(keyed_init(b, 64), 0);
+    for pass in range(2) {
+        keyed_begin(b);
+        for i in range(64) {
+            keyed_ok(keyed_add(b, i, "abcdefghijklmnopqrstuvwxyz12345", i, i, i == 63), plus(i, 1))
+        };
+        keyed_ok(keyed_commit(b, true, true), 64);
+        keyed_ok(keyed_tab(b, false, true), 64)
+    };
+    ensure(keyed_id(keyed_live(b), 64) == 64 && cell(minus(b, 1)) == 88, "capacity or deep match");
+    keyed_ok(keyed_init(b, 2), 0);
+    keyed_err(keyed_commit(b, true, true), 3);
+    keyed_begin(b);
+    keyed_ok(keyed_add(b, 0, "a", 1, 2, true), 1);
+    keyed_err(keyed_commit(b, true, false), 1);
+    ensure(cell(keyed_live(b)) == 0, "denied commit mutated tree");
+    keyed_ok(keyed_commit(b, true, true), 1);
+    keyed_ok(keyed_focus(b, 1, true), 1);
+    keyed_err(keyed_set(b, 1, 8, false), 1);
+    keyed_err(keyed_focus(b, 0, false), 1);
+    keyed_err(keyed_tab(b, false, false), 1);
+    keyed_err(keyed_set(b, 0, 0, true), 2);
+    keyed_err(keyed_focus(b, 3, true), 2);
+    keyed_begin(b);
+    keyed_err(keyed_plain(b, 1, 0, 0, true), 3);
+    keyed_begin(b);
+    keyed_err(keyed_add(b, 0, "abcdefghijklmnopqrstuvwxyz123456", 0, 0, true), 3);
+    keyed_begin(b);
+    keyed_err(keyed_add(b, 0, "bad\"key", 0, 0, true), 3);
+    keyed_begin(b);
+    keyed_ok(keyed_plain(b, 0, 0, 0, true), 1);
+    keyed_ok(keyed_plain(b, 0, 0, 0, true), 2);
+    keyed_err(keyed_plain(b, 0, 0, 0, true), 3);
+    keyed_err(keyed_commit(b, true, true), 3);
+    keyed_begin(b);
+    keyed_ok(keyed_add(b, 0, "a", 0, 0, true), 1);
+    keyed_err(keyed_add(b, 0, "a", 0, 0, true), 3);
+    keyed_err(keyed_commit(b, true, true), 3);
+    ensure(keyed_focused(b) == 1 && keyed_value(keyed_live(b), 1) == 2, "invalid or denied edit");
+    ensure(keyed_id(keyed_live(b), 1) == 1 && cell(keyed_old(b)) == 0, "history corrupted")
+}
+
+// Run the checked-in replay, first denied, then allowed. Compare focus
+// outlines and water indicators on the actual RGB surface.
+fn keyed_test_scene() -> unit needs { native } {
+    keyed_scene_setup();
+    let first = keyed_live(41000);
+    keyed_scene_paint();
+    ensure(cell(pixel_index(60, 105)) == keyed_tone(0), "initial outline");
+    keyed_err(keyed_scene_tap(303, 125, false), 1);
+    keyed_err(keyed_scene_key("m", false), 1);
+    keyed_err(keyed_scene_key("s", false), 1);
+    keyed_err(keyed_scene_key("a", false), 1);
+    keyed_err(keyed_scene_key("right", false), 1);
+    keyed_err(keyed_scene_key("unknown", false), 1);
+    keyed_err(keyed_scene_tap(396, 302, false), 1);
+    keyed_err(keyed_scene_tap(234, 120, true), 2);
+    keyed_err(keyed_scene_tap(26, 152, true), 2);
+    keyed_err(keyed_scene_tap(127, 300, true), 2);
+    keyed_err(keyed_scene_key("unknown", true), 3);
+    ensure(!keyed_scene_tick(800) && keyed_live(41000) == first && keyed_focused(41000) == 2, "denied scene");
+    ensure(keyed_value(first, 6) == 1 && keyed_value(first, 2) == 4, "denied water");
+    keyed_ok(keyed_scene_tap(303, 125, true), 6);
+    keyed_ok(keyed_scene_key("m", true), 7);
+    keyed_ok(keyed_scene_key("s", true), 3);
+    keyed_ok(keyed_scene_key("a", true), 4);
+    keyed_ok(keyed_scene_key("right", true), 4);
+    let t = keyed_live(41000);
+    ensure(keyed_id(t, 4) == 6 && keyed_id(t, 6) == 2 && keyed_value(t, 6) == 4, "other bed changed");
+    ensure(keyed_kept(t) == 7 && keyed_id(t, 2) == 8 && keyed_value(t, 2) == 0, "insert failed");
+    keyed_scene_paint();
+    ensure(keyed_focused(41000) == 4 && keyed_value(t, 4) == 3, "paint mutated state");
+    ensure(cell(pixel_index(60, 211)) == keyed_tone(1) && cell(pixel_index(60, 105)) != keyed_tone(0), "focus outline stale");
+    ensure(cell(pixel_index(168, 238)) == keyed_tone(1) && cell(pixel_index(178, 238)) != keyed_tone(1), "water indicator");
+    keyed_ok(keyed_scene_tap(369, 282, true), 3);
+    ensure(keyed_to(keyed_old(41000), 4) == 0 && keyed_id(keyed_live(41000), 3) == 7, "drop last and rescue");
+    keyed_ok(keyed_scene_tap(252, 282, true), 4);
+    ensure(keyed_id(keyed_live(41000), 2) == 9 && keyed_value(keyed_live(41000), 2) == 0, "added stale plant");
+    keyed_ok(keyed_scene_key("press", true), 4);
+    ensure(keyed_value(keyed_live(41000), 4) == 0, "water cycle");
+    keyed_ok(keyed_scene_tap(18, 282, true), 2);
+    keyed_ok(keyed_scene_tap(135, 282, true), 6);
+    keyed_ok(keyed_scene_key("d", true), 6);
+    keyed_ok(keyed_scene_key("d", true), 6);
+    let single = keyed_live(41000);
+    keyed_ok(keyed_scene_key("d", true), 6);
+    keyed_ok(keyed_scene_key("m", true), 6);
+    ensure(keyed_live(41000) == single && keyed_count(single, 5) == 1, "disabled edit");
+    keyed_scene_setup();
+    ensure(keyed_focused(41000) == 2 && keyed_id(keyed_live(41000), 6) == 6 && cell(keyed_old(41000)) == 0, "visit leaked")
+}
+
+fn main() -> unit needs { native } {
+    keyed_test_mounts();
+    keyed_test_scopes();
+    keyed_test_segments();
+    keyed_test_focus();
+    keyed_test_storage();
+    keyed_test_scene()
+}

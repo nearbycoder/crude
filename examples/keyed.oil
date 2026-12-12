@@ -1,0 +1,301 @@
+// Two beds share herb keys. The live tree owns the order and all values.
+// Recreate the description on structural edits, using fresh defaults.
+fn keyed_bed(k: u64) -> bytes { if k == 0 { "EAST" } else { "WEST" } }
+fn keyed_herb(k: u64) -> bytes {
+    if k == 0 { "MINT" } else { if k == 1 { "BASIL" } else { "SAGE" } }
+}
+
+fn keyed_require(r: result) -> unit needs { native } {
+    match r {
+        ok(n) {}
+        err(code) { let stop = fault("invalid garden description", code); }
+    }
+}
+
+fn keyed_seed(k: u64, water: u64) -> unit needs { native } {
+    keyed_require(keyed_add(41000, 1, keyed_herb(k), k, water, true))
+}
+
+fn keyed_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(17, 26, 26));
+    keyed_require(keyed_init(41000, 8));
+    keyed_begin(41000);
+    for k in range(2) {
+        keyed_require(keyed_add(41000, 0, keyed_bed(k), k, 0, false));
+        keyed_seed(0, if k == 0 { 4 } else { 1 });
+        keyed_seed(1, if k == 0 { 2 } else { 5 });
+        if k == 0 { keyed_seed(2, 3) }
+    };
+    keyed_require(keyed_commit(41000, true, true));
+    keyed_require(keyed_focus(41000, 2, true))
+}
+
+fn keyed_missing(t: u64, p: u64) -> u64 needs { native } {
+    fold k in range(3) with found = 3 {
+        if found == 3 && keyed_find(t, p, keyed_herb(k)) == 0 { k } else { found }
+    }
+}
+
+// Move down cyclically, swap beds, prepend a missing herb or drop the focused herb.
+fn keyed_enabled(action: u64, n: u64) -> bool {
+    if action == 2 { n < 3 } else { action == 1 || n > 1 }
+}
+
+fn keyed_rebuild(action: u64, target: u64) -> result needs { native } {
+    let t = keyed_live(41000);
+    let focus = keyed_focused(41000);
+    if !keyed_enabled(action, keyed_count(t, target)) { ok(focus & 127) } else {
+        keyed_begin(41000);
+        for col in range(2) {
+            let side = if action == 1 { minus(1, col) } else { col };
+            let p = keyed_child(t, 0, side);
+            let k = keyed_tag(t, p);
+            keyed_require(keyed_add(41000, 0, keyed_bed(k), k, 0, false));
+            if action == 2 && p == target { keyed_seed(keyed_missing(t, p), 0) };
+            let n = keyed_count(t, p);
+            let row = plus(keyed_order(t, focus), 1);
+            let next = keyed_child(t, p, if row == n { 0 } else { row });
+            for j in range(n) {
+                let i = keyed_child(t, p, j);
+                let source = if action == 0 && p == target {
+                    if i == focus { next } else { if i == next { focus } else { i } }
+                } else { i };
+                if action != 3 || i != focus { keyed_seed(keyed_tag(t, source), 0) }
+            }
+        };
+        keyed_require(keyed_commit(41000, true, true));
+        ok(keyed_focused(41000) & 127)
+    }
+}
+
+fn keyed_water(i: u64, key: bytes) -> result needs { native } {
+    let level = keyed_value(keyed_live(41000), i);
+    let next = if equal(key, "left") { minus(level, 1) } else {
+        if equal(key, "right") { minimum(5, plus(level, 1)) } else { plus(level, 1) % 6 }
+    };
+    keyed_require(keyed_focus(41000, i, true));
+    keyed_set(41000, i, next, true)
+}
+
+fn keyed_action_name(a: u64) -> bytes {
+    if a == 0 { "MOVE" } else { if a == 1 { "SWAP" } else { if a == 2 { "ADD" } else { "DROP" } } }
+}
+
+fn keyed_action_key(a: u64) -> bytes {
+    if a == 0 { "m" } else { if a == 1 { "s" } else { if a == 2 { "a" } else { "d" } } }
+}
+
+fn keyed_target() -> u64 needs { native } {
+    keyed_parent(keyed_live(41000), keyed_focused(41000))
+}
+
+fn keyed_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if equal(key, "tab") || equal(key, "down") || equal(key, "back") || equal(key, "up") {
+            keyed_tab(41000, equal(key, "back") || equal(key, "up"), true)
+        } else {
+            if equal(key, "left") || equal(key, "right") || equal(key, "press") ||
+                equal(key, "space") || equal(key, "enter") {
+                keyed_water(keyed_focused(41000), key)
+            } else {
+                let action = fold i in range(4) with which = 4 {
+                    if equal(key, keyed_action_key(i)) { i } else { which }
+                };
+                if action == 4 { err(3) } else { keyed_rebuild(action, keyed_target()) }
+            }
+        }
+    }
+}
+
+fn keyed_x(col: u64) -> u64 { plus(18, times(236, col)) }
+fn keyed_y(row: u64) -> u64 { plus(105, times(53, row)) }
+fn keyed_button_x(i: u64) -> u64 { plus(18, times(117, i)) }
+
+fn keyed_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let button = fold a in range(4) with action = 4 {
+            let left = keyed_button_x(a);
+            if y >= 282 && y < 322 && x >= left && x < plus(left, 109) { a } else { action }
+        };
+        if button < 4 { keyed_rebuild(button, keyed_target()) } else {
+            let t = keyed_live(41000);
+            let hit = fold j in range(cell(t)) with found = 0 {
+                let i = plus(j, 1);
+                let left = plus(8, keyed_x(keyed_order(t, keyed_parent(t, i))));
+                let top = keyed_y(keyed_order(t, i));
+                if keyed_stop(t, i) && x >= left && x < plus(left, 208) && y >= top && y < plus(top, 47) {
+                    i
+                } else { found }
+            };
+            if hit == 0 { err(2) } else { keyed_water(hit, "press") }
+        }
+    }
+}
+
+fn keyed_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn keyed_tone(k: u64) -> u64 {
+    if k == 0 { rgb(137, 228, 175) } else { rgb(255, 186, 135) }
+}
+
+fn keyed_pot(x: u64, y: u64, herb: u64, level: u64) -> unit needs { native } {
+    let leaf = if herb == 0 { rgb(107, 213, 159) } else {
+        if herb == 1 { rgb(178, 212, 100) } else { rgb(151, 194, 206) }
+    };
+    let shade = if herb == 0 { rgb(62, 165, 119) } else {
+        if herb == 1 { rgb(119, 168, 83) } else { rgb(82, 150, 151) }
+    };
+    let top = minus(y, plus(7, times(level, 2)));
+    panel(minus(x, 1), top, 2, minus(y, top), 0, shade);
+    for j in range(plus(1, level / 2)) {
+        let v = plus(top, times(j, 6));
+        let reach = plus(if herb == 1 { 8 } else { 6 }, j);
+        for k in range(reach) {
+            let dy = if herb == 2 { k } else { k / 2 };
+            let h = if herb == 2 { 4 } else { plus(3, minimum(3, minus(reach, k))) };
+            let left = minus(x, plus(k, 1));
+            let right = plus(x, k);
+            panel(left, minus(v, dy), 1, h, 0, shade);
+            panel(right, minus(plus(v, 2), dy), 1, h, 0, shade);
+            if k != 0 {
+                panel(left, minus(v, dy), 1, minus(h, 2), 0, leaf);
+                panel(right, minus(plus(v, 2), dy), 1, minus(h, 2), 0, leaf)
+            }
+        }
+    };
+    panel(minus(x, 7), y, 14, 10, 2, rgb(192, 110, 79));
+    panel(minus(x, 9), y, 18, 4, 1, rgb(251, 165, 111));
+    panel(minus(x, 5), plus(y, 4), 3, 5, 0, rgb(230, 138, 94))
+}
+
+fn keyed_tile(t: u64, i: u64, x: u64, tone: u64) -> unit needs { native } {
+    let y = keyed_y(keyed_order(t, i));
+    let selected = keyed_focused(41000) == i;
+    let herb = keyed_tag(t, i);
+    let level = keyed_value(t, i);
+    let bg = if selected { rgb(45, 64, 59) } else { rgb(25, 37, 37) };
+    panel(x, y, 208, 47, 9, if selected { tone } else { bg });
+    panel(plus(x, 2), plus(y, 2), 204, 43, 7, bg);
+    keyed_pot(plus(x, 23), plus(y, 27), herb, level);
+    text(plus(x, 45), plus(y, 17), keyed_herb(herb), 2, ivory());
+    for j in range(5) {
+        let h = plus(6, times(3, j));
+        panel(plus(119, plus(x, times(10, j))), minus(plus(y, 32), h), 7, h, 2,
+            if j < level { tone } else { rgb(66, 87, 85) })
+    };
+    let at = number_right(plus(x, 195), plus(y, 17), level, 2, tone);
+}
+
+fn keyed_scene_paint() -> unit needs { native } {
+    surface(496, 368, rgb(17, 26, 26));
+    let t = keyed_live(41000);
+    let kept = keyed_kept(t);
+    let muted = rgb(168, 188, 182);
+    text(20, 23, "HERB GARDEN", 3, ivory());
+    for k in range(3) {
+        let x = plus(278, times(73, k));
+        let n = if k == 0 { kept } else {
+            if k == 1 { minus(cell(t), kept) } else { minus(cell(keyed_old(41000)), kept) }
+        };
+        let at = number_right(plus(x, 17), 26, n, 2, if k == 0 { ivory() } else { keyed_tone(minus(k, 1)) });
+        text(plus(x, 23), 30, if k == 0 { "KEPT" } else { if k == 1 { "NEW" } else { "GONE" } }, 1, muted)
+    };
+    for k in range(2) {
+        let p = keyed_find(t, 0, keyed_bed(k));
+        let x = keyed_x(keyed_order(t, p));
+        let tone = keyed_tone(k);
+        let n = keyed_count(t, p);
+        panel(x, 65, 224, 202, 14, if k == 0 { rgb(36, 57, 51) } else { rgb(58, 48, 41) });
+        circle(plus(x, 20), 85, 5, tone);
+        text(plus(x, 35), 78, keyed_bed(k), 2, tone);
+        text(plus(x, 95), 78, "BED", 2, tone);
+        let at = number_right(plus(x, 191), 82, n, 1, tone);
+        text(plus(x, 197), 82, "/3", 1, tone);
+        for j in range(3) {
+            if j < n { keyed_tile(t, keyed_child(t, p, j), plus(x, 8), tone) } else {
+                let y = plus(keyed_y(j), 23);
+                for dash in range(14) {
+                    panel(plus(plus(x, 28), times(dash, 12)), y, 6, 1, 0, rgb(113, 117, 104))
+                }
+            }
+        }
+    };
+    for a in range(4) {
+        let x = keyed_button_x(a);
+        let enabled = keyed_enabled(a, keyed_count(t, keyed_target()));
+        let tone = if enabled { if a == 3 { keyed_tone(1) } else { ivory() } } else { rgb(112, 128, 122) };
+        panel(x, 282, 109, 40, 9, rgb(38, 52, 51));
+        panel(plus(x, 9), 291, 22, 22, 5, if enabled { tone } else { rgb(75, 87, 82) });
+        letter(plus(x, 15), 295, byte_or("MSAD", a, 0), 2, rgb(25, 36, 36));
+        text(plus(x, 43), 295, keyed_action_name(a), 2, tone)
+    };
+    text(21, 342, "TAB  FOCUS", 1, muted);
+    text(153, 342, "LEFT / RIGHT  LEVEL", 1, muted);
+    text(357, 342, "TAP / SPACE  WATER", 1, keyed_tone(0))
+}
+
+fn keyed_json_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { stdout } {
+    write(",\"bounds\":["); write(x); write(","); write(y);
+    write(","); write(w); write(","); write(h); write("]")
+}
+
+fn keyed_json_node(t: u64, i: u64) -> unit needs { native, stdout } {
+    write(",\"id\":"); write(keyed_id(t, i));
+    write(",\"path\":\""); keyed_path(t, i); write("\"");
+    write(",\"from\":"); write(keyed_from(t, i));
+    write(",\"change\":\"");
+    write(if keyed_from(t, i) == 0 { "mount" } else {
+        if keyed_moved(41000, i) { "move" } else { "keep" }
+    });
+    write("\"")
+}
+
+fn keyed_scene_tree() -> unit needs { native, stdout } {
+    let t = keyed_live(41000);
+    let old = keyed_old(41000);
+    write("{\"role\":\"group\",\"label\":\"Herb garden\",\"kept\":"); write(keyed_kept(t));
+    write(",\"unmounted\":[");
+    let gone = fold j in range(cell(old)) with count = 0 {
+        let i = plus(j, 1);
+        if keyed_to(old, i) != 0 { count } else {
+            if count != 0 { write(",") };
+            write("{\"id\":"); write(keyed_id(old, i));
+            write(",\"path\":\""); keyed_path(old, i);
+            write("\",\"value\":"); write(keyed_value(old, i)); write("}");
+            plus(count, 1)
+        }
+    };
+    write("],\"children\":[");
+    for col in range(2) {
+        let p = keyed_child(t, 0, col);
+        let bed = keyed_bed(keyed_tag(t, p));
+        let x = keyed_x(col);
+        if col != 0 { write(",") };
+        write("{\"role\":\"group\",\"key\":\""); write(bed);
+        write("\",\"label\":\""); write(bed); write(" BED\"");
+        keyed_json_node(t, p);
+        keyed_json_bounds(x, 65, 224, 202);
+        write(",\"children\":[");
+        for j in range(keyed_count(t, p)) {
+            let i = keyed_child(t, p, j);
+            let herb = keyed_herb(keyed_tag(t, i));
+            if j != 0 { write(",") };
+            write("{\"role\":\"slider\",\"key\":\""); write(herb);
+            write("\",\"label\":\""); write(herb); write(" WATER\"");
+            keyed_json_node(t, i);
+            keyed_json_bounds(plus(x, 8), keyed_y(j), 208, 47);
+            write(",\"focused\":"); write(if keyed_focused(41000) == i { "true" } else { "false" });
+            write(",\"range\":["); write(keyed_value(t, i)); write(",0,5,1]}")
+        };
+        write("]}")
+    };
+    for a in range(4) {
+        write(",{\"role\":\"button\",\"label\":\""); write(keyed_action_name(a));
+        write("\",\"shortcut\":\""); write(keyed_action_key(a)); write("\"");
+        keyed_json_bounds(keyed_button_x(a), 282, 109, 40);
+        write(",\"disabled\":");
+        write(if keyed_enabled(a, keyed_count(t, keyed_target())) { "false" } else { "true" });
+        write("}")
+    };
+    print("]}")
+}
