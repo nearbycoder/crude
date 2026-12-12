@@ -42,14 +42,17 @@ fn overlay_primary(base: u64, axis: u64, side: u64, size: u64, gap: u64) -> bool
     !fits_before && !fits_after
 }
 
-// Alignments 0 start, 1 center, 2 end. Round the center half up.
-// Track underflow explicitly so clamping at pixel zero counts as a shift.
-fn overlay_cross(base: u64, axis: u64, align: u64, size: u64) -> bool needs { native } {
+// For negative offsets move the bounds instead of subtracting from
+// unsigned anchor coordinates. Convert back only after clamping.
+fn overlay_cross_offset(base: u64, axis: u64, align: u64, size: u64,
+                        offset: u64, negative: bool) -> bool needs { native } {
     let i = plus(base, axis);
-    let lo = cell(i);
-    let hi = minus(cell(plus(i, 2)), size);
-    let start = cell(plus(i, 4));
-    let end = cell(plus(i, 6));
+    let bias = if negative { offset } else { 0 };
+    let delta = if negative { 0 } else { offset };
+    let lo = plus(cell(i), bias);
+    let hi = plus(minus(cell(plus(i, 2)), size), bias);
+    let start = plus(cell(plus(i, 4)), delta);
+    let end = plus(cell(plus(i, 6)), delta);
     let fits_start = start >= lo && start <= hi;
     let fits_end = end >= plus(lo, size) && minus(end, size) <= hi;
     let actual = if align == 0 && !fits_start && fits_end { 2 } else {
@@ -61,34 +64,68 @@ fn overlay_cross(base: u64, axis: u64, align: u64, size: u64) -> bool needs { na
     };
     let clamped = overlay_clamp(pos, lo, hi);
     set_cell(plus(base, 13), actual);
-    set_cell(plus(i, 8), clamped);
+    set_cell(plus(i, 8), minus(clamped, bias));
     clamped != pos || (actual == 1 && center < size) || (actual == 2 && end < size)
+}
+
+// Alignments 0 start, 1 center, 2 end. Round the center half up.
+// Track underflow explicitly so clamping at pixel zero counts as a shift.
+fn overlay_cross(base: u64, axis: u64, align: u64, size: u64) -> bool needs { native } {
+    overlay_cross_offset(base, axis, align, size, 0, false)
+}
+
+// Prefer a whole placement. When both sides overflow, fit to the larger
+// room, reserving a pixel on overflow as in Rune anchored_fit.
+fn overlay_layout(base: u64, x: u64, y: u64, w: u64, h: u64, popup_w: u64, popup_h: u64,
+                  side: u64, align: u64, gap: u64, fit: bool, offset: u64, negative: bool) -> result needs { native } {
+    let phase = overlay_phase(base);
+    if phase < 1 || phase > 3 || w == 0 || h == 0 || popup_w == 0 || popup_h == 0 ||
+       plus(x, w) > width() || plus(y, h) > height() || side > 3 || align > 2 || offset > 65535 {
+        err(3)
+    } else {
+        let axis = if side < 2 { 1 } else { 0 };
+        let i = plus(base, axis);
+        let start = if axis == 1 { y } else { x };
+        let end = plus(start, if axis == 1 { h } else { w });
+        let span = minus(cell(plus(i, 2)), cell(i));
+        let before = minimum(span, minus(start, plus(cell(i), gap)));
+        let after = minimum(span, minus(cell(plus(i, 2)), plus(end, gap)));
+        let room = if before > after { before } else { after };
+        let want = if axis == 1 { popup_h } else { popup_w };
+        let shrink = fit && want > room;
+        let length = if shrink && room > 1 { minus(room, 1) } else { room };
+        if fit && room == 0 { err(3) } else {
+            let pw = if shrink && axis == 0 { length } else { minimum(popup_w, minus(cell(plus(base, 2)), cell(base))) };
+            let ph = if shrink && axis == 1 { length } else { minimum(popup_h, minus(cell(plus(base, 3)), cell(plus(base, 1)))) };
+            set_cell(plus(base, 4), x);
+            set_cell(plus(base, 5), y);
+            set_cell(plus(base, 6), plus(x, w));
+            set_cell(plus(base, 7), plus(y, h));
+            set_cell(plus(base, 10), pw);
+            set_cell(plus(base, 11), ph);
+            let preferred = if (side & 1) == 0 { after } else { before };
+            let choice = if fit && preferred < want && preferred < room {
+                if before > after { side | 1 } else { side & 2 }
+            } else { side };
+            let moved = overlay_primary(base, axis, choice, if axis == 1 { ph } else { pw }, gap);
+            let slid = overlay_cross_offset(base, axis ^ 1, align, if axis == 1 { pw } else { ph }, offset, negative);
+            let flags = plus(if moved || slid { 1 } else { 0 }, if pw < popup_w || ph < popup_h { 2 } else { 0 });
+            set_cell(plus(base, 14), flags);
+            if phase == 1 { set_cell(plus(base, 15), 2) };
+            ok(0)
+        }
+    }
 }
 
 // Layout can be repeated without opening or closing the surface.
 fn overlay_place(base: u64, x: u64, y: u64, w: u64, h: u64, popup_w: u64, popup_h: u64,
                  side: u64, align: u64, gap: u64) -> result needs { native } {
-    let phase = overlay_phase(base);
-    if phase < 1 || phase > 3 || w == 0 || h == 0 || popup_w == 0 || popup_h == 0 ||
-       plus(x, w) > width() || plus(y, h) > height() || side > 3 || align > 2 {
-        err(3)
-    } else {
-        let pw = minimum(popup_w, minus(cell(plus(base, 2)), cell(base)));
-        let ph = minimum(popup_h, minus(cell(plus(base, 3)), cell(plus(base, 1))));
-        set_cell(plus(base, 4), x);
-        set_cell(plus(base, 5), y);
-        set_cell(plus(base, 6), plus(x, w));
-        set_cell(plus(base, 7), plus(y, h));
-        set_cell(plus(base, 10), pw);
-        set_cell(plus(base, 11), ph);
-        let axis = if side < 2 { 1 } else { 0 };
-        let moved = overlay_primary(base, axis, side, if axis == 1 { ph } else { pw }, gap);
-        let slid = overlay_cross(base, axis ^ 1, align, if axis == 1 { pw } else { ph });
-        let flags = plus(if moved || slid { 1 } else { 0 }, if pw < popup_w || ph < popup_h { 2 } else { 0 });
-        set_cell(plus(base, 14), flags);
-        if phase == 1 { set_cell(plus(base, 15), 2) };
-        ok(0)
-    }
+    overlay_layout(base, x, y, w, h, popup_w, popup_h, side, align, gap, false, 0, false)
+}
+
+fn overlay_place_fit(base: u64, x: u64, y: u64, w: u64, h: u64, popup_w: u64, popup_h: u64,
+                     side: u64, align: u64, gap: u64, offset: u64, negative: bool) -> result needs { native } {
+    overlay_layout(base, x, y, w, h, popup_w, popup_h, side, align, gap, true, offset, negative)
 }
 
 fn overlay_read(base: u64, field: u64) -> u64 needs { native } {
@@ -154,4 +191,42 @@ fn overlay_tap(base: u64, x: u64, y: u64, allowed: bool) -> result needs { nativ
             ok(target & 3)
         }
     }
+}
+
+// An outside press always closes this layer. A zero result forwards that
+// same press to the underlying target. A miss still returns err(2).
+fn overlay_dispatch(base: u64, x: u64, y: u64, through: bool, allowed: bool) -> result needs { native } {
+    match overlay_tap(base, x, y, allowed) {
+        ok(hit) { ok(if hit == 3 && through { 0 } else { hit }) }
+        err(code) { err(code) }
+    }
+}
+
+// Close the top layer, or unwind the pair child-first on parent close.
+fn overlay_dismiss(parent: u64, child: u64, all: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let phase = overlay_phase(child);
+        if !overlay_open(parent) || distance(parent, child) < 16 || phase < 1 || phase > 3 { err(3) } else {
+            let nested = overlay_open(child);
+            if nested { let closed = overlay_set_open(child, false, true); };
+            if nested && !all { ok(1) } else { overlay_set_open(parent, false, true) }
+        }
+    }
+}
+
+// Arrow half-width and absolute center along the edge facing the trigger.
+// Reserve both corner radii and a center pixel for the triangle.
+fn overlay_arrow_size(base: u64, radius: u64, size: u64) -> u64 needs { native } {
+    let span = if overlay_side(base) < 2 { overlay_width(base) } else { overlay_height(base) };
+    minimum(size, minus(minus(span, 1) / 2, radius))
+}
+
+fn overlay_arrow_center(base: u64, radius: u64, size: u64) -> u64 needs { native } {
+    let axis = if overlay_side(base) < 2 { 0 } else { 1 };
+    let i = plus(base, axis);
+    let center = plus(plus(cell(plus(i, 4)), cell(plus(i, 6))), 1) / 2;
+    let origin = cell(plus(i, 8));
+    let span = cell(plus(i, 10));
+    let inset = minimum(plus(radius, overlay_arrow_size(base, radius, size)), minus(span, 1) / 2);
+    overlay_clamp(center, plus(origin, inset), minus(plus(origin, span), plus(inset, 1)))
 }

@@ -118,8 +118,93 @@ fn overlay_demo() -> unit needs { native } {
     }
 }
 
+fn overlay_fit_test() -> unit needs { native } {
+    surface(400, 300, 0);
+    let b = 48984;
+    overlay_accept(overlay_init(b, 0, 0, 400, 300, 8), 0);
+    // A 30px trigger at 200 leaves 188px above, 58px below.
+    overlay_accept(overlay_place_fit(b, 20, 200, 100, 30, 100, 800, 0, 0, 4, 0, false), 0);
+    ensure(overlay_side(b) == 1 && overlay_y(b) == 9 && overlay_height(b) == 187, "fit above");
+    ensure(overlay_fitted(b) && !overlay_shifted(b), "fit flags");
+    overlay_accept(overlay_set_open(b, true, true), 1);
+    overlay_accept(overlay_place_fit(b, 20, 200, 100, 30, 100, 58, 0, 0, 4, 0, false), 0);
+    ensure(overlay_y(b) == 234 && !overlay_fitted(b), "exact fit shrank");
+    overlay_accept(overlay_place_fit(b, 130, 100, 40, 30, 500, 400, 3, 1, 4, 0, false), 0);
+    ensure(overlay_side(b) == 2 && overlay_x(b) == 174 && overlay_width(b) == 217, "fit right");
+    ensure(overlay_y(b) == 8 && overlay_height(b) == 284 && overlay_shifted(b), "cross cap");
+    overlay_reject(overlay_place_fit(b, 130, 0, 40, 300, 120, 80, 1, 0, 0, 0, false), 3);
+    overlay_reject(overlay_place_fit(b, 130, 100, 40, 30, 100, 40, 3, 0, 0, 65536, true), 3);
+    ensure(overlay_open(b) && overlay_width(b) == 217, "failed fit mutated");
+    overlay_accept(overlay_place_fit(b, 190, 140, 20, 20, 100, 200, 1, 1, 4, 32, true), 0);
+    ensure(overlay_side(b) == 1 && overlay_x(b) == 118 && overlay_y(b) == 9, "tie or negative offset");
+    ensure(overlay_arrow_center(b, 10, 10) == 197, "far corner");
+    overlay_accept(overlay_place_fit(b, 350, 120, 30, 20, 100, 40, 2, 1, 6, 24, false), 0);
+    ensure(overlay_side(b) == 3 && overlay_x(b) == 244 && overlay_y(b) == 134, "side offset");
+    ensure(overlay_arrow_center(b, 10, 6) == 150, "near corner");
+    ensure(overlay_arrow_size(b, 10, 90) == 9 && overlay_arrow_size(b, 20, 6) == 0, "short edge");
+    overlay_accept(overlay_place_fit(b, 2, 20, 4, 10, 50, 80, 0, 1, 0, 100, true), 0);
+    ensure(overlay_shifted(b) && overlay_x(b) == 8 && overlay_hit(b, 2, 20) == 1, "offset underflow")
+}
+
+fn overlay_layers_test() -> unit needs { native } {
+    overlay_scene_setup();
+    overlay_reject(overlay_dispatch(41000, 122, 152, true, false), 1);
+    overlay_accept(overlay_dispatch(41000, 310, 207, true, true), 2);
+    overlay_accept(overlay_scene_tap(122, 152, true), 3);
+    ensure(!overlay_open(41000) && cell(41024) == 0, "blocked map press");
+    overlay_accept(overlay_scene_tap(400, 342, true), 1);
+    overlay_reject(overlay_scene_tap(122, 152, false), 1);
+    overlay_accept(overlay_scene_tap(122, 152, true), 0);
+    ensure(!overlay_open(41000) && cell(41024) == 122 && cell(41025) == 152, "map pass-through");
+    overlay_accept(overlay_scene_key("enter", true), 1);
+    overlay_accept(overlay_scene_tap(405, 188, true), 1);
+    overlay_reject(overlay_dismiss(41000, 41032, true, false), 1);
+    overlay_reject(overlay_dismiss(41000, 41000, true, true), 3);
+    overlay_accept(overlay_scene_tap(180, 184, true), 2);
+    ensure(overlay_open(41032), "child hit leaked");
+    overlay_accept(overlay_scene_tap(120, 150, true), 1);
+    ensure(!overlay_open(41032) && overlay_open(41000) && cell(41024) == 122, "child outside leaked");
+    overlay_accept(overlay_scene_key("enter", true), 1);
+    overlay_accept(overlay_scene_key("escape", true), 1);
+    ensure(!overlay_open(41032) && overlay_open(41000) && cell(41026) == 1, "focus return");
+    overlay_accept(overlay_scene_key("d", true), 1);
+    overlay_accept(overlay_scene_key("tab", true), 1);
+    ensure(!overlay_open(41032) && cell(41026) == 0, "orphan child");
+    overlay_accept(overlay_scene_key("d", true), 1);
+    overlay_accept(overlay_dismiss(41000, 41032, true, true), 0);
+    ensure(!overlay_open(41000) && !overlay_open(41032), "parent cascade")
+}
+
+fn overlay_controls_test() -> unit needs { native } {
+    overlay_scene_setup();
+    overlay_accept(overlay_scene_tap(248, 194, true), 1);
+    overlay_accept(overlay_scene_tap(45, 342, true), 1);
+    ensure(overlay_height(41000) == 92 && overlay_fitted(41000), "expanded center");
+    overlay_accept(overlay_scene_key("right", true), 1);
+    ensure(overlay_height(41000) == 180 && !overlay_fitted(41000), "expand on relayout");
+    overlay_accept(overlay_scene_key("e", true), 1);
+    overlay_accept(overlay_scene_key("g", true), 1);
+    for j in range(3) { overlay_accept(overlay_scene_key("o", true), 1) };
+    ensure(overlay_x(41000) == 277 && overlay_y(41000) == 103, "gutter or cross offset");
+    overlay_scene_setup();
+    overlay_accept(overlay_scene_tap(55, 104, true), 1);
+    overlay_accept(overlay_scene_key("pageup", true), 1);
+    overlay_accept(overlay_scene_tap(225, 340, true), 1);
+    overlay_reject(overlay_scene_key("a", false), 1);
+    ensure(cell(41022) == 6, "denied arrow");
+    overlay_accept(overlay_scene_tap(305, 343, true), 1);
+    overlay_scene_paint();
+    ensure(overlay_y(41000) == 133 && cell(pixel_index(84, 123)) == amber(), "clamped arrow tip");
+    overlay_accept(overlay_scene_key("a", true), 1);
+    overlay_scene_paint();
+    ensure(overlay_y(41000) == 123 && cell(pixel_index(84, 122)) != amber(), "hidden arrow")
+}
+
 fn main() -> unit needs { native } {
     overlay_geometry();
     overlay_input();
-    overlay_demo()
+    overlay_demo();
+    overlay_fit_test();
+    overlay_layers_test();
+    overlay_controls_test()
 }
