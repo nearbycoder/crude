@@ -20,9 +20,14 @@ out/gallery tree richtext ctrl+a paste $'Draft\r\nAsk @ma' tap 291 82 ctrl+z
 - **File** replaces a selection, completes a preceding `@query` up to ASCII
   whitespace or inserts at the caret. The `text.rs` file pill and the
   following ordinary space form one undo step.
+- Tap **Wrap** or press `alt+z` to switch from horizontal scrolling to
+  35-column soft wrapping. A gutter mark identifies continuation rows.
+  Wrapping keeps spaces, prefers breaks after spaces or tabs and around
+  pills, and splits long words at grapheme boundaries. It preserves the
+  text, marks, selection and undo history.
 - Left and Right step by grapheme or pill. Home and End move to the
-  current line's edges. Up and Down keep the starting column across
-  short and empty lines. Add `shift+` to extend. Use `ctrl+home`,
+  current visual row's edges. Up and Down keep the starting column across
+  short and empty rows. Add `shift+` to extend. Use `ctrl+home`,
   `ctrl+end`, `ctrl+shift+home`, `ctrl+shift+end` or `ctrl+a` for document
   navigation and selection.
 - Type one UTF-8 scalar, `space` or `enter`. Paste replaces the selection
@@ -36,11 +41,27 @@ out/gallery tree richtext ctrl+a paste $'Draft\r\nAsk @ma' tap 291 82 ctrl+z
   each have their own step. New edits discard redo.
 
 The scene holds 256 UTF-8 bytes and 26 history steps in cells 41000–48826.
-Capture occupies 48900–48907. The display follows the caret through five
-logical lines of 35 columns. Status numbers count lines and columns from
-one. The tree uses zero-based byte offsets, exclusive ends and zero-based
-viewport indices. The textbox includes exact text, ordered selection limits,
-directional endpoints and marks. Pill marks carry stable app ids.
+Capture occupies 48900–48907. The five-row viewport follows the caret
+and stays fixed during a drag. Status numbers count from one. The textbox
+tree gives the exact text, ordered selection limits, directional endpoints,
+marks and stable pill ids. Byte offsets are zero-based with exclusive ends.
+`wrapColumns` is zero when off. `visualRows` counts all rows. `firstLine`,
+`firstColumn`, `caretRow` and `caretColumn` use zero-based visual coordinates.
+
+### Try soft wrapping
+
+The first row ends at byte 31, also the start of the second row. Compare
+End with tapping the left margin below it. The last example drags backward
+and applies italic to bytes 28 through 34 in one undoable step.
+
+```bash
+draft=(ctrl+a paste 'alpha bravo charlie delta echo foxtrot golf hotel')
+out/gallery tree richtext "${draft[@]}" tap 240 300
+out/gallery tree richtext "${draft[@]}" alt+z up left down
+out/gallery tree richtext "${draft[@]}" alt+z ctrl+home end
+out/gallery tree richtext "${draft[@]}" alt+z tap 42 162
+out/gallery tree richtext "${draft[@]}" alt+z grab 90 162 release 378 127 ctrl+i
+```
 
 ## Model
 
@@ -49,7 +70,7 @@ Compile [the model](../src/richtext.oil) after `surface.oil`, `utf8.oil`,
 of `richtext_cells(capacity, depth)` cells at base `b`. This includes an
 11-cell header, two arrays of `capacity` cells for bytes and attributes,
 `capacity + 1` scratch cells and `depth + 1` snapshots of `capacity + 5`
-cells. The scratch doubles as a grapheme boundary table after insertion.
+cells. Segmentation and wrapping reuse the scratch space.
 Each snapshot packs a byte and its attributes together. It remembers both
 the selection after the edit and the selection before the next edit.
 
@@ -85,11 +106,20 @@ untouched.
   draft. `richtext_line(b, byte)`, `richtext_start(b, row)`,
   `richtext_end(b, row)`, `richtext_column(b, byte)` and
   `richtext_hit(b, row, column)` expose the logical line geometry.
+- `richtext_set_wrap(b, columns, allowed)` accepts 0 (off, the default)
+  through 4194303. Read the width with `richtext_wrap(b)`. An oversized pill
+  occupies one row even if wider than the limit. Use `richtext_row(b, byte, true)`,
+  `richtext_row_start(b, row, true)` and `richtext_row_end(b, row, true)`
+  for visual geometry. A shared byte maps to the following row by default.
+  Use `richtext_caret_row(b)` and `richtext_caret_column(b)` for the actual
+  caret. Pass the byte from `richtext_row_hit(b, row, column, true)` to
+  `richtext_place(b, row, byte, extend, allowed)` to retain the chosen edge.
 
 ## Verification and limits
 
 The [Oil tests](../tests/richtext.oil) include fixtures derived from
-[Rune's mark tests](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-edit/src/tests.rs)
+[Rune's mark tests](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-edit/src/tests.rs),
+[wrapped movement tests](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-edit/src/input_tests.rs)
 and [pill tests](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-edit/src/rich_tests.rs).
 
 ```bash
@@ -108,7 +138,7 @@ compare pill ids, vertical layout, pixels or the entire history.
 
 This is a bounded plain-text paste and inline formatting subset of
 [Rune's rich editor](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-kit/examples/rich_editor.rs).
-It uses fixed-width left-to-right grapheme columns, LF breaks and horizontal
-scrolling. Crude's font draws uppercase ASCII and fallback boxes for
-unsupported glyphs. There is no shaping, bidi layout, wrapping, HTML
+It uses fixed-width left-to-right grapheme columns, LF breaks and simple
+word wrapping. Crude's font draws uppercase ASCII and fallback boxes for
+unsupported glyphs. There is no shaping, bidi layout, Unicode line breaking, HTML
 import/export, block formatting, links, color marks, IME or OS clipboard.

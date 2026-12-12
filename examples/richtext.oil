@@ -29,9 +29,15 @@ fn richtext_scene_text(value: bytes, allowed: bool) -> result needs { native } {
     }
 }
 
+fn richtext_toggle_wrap() -> result needs { native } {
+    richtext_set_wrap(41000, if richtext_wrap(41000) == 0 { 35 } else { 0 }, true)
+}
+
 fn richtext_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if cell(48900) != 0 { err(3) } else { richtext_key(41000, key, true) }
+        if cell(48900) != 0 { err(3) } else {
+            if equal(key, "alt+z") { richtext_toggle_wrap() } else { richtext_key(41000, key, true) }
+        }
     }
 }
 
@@ -52,23 +58,27 @@ fn richtext_mention() -> result needs { native } {
 }
 
 fn richtext_top() -> u64 needs { native } {
-    let last = richtext_line(41000, richtext_length(41000));
-    let row = richtext_line(41000, richtext_caret(41000));
-    minimum(minus(last, 4), minus(row, 2))
+    if cell(48900) != 0 { cell(48906) } else {
+        let last = richtext_row(41000, richtext_length(41000), true);
+        minimum(minus(last, 4), minus(richtext_caret_row(41000), 2))
+    }
 }
 fn richtext_left() -> u64 needs { native } {
-    minus(richtext_column(41000, richtext_caret(41000)), 34)
+    if cell(48900) != 0 { cell(48907) } else {
+        if richtext_wrap(41000) != 0 { 0 } else { minus(richtext_column(41000, richtext_caret(41000)), 34) }
+    }
 }
 fn richtext_field(x: u64, y: u64) -> bool {
     x >= 24 && x < 472 && y >= 110 && y < 280
 }
+fn richtext_point_row(y: u64) -> u64 needs { native } {
+    plus(richtext_top(), minus(y, 110) / 34)
+}
 fn richtext_point(x: u64, y: u64) -> u64 needs { native } {
-    let top = if cell(48900) == 0 { richtext_top() } else { cell(48906) };
-    let left = if cell(48900) == 0 { richtext_left() } else { cell(48907) };
-    let p = richtext_hit(41000, plus(top, minus(y, 110) / 34), plus(left, minus(x, 36) / 12));
-    let lo = richtext_snap(41000, p, false);
-    let hi = richtext_snap(41000, p, true);
-    if minus(p, lo) < minus(hi, p) { lo } else { hi }
+    richtext_row_hit(41000, richtext_point_row(y), plus(richtext_left(), minus(x, 36) / 12), true)
+}
+fn richtext_pick(x: u64, y: u64, extend: bool) -> result needs { native } {
+    richtext_place(41000, richtext_point_row(y), richtext_point(x, y), extend, true)
 }
 
 fn richtext_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
@@ -80,9 +90,7 @@ fn richtext_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result
                     set_cell(48906, richtext_top());
                     set_cell(48907, richtext_left());
                     set_cell(48900, 1);
-                    set_cell(41007, 0);
-                    let p = richtext_point(x, y);
-                    richtext_select(41000, p, p, true)
+                    richtext_pick(x, y, false)
                 }
             }
         } else {
@@ -93,9 +101,9 @@ fn richtext_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result
                     ok(richtext_caret(41000) & 511)
                 } else {
                     if equal(phase, "move") || equal(phase, "up") {
-                        let p = richtext_point(x, y);
+                        let moved = richtext_pick(x, y, true);
                         if equal(phase, "up") { set_cell(48900, 0) };
-                        richtext_select(41000, richtext_anchor(41000), p, true)
+                        moved
                     } else { err(3) }
                 }
             }
@@ -126,15 +134,15 @@ fn richtext_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } 
     if !allowed { err(1) } else {
         if cell(48900) != 0 { err(3) } else {
             if richtext_field(x, y) {
-                let p = richtext_point(x, y);
-                set_cell(41007, 0);
-                richtext_select(41000, p, p, true)
+                richtext_pick(x, y, false)
             } else {
                 let id = fold i in range(8) with hit = 8 {
                     let left = richtext_x(i);
                     if y >= 65 && y < 99 && x >= left && x < plus(left, richtext_w(i)) { i } else { hit }
                 };
-                if id == 8 { err(2) } else {
+                if id == 8 {
+                    if x >= 194 && x < 306 && y >= 287 && y < 313 { richtext_toggle_wrap() } else { err(2) }
+                } else {
                     if id < 5 { richtext_toggle(41000, richtext_bit(id), true) } else {
                         if id == 5 { richtext_mention() } else { richtext_history(41000, id == 7, true) }
                     }
@@ -216,13 +224,15 @@ fn richtext_scene_paint() -> unit needs { native } {
     panel(32, 108, 432, 1, 0, rgb(56, 66, 80));
     let top = richtext_top();
     let left = richtext_left();
-    let c = richtext_caret(41000);
+    let wrap = richtext_wrap(41000) != 0;
     for j in range(5) {
         let row = plus(top, j);
-        let first = richtext_start(41000, row);
-        let end = richtext_end(41000, row);
+        let first = richtext_row_start(41000, row, true);
+        let end = richtext_row_end(41000, row, true);
         let y = plus(120, times(j, 34));
-        let width_chars = fold i in range(plus(minus(end, first), 1)) with col = 0 {
+        // Paint selected LF cells, never the first glyph of the next soft row.
+        let size = plus(minus(end, first), if richtext_byte(41000, end) == 10 { 1 } else { 0 });
+        let width_chars = fold i in range(size) with col = 0 {
             let p = plus(first, i);
             let visible = col >= left && minus(col, left) < 35;
             if visible && richtext_cluster(41000, p) {
@@ -230,16 +240,27 @@ fn richtext_scene_paint() -> unit needs { native } {
             };
             if richtext_cluster(41000, p) { plus(col, 1) } else { col }
         };
-        if width_chars > plus(left, 35) { panel(465, y, 2, 14, 0, richtext_muted()) }
+        if !wrap && width_chars > plus(left, 35) { panel(465, y, 2, 14, 0, richtext_muted()) };
+        if richtext_soft(41000, first) {
+            panel(27, plus(y, 3), 2, 5, 0, richtext_muted());
+            panel(27, plus(y, 7), 7, 2, 0, richtext_muted())
+        }
     };
-    let line = richtext_line(41000, c);
-    let column = richtext_column(41000, c);
-    panel(plus(40, times(minus(column, left), 12)), plus(115, times(minus(line, top), 34)), 2, 24, 0, richtext_mint());
+    let line = richtext_caret_row(41000);
+    let column = richtext_caret_column(41000);
+    if line >= top && line < plus(top, 5) && column >= left && column <= plus(left, 35) {
+        panel(plus(40, times(minus(column, left), 12)), plus(115, times(minus(line, top), 34)), 2, 24, 0, richtext_mint())
+    };
     panel(32, 282, 432, 1, 0, rgb(56, 66, 80));
-    text(40, 296, "LINE", 1, richtext_muted());
+    text(40, 296, if wrap { "ROW" } else { "LINE" }, 1, richtext_muted());
     let ln = number_right(87, 296, plus(line, 1), 1, ivory());
     text(110, 296, "COLUMN", 1, richtext_muted());
     let col = number_right(169, 296, plus(column, 1), 1, ivory());
+    panel(194, 287, 112, 26, 6, if wrap { rgb(26, 76, 68) } else { rgb(45, 53, 66) });
+    panel(203, 294, 22, 12, 6, if wrap { richtext_mint() } else { richtext_muted() });
+    circle(if wrap { 219 } else { 209 }, 300, 4, rgb(16, 27, 34));
+    text(232, 296, "WRAP", 1, if wrap { richtext_mint() } else { ivory() });
+    text(266, 296, "ALT+Z", 1, richtext_muted());
     let selected = number_right(366, 296, minus(richtext_hi(41000), richtext_lo(41000)), 1, richtext_mint());
     text(375, 296, "BYTES SELECTED", 1, richtext_muted());
     text(24, 339, "DRAG", 1, richtext_mint());
@@ -275,6 +296,10 @@ fn richtext_scene_tree() -> unit needs { native, stdout } {
     write(",\"selection\":["); write(richtext_lo(41000)); write(","); write(richtext_hi(41000));
     write("],\"firstLine\":"); write(richtext_top());
     write(",\"firstColumn\":"); write(richtext_left());
+    write(",\"wrapColumns\":"); write(richtext_wrap(41000));
+    write(",\"visualRows\":"); write(plus(richtext_row(41000, richtext_length(41000), true), 1));
+    write(",\"caretRow\":"); write(richtext_caret_row(41000));
+    write(",\"caretColumn\":"); write(richtext_caret_column(41000));
     write(",\"marks\":[");
     let n = richtext_length(41000);
     let count = fold i in range(n) with total = 0 {
@@ -314,5 +339,7 @@ fn richtext_scene_tree() -> unit needs { native, stdout } {
         if i >= 6 { write(",\"disabled\":"); write(if cell(plus(41003, i)) == 0 { "true" } else { "false" }) };
         write("}")
     };
-    print("]}")
+    write(",{\"role\":\"button\",\"label\":\"Wrap\",\"bounds\":[194,287,112,26],\"pressed\":");
+    write(if richtext_wrap(41000) != 0 { "true" } else { "false" });
+    print("}]}")
 }

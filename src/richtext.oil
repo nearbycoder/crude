@@ -1,5 +1,5 @@
 // Caller-owned document: capacity, history depth, length, anchor, focus,
-// armed style, goal column + 1, typing run, oldest slot, undo & redo counts.
+// armed style, visual motion, typing run, oldest slot, undo & redo counts.
 // Then UTF-8 bytes, parallel attributes, input scratch and a snapshot ring.
 fn richtext_cells(cap: u64, depth: u64) -> u64 {
     if cap > 4194304 || depth > 4194304 { 4194305 } else {
@@ -39,11 +39,69 @@ fn richtext_attr(b: u64, i: u64) -> u64 needs { native } {
     if i >= richtext_length(b) { 0 } else { cell(plus(richtext_attrs(b), i)) }
 }
 fn richtext_marks(b: u64, i: u64) -> u64 needs { native } { richtext_attr(b, i) & 31 }
-fn richtext_pill(b: u64, i: u64) -> u64 needs { native } { richtext_attr(b, i) / 128 }
+fn richtext_pill(b: u64, i: u64) -> u64 needs { native } { (richtext_attr(b, i) / 128) & 4294967295 }
 fn richtext_inside(b: u64, i: u64) -> bool needs { native } { (richtext_attr(b, i) & 32) != 0 }
 fn richtext_cluster(b: u64, i: u64) -> bool needs { native } { (richtext_attr(b, i) & 64) != 0 }
 fn richtext_value(r: result) -> u64 needs { native } {
     match r { ok(v) { v } err(code) { fault("richtext invariant", code) } }
+}
+
+// Width zero keeps the original logical lines. Pack width over the goal
+// column and a bit for the upstream (end of preceding row) caret. Byte
+// offsets and columns fit in 22 bits even at the largest valid capacity.
+fn richtext_wrap(b: u64) -> u64 needs { native } { cell(plus(b, 6)) / 8388608 }
+fn richtext_upstream(b: u64) -> bool needs { native } { (cell(plus(b, 6)) & 4194304) != 0 }
+fn richtext_motion(b: u64, goal: u64, upstream: bool) -> unit needs { native } {
+    set_cell(plus(b, 6), times(richtext_wrap(b), 8388608) | goal | if upstream { 4194304 } else { 0 })
+}
+
+// Bit 39 above the 32-bit pill id marks a soft row start. The two scratch
+// cells remember the last break opportunity and its column. If a pill
+// overflows, move it whole. A pill wider than the limit gets its own row.
+fn richtext_soft(b: u64, i: u64) -> bool needs { native } {
+    (richtext_attr(b, i) & 549755813888) != 0
+}
+fn richtext_reflow(b: u64) -> unit needs { native } {
+    let width = richtext_wrap(b);
+    let gap = richtext_stage(b);
+    let before = plus(gap, 1);
+    let last = fold i in range(richtext_length(b)) with col = 0 {
+        let p = plus(richtext_attrs(b), i);
+        if richtext_soft(b, i) { set_cell(p, cell(p) ^ 549755813888) };
+        if richtext_byte(b, i) == 10 { 0 } else {
+            if width == 0 || !richtext_cluster(b, i) { col } else {
+                let prev = minus(i, 1);
+                let ch = richtext_byte(b, prev);
+                let inside = richtext_inside(b, i);
+                if col == 0 { set_cell(before, 0) };
+                if col > 0 && !inside && (ch == 32 || ch == 9 ||
+                    richtext_pill(b, i) != 0 || richtext_pill(b, prev) != 0) {
+                    set_cell(gap, i);
+                    set_cell(before, col)
+                };
+                if col < width || (inside && cell(before) == 0) { plus(col, 1) } else {
+                    let cut = if cell(before) == 0 { i } else { cell(gap) };
+                    let at = plus(richtext_attrs(b), cut);
+                    set_cell(at, cell(at) | 549755813888);
+                    let kept = if cut == i { 0 } else { minus(col, cell(before)) };
+                    set_cell(before, 0);
+                    plus(kept, 1)
+                }
+            }
+        }
+    };
+}
+
+fn richtext_set_wrap(b: u64, columns: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if columns > 4194303 { err(3) } else {
+            if columns != richtext_wrap(b) {
+                set_cell(plus(b, 6), times(columns, 8388608));
+                richtext_reflow(b)
+            };
+            ok(richtext_caret(b) & 4194303)
+        }
+    }
 }
 
 // Re-segment the whole buffer: attachment and regional pairing can
@@ -70,7 +128,7 @@ fn richtext_position(b: u64, a: u64, c: u64) -> result needs { native } {
     set_cell(plus(b, 3), a);
     set_cell(plus(b, 4), c);
     set_cell(plus(b, 5), 0);
-    set_cell(plus(b, 6), 0);
+    richtext_motion(b, 0, false);
     ok(c & 4194303)
 }
 
@@ -98,11 +156,15 @@ fn richtext_slot(b: u64) -> u64 needs { native } {
     plus(plus(richtext_stage(b), plus(cell(b), 1)), times(i, plus(cell(b), 5)))
 }
 
+fn richtext_saved_focus(b: u64) -> u64 needs { native } {
+    richtext_caret(b) | (cell(plus(b, 6)) & 4194304)
+}
+
 fn richtext_save(b: u64) -> unit needs { native } {
     let s = richtext_slot(b);
     set_cell(s, richtext_length(b));
     set_cell(plus(s, 1), richtext_anchor(b));
-    set_cell(plus(s, 2), richtext_caret(b));
+    set_cell(plus(s, 2), richtext_saved_focus(b));
     for i in range(richtext_length(b)) {
         set_cell(plus(plus(s, 5), i), times(richtext_attr(b, i), 256) | richtext_byte(b, i))
     }
@@ -120,7 +182,7 @@ fn richtext_begin(b: u64, kind: u64) -> unit needs { native } {
     if kind == 0 || prior < kind || richtext_anchor(b) != richtext_caret(b) {
         let s = richtext_slot(b);
         set_cell(plus(s, 3), richtext_anchor(b));
-        set_cell(plus(s, 4), richtext_caret(b));
+        set_cell(plus(s, 4), richtext_saved_focus(b));
         let depth = cell(plus(b, 1));
         if cell(plus(b, 9)) == depth {
             let first = cell(plus(b, 8));
@@ -147,7 +209,11 @@ fn richtext_history(b: u64, redo: bool, allowed: bool) -> result needs { native 
                 set_cell(plus(richtext_attrs(b), i), v / 256)
             };
             let p = plus(s, if redo { 1 } else { 3 });
-            richtext_position(b, cell(p), cell(plus(p, 1)))
+            richtext_reflow(b);
+            let focus = cell(plus(p, 1));
+            let restored = richtext_position(b, cell(p), focus & 4194303);
+            richtext_motion(b, 0, focus >= 4194304 && richtext_soft(b, richtext_caret(b)));
+            restored
         }
     }
 }
@@ -223,6 +289,7 @@ fn richtext_splice(b: u64, a: u64, z: u64, n: u64, id: u64, kind: u64) -> result
             };
             set_cell(plus(b, 2), plus(end, tail));
             richtext_segment(b);
+            if richtext_wrap(b) != 0 { richtext_reflow(b) };
             let result_pos = richtext_position(b, end, end);
             richtext_save(b);
             result_pos
@@ -272,26 +339,46 @@ fn richtext_insert_pill(b: u64, id: u64, label: bytes, allowed: bool) -> result 
     }
 }
 
-fn richtext_line(b: u64, pos: u64) -> u64 needs { native } {
+// LF belongs to the preceding row. At a soft break the end byte of
+// one row is also the first byte of the next. Logical APIs ignore it.
+fn richtext_break_after(b: u64, i: u64, visual: bool) -> bool needs { native } {
+    richtext_byte(b, i) == 10 || (visual && richtext_soft(b, plus(i, 1)))
+}
+fn richtext_row(b: u64, pos: u64, visual: bool) -> u64 needs { native } {
     fold i in range(minimum(pos, richtext_length(b))) with row = 0 {
-        if richtext_byte(b, i) == 10 { plus(row, 1) } else { row }
+        if richtext_break_after(b, i, visual) { plus(row, 1) } else { row }
     }
 }
-fn richtext_start(b: u64, row: u64) -> u64 needs { native } {
+fn richtext_line(b: u64, pos: u64) -> u64 needs { native } { richtext_row(b, pos, false) }
+fn richtext_caret_row(b: u64) -> u64 needs { native } {
+    minus(richtext_row(b, richtext_caret(b), true), if richtext_upstream(b) { 1 } else { 0 })
+}
+fn richtext_row_start(b: u64, row: u64, visual: bool) -> u64 needs { native } {
     let n = richtext_length(b);
-    // Count down the lines to skip, then keep the first matching byte.
     let found = fold i in range(n) with v = plus(row, n) {
         if v < n { v } else {
-            if v == n { i } else { if richtext_byte(b, i) == 10 { minus(v, 1) } else { v } }
+            if v == n { i } else { if richtext_break_after(b, i, visual) { minus(v, 1) } else { v } }
         }
     };
     minimum(n, found)
 }
+fn richtext_start(b: u64, row: u64) -> u64 needs { native } { richtext_row_start(b, row, false) }
 
-fn richtext_end(b: u64, row: u64) -> u64 needs { native } {
-    if row >= richtext_line(b, richtext_length(b)) { richtext_length(b) } else {
-        minus(richtext_start(b, plus(row, 1)), 1)
+fn richtext_row_end(b: u64, row: u64, visual: bool) -> u64 needs { native } {
+    if row >= richtext_row(b, richtext_length(b), visual) { richtext_length(b) } else {
+        let next = richtext_row_start(b, plus(row, 1), visual);
+        if visual && richtext_soft(b, next) { next } else { minus(next, 1) }
     }
+}
+fn richtext_end(b: u64, row: u64) -> u64 needs { native } { richtext_row_end(b, row, false) }
+
+fn richtext_columns(b: u64, first: u64, end: u64) -> u64 needs { native } {
+    fold i in range(minus(end, first)) with col = 0 {
+        if richtext_cluster(b, plus(first, i)) { plus(col, 1) } else { col }
+    }
+}
+fn richtext_caret_column(b: u64) -> u64 needs { native } {
+    richtext_columns(b, richtext_row_start(b, richtext_caret_row(b), true), richtext_caret(b))
 }
 
 fn richtext_column(b: u64, pos: u64) -> u64 needs { native } {
@@ -300,14 +387,32 @@ fn richtext_column(b: u64, pos: u64) -> u64 needs { native } {
     }
 }
 
-fn richtext_hit(b: u64, row: u64, column: u64) -> u64 needs { native } {
-    let first = richtext_start(b, row);
-    let last = richtext_end(b, row);
+fn richtext_row_hit(b: u64, row: u64, column: u64, visual: bool) -> u64 needs { native } {
+    let first = richtext_row_start(b, row, visual);
+    let last = richtext_row_end(b, row, visual);
     let target = fold i in range(minus(last, first)) with v = plus(last, column) {
         let p = plus(first, i);
         if v < last || !richtext_cluster(b, p) { v } else { if v == last { p } else { minus(v, 1) } }
     };
-    minimum(last, target)
+    let pos = minimum(last, target);
+    if !visual || !richtext_inside(b, pos) { pos } else {
+        let lo = richtext_snap(b, pos, false);
+        let hi = richtext_snap(b, pos, true);
+        if richtext_columns(b, lo, pos) < richtext_columns(b, pos, hi) { lo } else { hi }
+    }
+}
+fn richtext_hit(b: u64, row: u64, column: u64) -> u64 needs { native } {
+    richtext_row_hit(b, row, column, false)
+}
+
+// Place the byte returned by richtext_row_hit on the requested visual row.
+fn richtext_place(b: u64, row: u64, pos: u64, extend: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        set_cell(plus(b, 7), 0);
+        let moved = richtext_select(b, if extend { richtext_anchor(b) } else { pos }, pos, true);
+        richtext_motion(b, 0, richtext_soft(b, pos) && richtext_row(b, pos, true) > row);
+        moved
+    }
 }
 
 fn richtext_step(b: u64, c: u64, right: bool) -> u64 needs { native } {
@@ -348,17 +453,21 @@ fn richtext_back(b: u64, c: u64) -> u64 needs { native } {
 fn richtext_move(b: u64, key: bytes) -> result needs { native } {
     let c = richtext_caret(b);
     let n = richtext_length(b);
-    let row = richtext_line(b, c);
+    let row = richtext_caret_row(b);
     let extend = equal(key, "shift+left") || equal(key, "shift+right") || equal(key, "shift+up") ||
         equal(key, "shift+down") || equal(key, "shift+home") || equal(key, "shift+end") ||
         equal(key, "ctrl+shift+home") || equal(key, "ctrl+shift+end");
     let up = equal(key, "up") || equal(key, "shift+up");
     let down = equal(key, "down") || equal(key, "shift+down");
-    let goal = if cell(plus(b, 6)) == 0 { plus(richtext_column(b, c), 1) } else { cell(plus(b, 6)) };
+    let saved = cell(plus(b, 6)) & 4194303;
+    let vertical = up || down;
+    let goal = if vertical && saved == 0 { plus(richtext_caret_column(b), 1) } else { saved };
+    let target = if up { minus(row, 1) } else { plus(row, 1) };
+    let end = equal(key, "end") || equal(key, "shift+end");
     let left = equal(key, "left") || equal(key, "shift+left");
-    let next = if up || down {
+    let next = if vertical {
         if up && row == 0 { 0 } else {
-            richtext_hit(b, if up { minus(row, 1) } else { plus(row, 1) }, minus(goal, 1))
+            richtext_row_hit(b, target, minus(goal, 1), richtext_wrap(b) != 0)
         }
     } else {
         if left || equal(key, "right") || equal(key, "shift+right") {
@@ -366,8 +475,8 @@ fn richtext_move(b: u64, key: bytes) -> result needs { native } {
                 if left { richtext_lo(b) } else { richtext_hi(b) }
             } else { richtext_step(b, c, !left) }
         } else {
-            if equal(key, "home") || equal(key, "shift+home") { richtext_start(b, row) } else {
-                if equal(key, "end") || equal(key, "shift+end") { richtext_end(b, row) } else {
+            if equal(key, "home") || equal(key, "shift+home") { richtext_row_start(b, row, true) } else {
+                if end { richtext_row_end(b, row, true) } else {
                     if equal(key, "ctrl+home") || equal(key, "ctrl+shift+home") { 0 } else {
                         if equal(key, "ctrl+end") || equal(key, "ctrl+shift+end") { n } else { plus(n, 1) }
                     }
@@ -376,9 +485,11 @@ fn richtext_move(b: u64, key: bytes) -> result needs { native } {
         }
     };
     if next > n { err(3) } else {
-        set_cell(plus(b, 7), 0);
-        let moved = richtext_select(b, if extend { richtext_anchor(b) } else { next }, next, true);
-        if up || down { set_cell(plus(b, 6), goal) };
+        // End and vertical moves have a specific target row. All other
+        // moves use the downstream position at a shared boundary.
+        let dest = if vertical { target } else { if end { row } else { n } };
+        let moved = richtext_place(b, dest, next, extend, true);
+        if vertical { richtext_motion(b, goal, richtext_upstream(b)) };
         moved
     }
 }
@@ -399,7 +510,7 @@ fn richtext_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
                 } else {
                     if equal(key, "ctrl+b") || equal(key, "ctrl+i") || equal(key, "ctrl+u") {
                         set_cell(plus(b, 7), 0);
-                        set_cell(plus(b, 6), 0);
+                        richtext_motion(b, 0, richtext_upstream(b));
                         richtext_toggle(b, if equal(key, "ctrl+b") { 1 } else { if equal(key, "ctrl+i") { 2 } else { 4 } }, true)
                     } else {
                         if equal(key, "enter") { richtext_input(b, "\n", 0, 3) } else {

@@ -155,6 +155,131 @@ fn richtext_test_lines(b: u64) -> unit needs { native } {
     richtext_check(b, "e", 1, 1)
 }
 
+fn richtext_at(b: u64, row: u64, col: u64) -> unit needs { native } {
+    ensure(richtext_caret_row(b) == row, "visual caret row");
+    ensure(richtext_caret_column(b) == col, "visual caret column")
+}
+
+// Like rune-edit/input_tests.rs, distinguish interior row edges from
+// document edges. Short, blank and full rows share one vertical goal.
+fn richtext_test_wrap(b: u64) -> unit needs { native } {
+    let draft = "abcde x yzabc\n\n123456";
+    richtext_expect(richtext_init(b, 64, 8), 0);
+    richtext_expect(richtext_paste(b, draft, true), 21);
+    richtext_expect(richtext_set_wrap(b, 6, true), 21);
+    richtext_check(b, draft, 21, 21);
+    richtext_at(b, 4, 6);
+    ensure(richtext_line(b, 21) == 2 && richtext_end(b, 0) == 13 && richtext_hit(b, 0, 9) == 9, "logical geometry");
+    richtext_expect(richtext_select(b, 4, 4, true), 4);
+    richtext_expect(richtext_key(b, "down", true), 8);
+    richtext_at(b, 1, 2);
+    richtext_expect(richtext_key(b, "down", true), 12);
+    richtext_expect(richtext_key(b, "shift+down", true), 14);
+    richtext_expect(richtext_key(b, "shift+down", true), 19);
+    richtext_check(b, draft, 12, 19);
+    richtext_expect(richtext_key(b, "up", true), 14);
+    richtext_expect(richtext_key(b, "up", true), 12);
+    richtext_expect(richtext_key(b, "up", true), 8);
+    richtext_expect(richtext_key(b, "home", true), 6);
+    richtext_at(b, 1, 0);
+    richtext_expect(richtext_key(b, "shift+end", true), 8);
+    richtext_at(b, 1, 2);
+    richtext_expect(richtext_key(b, "ctrl+b", true), 8);
+    richtext_expect(richtext_key(b, "ctrl+end", true), 21);
+    richtext_expect(richtext_key(b, "ctrl+z", true), 8);
+    richtext_at(b, 1, 2);
+    richtext_expect(richtext_key(b, "ctrl+y", true), 8);
+    richtext_check(b, draft, 6, 8);
+    richtext_at(b, 1, 2);
+    richtext_expect(richtext_key(b, "end", true), 8);
+    richtext_expect(richtext_key(b, "right", true), 9);
+    richtext_expect(richtext_key(b, "home", true), 8);
+    richtext_at(b, 2, 0);
+    richtext_expect(richtext_key(b, "ctrl+shift+home", true), 0);
+    richtext_expect(richtext_set_wrap(b, 0, true), 0);
+    richtext_check(b, draft, 8, 0);
+    richtext_expect(richtext_history(b, false, true), 8);
+    richtext_at(b, 0, 8);
+
+    richtext_expect(richtext_key(b, "ctrl+a", true), 21);
+    richtext_expect(richtext_set_wrap(b, 2, true), 21);
+    richtext_expect(richtext_paste(b, "é🇯🇵雪X\n", true), 16);
+    richtext_at(b, 2, 0);
+    ensure(richtext_row_end(b, 0, true) == 11 && richtext_row_hit(b, 1, 1, true) == 14, "split grapheme");
+    richtext_expect(richtext_key(b, "ctrl+home", true), 0);
+    richtext_expect(richtext_key(b, "delete", true), 0);
+    ensure(richtext_row_end(b, 0, true) == 11 && richtext_soft(b, 11), "delete reflow");
+    richtext_expect(richtext_key(b, "ctrl+z", true), 0);
+    ensure(richtext_row_hit(b, 0, 1, true) == 3, "undo reflow");
+
+    // rune-edit/rich_tests.rs wraps whole pills. Check even the largest id,
+    // a multibyte label and a width narrower than the label.
+    richtext_expect(richtext_init(b, 64, 8), 0);
+    richtext_expect(richtext_set_wrap(b, 5, true), 0);
+    richtext_expect(richtext_paste(b, "abcd", true), 4);
+    richtext_expect(richtext_insert_pill(b, 4294967295, "雪abc", true), 10);
+    richtext_expect(richtext_paste(b, "tail", true), 14);
+    ensure(richtext_row_hit(b, 1, 1, true) == 4 && richtext_row_hit(b, 1, 2, true) == 10, "nearest pill edge");
+    richtext_expect(richtext_select(b, 3, 3, true), 3);
+    richtext_expect(richtext_key(b, "shift+down", true), 10);
+    richtext_at(b, 1, 4);
+    richtext_expect(richtext_toggle(b, 4, true), 10);
+    richtext_mask(b, "00044444440000");
+    ensure(richtext_pill(b, 4) == 4294967295, "wrapped id");
+    richtext_expect(richtext_set_wrap(b, 2, true), 10);
+    ensure(richtext_row_start(b, 2, true) == 4 && richtext_row_end(b, 2, true) == 10, "oversize pill")
+}
+
+fn richtext_test_wrap_scene() -> unit needs { native, stdout } {
+    richtext_scene_setup();
+    let draft = "alpha bravo charlie delta echo foxtrot golf hotel";
+    richtext_expect(richtext_scene_key("ctrl+a", true), 134);
+    richtext_expect(richtext_scene_text(draft, true), 49);
+    richtext_expect(richtext_scene_tap(242, 300, true), 49);
+    richtext_at(41000, 1, 18);
+    ensure(richtext_left() == 0 && richtext_wrap(41000) == 35, "wrap toggle");
+    richtext_expect(richtext_scene_tap(465, 127, true), 31);
+    richtext_at(41000, 0, 31);
+    richtext_expect(richtext_scene_pointer("down", 42, 162, true), 31);
+    richtext_at(41000, 1, 0);
+    richtext_reject(richtext_scene_key("alt+z", true), 3);
+    richtext_expect(richtext_scene_pointer("cancel", 0, 0, true), 31);
+    richtext_at(41000, 0, 31);
+    richtext_expect(richtext_scene_pointer("down", 90, 162, true), 35);
+    richtext_expect(richtext_scene_pointer("move", 378, 127, true), 28);
+    richtext_expect(richtext_scene_pointer("up", 378, 127, true), 28);
+    richtext_expect(richtext_scene_key("ctrl+i", true), 28);
+    richtext_check(41000, draft, 35, 28);
+    for i in range(49) {
+        ensure(richtext_marks(41000, i) == (if i >= 28 && i < 35 { 2 } else { 0 }), "wrapped range")
+    };
+    richtext_scene_paint();
+    ensure(cell(pixel_index(380, 114)) == rgb(51, 87, 128) && cell(pixel_index(42, 148)) == rgb(51, 87, 128), "two highlights");
+    ensure(cell(pixel_index(414, 114)) == rgb(25, 30, 39), "duplicated next glyph");
+    richtext_expect(richtext_scene_key("ctrl+z", true), 28);
+    ensure(richtext_active(41000) == 0, "format undo");
+    richtext_expect(richtext_scene_key("ctrl+y", true), 28);
+    ensure(richtext_active(41000) == 2, "format redo");
+    richtext_expect(richtext_scene_key("alt+z", true), 28);
+    richtext_check(41000, draft, 35, 28);
+    richtext_at(41000, 0, 28);
+
+    // Seven visual rows. The viewport must stay put throughout capture.
+    richtext_expect(richtext_scene_key("ctrl+a", true), 49);
+    richtext_expect(richtext_scene_text("1\n2\n3\n4\n5\n1234567890123456789012345678901234567890", true), 50);
+    richtext_expect(richtext_scene_key("alt+z", true), 50);
+    richtext_at(41000, 6, 5);
+    ensure(richtext_top() == 2 && richtext_left() == 0, "follow wrapped caret");
+    richtext_expect(richtext_scene_pointer("down", 42, 127, true), 4);
+    ensure(richtext_top() == 2, "drag scrolled under pointer");
+    richtext_expect(richtext_scene_pointer("move", 465, 229, true), 45);
+    richtext_at(41000, 5, 35);
+    richtext_scene_paint();
+    ensure(cell(pixel_index(460, 217)) == richtext_mint(), "full row end caret");
+    richtext_expect(richtext_scene_pointer("up", 66, 263, true), 47);
+    ensure(richtext_anchor(41000) == 4, "scrolled drag anchor")
+}
+
 fn richtext_test_limits(b: u64) -> unit needs { native } {
     let max = 18446744073709551615;
     richtext_reject(richtext_init(max, 2, 3), 3);
@@ -205,6 +330,11 @@ fn richtext_test_scene() -> unit needs { native, stdout } {
     for i in range(8000) { set_cell(plus(50000, i), cell(plus(41000, i))) };
     richtext_reject(richtext_scene_pointer("down", 32, 144, false), 1);
     richtext_reject(richtext_scene_text("B", false), 1);
+    richtext_reject(richtext_set_wrap(41000, 7, false), 1);
+    richtext_reject(richtext_set_wrap(41000, 4194304, true), 3);
+    richtext_reject(richtext_place(41000, 0, 5, true, false), 1);
+    richtext_reject(richtext_scene_tap(242, 300, false), 1);
+    richtext_reject(richtext_scene_key("alt+z", false), 1);
     richtext_reject(richtext_scene_key("ctrl+z", false), 1);
     richtext_reject(richtext_scene_tap(47, 81, false), 1);
     richtext_reject(richtext_toggle(41000, 1, false), 1);
@@ -272,5 +402,7 @@ fn main() -> unit needs { native, stdout } {
     richtext_test_pills(1000);
     richtext_test_lines(1000);
     richtext_test_limits(1000);
+    richtext_test_wrap(1000);
+    richtext_test_wrap_scene();
     richtext_test_scene()
 }
