@@ -6,7 +6,8 @@ export const fixed = n => 1e12 + Math.round(n * 1e6)
 export function steps(tokens) {
   const result = []
   for (let i = 0; i < tokens.length;) {
-    const n = {tap: 3, at: 2}[tokens[i]] || 1
+    const n = {tap: 3, at: 2, paste: 2, grab: 3, move: 3, release: 3,
+      wheel: 5, "ctrl+wheel": 5, magnify: 4}[tokens[i]] || 1
     result.push(tokens.slice(i, i + n))
     i += n
   }
@@ -35,6 +36,15 @@ export function scene(module, info) {
     for (let i = 0; i < bytes.length; i++) cells[38000 + i] = BigInt(bytes[i])
     api.main()
     return Number(cells[69])
+  }
+  let grab
+  function release(phase, x = 0, y = 0) {
+    const start = grab
+    grab = null
+    const result = call(6, x, y, phase)
+    if (result === 1 && phase === "up" && info.name === "split" && start?.[0] === x && start[1] === y)
+      return call(4, x, y)
+    return result
   }
   call(0)
   if (Number(cells[0]) !== width || Number(cells[1]) !== height) throw Error("Unexpected Oil surface size")
@@ -69,7 +79,23 @@ export function scene(module, info) {
       call(2)
       return JSON.parse(decoder.decode(Uint8Array.from(output)))
     },
-    step([key, x, y]) {
+    endCapture() {
+      if (grab) release("cancel")
+    },
+    step([key, x, y, dx, dy]) {
+      if (key === "grab") {
+        const status = call(6, x, y, "down")
+        if (status === 1) grab = [x,y]
+        return status
+      }
+      if (key === "move") return grab ? call(6,x,y,"move") : call(7,x,y,"",1)
+      if (key === "pointer-leave") return call(7)
+      if (key === "release") return release("up", x, y)
+      if (key === "escape" && grab) return release("cancel")
+      if (key === "paste") return call(8,0,0,x)
+      if (key === "wheel" || key === "ctrl+wheel")
+        return call(9,x,y,"",fixed(dx),fixed(dy),key === "wheel" ? 0 : 4)
+      if (key === "magnify") return call(10,x,y,"",fixed(dx))
       if (key === "at") return call(5, x)
       if (key === "tap") return call(4, x, y)
       return call(3, 0, 0, key)

@@ -1,5 +1,822 @@
 [
  {
+  "name": "library",
+  "category": "HiDPI",
+  "title": "Music player",
+  "hint": "Choose an album, drag the queue or scrub the timeline. Playback is simulated without sound.",
+  "hooks": "p",
+  "replay": [
+   "tap",
+   "632",
+   "255",
+   "f",
+   "tap",
+   "244",
+   "563",
+   "at",
+   "1500",
+   "press",
+   "s"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Pause and resume",
+    "tokens": [
+     "at",
+     "2000",
+     "tap",
+     "244",
+     "662",
+     "at",
+     "6000",
+     "space",
+     "at",
+     "7500"
+    ]
+   },
+   {
+    "title": "Reorder the queue",
+    "tokens": [
+     "tap",
+     "632",
+     "255",
+     "at",
+     "1200",
+     "grab",
+     "632",
+     "443",
+     "move",
+     "632",
+     "161",
+     "release",
+     "632",
+     "161"
+    ]
+   },
+   {
+    "title": "Scrub",
+    "tokens": [
+     "grab",
+     "198",
+     "563",
+     "move",
+     "404",
+     "563",
+     "release",
+     "344",
+     "563",
+     "left"
+    ]
+   },
+   {
+    "title": "Save favorites",
+    "tokens": [
+     "tap",
+     "911",
+     "255",
+     "tap",
+     "632",
+     "255",
+     "down",
+     "f"
+    ]
+   },
+   {
+    "title": "Shuffle and repeat",
+    "tokens": [
+     "tap",
+     "72",
+     "662",
+     "r",
+     "at",
+     "1400000"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "store",
+  "category": "HiDPI",
+  "title": "Forma lighting",
+  "hint": "Choose a finish, switch on the lamp and review your bag. Checkout is simulated.",
+  "hooks": "",
+  "replay": [
+   "tap",
+   "647",
+   "376",
+   "up",
+   "enter",
+   "b",
+   "right",
+   "tap",
+   "820",
+   "460",
+   "enter",
+   "tap",
+   "762",
+   "460"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Finish, light and zoom",
+    "tokens": [
+     "tap",
+     "647",
+     "376",
+     "l",
+     "z"
+    ]
+   },
+   {
+    "title": "Details and delivery",
+    "tokens": [
+     "d",
+     "tap",
+     "930",
+     "658"
+    ]
+   },
+   {
+    "title": "Add to bag",
+    "tokens": [
+     "left",
+     "up",
+     "tap",
+     "668",
+     "463",
+     "enter"
+    ]
+   },
+   {
+    "title": "Update bag",
+    "tokens": [
+     "enter",
+     "b",
+     "right",
+     "up",
+     "enter",
+     "tap",
+     "668",
+     "288"
+    ]
+   },
+   {
+    "title": "Simulate express checkout",
+    "tokens": [
+     "up",
+     "enter",
+     "enter",
+     "tap",
+     "790",
+     "461",
+     "enter"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "analytics",
+  "category": "HiDPI",
+  "title": "Streaming overview",
+  "hint": "Select a metric, inspect the curve or drag the range handles.",
+  "hooks": "ph",
+  "replay": [
+   "tap",
+   "432",
+   "144",
+   "2",
+   "c",
+   "tap",
+   "656",
+   "639",
+   "tap",
+   "501",
+   "437",
+   "right"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Metric",
+    "tokens": [
+     "tap",
+     "456",
+     "145",
+     "down"
+    ]
+   },
+   {
+    "title": "Period",
+    "tokens": [
+     "1",
+     "tap",
+     "755",
+     "48"
+    ]
+   },
+   {
+    "title": "Compare periods",
+    "tokens": [
+     "tap",
+     "900",
+     "282",
+     "end"
+    ]
+   },
+   {
+    "title": "Inspect a point",
+    "tokens": [
+     "move",
+     "450",
+     "420",
+     "tap",
+     "654",
+     "435",
+     "right"
+    ]
+   },
+   {
+    "title": "Brush and pan",
+    "tokens": [
+     "grab",
+     "503",
+     "638",
+     "move",
+     "620",
+     "638",
+     "release",
+     "649",
+     "638",
+     "grab",
+     "758",
+     "635",
+     "move",
+     "612",
+     "635",
+     "release",
+     "612",
+     "635"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "preferences",
+  "category": "HiDPI",
+  "title": "Desktop preferences",
+  "hint": "Choose a pane, switch themes and drag the sliders to update the desktop preview.",
+  "hooks": "p",
+  "replay": [
+   "right",
+   "tap",
+   "664",
+   "480",
+   "tap",
+   "848",
+   "571",
+   "tap",
+   "925",
+   "663"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Appearance",
+    "tokens": [
+     "right",
+     "tap",
+     "664",
+     "480",
+     "tap",
+     "848",
+     "571",
+     "tap",
+     "925",
+     "663"
+    ]
+   },
+   {
+    "title": "Wallpaper",
+    "tokens": [
+     "tap",
+     "87",
+     "186",
+     "tap",
+     "887",
+     "388",
+     "grab",
+     "847",
+     "479",
+     "move",
+     "806",
+     "484",
+     "release",
+     "800",
+     "491",
+     "tap",
+     "922",
+     "664"
+    ]
+   },
+   {
+    "title": "Dock",
+    "tokens": [
+     "tap",
+     "112",
+     "247",
+     "tap",
+     "640",
+     "389",
+     "tap",
+     "614",
+     "477",
+     "tap",
+     "922",
+     "572"
+    ]
+   },
+   {
+    "title": "Windows",
+    "tokens": [
+     "4",
+     "tab",
+     "left",
+     "tab",
+     "end",
+     "tab",
+     "press",
+     "tab",
+     "press"
+    ]
+   },
+   {
+    "title": "Notifications",
+    "tokens": [
+     "5",
+     "tab",
+     "left",
+     "tab",
+     "end",
+     "tap",
+     "921",
+     "661",
+     "tap",
+     "923",
+     "575"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "mixdesk",
+  "category": "HiDPI",
+  "title": "Mixing console",
+  "hint": "Drag faders and pan knobs, mute or solo tracks and scrub the waveform. The meters are simulated.",
+  "hooks": "p",
+  "replay": [
+   "tap",
+   "603",
+   "272",
+   "tap",
+   "487",
+   "490",
+   "up",
+   "tap",
+   "360",
+   "193",
+   "]",
+   "tap",
+   "389",
+   "272",
+   "tap",
+   "661",
+   "272",
+   "at",
+   "960",
+   "tap",
+   "269",
+   "46"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Channel level",
+    "tokens": [
+     "grab",
+     "79",
+     "394",
+     "move",
+     "215",
+     "430",
+     "release",
+     "215",
+     "466"
+    ]
+   },
+   {
+    "title": "Stereo pan",
+    "tokens": [
+     "grab",
+     "360",
+     "193",
+     "move",
+     "380",
+     "193",
+     "release",
+     "400",
+     "193",
+     "]"
+    ]
+   },
+   {
+    "title": "Mute",
+    "tokens": [
+     "tap",
+     "603",
+     "272",
+     "up"
+    ]
+   },
+   {
+    "title": "Solo",
+    "tokens": [
+     "tap",
+     "117",
+     "272",
+     "tap",
+     "253",
+     "272"
+    ]
+   },
+   {
+    "title": "Scrub waveform",
+    "tokens": [
+     "tap",
+     "269",
+     "46",
+     "at",
+     "500",
+     "tap",
+     "630",
+     "46",
+     "space",
+     "at",
+     "1500"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "booking",
+  "category": "HiDPI",
+  "title": "Coastal stays",
+  "hint": "Browse destinations, pick two dates, adjust guests and save a stay. All listings are fictional.",
+  "hooks": "h",
+  "replay": [
+   "tap",
+   "126",
+   "218",
+   "tap",
+   "138",
+   "668",
+   "pagedown",
+   "tap",
+   "418",
+   "452",
+   "tap",
+   "893",
+   "535",
+   "s",
+   "down",
+   "enter"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Destinations",
+    "tokens": [
+     "tap",
+     "126",
+     "218",
+     "d"
+    ]
+   },
+   {
+    "title": "Cross-month stay",
+    "tokens": [
+     "tap",
+     "138",
+     "668",
+     "pagedown",
+     "tap",
+     "418",
+     "452"
+    ]
+   },
+   {
+    "title": "Guest count",
+    "tokens": [
+     "tab",
+     "up",
+     "up",
+     "tap",
+     "789",
+     "535"
+    ]
+   },
+   {
+    "title": "Matching stays",
+    "tokens": [
+     "d",
+     "tap",
+     "893",
+     "535",
+     "tap",
+     "748",
+     "628"
+    ]
+   },
+   {
+    "title": "Revisit saved stays",
+    "tokens": [
+     "s",
+     "tap",
+     "922",
+     "423",
+     "down",
+     "enter",
+     "back",
+     "s"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "inbox",
+  "category": "HiDPI",
+  "title": "Postbox",
+  "hint": "Open a letter, star favorites, archive messages or filter unread mail.",
+  "hooks": "",
+  "replay": [
+   "tap",
+   "170",
+   "390",
+   "s",
+   "m",
+   "e",
+   "tap",
+   "604",
+   "42",
+   "u"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Read and navigate",
+    "tokens": [
+     "tap",
+     "170",
+     "290",
+     "tap",
+     "943",
+     "114"
+    ]
+   },
+   {
+    "title": "Star a message",
+    "tokens": [
+     "tap",
+     "340",
+     "396",
+     "s",
+     "2"
+    ]
+   },
+   {
+    "title": "Archive and restore",
+    "tokens": [
+     "down",
+     "tap",
+     "460",
+     "114",
+     "tap",
+     "610",
+     "39",
+     "e",
+     "1"
+    ]
+   },
+   {
+    "title": "Switch mailboxes",
+    "tokens": [
+     "tap",
+     "465",
+     "39",
+     "end",
+     "tab"
+    ]
+   },
+   {
+    "title": "Show unread",
+    "tokens": [
+     "tap",
+     "302",
+     "114",
+     "tap",
+     "120",
+     "290",
+     "tap",
+     "620",
+     "114",
+     "m",
+     "m"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "board",
+  "category": "HiDPI",
+  "title": "Studio board",
+  "hint": "Drag cards to move them, click to edit or switch to Lanes to reassign.",
+  "hooks": "ph",
+  "replay": [
+   "tap",
+   "750",
+   "44",
+   "space",
+   "right",
+   "pagedown",
+   "down",
+   "enter"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Move between columns",
+    "tokens": [
+     "grab",
+     "85",
+     "240",
+     "move",
+     "466",
+     "390",
+     "release",
+     "466",
+     "390"
+    ]
+   },
+   {
+    "title": "Keyboard reorder",
+    "tokens": [
+     "m",
+     "down",
+     "down",
+     "enter"
+    ]
+   },
+   {
+    "title": "Reassign by lane",
+    "tokens": [
+     "tap",
+     "750",
+     "44",
+     "space",
+     "right",
+     "pagedown",
+     "down",
+     "enter"
+    ]
+   },
+   {
+    "title": "Filter cards",
+    "tokens": [
+     "tap",
+     "490",
+     "44",
+     "tap",
+     "888",
+     "44",
+     "tap",
+     "780",
+     "187"
+    ]
+   },
+   {
+    "title": "Edit a task",
+    "tokens": [
+     "tap",
+     "100",
+     "240",
+     "tap",
+     "677",
+     "270",
+     "tap",
+     "447",
+     "350",
+     "tap",
+     "523",
+     "440",
+     "tap",
+     "680",
+     "531"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "planner",
+  "category": "HiDPI",
+  "title": "Week planner",
+  "hint": "Select a day, inspect an event or drag it to reschedule.",
+  "hooks": "p",
+  "replay": [
+   "tap",
+   "178",
+   "180",
+   "m",
+   "right",
+   "down",
+   "down",
+   "down",
+   "down",
+   "enter",
+   "enter"
+  ],
+  "width": 992,
+  "height": 736,
+  "tours": [
+   {
+    "title": "Pick a day",
+    "tokens": [
+     "tap",
+     "880",
+     "120"
+    ]
+   },
+   {
+    "title": "Navigate",
+    "tokens": [
+     "right",
+     "down",
+     "tab"
+    ]
+   },
+   {
+    "title": "Event details",
+    "tokens": [
+     "tap",
+     "355",
+     "350",
+     "tap",
+     "700",
+     "690"
+    ]
+   },
+   {
+    "title": "Resolve conflict",
+    "tokens": [
+     "tap",
+     "850",
+     "681",
+     "tap",
+     "700",
+     "120",
+     "tap",
+     "700",
+     "500",
+     "tap",
+     "850",
+     "681"
+    ]
+   },
+   {
+    "title": "Reschedule",
+    "tokens": [
+     "grab",
+     "520",
+     "310",
+     "move",
+     "700",
+     "520",
+     "release",
+     "700",
+     "520"
+    ]
+   }
+  ]
+ },
+ {
   "name": "material",
   "category": "Graphics",
   "title": "Liquid metal",
@@ -15,14 +832,15 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "bitmap",
   "category": "Graphics",
   "title": "Pixel landscape",
   "hint": "Choose Fit, Fill or Stretch. Tap the lookout to zoom in.",
-  "hooks": "",
+  "hooks": "h",
   "replay": [
    "left",
    "tap",
@@ -30,7 +848,54 @@
    "137"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Bilinear",
+    "tokens": [
+     "left",
+     "b",
+     "tap",
+     "185",
+     "137"
+    ]
+   },
+   {
+    "title": "Tile",
+    "tokens": [
+     "t",
+     "down",
+     "down"
+    ]
+   },
+   {
+    "title": "Mirror",
+    "tokens": [
+     "m",
+     "down",
+     "tap",
+     "164",
+     "141"
+    ]
+   },
+   {
+    "title": "Nine-slice",
+    "tokens": [
+     "n",
+     "up",
+     "up",
+     "b"
+    ]
+   },
+   {
+    "title": "Anchored crop",
+    "tokens": [
+     "c",
+     "x",
+     "y"
+    ]
+   }
+  ]
  },
  {
   "name": "dock",
@@ -47,7 +912,8 @@
    "down"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "picker",
@@ -70,14 +936,15 @@
    "320"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "vector",
   "category": "Graphics",
   "title": "Vector illustration",
   "hint": "Select a palette or press Right to recolor the paper fox.",
-  "hooks": "",
+  "hooks": "phw",
   "replay": [
    "tap",
    "248",
@@ -85,14 +952,67 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Antialiasing",
+    "tokens": [
+     "right",
+     "a"
+    ]
+   },
+   {
+    "title": "Pivot turn",
+    "tokens": [
+     "press",
+     "r"
+    ]
+   },
+   {
+    "title": "Hit test",
+    "tokens": [
+     "move",
+     "248",
+     "180",
+     "move",
+     "122",
+     "213"
+    ]
+   },
+   {
+    "title": "Ear handle",
+    "tokens": [
+     "press",
+     "grab",
+     "137",
+     "81",
+     "move",
+     "152",
+     "92",
+     "release",
+     "174",
+     "104"
+    ]
+   },
+   {
+    "title": "Zoom",
+    "tokens": [
+     "-",
+     "wheel",
+     "248",
+     "176",
+     "0",
+     "-64"
+    ]
+   }
+  ]
  },
  {
   "name": "timeline",
   "category": "Data",
   "title": "Audio timeline",
   "hint": "Select a clip, drag its ends to trim it or use + to zoom.",
-  "hooks": "p",
+  "hooks": "phw",
   "replay": [
    "tap",
    "228",
@@ -104,7 +1024,72 @@
    "+"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Cursor zoom",
+    "tokens": [
+     "wheel",
+     "240",
+     "150",
+     "-20",
+     "-12",
+     "ctrl+wheel",
+     "240",
+     "150",
+     "0",
+     "24"
+    ]
+   },
+   {
+    "title": "Snap targets",
+    "tokens": [
+     "m",
+     "grab",
+     "230",
+     "115",
+     "move",
+     "234",
+     "115"
+    ]
+   },
+   {
+    "title": "Trim hover",
+    "tokens": [
+     "move",
+     "215",
+     "165",
+     "move",
+     "191",
+     "165"
+    ]
+   },
+   {
+    "title": "History",
+    "tokens": [
+     "r",
+     "grab",
+     "230",
+     "115",
+     "release",
+     "237",
+     "115",
+     "ctrl+z",
+     "ctrl+shift+z"
+    ]
+   },
+   {
+    "title": "Split",
+    "tokens": [
+     "tap",
+     "176",
+     "74",
+     "b",
+     "u",
+     "y"
+    ]
+   }
+  ]
  },
  {
   "name": "sheet",
@@ -123,14 +1108,15 @@
    "337"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "gradient",
   "category": "Graphics",
   "title": "Gradient mixer",
   "hint": "Choose a sunset and tap the sunlight track to change its intensity.",
-  "hooks": "",
+  "hooks": "p",
   "replay": [
    "tap",
    "230",
@@ -139,14 +1125,66 @@
    "down"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Edit stops",
+    "tokens": [
+     "e",
+     "a",
+     "c",
+     "right"
+    ]
+   },
+   {
+    "title": "Drag stop",
+    "tokens": [
+     "e",
+     "grab",
+     "156",
+     "239",
+     "move",
+     "332",
+     "240",
+     "release",
+     "374",
+     "239"
+    ]
+   },
+   {
+    "title": "Linear light",
+    "tokens": [
+     "e",
+     "c",
+     "i"
+    ]
+   },
+   {
+    "title": "Reverse",
+    "tokens": [
+     "e",
+     "tab",
+     "r"
+    ]
+   },
+   {
+    "title": "Shape",
+    "tokens": [
+     "e",
+     "v",
+     "v",
+     "v",
+     "v"
+    ]
+   }
+  ]
  },
  {
   "name": "button",
   "category": "Controls",
   "title": "Button group",
   "hint": "Roll the dice, add a die or clear the tray.",
-  "hooks": "p",
+  "hooks": "ph",
   "replay": [
    "tap",
    "305",
@@ -156,7 +1194,78 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Hover",
+    "tokens": [
+     "move",
+     "72",
+     "280",
+     "pointer-leave",
+     "move",
+     "300",
+     "280"
+    ]
+   },
+   {
+    "title": "Drag cancel",
+    "tokens": [
+     "grab",
+     "72",
+     "280",
+     "move",
+     "96",
+     "280",
+     "move",
+     "72",
+     "280"
+    ]
+   },
+   {
+    "title": "Hold",
+    "tokens": [
+     "at",
+     "100",
+     "grab",
+     "420",
+     "280",
+     "at",
+     "900",
+     "release",
+     "420",
+     "280"
+    ]
+   },
+   {
+    "title": "Repeat",
+    "tokens": [
+     "grab",
+     "300",
+     "280",
+     "at",
+     "400",
+     "at",
+     "700",
+     "release",
+     "300",
+     "280"
+    ]
+   },
+   {
+    "title": "Busy state",
+    "tokens": [
+     "grab",
+     "72",
+     "280",
+     "release",
+     "72",
+     "280",
+     "at",
+     "599"
+    ]
+   }
+  ]
  },
  {
   "name": "zoompan",
@@ -172,14 +1281,15 @@
    "left"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "calendar",
   "category": "Controls",
   "title": "Calendar",
   "hint": "Pick a day or use the arrow keys to move through February.",
-  "hooks": "",
+  "hooks": "th",
   "replay": [
    "tap",
    "396",
@@ -187,7 +1297,70 @@
    "down"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Inclusive range",
+    "tokens": [
+     "tap",
+     "76",
+     "307",
+     "tap",
+     "354",
+     "256",
+     "tap",
+     "270",
+     "185"
+    ]
+   },
+   {
+    "title": "Hover preview",
+    "tokens": [
+     "r",
+     "enter",
+     "move",
+     "270",
+     "185"
+    ]
+   },
+   {
+    "title": "Extend across months",
+    "tokens": [
+     "r",
+     "shift+right",
+     "shift+down",
+     "enter"
+    ]
+   },
+   {
+    "title": "Skip disabled",
+    "tokens": [
+     "r",
+     "enter",
+     "right",
+     "right",
+     "move",
+     "438",
+     "112"
+    ]
+   },
+   {
+    "title": "Cancel range",
+    "tokens": [
+     "r",
+     "shift+right",
+     "enter",
+     "tap",
+     "270",
+     "112",
+     "pagedown",
+     "move",
+     "270",
+     "112",
+     "escape"
+    ]
+   }
+  ]
  },
  {
   "name": "codeedit",
@@ -205,7 +1378,8 @@
    "shift+home"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "motion",
@@ -222,7 +1396,8 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "slider",
@@ -242,7 +1417,8 @@
    "left"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "filetree",
@@ -267,7 +1443,8 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "scroll",
@@ -283,7 +1460,65 @@
    "181"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Sticky headings",
+    "tokens": [
+     "wheel",
+     "110",
+     "130",
+     "0",
+     "-372"
+    ]
+   },
+   {
+    "title": "Reveal",
+    "tokens": [
+     "down",
+     "down",
+     "down",
+     "pagedown",
+     "r"
+    ]
+   },
+   {
+    "title": "Snapping",
+    "tokens": [
+     "s",
+     "s",
+     "wheel",
+     "110",
+     "130",
+     "0",
+     "-350",
+     "at",
+     "120"
+    ]
+   },
+   {
+    "title": "Glide",
+    "tokens": [
+     "right",
+     "at",
+     "160",
+     "g",
+     "at",
+     "290"
+    ]
+   },
+   {
+    "title": "Edge fade",
+    "tokens": [
+     "end",
+     "wheel",
+     "110",
+     "130",
+     "0",
+     "7"
+    ]
+   }
+  ]
  },
  {
   "name": "fxlayer",
@@ -303,14 +1538,15 @@
    "left"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "tabs",
   "category": "Controls",
   "title": "Planet tabs",
   "hint": "Move through the planets and press Enter to open a tab.",
-  "hooks": "",
+  "hooks": "p",
   "replay": [
    "tap",
    "184",
@@ -319,14 +1555,73 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Close",
+    "tokens": [
+     "right",
+     "delete"
+    ]
+   },
+   {
+    "title": "Restore",
+    "tokens": [
+     "right",
+     "press",
+     "delete",
+     "delete",
+     "r"
+    ]
+   },
+   {
+    "title": "Disable and recover",
+    "tokens": [
+     "right",
+     "d",
+     "left",
+     "right",
+     "press"
+    ]
+   },
+   {
+    "title": "Retain panel state",
+    "tokens": [
+     "s",
+     "s",
+     "right",
+     "press",
+     "s",
+     "left",
+     "press"
+    ]
+   },
+   {
+    "title": "Capture and cancel",
+    "tokens": [
+     "grab",
+     "230",
+     "88",
+     "move",
+     "184",
+     "88",
+     "escape",
+     "grab",
+     "184",
+     "88",
+     "release",
+     "184",
+     "88"
+    ]
+   }
+  ]
  },
  {
   "name": "nodegraph",
   "category": "Data",
   "title": "Node graph",
   "hint": "Connect the ports, move nodes or select a wire and delete it.",
-  "hooks": "p",
+  "hooks": "pw",
   "replay": [
    "tap",
    "162",
@@ -345,14 +1640,93 @@
    "down"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Gesture history",
+    "tokens": [
+     "grab",
+     "48",
+     "94",
+     "move",
+     "60",
+     "100",
+     "move",
+     "80",
+     "110",
+     "release",
+     "88",
+     "114"
+    ]
+   },
+   {
+    "title": "Undo deletion",
+    "tokens": [
+     "delete",
+     "ctrl+z",
+     "ctrl+shift+z"
+    ]
+   },
+   {
+    "title": "Snap group",
+    "tokens": [
+     "m",
+     "grab",
+     "10",
+     "70",
+     "release",
+     "130",
+     "300",
+     "g",
+     "grab",
+     "50",
+     "240",
+     "release",
+     "70",
+     "262"
+    ]
+   },
+   {
+    "title": "Add marquee",
+    "tokens": [
+     "m",
+     "grab",
+     "150",
+     "185",
+     "release",
+     "10",
+     "70",
+     "a",
+     "grab",
+     "480",
+     "210",
+     "release",
+     "390",
+     "120"
+    ]
+   },
+   {
+    "title": "Pan and center",
+    "tokens": [
+     "wheel",
+     "100",
+     "100",
+     "100",
+     "15",
+     "tap",
+     "150",
+     "109",
+     "home"
+    ]
+   }
+  ]
  },
  {
   "name": "checkbox",
   "category": "Controls",
   "title": "Layer checkboxes",
   "hint": "Toggle individual map layers or use Select all.",
-  "hooks": "",
+  "hooks": "p",
   "replay": [
    "press",
    "tap",
@@ -360,14 +1734,77 @@
    "246"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Group toggle",
+    "tokens": [
+     "tab",
+     "ctrl+a",
+     "ctrl+a"
+    ]
+   },
+   {
+    "title": "Anchored range",
+    "tokens": [
+     "ctrl+a",
+     "ctrl+a",
+     "tab",
+     "press",
+     "shift+down",
+     "shift+down",
+     "shift+up"
+    ]
+   },
+   {
+    "title": "Drag paint",
+    "tokens": [
+     "grab",
+     "80",
+     "246",
+     "move",
+     "80",
+     "150",
+     "move",
+     "80",
+     "198",
+     "release",
+     "80",
+     "198"
+    ]
+   },
+   {
+    "title": "Restore mixed",
+    "tokens": [
+     "tab",
+     "m",
+     "grab",
+     "80",
+     "150",
+     "move",
+     "80",
+     "246",
+     "escape"
+    ]
+   },
+   {
+    "title": "Disabled rows",
+    "tokens": [
+     "tab",
+     "m",
+     "l",
+     "ctrl+a",
+     "u"
+    ]
+   }
+  ]
  },
  {
   "name": "navigation",
   "category": "Layout",
   "title": "Navigation stack",
   "hint": "Open a transit line, choose a stop and press Escape to go back.",
-  "hooks": "",
+  "hooks": "pt",
   "replay": [
    "down",
    "enter",
@@ -381,7 +1818,77 @@
    "enter"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Route links",
+    "tokens": [
+     "paste",
+     "/station/5",
+     "left"
+    ]
+   },
+   {
+    "title": "Forward",
+    "tokens": [
+     "5",
+     "down",
+     "home",
+     "f",
+     "browserforward"
+    ]
+   },
+   {
+    "title": "Guarded save",
+    "tokens": [
+     "5",
+     "space",
+     "paste",
+     "/station/9",
+     "s"
+    ]
+   },
+   {
+    "title": "Swipe edge",
+    "tokens": [
+     "enter",
+     "s",
+     "grab",
+     "8",
+     "120",
+     "at",
+     "1000",
+     "move",
+     "220",
+     "120",
+     "release",
+     "220",
+     "120",
+     "at",
+     "1050"
+    ]
+   },
+   {
+    "title": "Interrupt return",
+    "tokens": [
+     "5",
+     "s",
+     "grab",
+     "8",
+     "120",
+     "at",
+     "1000",
+     "release",
+     "220",
+     "120",
+     "at",
+     "1050",
+     "n",
+     "at",
+     "1300"
+    ]
+   }
+  ]
  },
  {
   "name": "richtext",
@@ -404,7 +1911,71 @@
    "ctrl+y"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Soft wrap",
+    "tokens": [
+     "ctrl+a",
+     "paste",
+     "alpha bravo charlie delta echo foxtrot golf hotel",
+     "tap",
+     "240",
+     "300"
+    ]
+   },
+   {
+    "title": "Visual arrows",
+    "tokens": [
+     "ctrl+a",
+     "paste",
+     "alpha bravo charlie delta echo foxtrot golf hotel",
+     "alt+z",
+     "up",
+     "left",
+     "down"
+    ]
+   },
+   {
+    "title": "Visual line boundaries",
+    "tokens": [
+     "ctrl+a",
+     "paste",
+     "alpha bravo charlie delta echo foxtrot golf hotel",
+     "alt+z",
+     "ctrl+home",
+     "end"
+    ]
+   },
+   {
+    "title": "Wrapped hit",
+    "tokens": [
+     "ctrl+a",
+     "paste",
+     "alpha bravo charlie delta echo foxtrot golf hotel",
+     "alt+z",
+     "tap",
+     "42",
+     "162"
+    ]
+   },
+   {
+    "title": "Cross-line formatting",
+    "tokens": [
+     "ctrl+a",
+     "paste",
+     "alpha bravo charlie delta echo foxtrot golf hotel",
+     "alt+z",
+     "grab",
+     "90",
+     "162",
+     "release",
+     "378",
+     "127",
+     "ctrl+i"
+    ]
+   }
+  ]
  },
  {
   "name": "adaptive",
@@ -428,7 +1999,8 @@
    "200"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "transition",
@@ -453,14 +2025,15 @@
    "795"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "colorpicker",
   "category": "Controls",
   "title": "Color picker",
   "hint": "Pick a hue and drag inside the color field to adjust saturation and value.",
-  "hooks": "p",
+  "hooks": "pt",
   "replay": [
    "tap",
    "362",
@@ -472,14 +2045,88 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Alpha drag",
+    "tokens": [
+     "grab",
+     "216",
+     "64",
+     "move",
+     "315",
+     "70",
+     "release",
+     "264",
+     "64"
+    ]
+   },
+   {
+    "title": "Checkerboard",
+    "tokens": [
+     "tap",
+     "400",
+     "48",
+     "paste",
+     "#ff000080"
+    ]
+   },
+   {
+    "title": "Hex entry",
+    "tokens": [
+     "tap",
+     "400",
+     "48",
+     "0",
+     "F",
+     "a",
+     "8",
+     "enter"
+    ]
+   },
+   {
+    "title": "Swatch history",
+    "tokens": [
+     "tap",
+     "400",
+     "48",
+     "paste",
+     "#f008",
+     "tap",
+     "40",
+     "344",
+     "tap",
+     "84",
+     "304",
+     "tap",
+     "96",
+     "344",
+     "tap",
+     "370",
+     "344"
+    ]
+   },
+   {
+    "title": "Keyboard stepping",
+    "tokens": [
+     "tab",
+     "up",
+     "tab",
+     "pagedown",
+     "tab",
+     "home",
+     "tab",
+     "pagedown"
+    ]
+   }
+  ]
  },
  {
   "name": "table",
   "category": "Data",
   "title": "Sortable table",
   "hint": "Tap a column header to sort departures. Page Down moves through the list.",
-  "hooks": "",
+  "hooks": "pw",
   "replay": [
    "tap",
    "310",
@@ -489,7 +2136,67 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Resize",
+    "tokens": [
+     "grab",
+     "192",
+     "80",
+     "move",
+     "176",
+     "90",
+     "release",
+     "176",
+     "90"
+    ]
+   },
+   {
+    "title": "Multi-sort",
+    "tokens": [
+     "tap",
+     "310",
+     "80",
+     "right",
+     "m",
+     "m"
+    ]
+   },
+   {
+    "title": "Wheel",
+    "tokens": [
+     "wheel",
+     "180",
+     "150",
+     "0",
+     "-12.5",
+     "wheel",
+     "180",
+     "150",
+     "0",
+     "-95.5"
+    ]
+   },
+   {
+    "title": "Reorder",
+    "tokens": [
+     "tab",
+     "right",
+     "alt+right",
+     "alt+right"
+    ]
+   },
+   {
+    "title": "Stable updates",
+    "tokens": [
+     "end",
+     "alt+left",
+     "d",
+     "d"
+    ]
+   }
+  ]
  },
  {
   "name": "segmented",
@@ -507,7 +2214,8 @@
    "308"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "dialog",
@@ -522,7 +2230,8 @@
    "back"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "springs",
@@ -544,14 +2253,15 @@
    "225"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "radio",
   "category": "Controls",
   "title": "Radio group",
   "hint": "Choose one waveform with the pointer or arrow keys.",
-  "hooks": "",
+  "hooks": "p",
   "replay": [
    "tap",
    "340",
@@ -559,14 +2269,72 @@
    "down"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Paged focus",
+    "tokens": [
+     "pagedown",
+     "pagedown",
+     "pageup"
+    ]
+   },
+   {
+    "title": "Manual activation",
+    "tokens": [
+     "m",
+     "down",
+     "space",
+     "end"
+    ]
+   },
+   {
+    "title": "RTL",
+    "tokens": [
+     "r",
+     "left",
+     "left"
+    ]
+   },
+   {
+    "title": "Reenter",
+    "tokens": [
+     "grab",
+     "52",
+     "164",
+     "move",
+     "52",
+     "292",
+     "move",
+     "340",
+     "164",
+     "release",
+     "340",
+     "164"
+    ]
+   },
+   {
+    "title": "Typeahead",
+    "tokens": [
+     "s",
+     "s",
+     "at",
+     "500",
+     "q",
+     "at",
+     "1501",
+     "t",
+     "r"
+    ]
+   }
+  ]
  },
  {
   "name": "sidebar",
   "category": "Layout",
   "title": "Sidebar",
   "hint": "Select a trail and press F2 to edit its name.",
-  "hooks": "pt",
+  "hooks": "pth",
   "replay": [
    "tap",
    "72",
@@ -584,7 +2352,57 @@
    "enter"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Pin",
+    "tokens": [
+     "down",
+     "alt+p",
+     "alt+j"
+    ]
+   },
+   {
+    "title": "Move section",
+    "tokens": [
+     "alt+3",
+     "alt+p",
+     "ctrl+2",
+     "alt+g"
+    ]
+   },
+   {
+    "title": "Unread totals",
+    "tokens": [
+     "alt+4",
+     "alt+m",
+     "alt+n",
+     "alt+n",
+     "ctrl+2"
+    ]
+   },
+   {
+    "title": "Numbered shortcut",
+    "tokens": [
+     "alt+6",
+     "alt+g",
+     "ctrl+1",
+     "ctrl+shift+b",
+     "alt+6"
+    ]
+   },
+   {
+    "title": "Compact tooltip",
+    "tokens": [
+     "alt+c",
+     "move",
+     "20",
+     "128",
+     "at",
+     "300"
+    ]
+   }
+  ]
  },
  {
   "name": "forms",
@@ -611,7 +2429,8 @@
    "400"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "spreadsheet",
@@ -629,7 +2448,8 @@
    "shift+up"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "shortcuts",
@@ -646,7 +2466,8 @@
    "ctrl+m"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "split",
@@ -662,14 +2483,70 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Trailing collapse",
+    "tokens": [
+     "pageup",
+     "tap",
+     "207",
+     "25"
+    ]
+   },
+   {
+    "title": "Saved size",
+    "tokens": [
+     "pageup",
+     "s",
+     "home",
+     "p",
+     "r"
+    ]
+   },
+   {
+    "title": "Midpoint snap",
+    "tokens": [
+     "grab",
+     "175",
+     "160",
+     "move",
+     "239",
+     "160",
+     "release",
+     "244",
+     "160"
+    ]
+   },
+   {
+    "title": "Double click",
+    "tokens": [
+     "tap",
+     "175",
+     "160",
+     "at",
+     "200",
+     "tap",
+     "175",
+     "160"
+    ]
+   },
+   {
+    "title": "Proportional reflow",
+    "tokens": [
+     "end",
+     "c",
+     "c"
+    ]
+   }
+  ]
  },
  {
   "name": "chart",
   "category": "Data",
   "title": "Interactive chart",
   "hint": "Pick a time on the curve and switch between lines and bars.",
-  "hooks": "",
+  "hooks": "h",
   "replay": [
    "tap",
    "143",
@@ -678,7 +2555,60 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Restore pin",
+    "tokens": [
+     "tap",
+     "143",
+     "195",
+     "move",
+     "323",
+     "188",
+     "pointer-leave"
+    ]
+   },
+   {
+    "title": "Crosshair",
+    "tokens": [
+     "down",
+     "c",
+     "c",
+     "move",
+     "173",
+     "200"
+    ]
+   },
+   {
+    "title": "Series choice",
+    "tokens": [
+     "escape",
+     "home",
+     "right",
+     "down",
+     "press"
+    ]
+   },
+   {
+    "title": "Stacked bars",
+    "tokens": [
+     "down",
+     "s",
+     "move",
+     "323",
+     "190"
+    ]
+   },
+   {
+    "title": "Plot styles",
+    "tokens": [
+     "s",
+     "t",
+     "left"
+    ]
+   }
+  ]
  },
  {
   "name": "menu",
@@ -696,14 +2626,15 @@
    "left"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "ansilog",
   "category": "Text",
   "title": "ANSI log",
   "hint": "Add data, toggle automatic following or select the log.",
-  "hooks": "",
+  "hooks": "tw",
   "replay": [
    "press",
    "press",
@@ -715,7 +2646,73 @@
    "132"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Incremental find",
+    "tokens": [
+     "ctrl+f",
+     "c",
+     "A",
+     "r",
+     "x",
+     "backspace",
+     "paste",
+     "RiEr"
+    ]
+   },
+   {
+    "title": "Wrapped match",
+    "tokens": [
+     "ctrl+f",
+     "paste",
+     "warn",
+     "shift+f3",
+     "f3",
+     "shift+f3"
+    ]
+   },
+   {
+    "title": "Highlight across spans",
+    "tokens": [
+     "ctrl+f",
+     "paste",
+     "Rn  f"
+    ]
+   },
+   {
+    "title": "Internal clipboard",
+    "tokens": [
+     "ctrl+a",
+     "ctrl+c",
+     "escape",
+     "press",
+     "press",
+     "press",
+     "press"
+    ]
+   },
+   {
+    "title": "Resume following",
+    "tokens": [
+     "wheel",
+     "200",
+     "150",
+     "0",
+     "52",
+     "press",
+     "press",
+     "press",
+     "press",
+     "wheel",
+     "200",
+     "150",
+     "0",
+     "-90",
+     "press"
+    ]
+   }
+  ]
  },
  {
   "name": "swiperow",
@@ -732,14 +2729,15 @@
    "left"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "select",
   "category": "Controls",
   "title": "Select list",
   "hint": "Open the film list, type to search and press Enter to select a stock.",
-  "hooks": "",
+  "hooks": "phw",
   "replay": [
    "tap",
    "88",
@@ -755,14 +2753,88 @@
    "enter"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Popup thumb",
+    "tokens": [
+     "enter",
+     "grab",
+     "465",
+     "150",
+     "move",
+     "10",
+     "197",
+     "release",
+     "10",
+     "350"
+    ]
+   },
+   {
+    "title": "Fractional wheel",
+    "tokens": [
+     "enter",
+     "wheel",
+     "150",
+     "160",
+     "0",
+     "-7.75",
+     "wheel",
+     "465",
+     "180",
+     "0",
+     "-7.75"
+    ]
+   },
+   {
+    "title": "Independent hover",
+    "tokens": [
+     "enter",
+     "move",
+     "200",
+     "216"
+    ]
+   },
+   {
+    "title": "Track paging",
+    "tokens": [
+     "enter",
+     "grab",
+     "465",
+     "300",
+     "at",
+     "360",
+     "release",
+     "465",
+     "300",
+     "tap",
+     "465",
+     "120"
+    ]
+   },
+   {
+    "title": "Restore focus",
+    "tokens": [
+     "enter",
+     "down",
+     "grab",
+     "465",
+     "150",
+     "move",
+     "1",
+     "360",
+     "escape",
+     "escape"
+    ]
+   }
+  ]
  },
  {
   "name": "markdown",
   "category": "Text",
   "title": "Markdown",
   "hint": "Press Enter to stream the next block. Toggle a task with Space.",
-  "hooks": "",
+  "hooks": "ph",
   "replay": [
    "enter",
    "right",
@@ -773,7 +2845,78 @@
    "space"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Reverse drag",
+    "tokens": [
+     "grab",
+     "354",
+     "98",
+     "move",
+     "24",
+     "91",
+     "release",
+     "24",
+     "91"
+    ]
+   },
+   {
+    "title": "Copy selection",
+    "tokens": [
+     "grab",
+     "24",
+     "91",
+     "release",
+     "292",
+     "119",
+     "ctrl+c",
+     "escape"
+    ]
+   },
+   {
+    "title": "Link preview",
+    "tokens": [
+     "enter",
+     "enter",
+     "move",
+     "248",
+     "96",
+     "move",
+     "248",
+     "286"
+    ]
+   },
+   {
+    "title": "Cancel and activate",
+    "tokens": [
+     "grab",
+     "248",
+     "96",
+     "escape",
+     "grab",
+     "248",
+     "96",
+     "release",
+     "248",
+     "96"
+    ]
+   },
+   {
+    "title": "Table alignment",
+    "tokens": [
+     "grab",
+     "229",
+     "210",
+     "release",
+     "461",
+     "210",
+     "tap",
+     "312",
+     "343"
+    ]
+   }
+  ]
  },
  {
   "name": "grid",
@@ -789,7 +2932,56 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Automatic spans",
+    "tokens": [
+     "1",
+     "tab",
+     "press"
+    ]
+   },
+   {
+    "title": "Dense fill",
+    "tokens": [
+     "1",
+     "tap",
+     "280",
+     "35",
+     "end"
+    ]
+   },
+   {
+    "title": "Column flow",
+    "tokens": [
+     "1",
+     "2",
+     "3",
+     "back",
+     "press"
+    ]
+   },
+   {
+    "title": "Track limits",
+    "tokens": [
+     "1",
+     "end",
+     "press",
+     "4"
+    ]
+   },
+   {
+    "title": "Child alignment",
+    "tokens": [
+     "5",
+     "5",
+     "tap",
+     "100",
+     "120"
+    ]
+   }
+  ]
  },
  {
   "name": "progress",
@@ -807,7 +2999,60 @@
    "550"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Reversal",
+    "tokens": [
+     "end",
+     "at",
+     "200",
+     "home",
+     "at",
+     "400"
+    ]
+   },
+   {
+    "title": "Segments",
+    "tokens": [
+     "s",
+     "tap",
+     "80",
+     "335",
+     "right",
+     "at",
+     "400"
+    ]
+   },
+   {
+    "title": "Threshold",
+    "tokens": [
+     "right",
+     "right",
+     "right",
+     "at",
+     "400"
+    ]
+   },
+   {
+    "title": "Essential motion",
+    "tokens": [
+     "press",
+     "end",
+     "e",
+     "at",
+     "500"
+    ]
+   },
+   {
+    "title": "Loader",
+    "tokens": [
+     "i",
+     "at",
+     "300"
+    ]
+   }
+  ]
  },
  {
   "name": "rangepair",
@@ -824,7 +3069,8 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "sortable",
@@ -842,7 +3088,70 @@
    "enter"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Scroll rate",
+    "tokens": [
+     "s",
+     "grab",
+     "40",
+     "136",
+     "move",
+     "40",
+     "304",
+     "at",
+     "0",
+     "at",
+     "50",
+     "at",
+     "100"
+    ]
+   },
+   {
+    "title": "Variable height",
+    "tokens": [
+     "tap",
+     "184",
+     "228",
+     "alt+down"
+    ]
+   },
+   {
+    "title": "Preview",
+    "tokens": [
+     "grab",
+     "40",
+     "120",
+     "move",
+     "210",
+     "202"
+    ]
+   },
+   {
+    "title": "Side handle",
+    "tokens": [
+     "grab",
+     "438",
+     "228",
+     "move",
+     "38",
+     "85",
+     "release",
+     "38",
+     "85"
+    ]
+   },
+   {
+    "title": "Keyboard page",
+    "tokens": [
+     "down",
+     "space",
+     "pagedown",
+     "enter"
+    ]
+   }
+  ]
  },
  {
   "name": "overlay",
@@ -858,7 +3167,61 @@
    "pagedown"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Anchoring",
+    "tokens": [
+     "tap",
+     "248",
+     "194",
+     "e",
+     "up"
+    ]
+   },
+   {
+    "title": "Gap and offset",
+    "tokens": [
+     "tap",
+     "248",
+     "194",
+     "right",
+     "g",
+     "o",
+     "o",
+     "o"
+    ]
+   },
+   {
+    "title": "Click through",
+    "tokens": [
+     "c",
+     "tap",
+     "122",
+     "152"
+    ]
+   },
+   {
+    "title": "Nested dismissal",
+    "tokens": [
+     "tap",
+     "405",
+     "188",
+     "escape"
+    ]
+   },
+   {
+    "title": "Corner arrow",
+    "tokens": [
+     "tap",
+     "55",
+     "104",
+     "pageup",
+     "o",
+     "a"
+    ]
+   }
+  ]
  },
  {
   "name": "grapheme",
@@ -879,7 +3242,8 @@
    "shift+right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "toast",
@@ -899,7 +3263,8 @@
    "8000"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "tabstrip",
@@ -916,7 +3281,8 @@
    "left"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "datetime",
@@ -941,7 +3307,8 @@
    "enter"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "virtuallist",
@@ -959,7 +3326,8 @@
    "r"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "pathdraw",
@@ -976,7 +3344,60 @@
    "290"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Dash pattern",
+    "tokens": [
+     "tap",
+     "45",
+     "345",
+     "right",
+     "right"
+    ]
+   },
+   {
+    "title": "Signed phase",
+    "tokens": [
+     "tap",
+     "45",
+     "345",
+     "tab",
+     "left"
+    ]
+   },
+   {
+    "title": "Dash caps",
+    "tokens": [
+     "tap",
+     "45",
+     "345",
+     "right",
+     "tap",
+     "400",
+     "290"
+    ]
+   },
+   {
+    "title": "Join limits",
+    "tokens": [
+     "tap",
+     "45",
+     "345",
+     "tap",
+     "240",
+     "345"
+    ]
+   },
+   {
+    "title": "Pivot",
+    "tokens": [
+     "back",
+     "right",
+     "right"
+    ]
+   }
+  ]
  },
  {
   "name": "combo",
@@ -992,7 +3413,63 @@
    "130"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Remove a chip",
+    "tokens": [
+     "f2",
+     "down",
+     "enter",
+     "escape",
+     "tap",
+     "128",
+     "74"
+    ]
+   },
+   {
+    "title": "Toggle in place",
+    "tokens": [
+     "f2",
+     "s",
+     "f",
+     "enter",
+     "enter"
+    ]
+   },
+   {
+    "title": "Backspace after search",
+    "tokens": [
+     "f2",
+     "s",
+     "f",
+     "enter",
+     "backspace",
+     "backspace",
+     "backspace"
+    ]
+   },
+   {
+    "title": "Clear selected",
+    "tokens": [
+     "f2",
+     "s",
+     "f",
+     "enter",
+     "delete"
+    ]
+   },
+   {
+    "title": "Hide selected",
+    "tokens": [
+     "f2",
+     "s",
+     "f",
+     "enter",
+     "f3"
+    ]
+   }
+  ]
  },
  {
   "name": "spring",
@@ -1011,7 +3488,8 @@
    "275"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "disclosure",
@@ -1035,7 +3513,8 @@
    "1200"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "diffview",
@@ -1052,7 +3531,8 @@
    "e"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "theme",
@@ -1067,7 +3547,8 @@
    "194"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "numberfield",
@@ -1089,7 +3570,8 @@
    "pagedown"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "tooltip",
@@ -1110,7 +3592,8 @@
    "225"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "tree",
@@ -1128,7 +3611,8 @@
    "press"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "palette",
@@ -1145,14 +3629,15 @@
    "108"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "editor",
   "category": "Text",
   "title": "Text fields",
   "hint": "Replace the selected text and move between the two fields with Tab.",
-  "hooks": "t",
+  "hooks": "pt",
   "replay": [
    "S",
    "o",
@@ -1172,7 +3657,86 @@
    "0"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Captured selection",
+    "tokens": [
+     "grab",
+     "272",
+     "140",
+     "move",
+     "180",
+     "250",
+     "release",
+     "116",
+     "250"
+    ]
+   },
+   {
+    "title": "Timed edge scroll",
+    "tokens": [
+     "selectall",
+     "paste",
+     "01234567890123456789012345678901234567890123456789",
+     "home",
+     "grab",
+     "104",
+     "142",
+     "move",
+     "484",
+     "142",
+     "at",
+     "300",
+     "release",
+     "484",
+     "142"
+    ]
+   },
+   {
+    "title": "Cancel selection",
+    "tokens": [
+     "grab",
+     "80",
+     "250",
+     "move",
+     "260",
+     "250",
+     "escape"
+    ]
+   },
+   {
+    "title": "Select word",
+    "tokens": [
+     "tap",
+     "174",
+     "140",
+     "at",
+     "100",
+     "tap",
+     "174",
+     "140"
+    ]
+   },
+   {
+    "title": "Select field",
+    "tokens": [
+     "tap",
+     "174",
+     "140",
+     "at",
+     "100",
+     "tap",
+     "174",
+     "140",
+     "at",
+     "200",
+     "tap",
+     "174",
+     "140"
+    ]
+   }
+  ]
  },
  {
   "name": "precision",
@@ -1191,7 +3755,8 @@
    "pageup"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "flex",
@@ -1207,7 +3772,53 @@
    "left"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Percentage shrink",
+    "tokens": [
+     "s",
+     "tab",
+     "left"
+    ]
+   },
+   {
+    "title": "Minimum redistribution",
+    "tokens": [
+     "s",
+     "right",
+     "m"
+    ]
+   },
+   {
+    "title": "Wrap",
+    "tokens": [
+     "w",
+     "right"
+    ]
+   },
+   {
+    "title": "Line alignment",
+    "tokens": [
+     "w",
+     "a",
+     "a",
+     "a"
+    ]
+   },
+   {
+    "title": "Reverse and tap",
+    "tokens": [
+     "w",
+     "press",
+     "a",
+     "r",
+     "tap",
+     "110",
+     "140"
+    ]
+   }
+  ]
  },
  {
   "name": "keyed",
@@ -1225,14 +3836,15 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "paragraph",
   "category": "Text",
   "title": "Text layout",
   "hint": "Change alignment, line width and spacing in the paragraph preview.",
-  "hooks": "",
+  "hooks": "p",
   "replay": [
    "left",
    "tap",
@@ -1242,7 +3854,57 @@
    "down"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": [
+   {
+    "title": "Justification",
+    "tokens": [
+     "left",
+     "back"
+    ]
+   },
+   {
+    "title": "Middle ellipsis",
+    "tokens": [
+     "down",
+     "down",
+     "m"
+    ]
+   },
+   {
+    "title": "Selection",
+    "tokens": [
+     "grab",
+     "51",
+     "126",
+     "move",
+     "170",
+     "148",
+     "release",
+     "240",
+     "170",
+     "shift+left"
+    ]
+   },
+   {
+    "title": "Leading",
+    "tokens": [
+     "-",
+     "-",
+     "tap",
+     "136",
+     "345"
+    ]
+   },
+   {
+    "title": "Wrapping",
+    "tokens": [
+     "left",
+     "w",
+     "w"
+    ]
+   }
+  ]
  },
  {
   "name": "semantics",
@@ -1258,7 +3920,8 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "state",
@@ -1274,7 +3937,8 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "utf8",
@@ -1290,7 +3954,8 @@
    "right"
   ],
   "width": 496,
-  "height": 368
+  "height": 368,
+  "tours": []
  },
  {
   "name": "list",
@@ -1304,7 +3969,8 @@
    "up"
   ],
   "width": 480,
-  "height": 384
+  "height": 384,
+  "tours": []
  },
  {
   "name": "console",
@@ -1317,6 +3983,7 @@
    "press"
   ],
   "width": 744,
-  "height": 480
+  "height": 480,
+  "tours": []
  }
 ]

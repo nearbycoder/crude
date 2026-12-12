@@ -38,12 +38,12 @@ nav a:hover, .links a:hover, footer a:hover { opacity: .72 }
 .icon { width: 34px; height: 34px; flex: none; border: 1px solid var(--line) }
 .hero {
   position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: center;
-  background: #19162a; color: #fffcf7; border-radius: 16px;
+  background: #161520; color: #fffcf7; border-radius: 16px;
   height: clamp(200px,17vw,244px); margin: 32px auto 0;
 }
 .lookout { position: absolute; inset: 0 0 0 auto; width: 55%; overflow: hidden; z-index: -1 }
-.lookout img { display: block; width: 110.715%; height: auto; position: absolute; top: 50%; left: -5.357%; transform: translateY(-42.7%); image-rendering: pixelated }
-.lookout::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #19162a, #19162a99 12%, #19162a00 38%) }
+.lookout img { display: block; width: 100%; height: 100%; object-fit: cover }
+.lookout::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #161520, #16152099 12%, #16152000 38%) }
 .lookout:focus-visible { outline-offset: -4px }
 .intro { padding: 0 4%; pointer-events: none }
 h1 { font-size: clamp(39px,4.25vw,62px); line-height: 1.08; letter-spacing: -.059em; font-weight: 650 }
@@ -73,6 +73,14 @@ kbd { border: 1px solid var(--line); border-radius: 4px; font-size: 12px; paddin
 #clear { padding: 10px 20px; margin: 20px auto; border: 1px solid var(--line) }
 footer.wrap { margin-top: 54px; padding: 24px 0 36px; border-top: 1px solid var(--line); color: var(--muted); justify-content: space-between; font-size: 14px }
 dialog { width: min(950px, 95vw); max-width: none; max-height: 93dvh; padding: 0; border-radius: 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 30px 100px #0006 }
+dialog.hd { width: min(1160px, 95vw) }
+dialog.full { width: min(calc(var(--native-width) + 370px), 95vw) }
+.viewport { overflow: auto; min-width: 0; scrollbar-width: thin; border-radius: 10px }
+.full #surface { width: var(--native-width); margin-inline: auto }
+.resolution { display: flex; align-items: center; gap: 6px; margin-top: 16px; font-size: 13px; color: var(--muted) }
+.resolution button { color: var(--ink); border: 1px solid var(--line); padding: 5px 9px; white-space: nowrap }
+#dimensions { margin-right: auto; font-variant-numeric: tabular-nums }
+#sequence button { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; text-align: left }
 dialog::backdrop { background: #050509ba; backdrop-filter: blur(6px) }
 .bar { padding: 16px 22px; border-bottom: 1px solid var(--line); gap: 8px }
 .bar h2 { margin-right: auto; font-size: 22px; letter-spacing: -.04em }
@@ -121,6 +129,8 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
   h1 { font-size: 34px }
   .intro p { max-width: 275px }
   .workspace { grid-template-columns: minmax(0,1fr) 278px }
+  dialog.hd .workspace { grid-template-columns: minmax(0,1fr) }
+  dialog.hd aside { border-left: 0 }
   aside, .stage { padding: 16px }
 }
 @media (max-width:690px) {
@@ -131,13 +141,12 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
   .intro { padding: 22px 20px }
   .intro p { max-width: 300px; margin-top: 8px; font-size: 14px }
   .lookout { width: 100%; top: 78px }
-  .lookout::after { background: linear-gradient(#19162a, #19162a00 54%) }
-  .lookout img { transform: translateY(-44%) }
+  .lookout::after { background: linear-gradient(#161520, #16152000 54%) }
   h1 { font-size: clamp(26px, 7.4vw, 35px) }
   #filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 2px; padding: 3px 0 }
   #filters button { height: 34px; font-size: 13px; padding: 0 12px }
   .tools { gap: 12px; margin: 16px 0 }
-  .workspace { grid-template-columns: 1fr }
+  .workspace { grid-template-columns: minmax(0, 1fr) }
   .bar { padding: 10px 14px; gap: 5px }
   .bar h2 { font-size: 19px }
   #exit { margin-left: 2px }
@@ -176,6 +185,8 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
   #position { display:none }
   .caption small { display:none }
   .lookout { top: 102px }
-  .lookout img { transform: translateY(-45%) }
   nav { gap: 10px }
+}
+@media (pointer:coarse) {
+  .full #surface { touch-action: pan-x pan-y pinch-zoom }
 }
