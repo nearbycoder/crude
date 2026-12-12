@@ -1,0 +1,132 @@
+fn mixdesk_ok(event: result) -> unit needs { native } {
+    match event {
+        ok(n) {}
+        err(n) { let ignored = fault("mixdesk action rejected", n); }
+    }
+}
+
+fn mixdesk_reject(event: result) -> unit needs { native } {
+    match event {
+        ok(n) { ensure(false, "mixdesk accepted an invalid action") }
+        err(n) {}
+    }
+}
+
+fn mixdesk_test_faders() -> unit needs { native } {
+    mixdesk_scene_setup();
+    for v in range(67) {
+        ensure(mixdesk_at(mixdesk_y(v)) == v, "taper must round trip");
+        ensure(mixdesk_gain(v) < mixdesk_gain(plus(v, 1)), "monotonic gain curve")
+    };
+    let p = mixdesk_strip(41000, 1);
+    mixdesk_ok(mixdesk_scene_pointer("down", 215, 440, true));
+    ensure(cell(p) == 52 && cell(41000) == 1, "grab preserves value and selects snare");
+    mixdesk_ok(mixdesk_scene_pointer("move", 980, 376, true));
+    ensure(cell(p) == 60 && cell(41034) == 60, "grab offset preserved across channels");
+    mixdesk_reject(mixdesk_scene_pointer("up", 900, 700, false));
+    mixdesk_reject(mixdesk_scene_tap(59, 272, true));
+    mixdesk_reject(mixdesk_scene_key("left", true));
+    ensure(cell(p) == 60 && cell(41004) == 1, "denied release preserves drag");
+    mixdesk_ok(mixdesk_scene_pointer("cancel", 0, 0, true));
+    ensure(cell(p) == 52 && cell(41000) == 0 && cell(41004) == 0, "cancel restores gain and selection");
+    mixdesk_ok(mixdesk_scene_pointer("down", 79, 394, true));
+    mixdesk_ok(mixdesk_scene_pointer("move", 90, 0, true));
+    ensure(cell(41010) == 66, "top stop");
+    mixdesk_ok(mixdesk_scene_pointer("up", 90, 735, true));
+    ensure(cell(41010) == 0 && cell(41004) == 0, "bottom stop");
+    mixdesk_ok(mixdesk_scene_tap(79, 418, true));
+    mixdesk_ok(mixdesk_scene_key("pageup", true));
+    ensure(cell(41010) == 60, "tap and coarse gain");
+    mixdesk_ok(mixdesk_scene_key("up", true));
+    ensure(cell(41010) == 61, "fine gain");
+    mixdesk_ok(mixdesk_scene_key("0", true));
+    ensure(cell(41010) == 60, "unity")
+}
+
+fn mixdesk_test_routing() -> unit needs { native } {
+    mixdesk_scene_setup();
+    ensure(mixdesk_meter(41000, 4, true) == 0, "guitar starts muted");
+    mixdesk_ok(mixdesk_scene_tap(603, 272, true));
+    ensure(mixdesk_meter(41000, 4, true) > 0, "unmute");
+    mixdesk_ok(mixdesk_scene_key("s", true));
+    ensure(mixdesk_solos(41000) == 1 && mixdesk_meter(41000, 0, false) == 0, "solo isolation");
+    mixdesk_ok(mixdesk_scene_tap(117, 272, true));
+    ensure(mixdesk_solos(41000) == 2 && mixdesk_open(41000, 0) && mixdesk_open(41000, 4), "additive solo");
+    mixdesk_ok(mixdesk_scene_key("m", true));
+    ensure(!mixdesk_open(41000, 0) && mixdesk_peak(41000, 0, true) == 0, "mute overrides solo");
+    ensure(mixdesk_meter(41000, 6, false) > mixdesk_meter(41000, 6, true), "bus follows panned guitar");
+    mixdesk_ok(mixdesk_scene_key("left", true));
+    mixdesk_reject(mixdesk_scene_key("s", true));
+    mixdesk_ok(mixdesk_scene_tap(933, 272, true));
+    ensure(cell(41037) == 1 && mixdesk_meter(41000, 6, false) == mixdesk_meter(41000, 6, true), "mono sum");
+    mixdesk_ok(mixdesk_scene_key("n", true));
+    mixdesk_ok(mixdesk_scene_key("m", true));
+    ensure(mixdesk_meter(41000, 6, false) == 0 && mixdesk_meter(41000, 4, true) > 0, "master mute leaves inputs live");
+    mixdesk_ok(mixdesk_scene_tap(912, 46, true));
+    ensure(cell(41000) == 0 && mixdesk_solos(41000) == 0 && !mixdesk_open(41000, 4) && mixdesk_open(41000, 6), "reset")
+}
+
+fn mixdesk_test_pan() -> unit needs { native } {
+    mixdesk_scene_setup();
+    mixdesk_ok(mixdesk_scene_tap(410, 193, true));
+    ensure(cell(41019) == 200 && mixdesk_meter(41000, 2, false) == 0, "bass hard right");
+    mixdesk_ok(mixdesk_scene_key("[", true));
+    ensure(cell(41019) == 195, "keyboard trim");
+    mixdesk_ok(mixdesk_scene_key("c", true));
+    mixdesk_ok(mixdesk_scene_pointer("down", 360, 193, true));
+    mixdesk_ok(mixdesk_scene_pointer("move", 0, 100, true));
+    ensure(cell(41019) == 0 && mixdesk_meter(41000, 2, true) == 0, "drag hard left");
+    mixdesk_ok(mixdesk_scene_key("escape", true));
+    ensure(cell(41019) == 100, "escape centers previous value");
+    mixdesk_ok(mixdesk_scene_pointer("down", 360, 193, true));
+    mixdesk_ok(mixdesk_scene_pointer("up", 400, 193, true));
+    ensure(cell(41019) == 140, "horizontal pan drag");
+    mixdesk_ok(mixdesk_scene_pointer("down", 360, 193, true));
+    mixdesk_ok(mixdesk_scene_pointer("move", 320, 193, true));
+    mixdesk_ok(mixdesk_scene_pointer("up", 360, 193, true));
+    ensure(cell(41019) == 140, "returning to drag origin is not a tap")
+}
+
+fn mixdesk_test_transport() -> unit needs { native } {
+    mixdesk_scene_setup();
+    let before = mixdesk_meter(41000, 0, true);
+    ensure(mixdesk_scene_tick(400) && cell(41002) == 84400, "transport clock");
+    ensure(mixdesk_meter(41000, 0, true) < before && mixdesk_peak(41000, 0, true) >= before, "decay and peak");
+    mixdesk_ok(mixdesk_scene_tap(269, 46, true));
+    ensure(!mixdesk_scene_tick(1500) && cell(41002) == 84400, "paused clock");
+    mixdesk_ok(mixdesk_scene_tap(590, 46, true));
+    mixdesk_ok(mixdesk_scene_key("space", true));
+    ensure(mixdesk_scene_tick(1800) && cell(41002) == 100300, "resume after seek");
+    mixdesk_ok(mixdesk_scene_pointer("down", 590, 46, true));
+    mixdesk_ok(mixdesk_scene_pointer("move", 991, 120, true));
+    ensure(!mixdesk_scene_tick(2000) && cell(41002) == 199999, "scrub holds transport");
+    mixdesk_ok(mixdesk_scene_pointer("cancel", 0, 0, true));
+    ensure(cell(41002) == 100300, "restore transport");
+    mixdesk_ok(mixdesk_scene_tap(789, 46, true));
+    ensure(mixdesk_scene_tick(2600) && cell(41002) == 100, "loop wraps");
+    mixdesk_ok(mixdesk_scene_key(".", true));
+    mixdesk_ok(mixdesk_scene_key("r", true));
+    ensure(cell(41002) == 5100, "mix reset preserves position")
+}
+
+fn main() -> unit needs { native } {
+    for i in range(39) { set_cell(plus(41000, i), 9999) };
+    mixdesk_scene_setup();
+    ensure(width() == 992 && height() == 736 && cell(41004) == 0 && cell(41038) == 0, "clean setup");
+    mixdesk_reject(mixdesk_scene_tap(59, 272, false));
+    mixdesk_reject(mixdesk_scene_key("m", false));
+    mixdesk_reject(mixdesk_scene_pointer("down", 79, 500, false));
+    mixdesk_reject(mixdesk_scene_pointer("down", 59, 272, true));
+    mixdesk_reject(mixdesk_scene_pointer("move", 79, 300, true));
+    mixdesk_reject(mixdesk_scene_tap(992, 510, true));
+    mixdesk_reject(mixdesk_scene_key("n", true));
+    ensure(cell(41004) == 0 && cell(41010) == 57 && cell(41012) == 0, "rejection preserves state");
+    mixdesk_test_faders();
+    mixdesk_test_routing();
+    mixdesk_test_pan();
+    mixdesk_test_transport();
+    for i in range(39) { set_cell(plus(41100, i), cell(plus(41000, i))) };
+    mixdesk_scene_paint();
+    for i in range(39) { ensure(cell(plus(41100, i)) == cell(plus(41000, i)), "paint changed model") };
+    ensure(cell(pixel_index(871, 633)) != mixdesk_bg(), "master painted")
+}

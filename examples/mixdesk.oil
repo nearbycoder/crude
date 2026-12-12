@@ -1,0 +1,540 @@
+// Mixdesk. All hit boxes and drawing coordinates are physical pixels.
+fn mixdesk_bg() -> u64 { rgb(21, 23, 26) }
+fn mixdesk_dark() -> u64 { rgb(12, 14, 16) }
+fn mixdesk_white() -> u64 { rgb(242, 243, 241) }
+fn mixdesk_grey() -> u64 { rgb(166, 173, 181) }
+fn mixdesk_teal() -> u64 { rgb(67, 230, 197) }
+fn mixdesk_gold() -> u64 { rgb(255, 186, 78) }
+
+fn mixdesk_name(i: u64) -> bytes {
+    if i == 0 { "Kick" } else { if i == 1 { "Snare" } else {
+        if i == 2 { "Bass" } else { if i == 3 { "Keys" } else {
+            if i == 4 { "Guitar" } else { if i == 5 { "Vocals" } else { "Master" } }
+        } }
+    } }
+}
+
+fn mixdesk_color(i: u64) -> u64 {
+    if i == 0 { rgb(255, 138, 112) } else { if i == 1 { rgb(255, 184, 118) } else {
+        if i == 2 { rgb(228, 151, 202) } else { if i == 3 { rgb(182, 163, 255) } else {
+            if i == 4 { rgb(119, 191, 251) } else { if i == 5 { mixdesk_teal() } else { mixdesk_gold() } }
+        } }
+    } }
+}
+
+fn mixdesk_left(i: u64) -> u64 { plus(20, times(136, i)) }
+
+fn mixdesk_scene_setup() -> unit needs { native } {
+    surface(992, 736, mixdesk_bg());
+    mixdesk_init(41000)
+}
+
+fn mixdesk_scene_tick(ms: u64) -> bool needs { native } { mixdesk_tick(41000, ms) }
+
+fn mixdesk_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if equal(key, "escape") { mixdesk_drag(41000, "cancel", 0, 0, allowed) } else {
+        mixdesk_key(41000, key, allowed)
+    }
+}
+
+fn mixdesk_hit(x: u64, y: u64, tap: bool, allowed: bool) -> result needs { native } {
+    let i = minus(x, 20) / 136;
+    let dx = minus(x, mixdesk_left(i));
+    let strip = x >= 20 && i < 7;
+    let pan = strip && dx >= 18 && dx < 119 && y >= 151 && y < 246;
+    let fader = strip && dx >= 34 && dx < 86 && y >= 301 && y < 607;
+    let header = y >= 20 && y < 72;
+    let seek = header && x >= 390 && x < 791;
+    if !allowed { err(1) } else {
+        if cell(41004) != 0 { err(3) } else {
+            if pan || fader || seek {
+                mixdesk_begin(41000, i, if seek { 3 } else { if pan { 2 } else { 1 } }, x, y, tap);
+                ok(1)
+            } else {
+                if !tap { err(2) } else {
+                    let play = header && x >= 243 && x < 295;
+                    if play || (header && x >= 864 && x < 972) {
+                        mixdesk_scene_key(if play { "space" } else { "r" }, true)
+                    } else {
+                        if !strip || y < 94 || y >= 664 { err(2) } else {
+                            set_cell(41000, i);
+                            let mute = dx >= 14 && dx < 64;
+                            let solo = dx >= 72 && dx < 122;
+                            if y >= 252 && y < 292 && (mute || solo) {
+                                mixdesk_scene_key(if mute { "m" } else { if i == 6 { "n" } else { "s" } }, true)
+                            } else { ok(0) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn mixdesk_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    mixdesk_hit(x, y, true, allowed)
+}
+
+fn mixdesk_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if equal(phase, "down") { mixdesk_hit(x, y, false, allowed) } else {
+        mixdesk_drag(41000, phase, x, y, allowed)
+    }
+}
+
+fn mixdesk_bool(v: bool) -> unit needs { stdout } { write(if v { "true" } else { "false" }) }
+
+fn mixdesk_signed(v: u64, center: u64) -> unit needs { stdout } {
+    if v < center { write("-") };
+    write(distance(v, center))
+}
+
+fn mixdesk_node(i: u64) -> unit needs { native, stdout } {
+    let x = mixdesk_left(i);
+    let p = mixdesk_strip(41000, i);
+    write(",{\"role\":\"group\",\"label\":\"");
+    write(mixdesk_name(i));
+    write("\",\"bounds\":[");
+    write(x);
+    write(",94,136,570],\"selected\":");
+    mixdesk_bool(cell(41000) == i);
+    write(",\"open\":");
+    mixdesk_bool(mixdesk_open(41000, i));
+    write(",\"children\":[{\"role\":\"slider\",\"label\":");
+    write(if i == 6 { "\"Balance\"" } else { "\"Pan\"" });
+    write(",\"min\":-100,\"max\":100,\"step\":1,\"value\":");
+    mixdesk_signed(cell(plus(p, 1)), 100);
+    write(",\"bounds\":[");
+    write(plus(x, 18));
+    write(",151,101,95]}");
+    for j in range(2) {
+        write(",{\"role\":\"button\",\"label\":\"");
+        write(if j == 0 { "Mute" } else { if i == 6 { "Mono" } else { "Solo" } });
+        write("\",\"pressed\":");
+        mixdesk_bool(cell(plus(p, plus(2, j))) == 1);
+        write(",\"bounds\":[");
+        write(plus(x, if j == 0 { 14 } else { 72 }));
+        write(",252,50,40]}")
+    };
+    write(",{\"role\":\"slider\",\"label\":\"Level (dB)\",\"min\":-60,\"max\":6,\"step\":1,\"value\":");
+    mixdesk_signed(cell(p), 60);
+    write(",\"bounds\":[");
+    write(plus(x, 34));
+    write(",301,52,306]}");
+    for j in range(2) {
+        write(",{\"role\":\"meter\",\"label\":");
+        write(if j == 0 { "\"Left\"" } else { "\"Right\"" });
+        write(",\"min\":0,\"max\":46,\"value\":");
+        write(mixdesk_meter(41000, i, j == 1));
+        write(",\"peak\":");
+        write(mixdesk_peak(41000, i, j == 1));
+        write(",\"bounds\":[");
+        write(plus(x, plus(94, times(13, j))));
+        write(",317,11,276]}")
+    };
+    write("]}")
+}
+
+fn mixdesk_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Mixdesk\",\"bounds\":[0,0,992,736],\"capture\":");
+    write(cell(41004));
+    write(",\"children\":[{\"role\":\"button\",\"label\":");
+    write(if cell(41001) == 1 { "\"Pause\"" } else { "\"Play\"" });
+    write(",\"bounds\":[243,20,52,52]},{\"role\":\"slider\",\"label\":\"Position (ms)\",\"min\":0,\"max\":199999,\"value\":");
+    write(cell(41002));
+    write(",\"bounds\":[390,20,401,52]},{\"role\":\"button\",\"label\":\"Reset mix\",\"bounds\":[864,20,108,52]}");
+    for i in range(7) { mixdesk_node(i) };
+    print("]}")
+}
+
+fn mixdesk_center(cx: u64, y: u64, label: bytes, size: u64, bold: bool, ink: u64) -> unit needs { native } {
+    hd_text(minus(cx, hd_measure(label, size, bold) / 2), y, label, size, bold, ink)
+}
+
+// Shallow machined bevel, inset shadow and top highlight.
+fn mixdesk_button(x: u64, y: u64, w: u64, h: u64, fill: u64, lit: bool) -> unit needs { native } {
+    let rim = hd_blend(mixdesk_white(), fill, if lit { 133 } else { 55 });
+    hd_panel(minus(x, 1), y, plus(w, 2), plus(h, 2), 8, mixdesk_dark());
+    hd_panel(x, y, w, h, 7, hd_blend(mixdesk_dark(), fill, 90));
+    hd_panel(x, y, w, minus(h, 2), 7, rim);
+    hd_panel(plus(x, 1), plus(y, 1), minus(w, 2), minus(h, 4), 6, fill);
+    for j in range(9) {
+        hd_panel(plus(x, 2), plus(y, plus(4, j)), minus(w, 4), 1, 0, hd_blend(rim, fill, minus(43, times(5, j))))
+    }
+}
+
+fn mixdesk_clock(x: u64, seconds: u64) -> unit needs { native } {
+    hd_number(x, 34, seconds / 600, 25, true, mixdesk_white());
+    hd_number(plus(x, 14), 34, seconds / 60 % 10, 25, true, mixdesk_white());
+    hd_text(plus(x, 28), 34, ":", 25, true, mixdesk_grey());
+    hd_number(plus(x, 36), 34, seconds % 60 / 10, 25, true, mixdesk_white());
+    hd_number(plus(x, 50), 34, seconds % 10, 25, true, mixdesk_white())
+}
+
+fn mixdesk_transport() -> unit needs { native } {
+    let gold = mixdesk_gold();
+    for i in range(5) {
+        let h = if i == 0 || i == 4 { 6 } else { if i == 1 { 15 } else { if i == 2 { 10 } else { 19 } } };
+        hd_panel(plus(26, times(i, 8)), minus(46, h), 5, times(h, 2), 3, gold)
+    };
+    hd_text(74, 28, "Mixdesk", 35, true, mixdesk_white());
+    hd_panel(222, 25, 1, 42, 0, rgb(63, 66, 71));
+    hd_circle(269, 47, 24, mixdesk_dark());
+    hd_circle(269, 46, 23, gold);
+    if cell(41001) == 1 {
+        hd_panel(261, 37, 6, 18, 2, mixdesk_bg());
+        hd_panel(271, 37, 6, 18, 2, mixdesk_bg())
+    } else {
+        for i in range(16) {
+            let scaled = times(minus(16, i), 10);
+            let h = scaled / 16;
+            let x = plus(263, i);
+            let edge = hd_blend(mixdesk_bg(), gold, times(scaled % 16, 16));
+            hd_panel(x, minus(46, h), 1, times(2, h), 0, mixdesk_bg());
+            pixel(x, minus(45, h), edge);
+            pixel(x, plus(46, h), edge)
+        }
+    };
+    mixdesk_clock(308, cell(41002) / 1000);
+    let head = plus(390, cell(41002) / 500);
+    for i in range(100) {
+        let x = plus(390, times(i, 4));
+        let texture = plus(times(i, 391), times(times(i, i), 53)) % 27;
+        let contour = plus(5, plus(distance(i % 29, 14), distance(i % 11, 5)));
+        let h = plus(2, times(plus(9, texture), contour) / 38);
+        hd_panel(x, minus(46, h), 3, times(h, 2), 1, if x <= head { gold } else { rgb(98, 104, 114) })
+    };
+    hd_panel(minus(head, 1), 24, 2, 44, 1, mixdesk_white());
+    hd_circle(head, 24, 4, mixdesk_white());
+    hd_text(806, 36, "3:20", 20, false, mixdesk_grey());
+    mixdesk_button(864, 25, 108, 42, rgb(55, 59, 65), false);
+    hd_circle(887, 45, 9, mixdesk_white());
+    hd_circle(887, 45, 7, rgb(55, 59, 65));
+    hd_panel(876, 43, 7, 6, 0, rgb(55, 59, 65));
+    hd_line(877, 38, 878, 44, 2, mixdesk_white());
+    hd_line(878, 44, 884, 43, 2, mixdesk_white());
+    hd_text(905, 35, "Reset", 20, true, mixdesk_white())
+}
+
+// Instruments are drawn on a shared 26 px grid.
+fn mixdesk_icon(i: u64, x: u64, ink: u64, bg: u64) -> unit needs { native } {
+    let cx = plus(x, 13);
+    let end = plus(x, 24);
+    if i == 0 {
+        hd_line(plus(x, 5), 133, plus(x, 2), 137, 3, ink);
+        hd_line(plus(x, 21), 133, end, 137, 3, ink);
+        hd_circle(cx, 124, 12, ink);
+        hd_circle(cx, 124, 10, bg);
+        hd_circle(cx, 124, 8, ink);
+        hd_circle(plus(x, 16), 127, 2, bg)
+    };
+    if i == 1 {
+        hd_line(plus(x, 4), 113, plus(x, 17), 119, 2, ink);
+        hd_line(plus(x, 22), 112, plus(x, 10), 119, 2, ink);
+        hd_panel(plus(x, 1), 121, 24, 14, 3, ink);
+        hd_panel(plus(x, 3), 124, 20, 8, 1, bg);
+        for j in range(4) {
+            let a = plus(plus(x, 3), times(j, 5));
+            hd_line(a, if j % 2 == 0 { 124 } else { 132 }, plus(a, 5), if j % 2 == 0 { 132 } else { 124 }, 2, ink)
+        }
+    };
+    if i == 2 {
+        hd_line(plus(x, 9), 131, plus(x, 9), 117, 3, ink);
+        hd_line(plus(x, 9), 118, plus(x, 22), 115, 5, ink);
+        hd_line(plus(x, 22), 115, plus(x, 22), 128, 3, ink);
+        hd_circle(plus(x, 6), 132, 5, ink);
+        hd_circle(plus(x, 19), 129, 5, ink)
+    };
+    if i == 3 {
+        hd_panel(x, 115, 26, 19, 3, ink);
+        for j in range(3) {
+            let k = plus(plus(x, 6), times(j, 6));
+            hd_panel(k, 117, 1, 17, 0, bg);
+            if j != 1 { hd_panel(minus(k, 1), 117, 4, 9, 1, bg) }
+        }
+    };
+    if i == 4 {
+        hd_circle(plus(x, 8), 130, 8, ink);
+        hd_circle(plus(x, 13), 124, 6, ink);
+        hd_circle(plus(x, 10), 128, 3, bg);
+        hd_line(plus(x, 15), 122, end, 113, 3, ink);
+        hd_line(plus(x, 21), 116, end, 113, 5, ink)
+    };
+    if i == 5 {
+        hd_line(cx, 131, cx, 137, 2, ink);
+        hd_line(plus(x, 7), 137, plus(x, 19), 137, 2, ink);
+        hd_circle(cx, 122, 10, ink);
+        hd_circle(cx, 122, 8, bg);
+        hd_panel(plus(x, 3), 114, 20, 8, 0, bg);
+        hd_panel(plus(x, 8), 111, 10, 16, 5, ink)
+    };
+    if i == 6 {
+        for j in range(3) {
+            let k = plus(plus(x, 4), times(j, 9));
+            let y = if j == 1 { 130 } else { if j == 0 { 120 } else { 117 } };
+            hd_line(k, 114, k, 135, 2, ink);
+            hd_panel(minus(k, 3), minus(y, 3), 7, 7, 2, ink)
+        }
+    }
+}
+
+// Bhaskara's sine approximation in degrees. t runs from -135 to +135
+// with a bias of 135, so the indicator crosses twelve o'clock at center.
+fn mixdesk_sine(a: u64, radius: u64) -> u64 {
+    let q = times(a, minus(180, a));
+    let d = minus(40500, q);
+    if d > 0 { plus(times(times(4, q), radius), d / 2) / d } else { 0 }
+}
+
+fn mixdesk_arc_x(cx: u64, t: u64, r: u64) -> u64 {
+    let dx = mixdesk_sine(distance(t, 135), r);
+    if t < 135 { minus(cx, dx) } else { plus(cx, dx) }
+}
+
+fn mixdesk_arc_y(t: u64, r: u64) -> u64 {
+    let angle = distance(t, 135);
+    let dy = mixdesk_sine(distance(angle, 90), r);
+    if angle <= 90 { minus(193, dy) } else { plus(193, dy) }
+}
+
+// Shade the thin annulus at pixel centers. Compare with the end ray
+// using unsigned products on either side of the horizontal diameter.
+fn mixdesk_arc(cx: u64, angle: u64, tint: u64, bg: u64) -> unit needs { native } {
+    let a = distance(angle, 135);
+    let sine = mixdesk_sine(a, 1024);
+    let cosine = mixdesk_sine(distance(a, 90), 1024);
+    let groove = rgb(14, 16, 18);
+    for j in range(60) {
+        let dy = distance(plus(times(j, 2), 1), 68);
+        for i in range(68) {
+            let dx = distance(plus(times(i, 2), 1), 68);
+            let d2 = plus(times(dx, dx), times(dy, dy));
+            if (j < 34 || dy <= dx) && d2 > 3481 && d2 < 4761 {
+                let alpha = minimum(255, minimum(minus(d2, 3481), minus(4761, d2)));
+                let near = times(dx, cosine) <= times(dy, sine);
+                let lit = (i < 34) == (angle < 135) && (if a <= 90 { j < 34 && near } else { j < 34 || !near });
+                pixel(plus(minus(cx, 34), i), plus(159, j), hd_blend(if lit { tint } else { groove }, bg, alpha))
+            }
+        }
+    };
+    hd_circle(minus(cx, 23), 216, 2, groove);
+    hd_circle(plus(cx, 23), 216, 2, groove);
+    if a > 0 {
+        hd_circle(cx, 161, 2, tint);
+        hd_circle(mixdesk_arc_x(cx, angle, 32), mixdesk_arc_y(angle, 32), 2, tint)
+    }
+}
+
+fn mixdesk_digits(v: u64, size: u64, bold: bool) -> u64 {
+    let n = if v >= 100 { 3 } else { if v >= 10 { 2 } else { 1 } };
+    times(n, hd_measure("0", size, bold))
+}
+
+fn mixdesk_knob(i: u64, cx: u64, pan: u64, bg: u64) -> unit needs { native } {
+    let tint = if i == 6 { mixdesk_gold() } else { mixdesk_teal() };
+    let angle = plus(times(pan, 27), 10) / 20;
+    let hot = cell(41000) == i && cell(41004) == 2;
+    mixdesk_arc(cx, angle, tint, bg);
+    for j in range(7) {
+        let t = times(j, 45);
+        hd_circle(mixdesk_arc_x(cx, t, 38), mixdesk_arc_y(t, 38), 1, mixdesk_grey())
+    };
+    hd_circle(cx, 196, 26, rgb(26, 28, 30));
+    hd_circle(cx, 194, 26, mixdesk_dark());
+    hd_circle(cx, 192, 24, if hot { tint } else { rgb(112, 117, 123) });
+    hd_circle(cx, 194, 24, rgb(31, 33, 37));
+    hd_circle(cx, 192, 22, rgb(71, 75, 81));
+    for j in range(21) {
+        let dx = minus(21, j);
+        hd_circle(cx, plus(192, j / 3), dx, hd_blend(rgb(44, 47, 52), rgb(65, 69, 75), times(j, 12)))
+    };
+    hd_line(mixdesk_arc_x(cx, angle, 10), mixdesk_arc_y(angle, 10),
+            mixdesk_arc_x(cx, angle, 21), mixdesk_arc_y(angle, 21), 4, tint);
+    if pan == 100 { mixdesk_center(cx, 225, "C", 18, true, mixdesk_grey()) } else {
+        let value = distance(pan, 100);
+        let x = minus(cx, plus(13, mixdesk_digits(value, 18, true)) / 2);
+        hd_text(x, 225, if pan < 100 { "L" } else { "R" }, 18, true, tint);
+        hd_number(plus(x, 13), 225, value, 18, true, tint)
+    }
+}
+
+fn mixdesk_switch(i: u64, x: u64, mute: bool, on: bool) -> unit needs { native } {
+    let tone = if mute { rgb(255, 122, 101) } else { mixdesk_gold() };
+    let label = if mute { "M" } else { if i == 6 { "Mono" } else { "S" } };
+    mixdesk_button(x, 252, 50, 40, if on { tone } else { rgb(63, 68, 75) }, on);
+    let mono = i == 6 && !mute;
+    mixdesk_center(plus(x, 25), if mono { 263 } else { 261 }, label, if mono { 16 } else { 20 }, true,
+                   if on { mixdesk_dark() } else { mixdesk_white() })
+}
+
+fn mixdesk_led(x: u64, level: u64, peak: u64) -> unit needs { native } {
+    for j in range(46) {
+        let y = minus(588, times(j, 6));
+        let hue = if j >= 40 { rgb(255, 99, 81) } else {
+            if j >= 30 { mixdesk_gold() } else { hd_blend(rgb(99, 255, 194), rgb(18, 181, 166), times(j, 7)) }
+        };
+        let on = j < level || plus(j, 1) == peak;
+        let tone = hd_blend(hue, rgb(22, 25, 27), if on { 248 } else { 26 });
+        if on {
+            hd_panel(minus(x, 1), minus(y, 1), 13, 6, 1, hd_blend(hue, mixdesk_dark(), 26))
+        };
+        hd_panel(x, y, 11, 4, 1, tone);
+        if on {
+            hd_panel(plus(x, 1), y, 9, 1, 0, hd_blend(mixdesk_white(), tone, 46))
+        }
+    }
+}
+
+fn mixdesk_vu(i: u64, x: u64) -> unit needs { native } {
+    hd_panel(minus(x, 4), 314, 32, 284, 5, rgb(70, 73, 78));
+    hd_panel(minus(x, 4), 313, 32, 284, 5, mixdesk_dark());
+    mixdesk_led(x, mixdesk_meter(41000, i, false), mixdesk_peak(41000, i, false));
+    mixdesk_led(plus(x, 13), mixdesk_meter(41000, i, true), mixdesk_peak(41000, i, true))
+}
+
+fn mixdesk_scale(x: u64) -> unit needs { native } {
+    for j in range(23) {
+        let v = times(3, j);
+        let major = v == 0 || v == 12 || v == 24 || v == 36 || v >= 42 && v % 6 == 0;
+        let y = mixdesk_y(v);
+        let tone = if v == 60 { mixdesk_white() } else { if major { mixdesk_grey() } else { rgb(103, 109, 116) } };
+        let w = if major { 12 } else { 6 };
+        hd_panel(plus(x, minus(49, w)), y, w, if v == 60 { 2 } else { 1 }, 0, tone);
+        hd_panel(plus(x, 69), y, w, if v == 60 { 2 } else { 1 }, 0, tone);
+        if major {
+            let value = distance(v, 60);
+            let size = 15;
+            let left = minus(plus(x, 31), mixdesk_digits(value, size, false));
+            let top = minus(y, 7);
+            if v != 60 { hd_text(minus(left, 8), top, if v > 60 { "+" } else { "-" }, size, false, tone) };
+            hd_number(left, top, value, size, false, tone)
+        }
+    }
+}
+
+fn mixdesk_cap(cx: u64, cy: u64, selected: bool, held: bool) -> unit needs { native } {
+    let x = minus(cx, 20);
+    let y = minus(cy, 20);
+    let black = mixdesk_dark();
+    hd_panel(minus(x, 3), plus(y, 3), 46, 43, 7, rgb(24, 26, 29));
+    hd_panel(minus(x, 1), y, 42, 44, 5, black);
+    hd_panel(x, y, 40, 42, 4, rgb(96, 101, 109));
+    hd_panel(x, y, 40, 40, 4, rgb(230, 232, 234));
+    let light = if held { rgb(255, 226, 169) } else { rgb(236, 238, 239) };
+    let shade = if held { rgb(190, 129, 48) } else { rgb(139, 145, 154) };
+    for j in range(36) {
+        let t = if j < 18 { times(j, 13) } else { times(minus(35, j), 10) };
+        hd_panel(plus(x, 1), plus(y, plus(j, 2)), 38, 1, 0, hd_blend(shade, light, t))
+    };
+    for j in range(3) {
+        let dy = plus(8, times(j, 3));
+        hd_panel(plus(x, 4), minus(cy, dy), 32, 1, 0, shade);
+        hd_panel(plus(x, 4), plus(cy, dy), 32, 1, 0, light);
+        hd_panel(plus(x, 4), plus(cy, minus(dy, 1)), 32, 1, 0, shade)
+    };
+    hd_panel(x, minus(cy, 3), 40, 6, 0, rgb(36, 38, 42));
+    if selected { hd_panel(x, minus(cy, 1), 40, 2, 0, mixdesk_gold()) }
+}
+
+fn mixdesk_readout(cx: u64, gain: u64, selected: bool, open: bool) -> unit needs { native } {
+    let tone = if selected { mixdesk_gold() } else { if open { mixdesk_white() } else { mixdesk_grey() } };
+    let amt = distance(gain, 60);
+    hd_panel(minus(cx, 53), 610, 106, 41, 7, rgb(76, 79, 83));
+    hd_panel(minus(cx, 53), 609, 106, 41, 7, mixdesk_dark());
+    hd_panel(minus(cx, 51), 611, 102, 37, 5, if selected { rgb(45, 37, 25) } else { rgb(26, 29, 32) });
+    let sign = if gain == 60 { 0 } else { 12 };
+    let w = mixdesk_digits(amt, 23, true);
+    let left = minus(cx, plus(plus(sign, w), 29) / 2);
+    if gain != 60 { hd_text(left, 618, if gain > 60 { "+" } else { "-" }, 23, true, tone) };
+    hd_number(plus(left, sign), 618, amt, 23, true, tone);
+    hd_text(plus(left, plus(plus(sign, w), 6)), 621, "dB", 17, false, mixdesk_grey())
+}
+
+fn mixdesk_draw_strip(i: u64) -> unit needs { native } {
+    let x = mixdesk_left(i);
+    let cx = plus(x, 68);
+    let p = mixdesk_strip(41000, i);
+    let selected = cell(41000) == i;
+    let open = mixdesk_open(41000, i);
+    let channel = mixdesk_color(i);
+    let base = if i == 6 { rgb(35, 38, 42) } else { rgb(44, 47, 52) };
+    let bg = if selected { rgb(56, 59, 64) } else { base };
+    let top = hd_blend(mixdesk_white(), bg, 11);
+    hd_panel(plus(x, 1), 94, 134, 570, 9, if selected { mixdesk_gold() } else { rgb(68, 72, 77) });
+    hd_panel(plus(x, 2), 95, 132, 568, 8, bg);
+    hd_panel(plus(x, 3), 96, 130, 50, 7, top);
+    hd_panel(plus(x, 3), 136, 130, 12, 0, top);
+    hd_panel(plus(x, 9), 96, 118, 4, 2, channel);
+    hd_panel(plus(x, 3), 147, 130, 1, 0, rgb(26, 28, 31));
+    let start = minus(cx, plus(hd_measure(mixdesk_name(i), 22, true), 34) / 2);
+    mixdesk_icon(i, start, channel, top);
+    hd_text(plus(start, 34), 113, mixdesk_name(i), 22, true, mixdesk_white());
+    mixdesk_knob(i, cx, cell(plus(p, 1)), bg);
+    mixdesk_switch(i, plus(x, 14), true, cell(plus(p, 2)) != 0);
+    mixdesk_switch(i, plus(x, 72), false, cell(plus(p, 3)) != 0);
+    mixdesk_scale(x);
+    hd_panel(plus(x, 53), 312, 12, 287, 6, rgb(87, 90, 96));
+    hd_panel(plus(x, 53), 311, 12, 286, 6, rgb(16, 18, 20));
+    hd_panel(plus(x, 56), 314, 6, 280, 3, rgb(8, 10, 12));
+    mixdesk_cap(plus(x, 59), mixdesk_y(cell(p)), selected, selected && cell(41004) == 1);
+    mixdesk_vu(i, plus(x, 94));
+    mixdesk_readout(cx, cell(p), selected, open)
+}
+
+fn mixdesk_keycap(x: u64, key: bytes) -> unit needs { native } {
+    hd_panel(x, 686, 27, 28, 6, rgb(72, 76, 81));
+    hd_panel(plus(x, 1), 687, 25, 25, 5, rgb(44, 47, 51));
+    mixdesk_center(plus(x, 14), 690, key, 18, true, mixdesk_white())
+}
+
+fn mixdesk_arrow(x: u64, vertical: bool, positive: bool) -> unit needs { native } {
+    mixdesk_keycap(x, "");
+    let c = plus(x, 13);
+    let ink = mixdesk_white();
+    if vertical {
+        let y = if positive { 693 } else { 705 };
+        hd_line(c, 693, c, 705, 2, ink);
+        hd_line(c, y, minus(c, 5), 699, 2, ink);
+        hd_line(c, y, plus(c, 5), 699, 2, ink)
+    } else {
+        let tip = if positive { plus(c, 6) } else { minus(c, 6) };
+        hd_line(minus(c, 6), 699, plus(c, 6), 699, 2, ink);
+        hd_line(tip, 699, c, 694, 2, ink);
+        hd_line(tip, 699, c, 704, 2, ink)
+    }
+}
+
+fn mixdesk_footer() -> unit needs { native } {
+    let grey = mixdesk_grey();
+    mixdesk_arrow(25, false, false);
+    mixdesk_arrow(57, false, true);
+    hd_text(94, 690, "Channel", 19, false, grey);
+    mixdesk_arrow(195, true, true);
+    mixdesk_arrow(227, true, false);
+    hd_text(264, 690, "Level", 19, false, grey);
+    mixdesk_keycap(342, "[");
+    mixdesk_keycap(374, "]");
+    hd_text(411, 690, "Pan", 19, false, grey);
+    mixdesk_keycap(479, "M");
+    hd_text(516, 690, "Mute", 19, false, grey);
+    let master = cell(41000) == 6;
+    mixdesk_keycap(591, if master { "N" } else { "S" });
+    hd_text(628, 690, if master { "Mono" } else { "Solo" }, 19, false, grey);
+    let muted = !mixdesk_open(41000, 6);
+    let solo = mixdesk_solos(41000) > 0;
+    let color = if muted { rgb(255, 122, 101) } else { if solo { mixdesk_gold() } else { mixdesk_teal() } };
+    let text = if muted { "Output muted" } else { if solo { "Solo active" } else {
+        if cell(41037) == 1 { "Mono output" } else { "Stereo output" }
+    } };
+    let start = minus(967, hd_measure(text, 19, true));
+    hd_circle(minus(start, 17), 699, 9, hd_blend(color, mixdesk_bg(), 32));
+    hd_circle(minus(start, 17), 699, 5, color);
+    hd_text(start, 690, text, 19, true, color)
+}
+
+fn mixdesk_scene_paint() -> unit needs { native } {
+    surface(992, 736, mixdesk_bg());
+    mixdesk_transport();
+    hd_panel(17, 91, 958, 577, 12, rgb(10, 11, 13));
+    for i in range(7) { mixdesk_draw_strip(i) };
+    mixdesk_footer()
+}
