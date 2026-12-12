@@ -18,11 +18,20 @@ fn combo_scene_setup() -> unit needs { native } {
 }
 
 fn combo_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-    combo_key(41000, key, allowed)
+    let b = 41000;
+    if equal(key, "f2") { combo_multiple(b, !combo_is_multiple(b), allowed) } else {
+        if equal(key, "f3") { combo_hide_selected(b, !combo_hides_selected(b), allowed) } else {
+            combo_key(b, key, allowed)
+        }
+    }
 }
 
 fn combo_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    combo_tap(41000, x, y, allowed)
+    if x >= 274 && x < 342 && y >= 18 && y < 48 { combo_scene_key("f2", allowed) } else {
+        if combo_is_multiple(41000) && x >= 24 && x < 156 && y >= 328 && y < 360 {
+            combo_scene_key("f3", allowed)
+        } else { combo_tap(41000, x, y, allowed) }
+    }
 }
 
 fn combo_scene_tick(ms: u64) -> bool needs { native } { false }
@@ -52,25 +61,53 @@ fn combo_route(code: u64) -> unit needs { native } {
     combo_plane(248, 173)
 }
 
+fn combo_destinations(b: u64) -> unit needs { native } {
+    panel(24, 130, 448, 178, 14, rgb(26, 27, 30));
+    if combo_selection_count(b) == 0 { text(110, 210, "CHOOSE A DESTINATION", 2, dim()) } else {
+        text(50, 152, "DESTINATIONS FROM PDX", 1, dim());
+        for i in range(combo_selection_count(b)) {
+            let x = plus(50, times(i % 4, 104));
+            let y = plus(176, times(i / 4, 40));
+            let code = plus(combo_slot(b, combo_selection(b, i)), 34);
+            combo_letters(code, x, y, 3, 3, false, amber())
+        }
+    }
+}
+
 fn combo_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     let b = 41000;
-    let code = plus(combo_slot(b, combo_selected(b)), 34);
+    let latest = combo_selected(b);
+    let multi = combo_is_multiple(b);
     combo_plane(37, 32);
     text(66, 22, "DESTINATION", 3, ivory());
+    panel(274, 18, 68, 30, 8, if multi { rgb(55, 43, 26) } else { rgb(38, 40, 44) });
+    text(284, 30, "F2 MULTI", 1, if multi { amber() } else { ivory() });
     text(350, 30, "PDX /", 1, dim());
     panel(396, 18, 76, 30, 8, rgb(55, 43, 26));
-    combo_letters(code, 417, 26, 2, 3, false, amber());
+    if latest == 512 { text(417, 26, "---", 2, dim()) } else {
+        combo_letters(plus(combo_slot(b, latest), 34), 417, 26, 2, 3, false, amber())
+    };
     combo_paint(b);
-    if combo_open(b) {
-        text(26, 340, "TYPE TO FILTER", 1, dim());
-        text(154, 340, "UP / DOWN", 1, dim());
-        text(251, 340, "ENTER TO PICK", 1, amber());
-        text(386, 340, "ESC TO CLOSE", 1, dim())
+    if !combo_open(b) {
+        if multi || latest == 512 { combo_destinations(b) } else { combo_route(plus(combo_slot(b, latest), 34)) }
+    };
+    if multi {
+        panel(24, 328, 132, 32, 8, rgb(38, 40, 44));
+        text(35, 340, if combo_hides_selected(b) { "F3 SHOW SELECTED" } else { "F3 HIDE SELECTED" }, 1, ivory());
+        text(174, 340, if combo_open(b) { "ENTER TO TOGGLE" } else { "ENTER TO OPEN" }, 1, amber());
+        text(286, 340, "DEL CLEAR", 1, dim());
+        text(368, 340, if combo_open(b) { "ESC TO CLOSE" } else { "TYPE TO FILTER" }, 1, dim())
     } else {
-        combo_route(code);
-        text(26, 340, "TYPE A CITY OR AIRPORT CODE", 1, dim());
-        text(390, 340, "ENTER TO OPEN", 1, amber())
+        if combo_open(b) {
+            text(26, 340, "TYPE TO FILTER", 1, dim());
+            text(154, 340, "UP / DOWN", 1, dim());
+            text(251, 340, "ENTER TO PICK", 1, amber());
+            text(386, 340, "ESC TO CLOSE", 1, dim())
+        } else {
+            text(26, 340, "TYPE A CITY OR AIRPORT CODE", 1, dim());
+            text(390, 340, "ENTER TO OPEN", 1, amber())
+        }
     }
 }
 

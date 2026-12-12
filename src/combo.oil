@@ -1,8 +1,9 @@
-// A single-choice filterable list. The caller owns a disjoint block.
+// A filterable list with optional multi-selection. The caller owns a disjoint block.
 // Header: capacity, count, x, y, width, page size, disabled, open,
-// selected id, active rank, first visible rank, matches, query length + bytes.
+// selection count, active rank, first visible rank, matches, query length + 32,
+// multiple, hide selected.
 // Each option: disabled, label length + 32, detail length + 24, score,
-// id at this rank. Id 512 means no option.
+// id at this rank, id at this selection index, selected flag. Id 512 means none.
 fn combo_cells(capacity: u64) -> u64 {
     if capacity == 0 || capacity > 124 { 0 } else { plus(48, times(64, capacity)) }
 }
@@ -22,7 +23,8 @@ fn combo_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, rows: u64) -> unit 
     set_cell(plus(b, 3), y);
     set_cell(plus(b, 4), w);
     set_cell(plus(b, 5), rows);
-    set_cell(plus(b, 8), 512);
+    set_cell(plus(b, 45), 0);
+    set_cell(plus(b, 46), 0);
     set_cell(plus(b, 9), 512)
 }
 
@@ -32,7 +34,7 @@ fn combo_count(b: u64) -> u64 needs { native } {
     let n = cell(plus(b, 1));
     ensure(n <= cell(b) && cell(plus(b, 12)) <= 32 && cell(plus(b, 11)) <= n, "invalid combo count");
     let selected = cell(plus(b, 8));
-    ensure(selected == 512 || selected < n, "invalid combo selection");
+    ensure(selected <= n && (selected <= 1 || cell(plus(b, 45)) != 0), "invalid combo selection");
     n
 }
 
@@ -48,7 +50,45 @@ fn combo_slot(b: u64, i: u64) -> u64 {
 }
 
 fn combo_open(b: u64) -> bool needs { native } { cell(plus(b, 7)) != 0 }
-fn combo_selected(b: u64) -> u64 needs { native } { cell(plus(b, 8)) }
+fn combo_is_multiple(b: u64) -> bool needs { native } { cell(plus(b, 45)) != 0 }
+fn combo_hides_selected(b: u64) -> bool needs { native } { cell(plus(b, 46)) != 0 }
+fn combo_selection_count(b: u64) -> u64 needs { native } { cell(plus(b, 8)) }
+
+fn combo_selection(b: u64, index: u64) -> u64 needs { native } {
+    if index < combo_selection_count(b) { cell(plus(combo_slot(b, index), 61)) } else { 512 }
+}
+
+fn combo_selected(b: u64) -> u64 needs { native } {
+    combo_selection(b, minus(combo_selection_count(b), 1))
+}
+
+fn combo_is_selected(b: u64, id: u64) -> bool needs { native } {
+    id < cell(plus(b, 1)) && cell(plus(combo_slot(b, id), 62)) != 0
+}
+
+// The ranked list and selection order are independent. Membership is indexed by stable id.
+fn combo_append_choice(b: u64, id: u64) -> unit needs { native } {
+    let count = combo_selection_count(b);
+    set_cell(plus(combo_slot(b, count), 61), id);
+    set_cell(plus(combo_slot(b, id), 62), 1);
+    set_cell(plus(b, 8), plus(count, 1))
+}
+
+// Passing 512 drops all choices.
+fn combo_drop_choices(b: u64, id: u64) -> unit needs { native } {
+    let kept = fold i in range(combo_selection_count(b)) with next = 0 {
+        let choice = combo_selection(b, i);
+        if id == 512 || choice == id {
+            set_cell(plus(combo_slot(b, choice), 62), 0);
+            next
+        } else {
+            set_cell(plus(combo_slot(b, next), 61), choice);
+            plus(next, 1)
+        }
+    };
+    set_cell(plus(b, 8), kept)
+}
+
 fn combo_matches(b: u64) -> u64 needs { native } { cell(plus(b, 11)) }
 fn combo_first(b: u64) -> u64 needs { native } { cell(plus(b, 10)) }
 
@@ -77,8 +117,9 @@ fn combo_copy(p: u64, s: bytes) -> unit needs { native } {
 // Append in source order while closed. Ids are stable even when matches reorder.
 fn combo_add(b: u64, label: bytes, detail: bytes, enabled: bool, chosen: bool) -> bool needs { native } {
     let n = combo_count(b);
+    let full = !combo_is_multiple(b) && combo_selection_count(b) > 0;
     if n == cell(b) || combo_open(b) || len(label) == 0 || !combo_printable(label, 32) ||
-        !combo_printable(detail, 24) || (chosen && (!enabled || combo_selected(b) != 512)) {
+        !combo_printable(detail, 24) || (chosen && (!enabled || full)) {
         false
     } else {
         let p = combo_slot(b, n);
@@ -86,7 +127,8 @@ fn combo_add(b: u64, label: bytes, detail: bytes, enabled: bool, chosen: bool) -
         combo_copy(plus(p, 1), label);
         combo_copy(plus(p, 34), detail);
         set_cell(plus(p, 60), n);
-        if chosen { set_cell(plus(b, 8), n) };
+        set_cell(plus(p, 62), 0);
+        if chosen { combo_append_choice(b, n) };
         set_cell(plus(b, 1), plus(n, 1));
         set_cell(plus(b, 11), plus(n, 1));
         true
@@ -159,7 +201,7 @@ fn combo_filter(b: u64) -> unit needs { native } {
             let d = combo_score(plus(p, 34), plus(q, lo), n);
             if d > a { d } else { a }
         };
-        if score == 0 { total } else {
+        if score == 0 || (combo_hides_selected(b) && combo_is_selected(b, i)) { total } else {
             set_cell(plus(p, 59), score);
             let pos = fold j in range(total) with place = total {
                 let rank = minus(total, plus(j, 1));
@@ -194,8 +236,57 @@ fn combo_disable(b: u64, disabled: bool) -> unit needs { native } {
 
 fn combo_expand(b: u64) -> unit needs { native } {
     set_cell(plus(b, 7), 1);
-    let id = combo_selected(b);
-    combo_reveal(b, if id == 512 { combo_edge(b, false) } else { id })
+    if combo_is_multiple(b) { combo_filter(b) } else {
+        let id = combo_selected(b);
+        combo_reveal(b, if id == 512 { combo_edge(b, false) } else { id })
+    }
+}
+
+// Changing mode retains the query. Returning to single choice keeps the newest id.
+fn combo_multiple(b: u64, enabled: bool, allowed: bool) -> result needs { native } {
+    if !combo_permitted(b, allowed) { err(1) } else {
+        if !enabled && combo_is_multiple(b) {
+            let last = combo_selected(b);
+            combo_drop_choices(b, 512);
+            if last != 512 { combo_append_choice(b, last) };
+            if combo_hides_selected(b) {
+                set_cell(plus(b, 46), 0);
+                if combo_open(b) { combo_filter(b) }
+            }
+        };
+        set_cell(plus(b, 45), if enabled { 1 } else { 0 });
+        ok(combo_active(b) & 1023)
+    }
+}
+
+fn combo_hide_selected(b: u64, hide: bool, allowed: bool) -> result needs { native } {
+    if !combo_permitted(b, allowed) { err(1) } else {
+        if !combo_is_multiple(b) { err(3) } else {
+            set_cell(plus(b, 46), if hide { 1 } else { 0 });
+            if combo_open(b) { combo_filter(b) };
+            ok(combo_active(b) & 1023)
+        }
+    }
+}
+
+fn combo_remove(b: u64, id: u64, allowed: bool) -> result needs { native } {
+    if !combo_permitted(b, allowed) { err(1) } else {
+        if !combo_is_multiple(b) || !combo_is_selected(b, id) { err(2) } else {
+            combo_drop_choices(b, id);
+            if combo_open(b) && combo_hides_selected(b) { combo_filter(b) };
+            ok(id & 511)
+        }
+    }
+}
+
+fn combo_clear(b: u64, allowed: bool) -> result needs { native } {
+    if !combo_permitted(b, allowed) { err(1) } else {
+        if !combo_is_multiple(b) { err(3) } else {
+            combo_drop_choices(b, 512);
+            if combo_open(b) && combo_hides_selected(b) { combo_filter(b) };
+            ok(512)
+        }
+    }
 }
 
 // Supply a complete query in one edit. Edits relinquish manual highlights.
@@ -218,8 +309,14 @@ fn combo_choose(b: u64, id: u64, allowed: bool) -> result needs { native } {
         };
         if !combo_open(b) || !exists { err(2) } else {
             if cell(combo_slot(b, id)) != 0 { err(1) } else {
-                set_cell(plus(b, 8), id);
-                combo_close(b);
+                if combo_is_multiple(b) {
+                    if combo_is_selected(b, id) { combo_drop_choices(b, id) } else { combo_append_choice(b, id) };
+                    if combo_hides_selected(b) { combo_filter(b) }
+                } else {
+                    combo_drop_choices(b, 512);
+                    combo_append_choice(b, id);
+                    combo_close(b)
+                };
                 ok(id & 511)
             }
         }
@@ -257,43 +354,81 @@ fn combo_navigate(b: u64, key: bytes) -> result needs { native } {
     }
 }
 
+fn combo_input(b: u64, key: bytes, size: u64, erase: bool) -> result needs { native } {
+    if equal(key, "escape") {
+        combo_close(b);
+        ok(512)
+    } else {
+        if equal(key, "press") || equal(key, "enter") {
+            if combo_open(b) {
+                if combo_active(b) == 512 { ok(512) } else { combo_choose(b, combo_active(b), true) }
+            } else {
+                combo_expand(b);
+                ok(combo_active(b) & 1023)
+            }
+        } else {
+            if erase || equal(key, "space") || (len(key) == 1 && combo_printable(key, 1)) {
+                if !erase && size >= 32 { err(3) } else {
+                    if !erase || size > 0 {
+                        set_cell(plus(b, 7), 1);
+                        if erase { set_cell(plus(b, 12), minus(size, 1)) } else {
+                            let c = if equal(key, "space") { 32 } else { byte_or(key, 0, 0) };
+                            set_cell(plus(plus(b, 13), size), c);
+                            set_cell(plus(b, 12), plus(size, 1))
+                        };
+                        combo_filter(b)
+                    };
+                    ok(combo_active(b) & 1023)
+                }
+            } else { combo_navigate(b, key) }
+        }
+    }
+}
+
 fn combo_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
     if !combo_permitted(b, allowed) { err(1) } else {
         let size = cell(plus(b, 12));
         let erase = equal(key, "backspace");
-        if equal(key, "escape") {
-            combo_close(b);
-            ok(512)
-        } else {
-            if equal(key, "press") || equal(key, "enter") {
-                if combo_open(b) {
-                    if combo_active(b) == 512 { ok(512) } else { combo_choose(b, combo_active(b), true) }
-                } else {
-                    combo_expand(b);
-                    ok(combo_active(b) & 1023)
-                }
-            } else {
-                if erase || equal(key, "space") || (len(key) == 1 && combo_printable(key, 1)) {
-                    if !erase && size >= 32 { err(3) } else {
-                        if !erase || size > 0 {
-                            set_cell(plus(b, 7), 1);
-                            if erase { set_cell(plus(b, 12), minus(size, 1)) } else {
-                                let c = if equal(key, "space") { 32 } else { byte_or(key, 0, 0) };
-                                set_cell(plus(plus(b, 13), size), c);
-                                set_cell(plus(b, 12), plus(size, 1))
-                            };
-                            combo_filter(b)
-                        };
-                        ok(combo_active(b) & 1023)
-                    }
-                } else { combo_navigate(b, key) }
-            }
+        if combo_is_multiple(b) && equal(key, "delete") { combo_clear(b, true) } else {
+            if erase && size == 0 && combo_is_multiple(b) && combo_open(b) && combo_selection_count(b) > 0 {
+                combo_remove(b, combo_selected(b), true)
+            } else { combo_input(b, key, size, erase) }
         }
     }
 }
 
 fn combo_visible(b: u64) -> u64 needs { native } {
     if combo_open(b) { minimum(cell(plus(b, 5)), minus(combo_matches(b), combo_first(b))) } else { 0 }
+}
+
+// Keep the newest chips in view. The lower line is reserved for the query and total.
+fn combo_chip_first(b: u64) -> u64 needs { native } {
+    minus(combo_selection_count(b), minus(cell(plus(b, 4)), 102) / 108)
+}
+
+fn combo_chip_x(b: u64, index: u64) -> u64 needs { native } {
+    plus(plus(cell(plus(b, 2)), 10), times(minus(index, combo_chip_first(b)), 108))
+}
+
+fn combo_clear_x(b: u64) -> u64 needs { native } {
+    minus(plus(cell(plus(b, 2)), cell(plus(b, 4))), 92)
+}
+
+fn combo_trigger(b: u64, x: u64, y: u64) -> result needs { native } {
+    let top = plus(cell(plus(b, 3)), 4);
+    let controls = combo_is_multiple(b) && combo_selection_count(b) > 0 && y >= top && y < plus(top, 20);
+    let clear = combo_clear_x(b);
+    if controls && x >= clear && x < plus(clear, 48) { combo_clear(b, true) } else {
+        let first = combo_chip_first(b);
+        let offset = minus(x, combo_chip_x(b, first));
+        let index = plus(first, offset / 108);
+        if controls && offset % 108 >= 84 && offset % 108 < 104 && index < combo_selection_count(b) {
+            combo_remove(b, combo_selection(b, index), true)
+        } else {
+            if combo_open(b) { combo_close(b) } else { combo_expand(b) };
+            ok(combo_active(b) & 1023)
+        }
+    }
 }
 
 fn combo_pointer(b: u64, x: u64, y: u64, tap: bool, allowed: bool) -> result needs { native } {
@@ -304,8 +439,7 @@ fn combo_pointer(b: u64, x: u64, y: u64, tap: bool, allowed: bool) -> result nee
         let row = minus(y, list) / 40;
         if x < left || x >= plus(left, cell(plus(b, 4))) || y < top { err(2) } else {
             if tap && y < plus(top, 46) {
-                if combo_open(b) { combo_close(b) } else { combo_expand(b) };
-                ok(combo_active(b) & 1023)
+                combo_trigger(b, x, y)
             } else {
                 if y < list || row >= combo_visible(b) { err(2) } else {
                     let rank = plus(combo_first(b), row);
@@ -355,7 +489,7 @@ fn combo_row(b: u64, row: u64) -> unit needs { native } {
         circle(cx, cy, 4, bg);
         panel(minus(cx, 3), minus(cy, 1), 7, 2, 0, ink)
     } else {
-        if id == combo_selected(b) {
+        if combo_is_selected(b, id) {
             for j in range(4) { panel(plus(minus(cx, 6), j), plus(cy, j), 3, 3, 1, amber()) };
             for j in range(9) { panel(plus(minus(cx, 3), j), minus(plus(cy, 3), j), 3, 3, 1, amber()) }
         }
@@ -373,6 +507,40 @@ fn combo_row(b: u64, row: u64) -> unit needs { native } {
     }
 }
 
+fn combo_chips(b: u64, tone: u64) -> unit needs { native } {
+    let x = cell(plus(b, 2));
+    let y = cell(plus(b, 3));
+    let w = cell(plus(b, 4));
+    let first = combo_chip_first(b);
+    let count = combo_selection_count(b);
+    let fill = if cell(plus(b, 6)) == 0 { rgb(55, 43, 26) } else { rgb(38, 40, 44) };
+    for i in range(minus(count, first)) {
+        let index = plus(first, i);
+        let left = combo_chip_x(b, index);
+        panel(left, plus(y, 4), 104, 20, 5, fill);
+        combo_letters(plus(combo_slot(b, combo_selection(b, index)), 1), plus(left, 6), plus(y, 11), 1, 13, false, tone);
+        text(plus(left, 92), plus(y, 11), "X", 1, tone)
+    };
+    if count == 0 { text(plus(x, 14), plus(y, 11), "CHOOSE OPTIONS", 1, dim()) } else {
+        panel(combo_clear_x(b), plus(y, 4), 48, 20, 5, rgb(42, 44, 49));
+        text(plus(combo_clear_x(b), 9), plus(y, 11), "CLEAR", 1, tone)
+    };
+    let tx = plus(x, 14);
+    let ty = plus(y, 30);
+    let right = minus(plus(x, w), 44);
+    let start = number_right(minus(right, 55), ty, count, 1, tone);
+    text(minus(right, 48), ty, "SELECTED", 1, dim());
+    let q = plus(b, 12);
+    let limit = minus(start, plus(tx, 12)) / 6;
+    if cell(q) == 0 { text(tx, ty, if combo_open(b) { "SEARCH" } else { "OPEN LIST" }, 1, dim()) } else {
+        combo_letters(q, tx, ty, 1, limit, true, ivory())
+    };
+    if combo_open(b) {
+        let caret = plus(tx, times(minimum(cell(q), limit), 6));
+        panel(if cell(q) == 0 { minus(tx, 4) } else { caret }, minus(ty, 2), 1, 11, 0, tone)
+    }
+}
+
 fn combo_paint(b: u64) -> unit needs { native } {
     let n = combo_count(b);
     let x = cell(plus(b, 2));
@@ -387,10 +555,13 @@ fn combo_paint(b: u64) -> unit needs { native } {
     panel(plus(x, 2), plus(y, 2), minus(w, 4), 42, 9, bg);
     let cy = plus(y, 23);
     let cx = plus(x, 22);
-    circle(cx, minus(cy, 2), 7, tone);
-    circle(cx, minus(cy, 2), 5, bg);
+    let multi = combo_is_multiple(b);
+    if multi { combo_chips(b, tone) } else {
+        circle(cx, minus(cy, 2), 7, tone);
+        circle(cx, minus(cy, 2), 5, bg);
+        for j in range(6) { panel(plus(plus(cx, 4), j), plus(plus(cy, 2), j), 3, 3, 1, tone) }
+    };
     for j in range(6) {
-        panel(plus(plus(cx, 4), j), plus(plus(cy, 2), j), 3, 3, 1, tone);
         let dy = if opened { j } else { minus(5, j) };
         let ax = minus(plus(x, w), 26);
         panel(minus(ax, j), plus(minus(cy, 4), dy), 3, 3, 1, tone);
@@ -400,12 +571,14 @@ fn combo_paint(b: u64) -> unit needs { native } {
     let ty = plus(y, 16);
     let limit = minus(w, 96) / 12;
     if opened {
-        let q = plus(b, 12);
-        if cell(q) == 0 { text(tx, ty, "SEARCH", 2, dim()) } else {
-            combo_letters(q, tx, ty, 2, limit, true, ivory())
+        if !multi {
+            let q = plus(b, 12);
+            if cell(q) == 0 { text(tx, ty, "SEARCH", 2, dim()) } else {
+                combo_letters(q, tx, ty, 2, limit, true, ivory())
+            };
+            let caret = plus(tx, times(minimum(cell(q), limit), 12));
+            panel(if cell(q) == 0 { minus(caret, 5) } else { caret }, minus(ty, 3), 2, 20, 0, tone);
         };
-        let caret = plus(tx, times(minimum(cell(q), limit), 12));
-        panel(if cell(q) == 0 { minus(caret, 5) } else { caret }, minus(ty, 3), 2, 20, 0, tone);
         let count = combo_visible(b);
         let h = times(40, if count == 0 { 1 } else { count });
         let top = plus(y, 54);
@@ -421,7 +594,8 @@ fn combo_paint(b: u64) -> unit needs { native } {
                 panel(minus(plus(x, w), 4), plus(top, offset), 3, plus(bar, 1), 1, dim())
             }
         }
-    } else {
+    };
+    if !opened && !multi {
         let id = combo_selected(b);
         if id < n {
             combo_letters(plus(combo_slot(b, id), 1), tx, ty, 2, limit, false, if disabled { dim() } else { ivory() })
@@ -434,9 +608,13 @@ fn combo_escape(c: u64) -> unit needs { native, stdout } {
     let sent = emit_byte(c);
 }
 
+fn combo_string_content(p: u64) -> unit needs { native, stdout } {
+    for i in range(cell(p)) { combo_escape(cell(plus(plus(p, 1), i))) }
+}
+
 fn combo_string(p: u64) -> unit needs { native, stdout } {
     write("\"");
-    for i in range(cell(p)) { combo_escape(cell(plus(plus(p, 1), i))) };
+    combo_string_content(p);
     write("\"")
 }
 
@@ -456,6 +634,55 @@ fn combo_bounds(b: u64, y: u64, h: u64) -> unit needs { native, stdout } {
     write("]")
 }
 
+fn combo_multi_value(b: u64) -> unit needs { native, stdout } {
+    let count = combo_selection_count(b);
+    write("[");
+    for i in range(count) {
+        if i != 0 { write(",") };
+        write(combo_selection(b, i))
+    };
+    write("],\"multiple\":true,\"hideSelected\":");
+    write(if combo_hides_selected(b) { "true" } else { "false" });
+    write(",\"value\":");
+    if count == 0 { write("null") } else {
+        write("\"");
+        for i in range(count) {
+            if i != 0 { write(", ") };
+            combo_string_content(plus(combo_slot(b, combo_selection(b, i)), 1))
+        };
+        write("\"")
+    }
+}
+
+fn combo_action_bounds(b: u64, x: u64, w: u64) -> unit needs { native, stdout } {
+    write(",\"disabled\":");
+    write(if cell(plus(b, 6)) != 0 { "true" } else { "false" });
+    write(",\"bounds\":[");
+    write(x);
+    write(",");
+    write(plus(cell(plus(b, 3)), 4));
+    write(",");
+    write(w);
+    write(",20]}")
+}
+
+fn combo_chip_tree(b: u64) -> unit needs { native, stdout } {
+    let first = combo_chip_first(b);
+    for i in range(minus(combo_selection_count(b), first)) {
+        let index = plus(first, i);
+        let id = combo_selection(b, index);
+        if i != 0 || combo_open(b) { write(",") };
+        write("{\"role\":\"button\",\"chipId\":");
+        write(id);
+        write(",\"label\":\"Remove ");
+        combo_string_content(plus(combo_slot(b, id), 1));
+        write("\"");
+        combo_action_bounds(b, plus(combo_chip_x(b, index), 84), 20)
+    };
+    write(",{\"role\":\"button\",\"label\":\"Clear selection\"");
+    combo_action_bounds(b, combo_clear_x(b), 48)
+}
+
 fn combo_tree(b: u64, name: bytes) -> unit needs { native, stdout } {
     let n = combo_count(b);
     ensure(len(name) > 0 && combo_printable(name, 80), "invalid combo name");
@@ -470,19 +697,25 @@ fn combo_tree(b: u64, name: bytes) -> unit needs { native, stdout } {
     write(",\"disabled\":");
     write(if cell(plus(b, 6)) != 0 { "true" } else { "false" });
     write(",\"selected\":");
-    combo_optional(id);
-    write(",\"value\":");
-    if id < n { combo_string(plus(combo_slot(b, id), 1)) } else { write("null") };
+    let multi = combo_is_multiple(b);
+    if multi { combo_multi_value(b) } else {
+        combo_optional(id);
+        write(",\"value\":");
+        if id < n { combo_string(plus(combo_slot(b, id), 1)) } else { write("null") }
+    };
     write(",\"query\":");
     combo_string(plus(b, 12));
     write(",\"activeDescendant\":");
     combo_optional(combo_active(b));
     combo_bounds(b, y, 46);
+    let chips = multi && combo_selection_count(b) > 0;
+    if combo_open(b) || chips { write(",\"children\":[") };
     if combo_open(b) {
         let count = combo_visible(b);
         let top = plus(y, 54);
-        write(",\"children\":[{\"role\":\"listbox\",\"matches\":");
+        write("{\"role\":\"listbox\",\"matches\":");
         write(combo_matches(b));
+        if multi { write(",\"multiselectable\":true") };
         write(",\"first\":");
         write(combo_first(b));
         combo_bounds(b, top, times(40, if count == 0 { 1 } else { count }));
@@ -501,11 +734,13 @@ fn combo_tree(b: u64, name: bytes) -> unit needs { native, stdout } {
             write(",\"disabled\":");
             write(if cell(p) != 0 { "true" } else { "false" });
             write(",\"selected\":");
-            write(if id == option { "true" } else { "false" });
+            write(if combo_is_selected(b, option) { "true" } else { "false" });
             combo_bounds(b, plus(top, times(40, row)), 40);
             write("}")
         };
-        write("]}]")
+        write("]}")
     };
+    if chips { combo_chip_tree(b) };
+    if combo_open(b) || chips { write("]") };
     print("}")
 }

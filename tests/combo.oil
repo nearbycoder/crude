@@ -152,8 +152,142 @@ fn combo_test_limits() -> unit needs { native } {
     ensure(combo_selected(42000) == 5 && combo_selected(41000) == 6, "instances interfered")
 }
 
+fn combo_test_chips() -> unit needs { native } {
+    let b = 41000;
+    combo_scene_setup();
+    combo_fail(combo_scene_key("f2", false), 1);
+    combo_fail(combo_scene_tap(300, 32, false), 1);
+    combo_fail(combo_scene_key("delete", true), 3);
+    combo_fail(combo_scene_key("f3", true), 3);
+    ensure(!combo_is_multiple(b), "multi must be opt-in");
+    combo_ok(combo_scene_tap(300, 32, true), 1);
+    ensure(combo_is_multiple(b) && combo_selection(b, 0) == 1, "initial chip");
+    combo_ok(combo_scene_key("down", true), 3);
+    combo_ok(combo_scene_key("enter", true), 3);
+    combo_ok(combo_scene_tap(88, 130, true), 0);
+    ensure(combo_open(b) && combo_active(b) == 3 && combo_selection_count(b) == 3, "pointer stole highlight");
+    ensure(combo_selection(b, 1) == 3 && combo_selection(b, 2) == 0, "selection order");
+    combo_fail(combo_choose(b, 2, true), 1);
+    combo_fail(combo_scene_key("enter", false), 1);
+    combo_fail(combo_scene_tap(128, 74, false), 1);
+    combo_fail(combo_remove(b, 512, true), 2);
+    combo_scene_paint();
+    ensure(cell(pixel_index(43, 135)) == amber() && cell(pixel_index(43, 175)) == amber(), "multiple check marks");
+    ensure(cell(pixel_index(126, 71)) == amber(), "chip remove glyph");
+    combo_ok(combo_scene_key("enter", true), 3);
+    ensure(!combo_is_selected(b, 3) && combo_selection(b, 1) == 0, "toggle off compacts");
+    combo_ok(combo_scene_key("press", true), 3);
+    ensure(combo_selected(b) == 3 && combo_selection_count(b) == 3, "reselect appends");
+    combo_ok(combo_scene_key("escape", true), 512);
+    combo_ok(combo_scene_tap(128, 74, true), 1);
+    ensure(!combo_open(b) && !combo_is_selected(b, 1) && combo_selection(b, 0) == 0, "closed removal");
+    combo_scene_paint();
+    combo_disable(b, true);
+    combo_fail(combo_scene_tap(128, 74, true), 1);
+    combo_fail(combo_scene_key("delete", true), 1);
+    combo_fail(combo_scene_key("f2", true), 1);
+    combo_fail(combo_scene_key("f3", true), 1);
+    ensure(combo_selection_count(b) == 2 && combo_is_multiple(b), "disabled mutation");
+    combo_disable(b, false);
+    combo_ok(combo_scene_key("f2", true), 512);
+    ensure(!combo_is_multiple(b) && combo_selected(b) == 3 && !combo_is_selected(b, 0), "single retains newest");
+    combo_ok(combo_scene_key("f2", true), 512);
+    combo_ok(combo_scene_key("end", true), 11);
+    combo_ok(combo_scene_key("enter", true), 11);
+    combo_ok(combo_choose(b, 0, true), 0);
+    ensure(combo_first(b) == 7 && combo_active(b) == 11 && combo_selected(b) == 0, "offscreen toggle moved page")
+}
+
+fn combo_test_chip_keys() -> unit needs { native } {
+    let b = 41000;
+    combo_scene_setup();
+    combo_ok(combo_scene_key("f2", true), 1);
+    combo_ok(combo_scene_key("s", true), 5);
+    combo_ok(combo_scene_key("f", true), 5);
+    combo_ok(combo_scene_key("enter", true), 5);
+    ensure(combo_open(b) && combo_matches(b) == 1 && combo_active(b) == 5 && cell(41012) == 2, "filtered toggle reset");
+    combo_ok(combo_scene_key("backspace", true), 5);
+    combo_ok(combo_scene_key("backspace", true), 0);
+    ensure(combo_selection_count(b) == 2 && cell(41012) == 0, "editing query deleted a chip");
+    combo_fail(combo_scene_key("backspace", false), 1);
+    combo_ok(combo_scene_key("backspace", true), 5);
+    ensure(combo_selected(b) == 1 && combo_open(b) && combo_active(b) == 0, "backspace pop");
+    combo_ok(combo_scene_key("escape", true), 512);
+    combo_ok(combo_scene_key("backspace", true), 512);
+    ensure(combo_selected(b) == 1, "closed field deleted selection");
+    combo_ok(combo_search(b, "sf", true), 5);
+    combo_ok(combo_scene_tap(88, 130, true), 5);
+    combo_fail(combo_scene_key("delete", false), 1);
+    combo_fail(combo_scene_tap(400, 74, false), 1);
+    ensure(combo_selection_count(b) == 2, "denied clear");
+    combo_ok(combo_scene_tap(400, 74, true), 512);
+    ensure(combo_selection_count(b) == 0 && combo_selected(b) == 512 && combo_matches(b) == 1, "clear lost query");
+    combo_ok(combo_scene_key("enter", true), 5);
+    combo_ok(combo_scene_key("escape", true), 512);
+    combo_ok(combo_scene_key("delete", true), 512);
+    ensure(!combo_open(b) && combo_selection_count(b) == 0, "closed clear");
+    combo_scene_paint();
+    combo_ok(combo_scene_key("f2", true), 512);
+    combo_scene_paint()
+}
+
+fn combo_test_hidden() -> unit needs { native } {
+    let b = 41000;
+    combo_scene_setup();
+    combo_ok(combo_scene_key("f2", true), 1);
+    combo_fail(combo_scene_key("f3", false), 1);
+    ensure(!combo_hides_selected(b) && combo_matches(b) == 12, "denied filter");
+    combo_ok(combo_scene_tap(80, 340, true), 0);
+    ensure(combo_hides_selected(b) && combo_matches(b) == 11 && combo_id(b, 1) == 2, "hidden selection");
+    combo_fail(combo_choose(b, 1, true), 2);
+    combo_ok(combo_scene_key("down", true), 3);
+    combo_ok(combo_search(b, "sf", true), 5);
+    combo_ok(combo_scene_key("enter", true), 5);
+    ensure(combo_open(b) && combo_matches(b) == 0 && combo_active(b) == 512, "last result hidden");
+    combo_ok(combo_scene_key("enter", true), 512);
+    combo_ok(combo_scene_tap(236, 74, true), 5);
+    ensure(combo_matches(b) == 1 && combo_active(b) == 5 && combo_selected(b) == 1, "removed chip not restored");
+    combo_ok(combo_scene_key("enter", true), 5);
+    combo_ok(combo_scene_key("delete", true), 512);
+    ensure(combo_matches(b) == 1 && combo_active(b) == 5 && cell(41012) == 2, "clear did not refilter");
+    combo_ok(combo_scene_key("enter", true), 5);
+    combo_ok(combo_scene_key("escape", true), 512);
+    combo_ok(combo_scene_key("enter", true), 0);
+    ensure(combo_matches(b) == 11 && combo_id(b, 5) == 6, "hidden on reopen");
+    combo_ok(combo_scene_key("f3", true), 0);
+    ensure(combo_matches(b) == 12 && combo_id(b, 5) == 5, "restored source order");
+    combo_ok(combo_scene_key("f3", true), 0);
+    combo_ok(combo_scene_key("f2", true), 0);
+    ensure(!combo_hides_selected(b) && combo_matches(b) == 12 && combo_selected(b) == 5, "single reset filter")
+}
+
+fn combo_test_full_selection() -> unit needs { native } {
+    let b = 41000;
+    combo_init(b, 124, 0, 0, 224, 1);
+    combo_ok(combo_multiple(b, true, true), 512);
+    ensure(!combo_add(b, "Disabled", "", false, true), "disabled chip");
+    for i in range(124) { ensure(combo_add(b, "Repeated", "", true, true), "initial choices") };
+    ensure(combo_selection_count(b) == 124 && combo_chip_first(b) == 123, "overflow chips");
+    combo_paint(b);
+    combo_ok(combo_tap(b, 104, 14, true), 123);
+    ensure(combo_selected(b) == 122 && combo_chip_first(b) == 122, "overflow tap");
+    combo_ok(combo_hide_selected(b, true, true), 512);
+    combo_ok(combo_key(b, "press", true), 123);
+    combo_ok(combo_key(b, "enter", true), 123);
+    ensure(combo_matches(b) == 0, "all selected");
+    combo_ok(combo_clear(b, true), 512);
+    ensure(combo_matches(b) == 124 && combo_selection_count(b) == 0 && combo_active(b) == 0, "clear all");
+    combo_init(b, 2, 0, 0, 224, 1);
+    ensure(!combo_is_multiple(b) && !combo_hides_selected(b), "stale mode");
+    ensure(combo_add(b, "A", "", true, true) && !combo_add(b, "B", "", true, true), "single choice limit")
+}
+
 fn main() -> unit needs { native } {
     combo_test_scene();
     combo_test_rank();
-    combo_test_limits()
+    combo_test_limits();
+    combo_test_chips();
+    combo_test_chip_keys();
+    combo_test_hidden();
+    combo_test_full_selection()
 }
