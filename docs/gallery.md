@@ -55,12 +55,18 @@ in `src/`, `examples/` and `tests/` use the scene name.
 | Compare two files or follow a log with ANSI escape sequences | [diffview](diffview.md), [ansilog](ansilog.md) |
 | Connect graph ports and trim clips on a timeline | [nodegraph](nodegraph.md), [timeline](timeline.md) |
 | Adjust layered effects, explore path fills and joins or animate a queue | [fxlayer](fxlayer.md), [pathdraw](pathdraw.md), [springs](springs.md) |
+| Explore [high-resolution](hd.md) desktop apps | [preferences](preferences.md), [inbox](inbox.md), [planner](planner.md), [board](board.md) |
+| Mix channels, browse a queue or compare streams | [mixdesk](mixdesk.md), [library](library.md), [analytics](analytics.md) |
+| Plan a trip or customize a lamp | [booking](booking.md), [store](store.md) |
 | Compare liquid metal, mesh, dither and nine more finishes on bars and cards | [material](material.md) |
 | Move items and inspect which views retain their state | [keyed](keyed.md) |
 
 ## Input and output
 
-Use `out/gallery MODE NAME [ACTIONS...]`. A named scene defaults to 496 × 368.
+Use `out/gallery MODE NAME [ACTIONS...]`. Most scenes draw at 496 × 368.
+[HiDPI scenes](hd.md) draw at 992 × 736. Their embedded preview uses half
+scale, with a `scale` field on the parent group. Their own trees and
+standalone inputs always use the original scene coordinates.
 For Soundcheck, use `--scene adaptive --size 296x368` with any flag output.
 The supported range is 240 × 180 through 2048 × 2016.
 The special name `gallery` opens the 800 × 512 browser. Coordinates within
@@ -208,7 +214,10 @@ and signed millionths biased by 1,000,000,000,000. Modifier bits are 1 for
 Shift, 4 for Ctrl or Cmd and 8 for Alt. Use `wheel_offset` with one cleared
 cell per axis to retain partial rows across wheel events.
 
-Add the name to the manifest and supply independent logic tests and a
+Register a new 992 × 736 scene in [highres.txt](../examples/highres.txt)
+as well as [scenes.txt](../examples/scenes.txt). This includes the HD
+renderer in standalone builds. Add the scene to the [web catalog](../site/catalog.txt)
+and supply independent logic tests and a
 one-line `.replay` with a key and a tap. [The suite](../tests/gallery.sh)
 checks output before and after replay, denied actions and painting. With
 `jq` available it also parses every tree and checks the composed view

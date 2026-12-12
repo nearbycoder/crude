@@ -18,8 +18,8 @@ fn gallery_delta(text: bytes) -> u64 {
 fn gallery_wheel(magnify: bool, x: u64, y: u64, dx: u64, dy: u64, mods: u64, allowed: bool) -> result needs { native } {
     let left = if cell(83) == 1 { 272 } else { 0 };
     let top = if cell(83) == 1 { 88 } else { 0 };
-    let sx = minus(x, left);
-    let sy = minus(y, top);
+    let sx = gallery_axis(x, left);
+    let sy = gallery_axis(y, top);
     if !allowed { err(1) } else {
         if cell(114) != 0 || !fixed_valid(dx) || !fixed_valid(dy) { err(3) } else {
             if x < left || y < top || sx >= width() || sy >= height() { err(2) } else {

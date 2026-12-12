@@ -171,7 +171,7 @@ followed by `.png`, up to 120 bytes total. Crude refuses existing files
 and final symlinks. New files use mode 0600 subject to umask. A failed
 write can leave a partial file. The next request can still use the
 session. A full 800 × 512 browser frame fits. The working view for a
-snapshot is limited to 934,464 pixels and the PNG to 1,325,000 bytes.
+snapshot is limited to 934,464 pixels and the PNG to 2,300,000 bytes.
 Use a crop to fit the encoded size limit.
 
 ## Bounds and verification

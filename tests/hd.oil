@@ -1,0 +1,44 @@
+// Font data and scratch bounds are part of the renderer contract. All
+// printable characters must draw in either face, even with a clipped origin.
+fn hd_test_ink() -> bool needs { native } {
+    fold i in range(times(width(), height())) with seen = false {
+        let v = cell(plus(65536, i));
+        seen || (v != 0 && v != 16777215)
+    }
+}
+
+fn main() -> unit needs { native } {
+    let white = rgb(255, 255, 255);
+    ensure(hd_blend(white, 0, 0) == 0 && hd_blend(white, 0, 255) == white, "blend endpoints");
+    ensure(hd_blend(white, 0, 127) == rgb(127, 127, 127), "blend midtone");
+    ensure(hd_measure("iii", 30, false) < hd_measure("WWW", 30, false), "proportional advances");
+    ensure(distance(hd_measure("Test", 80, true), times(hd_measure("Test", 40, true), 2)) <= 1, "scalable type");
+    for face in range(2) {
+        for ch in range(95) {
+            let glyph_data = hd_glyph(plus(ch, 32), face == 1);
+            ensure(len(glyph_data) % 4 == 2 && hd_pair(glyph_data, 0) > 0, "glyph format");
+            surface(128, 128, 0);
+            hd_draw(0, 0, glyph_data, 80, 990, white);
+            if ch != 0 { ensure(hd_test_ink(), "glyph coverage") }
+        }
+    };
+    set_cell(982999, 1234);
+    set_cell(996000, 4321);
+    surface(150, 60, 0);
+    set_cell(pixel_index(0, 60), 258);
+    hd_text(146, 41, "yW", 80, false, white);
+    hd_number(20, 5, 18446744073709551615, 16, true, white);
+    ensure(cell(982999) == 1234 && cell(996000) == 4321, "glyph scratch");
+    surface(150, 60, 0);
+    hd_panel(5, 4, 28, 28, 80, white);
+    ensure(cell(pixel_index(5, 4)) == 0 && cell(pixel_index(19, 18)) == white && hd_test_ink(), "corner coverage");
+    surface(150, 60, 0);
+    hd_circle(0, 0, 14, white);
+    ensure(cell(pixel_index(0, 0)) == white && cell(pixel_index(14, 0)) == 0 && hd_test_ink(), "circle clipping");
+    surface(150, 60, 0);
+    hd_line(152, 43, 0, 15, 3, white);
+    hd_line(90, 80, 98, 2, 4, white);
+    hd_line(119, 2, 119, 2, 3, white);
+    ensure(hd_test_ink() && cell(pixel_index(119, 2)) == white, "line coverage");
+    ensure(cell(pixel_index(0, 60)) == 258, "surface overrun")
+}

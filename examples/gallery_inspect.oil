@@ -389,7 +389,7 @@ fn gallery_rpc_result(method: u64, params: u64, n: u64, socket: bool) -> unit ne
 // one-line response. Notifications execute but produce no response.
 fn gallery_rpc_reply(handle: u64, size: u64) -> bool needs { native, stdout, local, fs } {
     let root = if size > 1048576 { 0 } else {
-        match json_parse(1000000, size, 2050000, 65536) {
+        match json_parse(1000000, size, plus(1000000, size), 65536) {
             ok(t) { t }
             err(code) { 0 }
         }

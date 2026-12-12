@@ -145,6 +145,22 @@ fn preferences_pine(x: u64, y: u64, h: u64, ink: u64) -> unit needs { native } {
     }
 }
 
+fn preferences_finish_wallpaper() -> unit needs { native } {
+    let dim = times(minus(100, preferences_value(1, 2)), 255) / 100;
+    for j in range(236) {
+        let dy = outside(j, 236, 18);
+        for i in range(650) {
+            let dx = outside(i, 650, 18);
+            let d = plus(times(dx, dx), times(dy, dy));
+            if dim > 0 || d > 289 {
+                let at = pixel_index(plus(300, i), plus(96, j));
+                let color = hd_blend(0, cell(at), dim);
+                set_cell(at, hd_blend(preferences_paper(), color, minimum(255, times(minus(d, 289), 7))))
+            }
+        }
+    }
+}
+
 fn preferences_landscape() -> unit needs { native } {
     let palette = preferences_value(1, 1);
     let sky = preferences_sky(palette, 0);
@@ -225,19 +241,7 @@ fn preferences_landscape() -> unit needs { native } {
             hd_line(x, y, plus(x, span), minus(y, 4), 2, near)
         }
     };
-    let dim = times(minus(100, preferences_value(1, 2)), 255) / 100;
-    for j in range(236) {
-        let dy = outside(j, 236, 18);
-        for i in range(650) {
-            let dx = outside(i, 650, 18);
-            let d = plus(times(dx, dx), times(dy, dy));
-            if dim > 0 || d > 289 {
-                let at = pixel_index(plus(300, i), plus(96, j));
-                let color = hd_blend(0, cell(at), dim);
-                set_cell(at, hd_blend(preferences_paper(), color, minimum(255, times(minus(d, 289), 7))))
-            }
-        }
-    }
+    preferences_finish_wallpaper()
 }
 
 // Tint existing pixels below a rounded layer to preserve the wallpaper.

@@ -1,5 +1,5 @@
 // Newline-delimited JSON-RPC on stdin or a single private Unix stream.
-// Cells 1000000..2048575 are one request, 2050000..3557334 hold the parse,
+// One request starts at 1000000. Its parse follows and ends below 3557335.
 // 3600000..3862143 hold one complete response. 3900000..3900015 hold
 // session and framing state. The window host uses 3900016..3900020.
 // 3900100..3904195 hold unread stream bytes.

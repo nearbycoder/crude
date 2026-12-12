@@ -43,6 +43,9 @@ tools/build-gallery.sh "$d/gallery"
 "$d/gallery" tree richtext shift+left ctrl+b enter q >"$d/richtext"
 "$d/gallery" tree codeedit shift+down ctrl+/ end shift+home ctrl+right ctrl+shift+right ctrl+backspace ctrl+delete ctrl+f p f3 shift+f3 >"$d/codeedit"
 "$d/gallery" tree markdown enter right tap 33 126 tab space >"$d/markdown"
+"$d/gallery" rgb store tap 648 376 >"$d/store"
+"$d/gallery" tree board l space right pagedown down press >"$d/board"
+"$d/gallery" tree checkbox tab shift+down shift+space >"$d/checkbox"
 "$d/gallery" rgb rangepair grab 123 218 move 198 100 release 210 100 >"$d/rangepair"
 "$d/gallery" --scene adaptive --size 296x368 --rgb - --script - >"$d/adaptive" <<'JSON'
 [{"type":"key","name":"2"},{"type":"key","name":"tab"},{"type":"key","name":"press"},
@@ -85,7 +88,7 @@ check_window() {
     tools/build-gallery.sh "$d/gallery-$target" "$target" window-test
     local gallery=(timeout 30 "$@" "$d/gallery-$target" "$socket")
     for scene in layers mixer notes drag direct grapheme forms transition adaptive \
-                 spreadsheet sortable sidebar richtext codeedit markdown rangepair zoompan filetree menu dialog diffview; do
+                 spreadsheet sortable sidebar richtext codeedit markdown rangepair zoompan filetree menu dialog diffview store board checkbox; do
         "${gallery[@]}" "$scene" <"$d/hex" | cmp - "$d/$scene"
     done
     # Hover time is wall-clock dependent. Check the targets independently

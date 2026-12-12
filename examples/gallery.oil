@@ -41,7 +41,9 @@ fn gallery_visit(id: u64) -> unit needs { native } {
     if image != 0 && equal(gallery_name(id), "bitmap") {
         bitmap_scene_bind(image_pixels(image), image_width(image), image_height(image))
     };
-    ensure(width() == 496 && height() == 368, "scene must be 496x368")
+    let hd = width() == 992 && height() == 736;
+    ensure(hd || (width() == 496 && height() == 368), "expected 496x368 or 992x736");
+    set_cell(124, if hd { 2 } else { 1 })
 }
 
 fn gallery_begin(name: bytes) -> unit needs { native } {
@@ -146,12 +148,20 @@ fn gallery_key_press(key: bytes, allowed: bool) -> result needs { native } {
     }
 }
 
+// Only the embedded browser transforms window coordinates. Standalone
+// commands, snapshots, traces and accessibility bounds use native pixels.
+fn gallery_axis(value: u64, origin: u64) -> u64 needs { native } {
+    if cell(83) == 0 { value } else {
+        times(minimum(4294967295, minus(value, origin)), cell(124))
+    }
+}
+
 fn gallery_click(x: u64, y: u64, allowed: bool) -> result needs { native } {
     let id = cell(80);
     if cell(83) == 0 { gallery_tap(id, x, y, allowed) } else {
         if !allowed { err(1) } else {
             if x >= 272 && x < 768 && y >= 88 && y < 456 {
-                let action = gallery_tap(id, minus(x, 272), minus(y, 88), true);
+                let action = gallery_tap(id, gallery_axis(x, 272), gallery_axis(y, 88), true);
                 match action {
                     ok(value) { set_cell(118, 0); set_cell(84, 0) }
                     err(code) {}
@@ -207,7 +217,9 @@ fn gallery_dump() -> unit needs { native, stdout } {
         write(if cell(80) < 10 { "true" } else { "false" });
         write("},{\"role\":\"button\",\"label\":\"Page down\",\"bounds\":[132,462,108,36],\"disabled\":");
         write(if plus(cell(80) / 10, 1) >= plus(gallery_count(), 9) / 10 { "true" } else { "false" });
-        write("},{\"role\":\"group\",\"bounds\":[272,88,496,368],\"children\":[")
+        write("},{\"role\":\"group\",\"bounds\":[272,88,496,368],");
+        if cell(124) == 2 { write("\"scale\":0.5,") };
+        write("\"children\":[")
     };
     gallery_tree(cell(80));
     if cell(83) != 0 { print("]}]}") }
@@ -272,10 +284,30 @@ fn gallery_frame() -> unit needs { native } {
     text(681, 478, "CTRL + Q / EXIT", 1, dim())
 }
 
+// Average the four source pixels independently in each channel. The
+// half-size buffer starts above the last 992x736 pixel and below any image.
+fn gallery_sample(p: u64) -> u64 needs { native } {
+    let a = cell(p);
+    let b = cell(plus(p, 1));
+    let c = cell(plus(p, 992));
+    let d = cell(plus(p, 993));
+    let lo = plus(plus(a & 16711935, b & 16711935), plus(c & 16711935, d & 16711935));
+    let mid = plus(plus(a & 65280, b & 65280), plus(c & 65280, d & 65280));
+    (plus(lo, 131074) / 4 & 16711935) | (plus(mid, 512) / 4 & 65280)
+}
+
 fn gallery_render() -> unit needs { native } {
     gallery_paint(cell(80));
     if cell(83) != 0 {
-        for i in range(times(496, 368)) { set_cell(plus(800000, i), cell(plus(65536, i))) };
+        if cell(124) == 2 {
+            for y in range(368) {
+                let row = pixel_index(0, times(y, 2));
+                let target = plus(800000, times(y, 496));
+                for x in range(496) { set_cell(plus(target, x), gallery_sample(plus(row, times(x, 2)))) }
+            }
+        } else {
+            for i in range(times(496, 368)) { set_cell(plus(800000, i), cell(plus(65536, i))) }
+        };
         gallery_frame()
     }
 }
@@ -284,7 +316,7 @@ fn gallery_render() -> unit needs { native } {
 // input and animation still see their local dimensions between frames.
 fn gallery_local() -> unit needs { native } {
     if cell(83) != 0 {
-        set_cell(0, 496);
-        set_cell(1, 368)
+        set_cell(0, times(496, cell(124)));
+        set_cell(1, times(368, cell(124)))
     }
 }

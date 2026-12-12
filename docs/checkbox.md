@@ -58,7 +58,7 @@ for visible labels.
   value through the target, skipping locks. A teal bar marks the anchor.
   Without an anchor the first range toggles the focused child or, from the
   parent, the target. Shift+arrows extend without wrapping. Shift+Space
-  (Ctrl+Shift+Space in live hosts) applies the range to the current focus.
+  (also Ctrl+Shift+Space) applies the range to the current focus.
   Reversing restores rows outside
   the range, including mixed values.
 - `checkbox_pointer(base, phase, x, y, allowed)` toggles on `down` and paints

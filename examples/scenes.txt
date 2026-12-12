@@ -66,3 +66,12 @@ springs
 palette
 keyed
 material
+inbox
+mixdesk
+booking
+analytics
+preferences
+planner
+library
+board
+store

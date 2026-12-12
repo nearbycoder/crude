@@ -7,8 +7,8 @@ fn gallery_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
     let embedded = cell(83) == 1;
     let left = if embedded { 272 } else { 0 };
     let top = if embedded { 88 } else { 0 };
-    let sx = minus(x, left);
-    let sy = minus(y, top);
+    let sx = gallery_axis(x, left);
+    let sy = gallery_axis(y, top);
     gallery_scene_hover(cell(80), sx, sy, inside && x >= left && y >= top && sx < width() && sy < height())
 }
 
@@ -19,8 +19,8 @@ fn gallery_capture(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs 
         if start != (cell(114) == 0) || !(start || end || equal(phase, "move")) { err(3) } else {
             let embedded = cell(83) == 1;
             if start && embedded && (x < 272 || y < 88 || x >= 768 || y >= 456) { err(2) } else {
-                let sx = if embedded { minus(x, 272) } else { x };
-                let sy = if embedded { minus(y, 88) } else { y };
+                let sx = gallery_axis(x, 272);
+                let sy = gallery_axis(y, 88);
                 let scene = gallery_name(cell(80));
                 match gallery_scene_pointer(cell(80), phase, sx, sy, true) {
                     ok(index) {

@@ -43,6 +43,11 @@ fi
 steps=()
 for scene in "${scenes[@]}"; do
     extra=()
+    scale=1
+    if grep -Fxq "$scene" examples/highres.txt; then
+        extra=(src/hd_font.oil src/hd.oil)
+        scale=2
+    fi
     if [[ $scene == grapheme ]]; then extra=(src/utf8.oil src/grapheme_data.oil); fi
     if [[ $scene == richtext ]]; then extra=(src/utf8.oil src/grapheme_data.oil src/grapheme.oil); fi
     if [[ $scene == diffview ]]; then extra=(src/utf8.oil); fi
@@ -80,7 +85,7 @@ for scene in "${scenes[@]}"; do
     done
     cmp "$d/paint" "$d/after.tree"
     for frame in before after; do
-        test "$(wc -c <"$d/$frame.rgb")" = "$((496*368*3))"
+        test "$(wc -c <"$d/$frame.rgb")" = "$((496*368*3*scale*scale))"
         test "$(wc -l <"$d/$frame.tree")" = 1
     done
     # Visit each scene through the sidebar, carrying the previous workspace.
@@ -241,6 +246,14 @@ if (( ${#arm[@]} )); then
     "$oil" build "${json_files[@]}" -o "$d/json-arm" --target linux-arm64
     "$QEMU_AARCH64" "$d/json-arm"
 fi
+hd=(src/surface.oil src/hd_font.oil src/hd.oil tests/hd.oil)
+"$oil" build "${hd[@]}" -o "$d/hd" --target "$host"
+"$d/hd"
+if (( ${#arm[@]} )); then
+    "$oil" build "${hd[@]}" -o "$d/hd-arm" --target linux-arm64
+    "$QEMU_AARCH64" "$d/hd-arm"
+fi
+python3 tests/hd.py "$app" "${arm[@]}"
 python3 tests/inspector.py "$app" "${arm[@]}"
 python3 tests/scene_input.py "$app" "${arm[@]}"
 python3 tests/gestures.py "$app" "${arm[@]}"

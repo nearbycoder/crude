@@ -100,6 +100,20 @@ fn gallery_existing_windows() -> unit needs { args, native, local, stdin, stdout
 }
 
 fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout, clock } {
+    if equal(scene, "store") { test_tap(648, 376) };
+    if equal(scene, "board") {
+        test_key(108);
+        test_key(32);
+        test_key(65363);
+        test_key(65366);
+        test_key(65364);
+        test_key(65293)
+    };
+    if equal(scene, "checkbox") {
+        test_key(65289);
+        test_modified_key(65364, 1);
+        test_modified_key(32, 1)
+    };
     if equal(scene, "markdown") {
         test_key(65293);
         test_key(65363);
@@ -184,13 +198,14 @@ fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout
     };
     test_modified_key(113, 4);
     gallery_loop();
-    if equal(scene, "rangepair") { read_window() } else { gallery_dump() };
+    if equal(scene, "rangepair") || equal(scene, "store") { read_window() } else { gallery_dump() };
     x_close()
 }
 
 fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
     let scene = arg(1);
-    if equal(scene, "sortable") || equal(scene, "spreadsheet") || equal(scene, "sidebar") ||
+    if equal(scene, "store") || equal(scene, "board") || equal(scene, "checkbox") ||
+        equal(scene, "sortable") || equal(scene, "spreadsheet") || equal(scene, "sidebar") ||
         equal(scene, "richtext") || equal(scene, "codeedit") || equal(scene, "rangepair") ||
         equal(scene, "zoompan") || equal(scene, "filetree") || equal(scene, "menu") ||
         equal(scene, "dialog") || equal(scene, "diffview") || equal(scene, "tooltip") || equal(scene, "markdown") {

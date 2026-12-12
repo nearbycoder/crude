@@ -22,8 +22,7 @@ redirect stdout to a file to see the result.
    and press Enter. Bloom packaging now follows Studio business cards.
    Use Tab or Shift+Tab to step through visible cards, or Left and Right
    to jump between nonempty stacks. While lifted, Left and Right change
-   status and Up and Down change the insertion row. Scripted `space`
-   also lifts a card. Use M on hosts that map Space and Enter to `press`.
+   status and Up and Down change the insertion row. Space also lifts a card.
 
    ```sh
    out/gallery tree board m down down enter

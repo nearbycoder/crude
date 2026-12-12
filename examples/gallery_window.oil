@@ -39,7 +39,7 @@ fn gallery_function_key(symbol: u64, shift: bool) -> bytes needs { native } {
 }
 
 fn gallery_special(symbol: u64, scene: bytes, shift: bool) -> bytes needs { native } {
-    let space = gallery_has_text(cell(80)) || equal(scene, "combo") || equal(scene, "datetime");
+    let space = gallery_has_text(cell(80)) || equal(scene, "combo") || equal(scene, "datetime") || equal(scene, "board");
     let enter = equal(scene, "picker") || equal(scene, "sidebar") ||
         equal(scene, "richtext") || equal(scene, "markdown");
     if symbol == 32 && space { "space" } else {
@@ -63,7 +63,8 @@ fn gallery_key_name() -> bytes needs { native } {
     let range = gallery_has_text(cell(80)) || equal(scene, "spreadsheet") ||
         equal(scene, "checkbox") || equal(scene, "paragraph") ||
         equal(scene, "nodegraph") || equal(scene, "timeline") || equal(scene, "diffview") || equal(scene, "filetree");
-    let select = shift && range && cell(84) == 0 && symbol >= 65360 && symbol <= 65367;
+    let select = shift && range && cell(84) == 0 && ((symbol >= 65360 && symbol <= 65367) ||
+        (symbol == 32 && equal(scene, "checkbox")));
     if ctrl || alt || select { gallery_chord(symbol, ctrl, alt, shift) } else {
         let upper = cell(plus(63256, code));
         let key = gallery_character(if shift && upper != 0 { upper } else { symbol });

@@ -1,0 +1,234 @@
+// Smooth RGB drawing on a Crude surface. Text uses cells [983000,996000)
+// for scanline intersections and coverage. Keep this clear of the surface.
+fn hd_mix(a: u64, b: u64, k: u64) -> u64 {
+    plus(127, plus(times(a & 255, k), times(b & 255, minus(255, k)))) / 255
+}
+
+fn hd_blend(fg: u64, bg: u64, alpha: u64) -> u64 {
+    let k = minimum(255, alpha);
+    rgb(hd_mix(fg / 65536, bg / 65536, k), hd_mix(fg / 256, bg / 256, k), hd_mix(fg, bg, k))
+}
+
+fn hd_over(x: u64, y: u64, ink: u64, alpha: u64) -> unit needs { native } {
+    if x < width() && y < height() && alpha > 0 {
+        let p = pixel_index(x, y);
+        set_cell(p, if alpha >= 255 { ink } else { hd_blend(ink, cell(p), alpha) })
+    }
+}
+
+fn hd_digit(s: bytes, n: u64) -> u64 {
+    let v = byte_or(s, n, 48);
+    minus(v, if v > 92 { 49 } else { 48 })
+}
+
+fn hd_pair(s: bytes, n: u64) -> u64 {
+    plus(times(64, hd_digit(s, n)), hd_digit(s, plus(n, 1)))
+}
+
+fn hd_glyph(c: u64, bold: bool) -> bytes {
+    let code = if c < 32 || c > 126 { 63 } else { c };
+    hd_table(plus(minus(code, 32), if bold { 95 } else { 0 }))
+}
+
+fn hd_measure(s: bytes, size: u64, bold: bool) -> u64 {
+    let advance = fold i in range(len(s)) with pos = 500 {
+        plus(pos, times(minimum(size, 80), hd_pair(hd_glyph(byte_or(s, i, 32), bold), 0)))
+    };
+    advance / 1000
+}
+
+// One sorted, even-length list for each of four samples per row. Intersect
+// at the sample center, counting exactly one endpoint at a shared vertex.
+fn hd_row(n: u64) -> u64 { plus(983000, times(n, 24)) }
+
+fn hd_edge(x: u64, y: u64, x2: u64, y2: u64) -> unit needs { native } {
+    let dy = minus(y2, y);
+    if dy > 0 {
+        let first = plus(y, 7) / 16;
+        for i in range(minus(plus(y2, 7) / 16, first)) {
+            let scan = plus(first, i);
+            let t = minus(plus(times(scan, 16), 8), y);
+            let hit = plus(plus(times(minus(dy, t), x), times(t, x2)), dy / 2) / dy;
+            let row = hd_row(scan);
+            let count = cell(row);
+            ensure(count < 23, "too many glyph edges");
+            let tail = fold j in range(count) with value = hit {
+                let p = plus(plus(row, 1), j);
+                let old = cell(p);
+                if old > value { set_cell(p, value); old } else { value }
+            };
+            set_cell(plus(row, plus(count, 1)), tail);
+            set_cell(row, plus(count, 1))
+        }
+    }
+}
+
+fn hd_path(s: bytes, size: u64, sub: u64) -> unit needs { native } {
+    let last = fold i in range(minus(len(s), 2) / 4) with prev = 0 {
+        let n = plus(2, times(i, 4));
+        let code = hd_pair(s, n);
+        let x = plus(500, times(64, plus(sub, times(code & 2047, size)))) / 1000;
+        let y = plus(500, times(times(64, size), hd_pair(s, plus(n, 2)))) / 1000;
+        let py = prev / 16384;
+        let px = prev % 16384;
+        if code < 2048 {
+            if py < y { hd_edge(px, py, x, y) } else { hd_edge(x, y, px, py) }
+        };
+        plus(times(y, 16384), x)
+    };
+}
+
+// Horizontal coverage in 64ths of a pixel, accumulated across four scans.
+fn hd_cover(row: u64) -> unit needs { native } {
+    for i in range(cell(row) / 2) {
+        let addr = plus(plus(row, 1), times(i, 2));
+        let a = cell(addr);
+        let b = cell(plus(addr, 1));
+        for j in range(minus(plus(b, 63) / 64, a / 64)) {
+            let col = plus(a / 64, j);
+            let x = times(col, 64);
+            let n = minus(minimum(64, minus(b, x)), minus(a, x));
+            let p = plus(995000, col);
+            set_cell(p, plus(cell(p), n))
+        }
+    }
+}
+
+fn hd_draw(x: u64, y: u64, s: bytes, size: u64, sub: u64, ink: u64) -> unit needs { native } {
+    let span = plus(2, times(3, size) / 2);
+    let left = plus(times(size, 250), 500) / 1000;
+    let top = plus(times(size, 200), 500) / 1000;
+    if len(s) > 2 && x < plus(width(), left) && y < plus(height(), top) {
+        for i in range(times(span, 4)) { set_cell(hd_row(i), 0) };
+        hd_path(s, size, sub);
+        for j in range(span) {
+            let row = times(j, 4);
+            let count = fold k in range(4) with total = 0 { plus(total, cell(hd_row(plus(row, k)))) };
+            if count != 0 && plus(y, j) >= top {
+                for i in range(span) { set_cell(plus(995000, i), 0) };
+                for k in range(4) { hd_cover(hd_row(plus(row, k))) };
+                for i in range(span) {
+                    let alpha = cell(plus(995000, i));
+                    if alpha != 0 && plus(x, i) >= left {
+                        hd_over(minus(plus(x, i), left), minus(plus(y, j), top), ink, alpha)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn hd_text(x: u64, y: u64, s: bytes, size: u64, bold: bool, ink: u64) -> unit needs { native } {
+    ensure(size > 0 && size <= 80 && times(width(), height()) <= 917464, "invalid HD text size or surface");
+    let advance = fold i in range(len(s)) with pos = 0 {
+        let g = hd_glyph(byte_or(s, i, 32), bold);
+        hd_draw(plus(x, pos / 1000), y, g, size, pos % 1000, ink);
+        plus(pos, times(size, hd_pair(g, 0)))
+    };
+}
+
+fn hd_number(x: u64, y: u64, value: u64, size: u64, bold: bool, ink: u64) -> unit needs { native } {
+    ensure(size > 0 && size <= 80 && times(width(), height()) <= 917464, "invalid HD number size or surface");
+    let digits = fold i in range(20) with v = value {
+        set_cell(plus(995200, i), v);
+        v / 10
+    };
+    let advance = fold j in range(20) with pos = 0 {
+        let n = cell(minus(995219, j));
+        if n == 0 && j < 19 { pos } else {
+            let g = hd_glyph(plus(48, n % 10), bold);
+            hd_draw(plus(x, pos / 1000), y, g, size, pos % 1000, ink);
+            plus(pos, times(size, hd_pair(g, 0)))
+        }
+    };
+}
+
+fn hd_square(n: u64) -> u64 { times(n, n) }
+
+// Squared distances in 1/16 pixel units. Blend across a one-pixel band.
+// The middle of the transition is exactly at the requested radius.
+fn hd_alpha(d2: u64, r: u64) -> u64 {
+    let middle = hd_square(r);
+    let band = times(r, 16);
+    if band > 0 {
+        let delta = minimum(128, times(distance(d2, middle), 128) / band);
+        if d2 > middle { minus(128, delta) } else { plus(128, delta) }
+    } else { 0 }
+}
+
+fn hd_panel(x: u64, y: u64, w: u64, h: u64, r: u64, ink: u64) -> unit needs { native } {
+    let radius = minimum(r, minimum(w, h) / 2);
+    let cols = minimum(w, minus(width(), x));
+    for j in range(minimum(h, minus(height(), y))) {
+        let dy = outside(j, h, radius);
+        let row = pixel_index(x, plus(y, j));
+        let side = if dy == 0 { 0 } else { radius };
+        let limit = minimum(cols, minus(w, side));
+        for i in range(minus(limit, side)) { set_cell(plus(row, plus(side, i)), ink) };
+        for k in range(minimum(cols, side)) {
+            let d2 = plus(hd_square(minus(times(16, minus(side, k)), 8)), hd_square(minus(times(16, dy), 8)));
+            let a = hd_alpha(d2, times(16, radius));
+            hd_over(plus(x, k), plus(y, j), ink, a);
+            hd_over(plus(x, minus(w, plus(k, 1))), plus(y, j), ink, a)
+        }
+    }
+}
+
+fn hd_circle(cx: u64, cy: u64, r: u64, ink: u64) -> unit needs { native } {
+    ensure(r <= 4096, "invalid HD radius");
+    let left = minus(cx, r);
+    let top = minus(cy, r);
+    let cols = minus(minimum(width(), plus(cx, r)), left);
+    let rows = minus(minimum(height(), plus(cy, r)), top);
+    for j in range(rows) {
+        let y = plus(top, j);
+        let dy2 = hd_square(distance(plus(times(16, y), 8), times(16, cy)));
+        for i in range(cols) {
+            let x = plus(left, i);
+            let dx = distance(plus(times(16, x), 8), times(16, cx));
+            hd_over(x, y, ink, hd_alpha(plus(dy2, hd_square(dx)), times(16, r)))
+        }
+    }
+}
+
+fn hd_between(a: u64, b: u64, n: u64, d: u64) -> u64 {
+    if d > 0 { plus(plus(times(a, minus(d, n)), times(b, n)), d / 2) / d } else { a }
+}
+
+// Iterate along the major axis. Project the pixel center onto the finite
+// segment, clamping the projection at both ends to produce round caps.
+fn hd_stroke(ax: u64, ay: u64, bx: u64, by: u64, w: u64, ink: u64, flip: bool) -> unit needs { native } {
+    let left = minus(minimum(ax, bx), w);
+    let end = if flip { height() } else { width() };
+    let dx = distance(ax, bx);
+    let dy = distance(ay, by);
+    let length = plus(hd_square(dx), hd_square(dy));
+    let span = plus(times(2, w), 1);
+    let limit = minimum(end, plus(plus(minimum(ax, bx), dx), w));
+    for i in range(minus(limit, left)) {
+        let x = plus(left, i);
+        let t = minimum(dx, if ax < bx { minus(x, ax) } else { minus(ax, x) });
+        let y0 = minus(hd_between(ay, by, t, dx), w);
+        for j in range(span) {
+            let y = plus(y0, j);
+            let px = times(x, 16);
+            let py = times(y, 16);
+            let u = times(dx, distance(x, ax));
+            let v = times(dy, distance(y, ay));
+            let a = (x >= ax) == (bx >= ax);
+            let b = (y >= ay) == (by >= ay);
+            let dot = if a { if b { plus(u, v) } else { minus(u, v) } } else { if b { minus(v, u) } else { 0 } };
+            let k = minimum(length, dot);
+            let rx = distance(px, hd_between(times(16, ax), times(16, bx), k, length));
+            let ry = distance(py, hd_between(times(16, ay), times(16, by), k, length));
+            let alpha = hd_alpha(plus(hd_square(rx), hd_square(ry)), times(8, w));
+            if flip { hd_over(y, x, ink, alpha) } else { hd_over(x, y, ink, alpha) }
+        }
+    }
+}
+
+fn hd_line(x: u64, y: u64, x2: u64, y2: u64, thickness: u64, ink: u64) -> unit needs { native } {
+    ensure(x <= 8192 && y <= 8192 && x2 <= 8192 && y2 <= 8192 && thickness <= 4096, "invalid HD line");
+    if thickness > 0 && distance(y, y2) > distance(x, x2) { hd_stroke(y, x, y2, x2, thickness, ink, true) }
+    else { if thickness > 0 { hd_stroke(x, y, x2, y2, thickness, ink, false) } }
+}

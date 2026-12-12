@@ -58,7 +58,7 @@ fn gallery_snap_png() -> unit needs { native, stdout } {
     png_end()
 }
 
-// With requests <= 65536 bytes the parse ends below 2575000. The PNG
+// With requests <= 65536 bytes the parse ends below 1600000. The PNG
 // borrows the following space only until the response capture starts.
 fn gallery_rpc_snap(params: u64, size: u64) -> result needs { native, stdout, fs } {
     let w = if cell(83) == 1 { 800 } else { width() };
@@ -68,8 +68,8 @@ fn gallery_rpc_snap(params: u64, size: u64) -> result needs { native, stdout, fs
             let path = gallery_snap_path(json_field(params, "path"));
             if len(path) == 0 || !gallery_snap_crop(json_field(params, "rect"), w, h) { err(32602) } else {
                 let stride = plus(6, times(cell(3900013), 3));
-                if plus(63, times(stride, cell(3900014))) > 1325000 { err(32000) } else {
-                    match capture_begin(2575000, 1325000) {
+                if plus(63, times(stride, cell(3900014))) > 2300000 { err(32000) } else {
+                    match capture_begin(1600000, 2300000) {
                         ok(started) {
                             let saved = packed_copy(32000000, 0, 524288);
                             gallery_render();
@@ -77,7 +77,7 @@ fn gallery_rpc_snap(params: u64, size: u64) -> result needs { native, stdout, fs
                             let restored = packed_copy(0, 32000000, 524288);
                             match capture_end() {
                                 ok(n) {
-                                    match file_write_new(path, 2575000, n) {
+                                    match file_write_new(path, 1600000, n) {
                                         ok(written) { ok(written) }
                                         err(code) { err(32003) }
                                     }
