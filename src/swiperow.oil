@@ -1,0 +1,265 @@
+// One caller-owned list. Phase, row, biased offset, latch (0..3),
+// drag origin and samples (4..10), bounds (11..14), menu (15..17),
+// config (18..23), ordered effects (24..33). Sides 1 leading, 2 trailing.
+fn swiperow_slots() -> u64 { 34 }
+fn swiperow_none() -> u64 { 65535 }
+fn swiperow_zero() -> u64 { 131072 }
+
+fn swiperow_get(b: u64, k: u64) -> u64 needs { native } { cell(plus(b, k)) }
+fn swiperow_put(b: u64, k: u64, v: u64) -> unit needs { native } { set_cell(plus(b, k), v) }
+
+fn swiperow_config(b: u64, action: u64, reveal: u64, full: u64, band: u64, flick: u64, limit: u64) -> unit needs { native } {
+    ensure(b >= 41000 && plus(b, swiperow_slots()) <= 49000, "swipe storage");
+    swiperow_put(b, 18, if action == 0 { 1 } else { minimum(action, 65535) });
+    swiperow_put(b, 19, if reveal < 5 { 5 } else { minimum(reveal, 95) });
+    swiperow_put(b, 20, if full < 25 { 25 } else { minimum(full, 90) });
+    swiperow_put(b, 21, minimum(band, 25));
+    swiperow_put(b, 22, minimum(flick, 65535000));
+    swiperow_put(b, 23, minimum(limit, 65535))
+}
+
+fn swiperow_idle(b: u64) -> unit needs { native } {
+    set_cell(b, 0);
+    swiperow_put(b, 1, swiperow_none());
+    swiperow_put(b, 2, swiperow_zero());
+    swiperow_put(b, 3, 0)
+}
+
+fn swiperow_init(b: u64) -> unit needs { native } {
+    swiperow_config(b, 76, 45, 62, 6, 300, 48);
+    swiperow_idle(b);
+    for i in range(14) { swiperow_put(b, plus(4, i), 0) };
+    swiperow_put(b, 15, swiperow_none());
+    for i in range(10) { swiperow_put(b, plus(24, i), 0) }
+}
+
+fn swiperow_phase(b: u64) -> u64 needs { native } { cell(b) }
+fn swiperow_menu_x(b: u64) -> u64 needs { native } { swiperow_get(b, 16) }
+fn swiperow_menu_y(b: u64) -> u64 needs { native } { swiperow_get(b, 17) }
+fn swiperow_row(b: u64) -> u64 needs { native } { swiperow_get(b, 1) }
+fn swiperow_menu_row(b: u64) -> u64 needs { native } { swiperow_get(b, 15) }
+fn swiperow_armed(b: u64) -> u64 needs { native } { swiperow_get(b, 3) }
+fn swiperow_side(offset: u64) -> u64 {
+    if offset == swiperow_zero() { 0 } else { if offset > swiperow_zero() { 1 } else { 2 } }
+}
+
+fn swiperow_offset(b: u64, id: u64, rtl: bool) -> u64 needs { native } {
+    let x = if swiperow_row(b) == id { swiperow_get(b, 2) } else { swiperow_zero() };
+    if rtl { minus(times(2, swiperow_zero()), x) } else { x }
+}
+
+fn swiperow_effects(b: u64) -> u64 needs { native } { swiperow_get(b, 24) }
+fn swiperow_effect(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i < swiperow_effects(b), "missing swipe effect");
+    plus(b, plus(25, times(i, 3)))
+}
+
+fn swiperow_emit(b: u64, kind: u64, id: u64, side: u64) -> unit needs { native } {
+    let i = swiperow_effects(b);
+    ensure(i < 3, "too many swipe effects");
+    swiperow_put(b, 24, plus(i, 1));
+    let p = swiperow_effect(b, i);
+    set_cell(p, kind);
+    swiperow_put(p, 1, id);
+    swiperow_put(p, 2, side)
+}
+
+fn swiperow_dismiss(b: u64) -> unit needs { native } {
+    if cell(b) != 0 {
+        swiperow_emit(b, 2, swiperow_row(b), 0);
+        swiperow_idle(b)
+    }
+}
+
+// The sentinel addresses all rows.
+fn swiperow_close(b: u64, id: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if id > swiperow_none() { err(3) } else {
+            swiperow_put(b, 24, 0);
+            if id == swiperow_none() || id == swiperow_row(b) { swiperow_dismiss(b) };
+            ok(0)
+        }
+    }
+}
+
+fn swiperow_snap(b: u64, id: u64, side: u64, w: u64) -> unit needs { native } {
+    set_cell(b, 2);
+    swiperow_put(b, 1, id);
+    swiperow_put(b, 2, if side == 1 { plus(swiperow_zero(), w) } else { minus(swiperow_zero(), w) });
+    swiperow_put(b, 3, 0)
+}
+
+fn swiperow_open(b: u64, id: u64, side: u64, w: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if id >= swiperow_none() || side < 1 || side > 2 || w > 65535 { err(3) } else {
+            if w == 0 { swiperow_close(b, id, true) } else {
+                swiperow_put(b, 24, 0);
+                if id != swiperow_row(b) { swiperow_dismiss(b) };
+                if cell(b) != 2 || swiperow_side(swiperow_get(b, 2)) != side {
+                    swiperow_emit(b, 1, id, side)
+                };
+                swiperow_snap(b, id, side, w);
+                ok(0)
+            }
+        }
+    }
+}
+
+// Use swiperow_none() to close a menu.
+fn swiperow_menu(b: u64, id: u64, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if id > swiperow_none() { err(3) } else {
+            swiperow_put(b, 24, 0);
+            if id != swiperow_none() { swiperow_dismiss(b) };
+            let old = swiperow_menu_row(b);
+            if old != swiperow_none() && old != id { swiperow_emit(b, 7, old, 0) };
+            swiperow_put(b, 15, id);
+            if id != swiperow_none() {
+                swiperow_put(b, 16, x);
+                swiperow_put(b, 17, y);
+                swiperow_emit(b, 6, id, 0)
+            };
+            ok(0)
+        }
+    }
+}
+
+fn swiperow_x(x: u64, rtl: bool) -> u64 { if rtl { minus(65535, x) } else { minimum(65535, x) } }
+
+fn swiperow_start(b: u64, id: u64, x: u64, ms: u64, rtl: bool, w: u64, lead: u64, trail: u64, full_mask: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if id >= swiperow_none() || w > 65535 || full_mask > 3 { err(3) } else {
+            let closed = swiperow_menu(b, swiperow_none(), 0, 0, true);
+            if cell(b) != 2 || swiperow_row(b) != id { swiperow_dismiss(b) };
+            set_cell(b, 1);
+            swiperow_put(b, 1, id);
+            swiperow_put(b, 4, swiperow_get(b, 2));
+            let origin = swiperow_x(x, rtl);
+            swiperow_put(b, 5, origin);
+            swiperow_put(b, 6, origin);
+            swiperow_put(b, 7, ms);
+            swiperow_put(b, 8, ms);
+            swiperow_put(b, 9, 0);
+            swiperow_put(b, 10, if rtl { 1 } else { 0 });
+            let action = swiperow_get(b, 18);
+            swiperow_put(b, 11, w);
+            swiperow_put(b, 12, minimum(w, times(minimum(lead, 65535), action)));
+            swiperow_put(b, 13, minimum(w, times(minimum(trail, 65535), action)));
+            swiperow_put(b, 14, full_mask);
+            ok(0)
+        }
+    }
+}
+
+fn swiperow_cancel(b: u64, id: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(b) != 1 || id != swiperow_row(b) { err(3) } else {
+            swiperow_put(b, 24, 0);
+            let arm = swiperow_armed(b);
+            if arm != 0 { swiperow_emit(b, 4, id, arm) };
+            let start = swiperow_get(b, 4);
+            if start == swiperow_zero() { swiperow_idle(b) } else {
+                swiperow_snap(b, id, swiperow_side(start), distance(start, swiperow_zero()))
+            };
+            ok(0)
+        }
+    }
+}
+
+// Millionths of a pixel per second, biased above the largest possible
+// 65535 px / 1 ms sample. Zero means that no velocity is available.
+fn swiperow_rest() -> u64 { 100000000000000 }
+
+fn swiperow_div(n: u64, d: u64) -> u64 { if d > 0 { n / d } else { 0 } }
+
+fn swiperow_velocity(b: u64, x: u64, ms: u64) -> u64 needs { native } {
+    let prev = swiperow_get(b, 6);
+    let dt = minus(ms, swiperow_get(b, 7));
+    let v = swiperow_get(b, 9);
+    if dt > 0 && x != prev {
+        let speed = swiperow_div(times(distance(x, prev), 1000000000), dt);
+        let inst = if x > prev { plus(swiperow_rest(), speed) } else { minus(swiperow_rest(), speed) };
+        let blend = plus(times(65, inst), times(35, v)) / 100;
+        swiperow_put(b, 9, if v == 0 { inst } else { blend });
+        swiperow_put(b, 8, ms)
+    } else {
+        if dt >= 120 { swiperow_put(b, 9, 0) }
+    };
+    swiperow_put(b, 6, x);
+    swiperow_put(b, 7, ms);
+    let value = swiperow_get(b, 9);
+    if value == 0 || minus(ms, swiperow_get(b, 8)) > 120 { swiperow_rest() } else { value }
+}
+
+// Distances in hundredths avoid rounding the threshold before comparison.
+fn swiperow_arm_distance(b: u64, tray: u64) -> u64 needs { native } {
+    let w = swiperow_get(b, 11);
+    let fraction = times(w, swiperow_get(b, 20));
+    let clear = times(plus(tray, 24), 100);
+    minimum(times(w, 90), if clear > fraction { clear } else { fraction })
+}
+
+fn swiperow_latch(b: u64, side: u64, mag: u64, tray: u64) -> unit needs { native } {
+    let arm = swiperow_arm_distance(b, tray);
+    let low = minus(arm, times(swiperow_get(b, 11), swiperow_get(b, 21)));
+    let floor = minimum(times(100, tray), arm);
+    let was = swiperow_armed(b);
+    let can = mag > 0 && (swiperow_get(b, 14) & side) != 0;
+    let held = can && was == side && times(mag, 100) >= low && times(mag, 100) >= floor;
+    if was != 0 && !held { swiperow_emit(b, 4, swiperow_row(b), was) };
+    let enter = can && !held && times(mag, 100) >= arm;
+    if enter { swiperow_emit(b, 3, swiperow_row(b), side) };
+    swiperow_put(b, 3, if held || enter { side } else { 0 })
+}
+
+fn swiperow_clamp(b: u64, side: u64, mag: u64, tray: u64) -> u64 needs { native } {
+    if tray == 0 { 0 } else {
+        if (swiperow_get(b, 14) & side) != 0 { minimum(mag, swiperow_get(b, 11)) } else {
+            let excess = minus(mag, tray);
+            let limit = swiperow_get(b, 23);
+            let denom = plus(excess, limit);
+            if excess > 0 { plus(tray, swiperow_div(times(excess, limit), denom)) } else { mag }
+        }
+    }
+}
+
+fn swiperow_settle(b: u64, side: u64, mag: u64, tray: u64, v: u64) -> result needs { native } {
+    let id = swiperow_row(b);
+    let start = swiperow_side(swiperow_get(b, 4));
+    if swiperow_armed(b) != 0 {
+        swiperow_emit(b, 5, id, side);
+        swiperow_idle(b);
+        ok(side & 3)
+    } else {
+        let speed = if side == 1 { v } else { minus(times(2, swiperow_rest()), v) };
+        let flick = times(swiperow_get(b, 22), 1000000);
+        let past = times(mag, 100) >= times(tray, swiperow_get(b, 19));
+        if mag > 0 && (speed >= plus(swiperow_rest(), flick) || (speed > minus(swiperow_rest(), flick) && past)) {
+            swiperow_snap(b, id, side, tray);
+            if start != side { swiperow_emit(b, 1, id, side) }
+        } else {
+            swiperow_idle(b);
+            if start != 0 { swiperow_emit(b, 2, id, 0) }
+        };
+        ok(0)
+    }
+}
+
+// The release position is also a sample. Only an armed release returns
+// a nonzero side for the caller to dispatch to the first action.
+fn swiperow_drag(b: u64, id: u64, x: u64, ms: u64, release: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(b) != 1 || id != swiperow_row(b) || ms < swiperow_get(b, 7) { err(3) } else {
+            swiperow_put(b, 24, 0);
+            let pos = swiperow_x(x, swiperow_get(b, 10) == 1);
+            let v = swiperow_velocity(b, pos, ms);
+            let raw = minus(plus(swiperow_get(b, 4), pos), swiperow_get(b, 5));
+            let side = swiperow_side(raw);
+            let tray = if side == 1 { swiperow_get(b, 12) } else { swiperow_get(b, 13) };
+            let mag = swiperow_clamp(b, side, distance(raw, swiperow_zero()), tray);
+            swiperow_put(b, 2, if side == 1 { plus(swiperow_zero(), mag) } else { minus(swiperow_zero(), mag) });
+            swiperow_latch(b, side, mag, tray);
+            if release { swiperow_settle(b, side, mag, tray, v) } else { ok(0) }
+        }
+    }
+}

@@ -1,0 +1,289 @@
+fn swiperow_ok(r: result, value: u64) -> unit needs { native } {
+    match r {
+        ok(n) { ensure(n == value, "unexpected commit") }
+        err(code) { let stop = fault("swipe rejected", code); }
+    }
+}
+fn swiperow_err(r: result, value: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let stop = fault("swipe accepted", n); }
+        err(code) { ensure(code == value, "wrong rejection") }
+    }
+}
+fn swiperow_expect(b: u64, i: u64, kind: u64, id: u64, side: u64) -> unit needs { native } {
+    let p = swiperow_effect(b, i);
+    ensure(cell(p) == kind && cell(plus(p, 1)) == id && cell(plus(p, 2)) == side, "effect order or payload")
+}
+
+// Derived from rune-headless swipe_row_tests.rs. Physical x starts at 400.
+fn swiperow_reveal_tests() -> unit needs { native } {
+    let b = minus(49000, swiperow_slots());
+    let z = swiperow_zero();
+    swiperow_init(b);
+    swiperow_init(41000);
+    swiperow_ok(swiperow_start(b, 1, 400, 0, false, 360, 1, 2, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 1, 425, 500, false, true), 0);
+    ensure(swiperow_offset(b, 1, false) == plus(z, 25), "live offset");
+    swiperow_ok(swiperow_drag(b, 1, 425, 800, true, true), 0);
+    ensure(cell(b) == 0 && swiperow_effects(b) == 0, "short swipe");
+    swiperow_ok(swiperow_start(b, 1, 400, 1000, false, 360, 1, 2, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 1, 450, 1500, false, true), 0);
+    swiperow_ok(swiperow_drag(b, 1, 450, 1800, true, true), 0);
+    swiperow_expect(b, 0, 1, 1, 1);
+    ensure(swiperow_offset(b, 1, false) == plus(z, 76) && swiperow_offset(b, 1, true) == minus(z, 76), "mirror");
+    swiperow_ok(swiperow_start(b, 2, 400, 2000, false, 360, 1, 2, 3, true), 0);
+    swiperow_expect(b, 0, 2, 1, 0);
+    swiperow_ok(swiperow_drag(b, 2, 310, 2500, false, true), 0);
+    swiperow_ok(swiperow_drag(b, 2, 310, 2800, true, true), 0);
+    swiperow_expect(b, 0, 1, 2, 2);
+    ensure(swiperow_offset(b, 2, false) == minus(z, 152) && swiperow_offset(b, 1, false) == z, "single row");
+    swiperow_ok(swiperow_close(b, 1, true), 0);
+    ensure(cell(b) == 2 && swiperow_effects(b) == 0, "unrelated close");
+    swiperow_ok(swiperow_open(b, 2, 2, 76, true), 0);
+    ensure(swiperow_effects(b) == 0, "open idempotence");
+    swiperow_ok(swiperow_start(b, 2, 400, 3000, false, 360, 1, 1, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 2, 450, 3100, false, true), 0);
+    swiperow_ok(swiperow_cancel(b, 2, true), 0);
+    ensure(swiperow_offset(b, 2, false) == minus(z, 76) && cell(b) == 2, "cancel open");
+    swiperow_ok(swiperow_open(b, 2, 1, 0, true), 0);
+    swiperow_expect(b, 0, 2, 2, 0);
+    ensure(cell(41000) == 0 && swiperow_effects(41000) == 0, "model isolation")
+}
+
+fn swiperow_latch_tests() -> unit needs { native } {
+    let b = 42000;
+    swiperow_init(b);
+    swiperow_ok(swiperow_start(b, 1, 400, 0, false, 360, 1, 1, 3, true), 0);
+    ensure(swiperow_arm_distance(b, 76) == 22320 && swiperow_arm_distance(b, 228) == 25200 &&
+        swiperow_arm_distance(b, 360) == 32400, "fraction clearance cap");
+    swiperow_ok(swiperow_drag(b, 1, 177, 50, false, true), 0);
+    ensure(swiperow_armed(b) == 0 && swiperow_effects(b) == 0, "premature arm");
+    swiperow_ok(swiperow_drag(b, 1, 176, 100, false, true), 0);
+    swiperow_expect(b, 0, 3, 1, 2);
+    swiperow_ok(swiperow_drag(b, 1, 140, 150, false, true), 0);
+    ensure(swiperow_effects(b) == 0, "duplicate arm");
+    swiperow_ok(swiperow_drag(b, 1, 198, 200, false, true), 0);
+    ensure(swiperow_armed(b) == 2 && swiperow_effects(b) == 0, "hysteresis");
+    swiperow_ok(swiperow_drag(b, 1, 199, 250, false, true), 0);
+    swiperow_expect(b, 0, 4, 1, 2);
+    swiperow_ok(swiperow_drag(b, 1, 155, 300, false, true), 0);
+    swiperow_expect(b, 0, 3, 1, 2);
+    swiperow_ok(swiperow_drag(b, 1, 155, 350, true, true), 2);
+    swiperow_expect(b, 0, 5, 1, 2);
+    ensure(cell(b) == 0 && swiperow_armed(b) == 0, "commit closes");
+    swiperow_ok(swiperow_start(b, 4, 400, 0, false, 360, 1, 1, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 4, 700, 50, false, true), 0);
+    swiperow_ok(swiperow_cancel(b, 4, true), 0);
+    swiperow_expect(b, 0, 4, 4, 1);
+    ensure(cell(b) == 0, "cancel armed");
+    swiperow_ok(swiperow_start(b, 4, 400, 0, false, 360, 1, 1, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 4, 700, 100, true, true), 1);
+    swiperow_expect(b, 0, 3, 4, 1);
+    swiperow_expect(b, 1, 5, 4, 1);
+    swiperow_ok(swiperow_start(b, 9, 400, 0, false, 360, 1, 1, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 9, 65535, 1, false, true), 0);
+    ensure(swiperow_offset(b, 9, false) == plus(swiperow_zero(), 360), "row clamp");
+    swiperow_ok(swiperow_drag(b, 9, 0, 2, true, true), 2);
+    swiperow_expect(b, 0, 4, 9, 1);
+    swiperow_expect(b, 1, 3, 9, 2);
+    swiperow_expect(b, 2, 5, 9, 2)
+}
+
+fn swiperow_timing_tests() -> unit needs { native } {
+    let b = 41000;
+    swiperow_init(b);
+    swiperow_ok(swiperow_start(b, 3, 400, 0, false, 360, 2, 0, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 420, 30, false, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 420, 40, true, true), 0);
+    swiperow_expect(b, 0, 1, 3, 1);
+    swiperow_ok(swiperow_start(b, 3, 400, 1000, false, 360, 2, 0, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 370, 1030, false, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 370, 1040, true, true), 0);
+    swiperow_expect(b, 0, 2, 3, 0);
+    swiperow_ok(swiperow_start(b, 3, 400, 0, false, 360, 2, 0, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 420, 30, false, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 420, 150, true, true), 0);
+    ensure(cell(b) == 0, "stale velocity");
+    swiperow_ok(swiperow_start(b, 3, 400, 0, true, 360, 2, 0, 3, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 370, 30, false, true), 0);
+    swiperow_ok(swiperow_drag(b, 3, 371, 60, true, true), 0);
+    ensure(cell(b) == 2 && swiperow_offset(b, 3, true) == minus(swiperow_zero(), 152), "EMA and RTL");
+    swiperow_ok(swiperow_start(b, 7, 400, 0, false, 360, 1, 0, 0, true), 0);
+    swiperow_ok(swiperow_drag(b, 7, 280, 100, false, true), 0);
+    ensure(swiperow_offset(b, 7, false) == swiperow_zero(), "missing side");
+    swiperow_ok(swiperow_drag(b, 7, 700, 200, false, true), 0);
+    ensure(swiperow_offset(b, 7, false) == plus(swiperow_zero(), 115) && swiperow_armed(b) == 0, "rubber band");
+    swiperow_ok(swiperow_drag(b, 7, 700, 500, true, true), 0);
+    swiperow_expect(b, 0, 1, 7, 1);
+    swiperow_config(b, 80, 50, 70, 10, 500, 0);
+    swiperow_ok(swiperow_start(b, 8, 400, 0, false, 500, 1, 1, 1, true), 0);
+    swiperow_ok(swiperow_drag(b, 8, 440, 0, true, true), 0);
+    ensure(swiperow_offset(b, 8, false) == plus(swiperow_zero(), 80), "custom exact threshold")
+}
+
+fn swiperow_menu_tests() -> unit needs { native } {
+    let b = 43000;
+    swiperow_init(b);
+    swiperow_ok(swiperow_open(b, 1, 1, 76, true), 0);
+    swiperow_ok(swiperow_menu(b, 2, 120, 240, true), 0);
+    swiperow_expect(b, 0, 2, 1, 0);
+    swiperow_expect(b, 1, 6, 2, 0);
+    ensure(swiperow_menu_row(b) == 2 && swiperow_menu_x(b) == 120 && swiperow_menu_y(b) == 240, "menu anchor");
+    swiperow_err(swiperow_menu(b, 1, 0, 0, false), 1);
+    swiperow_err(swiperow_open(b, 1, 2, 152, false), 1);
+    swiperow_err(swiperow_start(b, 3, 400, 10, false, 360, 1, 1, 3, false), 1);
+    ensure(swiperow_effects(b) == 2 && cell(b) == 0, "denied effects");
+    swiperow_ok(swiperow_start(b, 3, 400, 10, false, 360, 1, 1, 3, true), 0);
+    swiperow_expect(b, 0, 7, 2, 0);
+    swiperow_err(swiperow_drag(b, 2, 700, 30, true, true), 3);
+    swiperow_err(swiperow_drag(b, 3, 700, 9, true, true), 3);
+    swiperow_err(swiperow_drag(b, 3, 700, 30, true, false), 1);
+    swiperow_err(swiperow_cancel(b, 3, false), 1);
+    swiperow_err(swiperow_close(b, 3, false), 1);
+    ensure(cell(b) == 1 && swiperow_armed(b) == 0, "denied drag");
+    swiperow_ok(swiperow_cancel(b, 3, true), 0);
+    swiperow_ok(swiperow_menu(b, swiperow_none(), 0, 0, true), 0);
+    ensure(swiperow_effects(b) == 0, "empty menu")
+}
+
+fn swiperow_key_test(key: bytes) -> unit needs { native } {
+    swiperow_ok(swiperow_scene_key(key, true), 0)
+}
+fn swiperow_pointer_test(phase: bytes, x: u64, y: u64) -> unit needs { native } {
+    swiperow_ok(swiperow_scene_pointer(phase, x, y, true), 0)
+}
+fn swiperow_denial_tests() -> unit needs { native } {
+    for j in range(53) { set_cell(plus(41500, j), cell(plus(41000, j))) };
+    swiperow_err(swiperow_scene_action(0, 1, false), 1);
+    swiperow_err(swiperow_scene_key("unknown", false), 1);
+    swiperow_err(swiperow_scene_key("enter", false), 1);
+    swiperow_err(swiperow_scene_key("escape", false), 1);
+    swiperow_err(swiperow_scene_tap(350, 104, false), 1);
+    swiperow_err(swiperow_scene_tap(448, 104, false), 1);
+    swiperow_err(swiperow_scene_pointer("down", 80, 104, false), 1);
+    swiperow_err(swiperow_scene_pointer("move", 455, 104, false), 1);
+    swiperow_err(swiperow_scene_pointer("up", 455, 104, false), 1);
+    swiperow_err(swiperow_scene_pointer("cancel", 0, 0, false), 1);
+    for j in range(53) { ensure(cell(plus(41500, j)) == cell(plus(41000, j)), "denied mutation") }
+}
+
+fn swiperow_capture_tests() -> unit needs { native } {
+    swiperow_scene_setup();
+    swiperow_denial_tests();
+    ensure(swiperow_hit(20, 68) == 0 && swiperow_hit(475, 303) == 2, "row edges");
+    swiperow_err(swiperow_scene_tap(476, 100, true), 2);
+    swiperow_err(swiperow_scene_pointer("down", 80, 140, true), 2);
+    swiperow_err(swiperow_scene_pointer("down", 420, 104, true), 2);
+    swiperow_err(swiperow_scene_pointer("up", 80, 104, true), 3);
+    swiperow_pointer_test("down", 90, 104);
+    swiperow_err(swiperow_scene_pointer("down", 90, 104, true), 3);
+    swiperow_err(swiperow_scene_key("down", true), 3);
+    swiperow_err(swiperow_scene_tap(448, 104, true), 3);
+    swiperow_pointer_test("move", 95, 104);
+    ensure(cell(41000) == 0, "jitter");
+    swiperow_pointer_test("move", 96, 120);
+    swiperow_pointer_test("up", 430, 120);
+    ensure(cell(41000) == 0 && swiperow_flags(0) == 0, "vertical lock");
+    swiperow_pointer_test("down", 90, 104);
+    swiperow_pointer_test("move", 373, 104);
+    ensure(swiperow_armed(41000) == 1 && swiperow_flags(0) == 0, "live arm");
+    swiperow_denial_tests();
+    swiperow_scene_paint();
+    ensure(cell(pixel_index(25, 100)) == amber(), "live reveal");
+    swiperow_key_test("escape");
+    ensure(cell(41044) == 3 && cell(41000) == 0 && swiperow_flags(0) == 0, "escape");
+    swiperow_pointer_test("down", 90, 104);
+    swiperow_pointer_test("up", 124, 104);
+    ensure(cell(41000) == 0, "34 pixels should close");
+    swiperow_pointer_test("down", 90, 104);
+    swiperow_pointer_test("up", 125, 104);
+    ensure(cell(41000) == 2 && cell(41041) == 1, "35 pixels should open");
+    swiperow_err(swiperow_scene_pointer("down", 95, 104, true), 2);
+    swiperow_pointer_test("down", 96, 104);
+    swiperow_pointer_test("move", 380, 104);
+    swiperow_pointer_test("cancel", 0, 0);
+    ensure(cell(41000) == 2 && swiperow_flags(0) == 0 && swiperow_get(41000, 2) == plus(swiperow_zero(), 76), "restore tray");
+    swiperow_pointer_test("down", 390, 186);
+    swiperow_pointer_test("move", 322, 186);
+    ensure(swiperow_row(41000) == 1 && swiperow_offset(41000, 0, false) == swiperow_zero(), "switch rows");
+    swiperow_pointer_test("up", 322, 186);
+    ensure(cell(41000) == 0, "68 pixels should close");
+    swiperow_pointer_test("down", 390, 186);
+    swiperow_pointer_test("up", 321, 186);
+    ensure(cell(41041) == 2, "69 pixels should open");
+    swiperow_pointer_test("down", 300, 186);
+    swiperow_pointer_test("move", 100, 186);
+    swiperow_pointer_test("up", 0, 900);
+    ensure(swiperow_flags(1) == 2 && cell(41042) == 0 && cell(41000) == 0, "first trailing only");
+    swiperow_pointer_test("down", 60, 268);
+    swiperow_pointer_test("up", 380, 268);
+    ensure(swiperow_flags(2) == 1, "first leading");
+    swiperow_pointer_test("down", 100, 104);
+    ensure(!swiperow_scene_tick(30), "tick requested repaint");
+    swiperow_pointer_test("up", 120, 104);
+    ensure(cell(41041) == 1 && cell(41040) == 0, "scene flick")
+}
+
+fn swiperow_replay_tests() -> unit needs { native } {
+    swiperow_scene_setup();
+    swiperow_scene_paint();
+    ensure(width() == 496 && height() == 368 && cell(pixel_index(16, 98)) == swiperow_mint(), "surface and focus");
+    ensure(cell(pixel_index(365, 103)) == ivory() && cell(pixel_index(350, 186)) == ivory(), "initial frame");
+    swiperow_key_test("right");
+    swiperow_ok(swiperow_scene_tap(58, 104, true), 0);
+    swiperow_key_test("down");
+    swiperow_key_test("left");
+    swiperow_scene_paint();
+    ensure(swiperow_flags(0) == 1 && cell(41040) == 1 && cell(41041) == 2, "replay state");
+    ensure(cell(pixel_index(365, 103)) == swiperow_ink() && cell(pixel_index(350, 186)) == swiperow_mint() &&
+        cell(pixel_index(450, 186)) == swiperow_red(), "replay frame");
+    swiperow_key_test("tab");
+    swiperow_key_test("press");
+    ensure(cell(41042) == 1 && cell(41041) == 4, "default cancel");
+    swiperow_key_test("enter");
+    ensure(!swiperow_trash(1) && cell(41042) == 0, "repeat enter must cancel");
+    swiperow_key_test("up");
+    swiperow_key_test("shift+f10");
+    ensure(swiperow_menu_row(41000) == 0, "keyboard menu");
+    swiperow_ok(swiperow_scene_tap(448, 104, true), 0);
+    swiperow_denial_tests();
+    swiperow_ok(swiperow_scene_tap(448, 104, true), 0);
+    ensure(!swiperow_trash(0) && cell(41042) == 0, "double tap must cancel");
+    swiperow_ok(swiperow_scene_tap(448, 104, true), 0);
+    swiperow_key_test("back");
+    swiperow_key_test("enter");
+    swiperow_key_test("escape");
+    ensure(!swiperow_trash(0) && cell(41042) == 0, "dismiss confirmation");
+    swiperow_key_test("left");
+    swiperow_ok(swiperow_scene_tap(400, 104, true), 0);
+    swiperow_err(swiperow_scene_pointer("down", 350, 104, true), 2);
+    swiperow_ok(swiperow_scene_tap(350, 104, true), 0);
+    ensure(swiperow_trash(0) && cell(41041) == 6, "confirmed");
+    swiperow_err(swiperow_scene_pointer("down", 100, 104, true), 2);
+    swiperow_key_test("space");
+    ensure(swiperow_flags(0) == 1, "undo preserves star");
+    swiperow_key_test("left");
+    swiperow_key_test("tab");
+    swiperow_key_test("enter");
+    swiperow_key_test("tab");
+    swiperow_key_test("enter");
+    ensure(swiperow_trash(0), "keyboard only");
+    swiperow_err(swiperow_scene_action(0, 2, true), 2);
+    swiperow_err(swiperow_scene_action(1, 5, true), 2);
+    swiperow_ok(swiperow_scene_action(2, 2, true), 0);
+    ensure(swiperow_flags(2) == 2, "addressed save");
+    swiperow_ok(swiperow_scene_action(2, 3, true), 0);
+    swiperow_err(swiperow_scene_action(2, 3, true), 3);
+    ensure(cell(41042) == 1 && !swiperow_trash(2), "addressed delete requires confirmation");
+    swiperow_scene_setup();
+    ensure(swiperow_flags(0) == 0 && cell(41040) == 0 && cell(41043) == 0 && cell(41044) == 3, "revisit")
+}
+
+fn main() -> unit needs { native } {
+    swiperow_reveal_tests();
+    swiperow_latch_tests();
+    swiperow_timing_tests();
+    swiperow_menu_tests();
+    swiperow_capture_tests();
+    swiperow_replay_tests()
+}
