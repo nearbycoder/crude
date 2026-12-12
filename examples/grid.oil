@@ -1,4 +1,5 @@
-// A contact sheet. Focus and expanded plate persist separately from layout.
+// Field Atlas keeps focus, expansion, layout flags and five independent
+// alignment choices in the eight cells preceding the grid.
 fn grid_plate(i: u64) -> bytes {
     if i == 0 { "DUNES" } else {
         if i == 1 { "PEAKS" } else {
@@ -12,29 +13,87 @@ fn grid_in_plate(i: u64, row: u64, k: u64) -> bool needs { native } {
     k >= first && k < plus(first, grid_spec(41008, i, plus(row, 2)))
 }
 
+fn grid_enabled(flag: u64) -> bool needs { native } {
+    (cell(41002) & flag) != 0
+}
+
 fn grid_expand(i: u64) -> unit needs { native } {
+    // The unexpanded sentinel returns zero, capping the first tracks.
+    let cx = grid_spec(41008, i, 0);
+    let cy = grid_spec(41008, i, 1);
     for c in range(4) {
         let weight = if grid_in_plate(i, 0, c) { 2 } else { 1 };
-        ensure(grid_track(41008, false, c, 78, weight), "plate width")
+        let cap = if grid_enabled(8) && c == cx { 84 } else { 2048 };
+        ensure(grid_track_range(41008, false, c, 78, cap, weight), "plate width")
     };
     for r in range(3) {
         let weight = if grid_in_plate(i, 1, r) { 2 } else { 1 };
-        ensure(grid_track(41008, true, r, 55, weight), "plate height")
+        let cap = if grid_enabled(8) && r == cy { 60 } else { 2048 };
+        ensure(grid_track_range(41008, true, r, 55, cap, weight), "plate height")
     };
     ensure(grid_layout(41008, 24, 70, 448, 246), "atlas bounds");
     set_cell(41001, i)
 }
 
+fn grid_arrange() -> unit needs { native } {
+    ensure(grid_init(41008, grid_cells(4, 3, 5), 4, 3, 10, 10), "atlas grid");
+    if grid_enabled(1) {
+        let column = grid_enabled(4);
+        let dense = grid_enabled(2);
+        ensure(grid_auto(41008, 2, 1, column, dense), "auto dunes");
+        ensure(grid_auto(41008, 1, 2, column, dense), "auto peaks");
+        ensure(grid_auto(41008, 2, 2, column, dense), "auto moor");
+        ensure(grid_auto(41008, 1, 2, column, dense), "auto tide");
+        ensure(grid_auto(41008, 1, 1, column, dense), "auto dusk")
+    } else {
+        ensure(grid_place(41008, 0, 0, 2, 2), "dunes");
+        ensure(grid_place(41008, 2, 0, 2, 1), "peaks");
+        ensure(grid_place(41008, 0, 2, 2, 1), "moor");
+        ensure(grid_place(41008, 2, 1, 1, 2), "tide");
+        ensure(grid_place(41008, 3, 1, 1, 2), "dusk")
+    };
+    for i in range(5) {
+        let align = cell(plus(41003, i));
+        let w = times(68, grid_spec(41008, i, 2));
+        let h = times(48, grid_spec(41008, i, 3));
+        ensure(grid_align(41008, i, w, h, align, align), "plate alignment")
+    };
+    grid_expand(cell(41001))
+}
+
+fn grid_reset() -> unit needs { native } {
+    set_cell(41001, 5);
+    for i in range(6) { set_cell(plus(41002, i), 0) };
+    grid_arrange()
+}
+
 fn grid_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     set_cell(41000, 0);
-    ensure(grid_init(41008, grid_cells(4, 3, 5), 4, 3, 10, 10), "atlas grid");
-    ensure(grid_place(41008, 0, 0, 2, 2), "dunes");
-    ensure(grid_place(41008, 2, 0, 2, 1), "peaks");
-    ensure(grid_place(41008, 0, 2, 2, 1), "moor");
-    ensure(grid_place(41008, 2, 1, 1, 2), "tide");
-    ensure(grid_place(41008, 3, 1, 1, 2), "dusk");
-    grid_expand(5)
+    grid_reset()
+}
+
+fn grid_flag(k: u64) -> u64 {
+    if k == 1 { 1 } else { if k == 2 { 2 } else { if k == 3 { 4 } else { 8 } } }
+}
+
+fn grid_option(k: u64) -> result needs { native } {
+    let i = cell(41000);
+    let flags = cell(41002);
+    if k == 5 {
+        let p = plus(41003, i);
+        set_cell(p, plus(cell(p), 1) % 4)
+    } else {
+        if k == 1 {
+            set_cell(41002, (flags & 8) | (if grid_enabled(1) { 0 } else { 1 }))
+        } else {
+            let bit = grid_flag(k);
+            let next = if grid_enabled(bit) { minus(flags, bit) } else { plus(flags, bit) };
+            set_cell(41002, if k == 4 { next } else { next | 1 })
+        }
+    };
+    grid_arrange();
+    ok(i & 7)
 }
 
 fn grid_activate(i: u64) -> result needs { native } {
@@ -46,19 +105,22 @@ fn grid_activate(i: u64) -> result needs { native } {
 fn grid_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let i = cell(41000);
-        if equal(key, "press") { grid_activate(i) } else {
-            if equal(key, "escape") {
-                grid_expand(5);
-                ok(i & 7)
-            } else {
-                let next = if equal(key, "tab") { plus(i, 1) % 5 } else {
-                    if equal(key, "back") { plus(i, 4) % 5 } else {
-                        if equal(key, "home") { 0 } else { if equal(key, "end") { 4 } else { 5 } }
+        let digit = minus(byte_or(key, 0, 0), 48);
+        if len(key) == 1 && digit >= 1 && digit <= 5 { grid_option(digit) } else {
+            if equal(key, "press") { grid_activate(i) } else {
+                if equal(key, "escape") {
+                    grid_reset();
+                    ok(i & 7)
+                } else {
+                    let next = if equal(key, "tab") { plus(i, 1) % 5 } else {
+                        if equal(key, "back") { plus(i, 4) % 5 } else {
+                            if equal(key, "home") { 0 } else { if equal(key, "end") { 4 } else { 5 } }
+                        }
+                    };
+                    if next == 5 { err(3) } else {
+                        set_cell(41000, next);
+                        ok(next & 7)
                     }
-                };
-                if next == 5 { err(3) } else {
-                    set_cell(41000, next);
-                    ok(next & 7)
                 }
             }
         }
@@ -67,8 +129,13 @@ fn grid_scene_key(key: bytes, allowed: bool) -> result needs { native } {
 
 fn grid_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        let i = grid_hit(41008, x, y);
-        if i == 512 { err(2) } else { grid_activate(i) }
+        let dx = minus(x, 201);
+        if x >= 201 && x < 472 && dx % 55 < 51 && y >= 19 && y < 51 {
+            grid_option(plus(dx / 55, 1))
+        } else {
+            let i = grid_hit(41008, x, y);
+            if i == 512 { err(2) } else { grid_activate(i) }
+        }
     }
 }
 
@@ -157,18 +224,49 @@ fn grid_landscape(i: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native
     }
 }
 
+fn grid_label(k: u64) -> bytes {
+    if k == 0 { "1 AUTO" } else {
+        if k == 1 { "2 DENSE" } else {
+            if k == 2 { "3 COL" } else { if k == 3 { "4 CAP" } else { "5 ALIGN" } }
+        }
+    }
+}
+
+fn grid_alignment(i: u64) -> bytes needs { native } {
+    let mode = cell(plus(41003, i));
+    if mode == grid_stretch() { "STRETCH" } else {
+        if mode == grid_start() { "START" } else { if mode == grid_center() { "CENTER" } else { "END" } }
+    }
+}
+
+fn grid_selected(k: u64) -> bool needs { native } {
+    if k == 4 { cell(plus(41003, cell(41000))) != grid_stretch() } else {
+        grid_enabled(grid_flag(plus(k, 1)))
+    }
+}
+
 fn grid_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     panel(24, 25, 12, 21, 2, amber());
     panel(39, 25, 10, 9, 2, amber());
     panel(39, 37, 10, 9, 2, amber());
-    text(64, 25, "FIELD ATLAS", 3, ivory());
-    text(406, 32, "05 / PLATES", 1, dim());
+    text(58, 28, "FIELD ATLAS", 2, ivory());
+    for k in range(5) {
+        let x = plus(201, times(k, 55));
+        let selected = grid_selected(k);
+        let label = grid_label(k);
+        panel(x, 19, 51, 32, 5, if selected { amber() } else { rgb(38, 40, 44) });
+        text(plus(x, minus(26, times(len(label), 3))), 32, label, 1, if selected { rgb(24, 22, 20) } else { ivory() })
+    };
     for i in range(grid_count(41008)) {
         let x = grid_bound(41008, i, 0);
         let y = grid_bound(41008, i, 1);
         let w = grid_bound(41008, i, 2);
         let h = grid_bound(41008, i, 3);
+        if cell(plus(41003, i)) != grid_stretch() {
+            panel(grid_area(41008, i, 0), grid_area(41008, i, 1),
+                  grid_area(41008, i, 2), grid_area(41008, i, 3), 6, rgb(34, 35, 39))
+        };
         let focus = cell(41000) == i;
         let line = if focus { amber() } else { rgb(57, 58, 60) };
         panel(x, y, w, h, 6, line);
@@ -179,13 +277,30 @@ fn grid_scene_paint() -> unit needs { native } {
         text(minus(plus(x, w), 15), label, if cell(41001) == i { "-" } else { "+" }, 1, dim())
     };
     text(24, 340, "TAB / FOCUS", 1, dim());
-    text(206, 340, if cell(41001) == cell(41000) { "PRESS / SHRINK" } else { "PRESS / EXPAND" }, 1, amber());
+    text(116, 340, grid_plate(cell(41000)), 1, ivory());
+    text(154, 340, grid_alignment(cell(41000)), 1, dim());
+    text(250, 340, if cell(41001) == cell(41000) { "PRESS / SHRINK" } else { "PRESS / EXPAND" }, 1, amber());
     text(406, 340, "ESC / RESET", 1, dim())
 }
 
 fn grid_scene_tree() -> unit needs { native, stdout } {
     write("{\"role\":\"grid\",\"name\":\"Field Atlas\",\"bounds\":[24,70,448,246],");
-    write("\"columns\":4,\"rows\":3,\"gap\":[10,10],\"children\":[");
+    write("\"placement\":\"");
+    write(if grid_enabled(1) { if grid_enabled(4) { "column" } else { "row" } } else { "explicit" });
+    write("\",\"dense\":");
+    write(if grid_enabled(2) { "true" } else { "false" });
+    write(",\"controls\":[");
+    for k in range(5) {
+        if k != 0 { write(",") };
+        write("{\"role\":\"button\",\"name\":\"");
+        write(grid_label(k));
+        write("\",\"pressed\":");
+        write(if grid_selected(k) { "true" } else { "false" });
+        write(",\"bounds\":[");
+        write(plus(201, times(k, 55)));
+        write(",19,51,32]}")
+    };
+    write("],\"columns\":4,\"rows\":3,\"gap\":[10,10],\"children\":[");
     for i in range(grid_count(41008)) {
         if i != 0 { write(",") };
         write("{\"role\":\"gridcell\",\"name\":\"");
@@ -202,7 +317,14 @@ fn grid_scene_tree() -> unit needs { native, stdout } {
         write(grid_spec(41008, i, 2));
         write(",\"rowSpan\":");
         write(grid_spec(41008, i, 3));
-        write(",\"bounds\":[");
+        write(",\"alignment\":\"");
+        write(grid_alignment(i));
+        write("\",\"area\":[");
+        for k in range(4) {
+            if k != 0 { write(",") };
+            write(grid_area(41008, i, k))
+        };
+        write("],\"bounds\":[");
         for k in range(4) {
             if k != 0 { write(",") };
             write(grid_bound(41008, i, k))

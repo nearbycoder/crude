@@ -69,6 +69,90 @@ fn grid_test_minima() -> unit needs { native } {
     grid_box(b, 3, 75, 0, 25, 13)
 }
 
+// Pinned Rune grid_tracks_tests.rs uses a single, a full line and a filler.
+fn grid_test_flow() -> unit needs { native } {
+    let b = 43000;
+    for mode in range(4) {
+        let column = (mode & 1) == 1;
+        let dense = mode >= 2;
+        if column {
+            ensure(grid_init(b, 40, 3, 2, 0, 0) && grid_layout(b, 0, 0, 300, 100), "column fixture")
+        } else {
+            ensure(grid_init(b, 40, 2, 3, 0, 0) && grid_layout(b, 0, 0, 200, 90), "row fixture")
+        };
+        ensure(grid_auto(b, 1, 1, column, dense), "first slot");
+        ensure(grid_auto(b, if column { 1 } else { 2 }, if column { 2 } else { 1 }, column, dense), "full line");
+        ensure(!grid_auto(b, 2, 2, column, dense) && grid_count(b) == 2, "no fitting rectangle");
+        ensure(grid_auto(b, 1, 1, column, dense), "fill after rejection");
+        if column {
+            grid_box(b, 1, 100, 0, 100, 100);
+            grid_box(b, 2, if dense { 0 } else { 200 }, if dense { 50 } else { 0 }, 100, 50)
+        } else {
+            grid_box(b, 1, 0, 30, 200, 30);
+            grid_box(b, 2, if dense { 100 } else { 0 }, if dense { 0 } else { 60 }, 100, 30)
+        };
+        ensure(!grid_auto(b, 1, 1, column, true) && grid_count(b) == 3, "no item slots")
+    };
+    ensure(grid_init(b, 64, 4, 3, 0, 0) && grid_place(b, 1, 1, 1, 2), "explicit obstacle");
+    ensure(!grid_auto(0, 1, 1, true, true) && !grid_auto(b, 0, 1, false, true), "invalid auto");
+    ensure(!grid_auto(b, 5, 1, true, false) && !grid_auto(b, 1, 4, false, false), "outside tracks");
+    ensure(grid_auto(b, 2, 2, false, false) && grid_spec(b, 1, 0) == 2, "test whole rectangle");
+    ensure(grid_track(b, true, 1, 10, 1) && grid_layout(b, 0, 0, 400, 90), "reflow between placements");
+    ensure(grid_place(b, 3, 2, 1, 1) && grid_auto(b, 1, 1, false, false), "explicit preserves cursor");
+    grid_box(b, 3, 0, 30, 100, 30);
+    ensure(grid_auto(b, 2, 1, false, true), "dense returns to origin");
+    grid_box(b, 4, 0, 0, 200, 30);
+    ensure(grid_init(b, 64, 2, 2, 0, 0) && grid_auto(b, 1, 1, false, false), "sparse start");
+    ensure(grid_auto(b, 2, 1, false, false) && !grid_auto(b, 1, 1, false, false), "no sparse wrap");
+    ensure(grid_auto(b, 1, 1, false, true) && grid_spec(b, 2, 0) == 1 && grid_spec(b, 2, 1) == 0, "recover hole");
+    ensure(!grid_auto(b, 1, 1, true, true) && grid_count(b) == 3, "no free cells")
+}
+
+fn grid_test_limits() -> unit needs { native } {
+    let b = 43500;
+    ensure(grid_init(b, 64, 3, 1, 2, 0), "limits");
+    for i in range(3) { ensure(grid_auto(b, 1, 1, false, false), "limit slot") };
+    ensure(grid_track_range(b, true, 0, 5, 17, 1), "cap row");
+    ensure(grid_track_range(b, false, 0, 50, 70, 1) && grid_track_range(b, false, 1, 1, 39, 1), "mixed bounds");
+    ensure(grid_layout(b, 1, 2, 124, 40), "minimum wins");
+    grid_box(b, 0, 1, 2, 50, 17);
+    grid_box(b, 1, 53, 2, 35, 17);
+    grid_box(b, 2, 90, 2, 35, 17);
+    ensure(grid_track_range(b, false, 1, 1, 10, 1) && grid_bound(b, 0, 2) == 0, "invalidate");
+    ensure(grid_layout(b, 1, 2, 124, 40), "maximum wins");
+    grid_box(b, 0, 1, 2, 55, 17);
+    grid_box(b, 1, 58, 2, 10, 17);
+    grid_box(b, 2, 70, 2, 55, 17);
+    ensure(grid_track_range(b, false, 2, 5, 20, 3) && grid_layout(b, 1, 2, 124, 40), "all capped");
+    ensure(!grid_track_range(b, false, 0, 9, 8, 1) && !grid_track_range(b, true, 0, 1, 2049, 1), "invalid cap");
+    ensure(!grid_track_range(b, false, 0, 0, 0, 1) && !grid_layout(b, 0, 0, 59, 40), "invalid minimum");
+    grid_box(b, 2, 85, 2, 20, 17);
+    ensure(grid_hit(b, 105, 3) == 512 && grid_hit(b, 4, 19) == 512, "trailing slack");
+    ensure(grid_track(b, false, 2, 5, 3) && grid_layout(b, 1, 2, 124, 40), "remove cap");
+    grid_box(b, 2, 65, 2, 60, 17)
+}
+
+fn grid_test_alignment() -> unit needs { native } {
+    let b = 44000;
+    ensure(grid_init(b, 64, 3, 2, 5, 3) && grid_place(b, 0, 0, 2, 2), "align span");
+    ensure(grid_align(b, 0, 30, 13, grid_center(), grid_end()) && grid_bound(b, 0, 0) == 0, "align before layout");
+    ensure(grid_layout(b, 10, 20, 160, 60), "align layout");
+    grid_box(b, 0, 47, 67, 30, 13);
+    ensure(grid_area(b, 0, 2) == 105 && grid_area(b, 0, 3) == 60 && grid_spec(b, 0, 2) == 2, "reserved span");
+    ensure(grid_hit(b, 46, 67) == 512 && grid_hit(b, 47, 67) == 0 && grid_hit(b, 77, 67) == 512, "aligned hit");
+    ensure(!grid_place(b, 1, 0, 1, 1) && grid_auto(b, 1, 2, false, true), "reserved slack");
+    grid_box(b, 1, 120, 20, 50, 60);
+    ensure(!grid_align(b, 0, 0, 2, 1, 1) && !grid_align(b, 0, 1, 2, 4, 0), "invalid alignment");
+    ensure(!grid_align(b, 2, 1, 1, 1, 1) && !grid_align(b, 0, 2049, 2, 0, 0), "invalid preference");
+    grid_box(b, 0, 47, 67, 30, 13);
+    ensure(grid_layout(b, 0, 0, 40, 9), "clamp child");
+    grid_box(b, 0, 0, 0, 25, 9);
+    ensure(grid_layout(b, 0, 0, 160, 60), "restore preference");
+    grid_box(b, 0, 37, 47, 30, 13);
+    ensure(grid_align(b, 0, 0, 5, grid_stretch(), grid_start()), "stretch one axis");
+    grid_box(b, 0, 0, 0, 105, 5)
+}
+
 fn grid_assert_action(action: result, success: bool, expected: u64) -> unit needs { native } {
     match action {
         ok(i) { ensure(success && i == expected, "unexpected action") }
@@ -76,11 +160,52 @@ fn grid_assert_action(action: result, success: bool, expected: u64) -> unit need
     }
 }
 
+fn grid_test_controls() -> unit needs { native } {
+    grid_scene_setup();
+    for i in range(5) {
+        grid_assert_action(grid_scene_tap(plus(220, times(55, i)), 35, false), false, 1)
+    };
+    grid_assert_action(grid_scene_key("3", false), false, 1);
+    grid_assert_action(grid_scene_tap(253, 35, true), false, 2);
+    ensure(cell(41002) == 0 && cell(41003) == 0, "denied controls");
+    grid_assert_action(grid_scene_tap(220, 35, true), true, 0);
+    grid_box(41008, 3, 368, 155, 104, 161);
+    grid_assert_action(grid_scene_key("2", true), true, 0);
+    grid_box(41008, 3, 368, 70, 104, 161);
+    grid_assert_action(grid_scene_tap(320, 35, true), true, 0);
+    grid_box(41008, 4, 253, 70, 105, 75);
+    grid_assert_action(grid_scene_key("2", true), true, 0);
+    grid_box(41008, 4, 368, 241, 104, 75);
+    grid_assert_action(grid_scene_key("1", true), true, 0);
+    ensure(cell(41002) == 0, "explicit again");
+    grid_assert_action(grid_scene_key("1", true), true, 0);
+    grid_assert_action(grid_scene_tap(300, 260, true), true, 4);
+    grid_assert_action(grid_scene_tap(380, 25, true), true, 4);
+    grid_box(41008, 4, 267, 256, 84, 60);
+    grid_assert_action(grid_scene_key("5", true), true, 4);
+    grid_box(41008, 4, 267, 256, 68, 48);
+    grid_assert_action(grid_scene_tap(440, 35, true), true, 4);
+    grid_box(41008, 4, 275, 262, 68, 48);
+    grid_scene_paint();
+    ensure(cell(pixel_index(300, 262)) == amber() && cell(pixel_index(300, 257)) == rgb(34, 35, 39), "child and area");
+    grid_assert_action(grid_scene_tap(300, 257, true), false, 2);
+    grid_assert_action(grid_scene_key("5", true), true, 4);
+    grid_box(41008, 4, 283, 268, 68, 48);
+    grid_assert_action(grid_scene_key("3", true), true, 4);
+    ensure(cell(41001) == 4 && grid_selected(4) && !grid_scene_tick(500), "persistent choices");
+    grid_assert_action(grid_scene_key("escape", true), true, 4);
+    ensure(!grid_selected(4) && cell(41002) == 0 && cell(41001) == 5, "restore atlas");
+    grid_box(41008, 4, 368, 155, 104, 161)
+}
+
 fn main() -> unit needs { native } {
     grid_scene_setup();
     grid_test_room();
     grid_test_tracks();
     grid_test_minima();
+    grid_test_flow();
+    grid_test_limits();
+    grid_test_alignment();
     grid_scene_paint();
     grid_box(41008, 0, 24, 70, 219, 161);
     grid_box(41008, 3, 253, 155, 105, 161);
@@ -105,5 +230,6 @@ fn main() -> unit needs { native } {
     grid_assert_action(grid_scene_key("back", true), true, 4);
     grid_assert_action(grid_scene_key("press", true), true, 4);
     grid_assert_action(grid_scene_key("escape", true), true, 4);
-    ensure(cell(41001) == 5, "reset")
+    ensure(cell(41001) == 5, "reset");
+    grid_test_controls()
 }
