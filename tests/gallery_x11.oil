@@ -100,6 +100,12 @@ fn gallery_existing_windows() -> unit needs { args, native, local, stdin, stdout
 }
 
 fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout, clock } {
+    if equal(scene, "sortable") {
+        test_key(65364);
+        test_modified_key(65364, 8);
+        test_modified_key(65364, 8);
+        test_modified_key(65362, 8)
+    };
     if equal(scene, "spreadsheet") {
         test_modified_key(65367, 4);
         test_modified_key(65362, 1);
@@ -144,7 +150,7 @@ fn gallery_input_test(scene: bytes) -> unit needs { native, local, stdin, stdout
 
 fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
     let scene = arg(1);
-    if equal(scene, "spreadsheet") || equal(scene, "sidebar") || equal(scene, "richtext") ||
+    if equal(scene, "sortable") || equal(scene, "spreadsheet") || equal(scene, "sidebar") || equal(scene, "richtext") ||
         equal(scene, "codeedit") || equal(scene, "rangepair") || equal(scene, "tooltip") {
         gallery_open(arg(0), true, scene);
         gallery_input_test(scene)

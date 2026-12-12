@@ -15,9 +15,9 @@ out/gallery png sortable grab 40 136 move 40 304 at 0 at 50 at 100 at 150 > edge
   tracks can move past it, changing its position.
 - Space, Enter or `press` lifts the focused track. Move the amber insertion
   line with Up, Down, Home or End. Press Space or Enter again to drop.
-  Escape restores the original focus and scroll position. The model also
-  accepts `alt+up` and `alt+down` for immediate one-slot moves. The current
-  X11 gallery key translator does not forward those chords.
+  Escape restores the original focus and scroll position. Use Alt+Up or
+  Alt+Down in the X11 gallery to move the focused track one slot immediately.
+  Replay the same shortcuts with `alt+up` and `alt+down`.
 - Drag a dotted grip in the leftmost 44 pixels of a row. Hold at the
   viewport edge to scroll. The track name and destination stay visible
   even when its original row scrolls away. Release to drop or Escape to

@@ -33,6 +33,7 @@ tools/build-gallery.sh "$d/gallery"
 "$d/gallery" tree forms ctrl+a J space a tab up >"$d/forms"
 "$d/gallery" rgb transition press at 300 grab 300 180 move 400 180 release 550 180 >"$d/transition"
 "$d/gallery" tree spreadsheet ctrl+end shift+up ctrl+shift+home >"$d/spreadsheet"
+"$d/gallery" tree sortable down alt+down alt+down alt+up >"$d/sortable"
 "$d/gallery" tree sidebar alt+down f2 ctrl+a A space p enter >"$d/sidebar"
 "$d/gallery" tree richtext shift+left ctrl+b enter q >"$d/richtext"
 "$d/gallery" tree codeedit shift+down ctrl+/ end shift+home >"$d/codeedit"
@@ -78,7 +79,7 @@ check_window() {
     tools/build-gallery.sh "$d/gallery-$target" "$target" window-test
     local gallery=(timeout 30 "$@" "$d/gallery-$target" "$socket")
     for scene in layers mixer notes drag direct grapheme forms transition adaptive \
-                 spreadsheet sidebar richtext codeedit rangepair; do
+                 spreadsheet sortable sidebar richtext codeedit rangepair; do
         "${gallery[@]}" "$scene" <"$d/hex" | cmp - "$d/$scene"
     done
     # Hover time is wall-clock dependent. Check the targets independently
