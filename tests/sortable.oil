@@ -239,10 +239,117 @@ fn sortable_scene_tests() -> unit needs { native } {
     ensure(cell(pixel_index(104, 78)) == sleeve && bytes_remaining() == bytes, "stale frame or allocation")
 }
 
+fn sortable_layout_tests() -> unit needs { native } {
+    let b = 48960;
+    sortable_init(b, 4, 20, 10, 100, 60, 40, 20, true);
+    for i in range(4) { sortable_ok(sortable_add(b, plus(i, 97), false), i) };
+    sortable_error(sortable_layout(b, 0, 21, 0, 20, false), 1);
+    sortable_error(sortable_layout(b, 4, 30, 0, 20, true), 2);
+    sortable_error(sortable_layout(b, 0, 0, 0, 20, true), 3);
+    sortable_error(sortable_layout(b, 0, 101, 0, 20, true), 3);
+    sortable_error(sortable_layout(b, 0, 30, 45, 16, true), 3);
+    sortable_error(sortable_layout(b, 0, 30, 0, 0, true), 3);
+    ensure(sortable_size(b, 0) == 40, "invalid geometry applied");
+    sortable_ok(sortable_layout(b, 0, 21, 0, 60, true), 512);
+    sortable_ok(sortable_layout(b, 1, 59, 45, 15, true), 512);
+    ensure(sortable_hit(b, 40, 69, true) == 0 && sortable_hit(b, 41, 69, true) == 1, "slot edge");
+    sortable_error(sortable_pointer(b, "down", 41, 54, true), 2);
+    sortable_ok(sortable_pointer(b, "tap", 41, 54, true), 512);
+    ensure(sortable_focus(b) == 1, "focus outside grip");
+    sortable_ok(sortable_pointer(b, "down", 40, 69, true), 512);
+    sortable_error(sortable_layout(b, 1, 20, 0, 30, true), 3);
+    sortable_ok(sortable_pointer(b, "move", 70, 69, true), 512);
+    ensure(sortable_target(b) == 0, "before odd midpoint");
+    sortable_ok(sortable_pointer(b, "move", 71, 69, true), 512);
+    ensure(sortable_target(b) == 1, "past odd midpoint");
+    sortable_ok(sortable_cancel(b, true), 512);
+    sortable_ok(sortable_key(b, "end", true), 512);
+    ensure(sortable_offset(b) == 60, "mixed sizes end");
+    sortable_ok(sortable_pointer(b, "down", 25, 55, true), 512);
+    sortable_ok(sortable_pointer(b, "move", 99, 20, true), 512);
+    ensure(sortable_ghost(b) == 55, "partially hidden grab offset");
+    sortable_ok(sortable_pointer(b, "move", 0, 20, true), 512);
+    ensure(sortable_ghost(b) == 20, "ghost before viewport");
+    sortable_ok(sortable_pointer(b, "move", 140, 20, true), 512);
+    ensure(sortable_ghost(b) == 61, "ghost after viewport");
+    sortable_ok(sortable_pointer(b, "up", 140, 20, true), 3);
+    sortable_order(b, "acdb");
+    sortable_set_disabled(b, 3, true);
+    sortable_set_disabled(b, 3, false);
+    ensure(sortable_size(b, 3) == 59 && sortable_inset(b, 3) == 45 && sortable_grip(b, 3) == 15, "lost layout");
+    sortable_ok(sortable_move(b, 98, 0, true), 0);
+    ensure(sortable_offset(b) == 0 && sortable_start(b, 1) == 59, "reveal after rotation");
+    sortable_ok(sortable_key(b, "end", true), 512);
+    sortable_ok(sortable_layout(b, 0, 9, 0, 20, true), 512);
+    ensure(sortable_offset(b) == 10 && sortable_limit(b) == 10, "clamp after resize")
+}
+
+fn sortable_edge_tests() -> unit needs { native } {
+    let b = 41000;
+    sortable_scene_setup();
+    sortable_error(sortable_scene_key("s", false), 1);
+    sortable_error(sortable_scene_tap(196, 344, false), 1);
+    sortable_error(sortable_edge(b, 12, 240, 30, true), 3);
+    sortable_error(sortable_edge(b, 65536, 0, 30, true), 3);
+    ensure(sortable_band(b) == 48 && sortable_limit(b) == 212, "default scroll settings");
+    sortable_ok(sortable_scene_tap(196, 344, true), 512);
+    ensure(sortable_band(b) == 28 && sortable_slow(b) == 30 && sortable_fast(b) == 240, "fine mode");
+    sortable_ok(sortable_scene_pointer("down", 40, 120, true), 512);
+    sortable_error(sortable_scene_key("s", true), 3);
+    sortable_ok(sortable_scene_pointer("move", 210, 202, true), 512);
+    sortable_scene_paint();
+    ensure(sortable_ghost(b) == 194 && cell(pixel_index(20, 218)) == amber(), "ghost paint");
+    ensure(cell(pixel_index(20, 136)) != sortable_mint() && sortable_id(b, 1) == 2, "placeholder");
+    sortable_ok(sortable_scene_pointer("move", 40, 276, true), 512);
+    ensure(!sortable_scene_tick(0) && !sortable_scene_tick(50), "outside fine band");
+    sortable_ok(sortable_scene_pointer("move", 40, 304, true), 512);
+    ensure(sortable_scene_tick(100) && sortable_scene_tick(150), "fine ticks");
+    ensure(sortable_offset(b) == 24 && sortable_target(b) == 4 && sortable_ghost(b) == 256, "fine edge");
+    ensure(sortable_scene_tick(200) && sortable_target(b) == 5, "cross tall midpoint");
+    for j in range(15) { let tick = sortable_scene_tick(plus(250, times(j, 50))); };
+    ensure(sortable_offset(b) == 212 && sortable_target(b) == 8 && sortable_ghost(b) == 256, "scroll to end");
+    sortable_ok(sortable_scene_pointer("cancel", 0, 0, true), 512);
+    sortable_ok(sortable_scene_key("s", true), 512);
+    ensure(sortable_offset(b) == 0 && sortable_band(b) == 48, "restore normal");
+    sortable_error(sortable_scene_pointer("down", 415, 228, true), 2);
+    sortable_ok(sortable_scene_pointer("down", 416, 228, true), 512);
+    sortable_ok(sortable_scene_pointer("move", 38, 85, true), 512);
+    sortable_ok(sortable_scene_pointer("up", 38, 85, true), 0);
+    ensure(sortable_id(b, 0) == 4 && sortable_size(b, 0) == 56 && sortable_hit(b, 80, 438, true) == 0,
+        "trailing grip follows track")
+}
+
+fn sortable_page_tests() -> unit needs { native } {
+    let b = 41000;
+    sortable_scene_setup();
+    sortable_error(sortable_scene_key("pagedown", true), 3);
+    sortable_ok(sortable_scene_key("down", true), 512);
+    sortable_ok(sortable_scene_key("space", true), 512);
+    sortable_error(sortable_scene_key("pagedown", false), 1);
+    ensure(sortable_target(b) == 1 && sortable_offset(b) == 0, "denied page");
+    sortable_ok(sortable_scene_key("pagedown", true), 512);
+    ensure(sortable_target(b) == 6 && sortable_notice_index(b) == 6 && sortable_offset(b) == 104, "page preview");
+    ensure(sortable_changes(b) == 0 && sortable_id(b, 1) == 2, "premature commit");
+    sortable_ok(sortable_scene_key("pagedown", true), 512);
+    sortable_ok(sortable_scene_key("pagedown", true), 512);
+    ensure(sortable_target(b) == 8 && sortable_offset(b) == 212, "page clamp");
+    sortable_ok(sortable_scene_key("pageup", true), 512);
+    ensure(sortable_target(b) == 3 && sortable_offset(b) == 136, "partial row included");
+    sortable_ok(sortable_scene_key("escape", true), 512);
+    ensure(sortable_focus(b) == 1 && sortable_offset(b) == 0 && sortable_notice_kind(b) == 4, "page rollback");
+    sortable_ok(sortable_scene_key("space", true), 512);
+    sortable_ok(sortable_scene_key("pagedown", true), 512);
+    sortable_ok(sortable_scene_key("enter", true), 6);
+    ensure(sortable_focus(b) == 6 && sortable_id(b, 6) == 2 && sortable_changes(b) == 1, "page drop")
+}
+
 fn main() -> unit needs { native } {
     sortable_keyboard_tests();
     sortable_pointer_tests();
     sortable_disabled_tests();
     sortable_scroll_tests();
-    sortable_scene_tests()
+    sortable_scene_tests();
+    sortable_layout_tests();
+    sortable_edge_tests();
+    sortable_page_tests()
 }

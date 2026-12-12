@@ -1,4 +1,4 @@
-// Flat, uniform slots on either axis. Only commits rotate the ID/disabled
+// Flat slots on either axis. Only commits rotate the ID/geometry
 // pairs. During a gesture focus is the source, target is post-removal.
 // Header 0..4 capacity/count/focus/phase/target, 5..8 pointer origin,
 // current along and cross limit, 9..12 scroll (1/1000 px), clock and click,
@@ -6,6 +6,12 @@
 // 30..31 focus and scroll before capture. Index 512 means absent.
 fn sortable_slots(capacity: u64) -> u64 {
     if capacity > 0 && capacity <= 512 { plus(32, times(capacity, 2)) } else { 0 }
+}
+
+// Three unsigned 16-bit fields and one flag share a cell. This keeps
+// existing allocations valid, including lists at the end of scene memory.
+fn sortable_pack(a: u64, b: u64, c: u64, flag: bool) -> u64 {
+    a | times(b, 65536) | times(c, 4294967296) | (if flag { 281474976710656 } else { 0 })
 }
 
 fn sortable_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, h: u64,
@@ -26,7 +32,8 @@ fn sortable_init(b: u64, capacity: u64, x: u64, y: u64, w: u64, h: u64,
     set_cell(plus(b, 23), cross);
     set_cell(plus(b, 24), grip);
     set_cell(plus(b, 25), pitch);
-    set_cell(plus(b, 26), if horizontal { 1 } else { 0 })
+    set_cell(plus(b, 26), if horizontal { 1 } else { 0 });
+    set_cell(plus(b, 28), sortable_pack(48, 60, 600, false))
 }
 
 fn sortable_count(b: u64) -> u64 needs { native } {
@@ -50,10 +57,24 @@ fn sortable_notice_id(b: u64) -> u64 needs { native } { cell(plus(b, 18)) }
 fn sortable_notice_index(b: u64) -> u64 needs { native } { cell(plus(b, 19)) }
 fn sortable_pitch(b: u64) -> u64 needs { native } { cell(plus(b, 25)) }
 
+fn sortable_band(b: u64) -> u64 needs { native } { cell(plus(b, 28)) & 65535 }
+fn sortable_slow(b: u64) -> u64 needs { native } { (cell(plus(b, 28)) / 65536) & 65535 }
+fn sortable_fast(b: u64) -> u64 needs { native } { (cell(plus(b, 28)) / 4294967296) & 65535 }
+fn sortable_scroll_off(b: u64) -> bool needs { native } { cell(plus(b, 28)) >= 281474976710656 }
+
+fn sortable_edge(b: u64, band: u64, slow: u64, fast: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if sortable_phase(b) != 0 || band > 65535 || slow > fast || fast > 65535 { err(3) } else {
+            set_cell(plus(b, 28), sortable_pack(band, slow, fast, sortable_scroll_off(b)));
+            ok(512)
+        }
+    }
+}
+
 fn sortable_options(b: u64, mode: u64, scroll: bool, cancel_cross: bool, limit: u64) -> unit needs { native } {
     ensure(sortable_phase(b) == 0 && mode <= 2, "invalid sortable options");
     set_cell(plus(b, 27), mode);
-    set_cell(plus(b, 28), if scroll { 0 } else { 1 });
+    set_cell(plus(b, 28), sortable_pack(sortable_band(b), sortable_slow(b), sortable_fast(b), !scroll));
     set_cell(plus(b, 29), if cancel_cross { 1 } else { 0 });
     set_cell(plus(b, 8), limit)
 }
@@ -64,7 +85,31 @@ fn sortable_record(b: u64, i: u64) -> u64 needs { native } {
 }
 
 fn sortable_id(b: u64, i: u64) -> u64 needs { native } { cell(sortable_record(b, i)) }
-fn sortable_disabled(b: u64, i: u64) -> bool needs { native } { cell(plus(sortable_record(b, i), 1)) != 0 }
+fn sortable_meta(b: u64, i: u64) -> u64 needs { native } { cell(plus(sortable_record(b, i), 1)) }
+fn sortable_disabled(b: u64, i: u64) -> bool needs { native } { sortable_meta(b, i) >= 281474976710656 }
+fn sortable_size(b: u64, i: u64) -> u64 needs { native } { sortable_meta(b, i) & 65535 }
+fn sortable_inset(b: u64, i: u64) -> u64 needs { native } { (sortable_meta(b, i) / 65536) & 65535 }
+fn sortable_grip(b: u64, i: u64) -> u64 needs { native } { (sortable_meta(b, i) / 4294967296) & 65535 }
+
+fn sortable_start(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i <= sortable_count(b), "invalid sortable boundary");
+    fold j in range(i) with pos = 0 { plus(pos, sortable_size(b, j)) }
+}
+
+fn sortable_limit(b: u64) -> u64 needs { native } {
+    minus(sortable_start(b, sortable_count(b)), cell(plus(b, 21)))
+}
+
+// Count ends (hit testing) or midpoints (drop gaps) at or before pos.
+// The high bits sum slot lengths, the low 16 count crossed boundaries.
+fn sortable_passed(b: u64, pos: u64, mid: bool) -> u64 needs { native } {
+    let pair = fold i in range(sortable_count(b)) with state = 0 {
+        let size = sortable_size(b, i);
+        let mark = if mid { plus(size, 1) / 2 } else { size };
+        plus(plus(state, times(size, 65536)), if plus(state / 65536, mark) <= pos { 1 } else { 0 })
+    };
+    pair & 65535
+}
 
 fn sortable_find(b: u64, id: u64) -> u64 needs { native } {
     fold i in range(sortable_count(b)) with found = 512 {
@@ -73,10 +118,25 @@ fn sortable_find(b: u64, id: u64) -> u64 needs { native } {
 }
 
 fn sortable_reveal(b: u64, i: u64) -> unit needs { native } {
-    let start = times(i, sortable_pitch(b));
-    let low = minus(plus(start, sortable_pitch(b)), cell(plus(b, 21)));
+    let start = sortable_start(b, i);
+    let low = minus(plus(start, sortable_size(b, i)), cell(plus(b, 21)));
     let offset = minimum(sortable_offset(b), start);
     set_cell(plus(b, 9), times(1000, if offset < low { low } else { offset }))
+}
+
+// Set the main-axis extent and the handle interval across this item.
+fn sortable_layout(b: u64, i: u64, size: u64, inset: u64, grip: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if i >= sortable_count(b) { err(2) } else {
+            if sortable_phase(b) != 0 || size == 0 || size > cell(plus(b, 21)) ||
+                grip == 0 || plus(inset, grip) > cell(plus(b, 23)) { err(3) } else {
+                set_cell(plus(sortable_record(b, i), 1), sortable_pack(size, inset, grip, sortable_disabled(b, i)));
+                set_cell(plus(b, 9), minimum(cell(plus(b, 9)), times(1000, sortable_limit(b))));
+                if sortable_focus(b) != 512 { sortable_reveal(b, sortable_focus(b)) };
+                ok(512)
+            }
+        }
+    }
 }
 
 fn sortable_add(b: u64, id: u64, disabled: bool) -> result needs { native } {
@@ -85,7 +145,7 @@ fn sortable_add(b: u64, id: u64, disabled: bool) -> result needs { native } {
         set_cell(plus(b, 1), plus(i, 1));
         let p = sortable_record(b, i);
         set_cell(p, id);
-        set_cell(plus(p, 1), if disabled { 1 } else { 0 });
+        set_cell(plus(p, 1), sortable_pack(sortable_pitch(b), 0, cell(plus(b, 24)), disabled));
         if !disabled && sortable_focus(b) == 512 {
             set_cell(plus(b, 2), i);
             sortable_reveal(b, i)
@@ -155,7 +215,7 @@ fn sortable_set_disabled(b: u64, i: u64, disabled: bool) -> unit needs { native 
     if disabled && !sortable_disabled(b, i) && sortable_phase(b) != 0 {
         let cancelled = sortable_cancel(b, true);
     };
-    set_cell(plus(p, 1), if disabled { 1 } else { 0 });
+    set_cell(plus(p, 1), sortable_pack(sortable_size(b, i), sortable_inset(b, i), sortable_grip(b, i), disabled));
     if disabled && sortable_focus(b) == i { set_cell(plus(b, 2), sortable_next(b, i, false, true)) };
     if !disabled && sortable_focus(b) == 512 { set_cell(plus(b, 2), i) };
     if sortable_phase(b) == 0 && sortable_focus(b) != 512 { sortable_reveal(b, sortable_focus(b)) }
@@ -167,9 +227,9 @@ fn sortable_commit(b: u64, dst: u64) -> result needs { native } {
     let src = sortable_focus(b);
     ensure(dst < sortable_count(b) && !sortable_disabled(b, src), "invalid sortable commit");
     let id = sortable_id(b, src);
+    let meta = sortable_meta(b, src);
     sortable_end(b);
-    sortable_reveal(b, dst);
-    if src == dst { ok(512) } else {
+    if src == dst { sortable_reveal(b, dst); ok(512) } else {
         for j in range(distance(src, dst)) {
             let i = if src < dst { plus(src, j) } else { minus(src, j) };
             let p = sortable_record(b, i);
@@ -179,7 +239,8 @@ fn sortable_commit(b: u64, dst: u64) -> result needs { native } {
         };
         let end = sortable_record(b, dst);
         set_cell(end, id);
-        set_cell(plus(end, 1), 0);
+        set_cell(plus(end, 1), meta);
+        sortable_reveal(b, dst);
         set_cell(plus(b, 2), dst);
         set_cell(plus(b, 13), plus(sortable_changes(b), 1));
         set_cell(plus(b, 14), id);
@@ -228,6 +289,26 @@ fn sortable_toggle(b: u64) -> result needs { native } {
     }
 }
 
+fn sortable_preview_target(b: u64, next: u64) -> result needs { native } {
+    if sortable_target(b) != next {
+        set_cell(plus(b, 4), next);
+        sortable_notice(b, 2, next);
+        sortable_reveal(b, next)
+    };
+    ok(512)
+}
+
+// Use the visible range, including the two partially clipped slots.
+fn sortable_page(b: u64, back: bool) -> result needs { native } {
+    let offset = sortable_offset(b);
+    let bottom = minus(plus(offset, cell(plus(b, 21))), 1);
+    let last = minus(sortable_count(b), 1);
+    let visible = minimum(last, sortable_passed(b, bottom, false));
+    let step = plus(1, minus(visible, sortable_passed(b, offset, false)));
+    let i = sortable_target(b);
+    sortable_preview_target(b, if back { minus(i, step) } else { minimum(last, plus(i, step)) })
+}
+
 fn sortable_navigate(b: u64, back: bool, jump: bool, wrap: bool) -> result needs { native } {
     let lifted = sortable_phase(b) == 3;
     let index = if lifted { sortable_target(b) } else { sortable_focus(b) };
@@ -238,12 +319,7 @@ fn sortable_navigate(b: u64, back: bool, jump: bool, wrap: bool) -> result needs
         }
     };
     if lifted {
-        if index != next {
-            set_cell(plus(b, 4), next);
-            sortable_notice(b, 2, next);
-            sortable_reveal(b, next)
-        };
-        ok(512)
+        sortable_preview_target(b, next)
     } else {
         // Home searches forward from zero, End backward from the last slot.
         let dst = sortable_next(b, next, back != jump, wrap);
@@ -271,10 +347,14 @@ fn sortable_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
                     if prev || next || jump || (wrap && phase == 0) {
                         sortable_navigate(b, prev || home || equal(key, "back"), jump, wrap)
                     } else {
-                        if mode == 0 && toggle { sortable_toggle(b) } else {
-                            if mode != 2 && phase == 0 && (alt_prev || alt_next) {
-                                sortable_move(b, sortable_id(b, i), if alt_prev { minus(i, 1) } else { plus(i, 1) }, true)
-                            } else { err(3) }
+                        if phase == 3 && (equal(key, "pageup") || equal(key, "pagedown")) {
+                            sortable_page(b, equal(key, "pageup"))
+                        } else {
+                            if mode == 0 && toggle { sortable_toggle(b) } else {
+                                if mode != 2 && phase == 0 && (alt_prev || alt_next) {
+                                    sortable_move(b, sortable_id(b, i), if alt_prev { minus(i, 1) } else { plus(i, 1) }, true)
+                                } else { err(3) }
+                            }
                         }
                     }
                 }
@@ -286,21 +366,21 @@ fn sortable_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
 fn sortable_hit(b: u64, along: u64, cross: u64, handle: bool) -> u64 needs { native } {
     let start = cell(plus(b, 20));
     let left = cell(plus(b, 22));
-    let size = cell(plus(b, if handle { 24 } else { 23 }));
-    let p = sortable_pitch(b);
-    if cross >= left && cross < plus(left, size) &&
+    if cross >= left && cross < plus(left, cell(plus(b, 23))) &&
         along >= start && along < plus(start, cell(plus(b, 21))) {
-        let i = if p > 0 { plus(minus(along, start), sortable_offset(b)) / p } else { 512 };
-        if i < sortable_count(b) { i } else { 512 }
+        let i = sortable_passed(b, plus(minus(along, start), sortable_offset(b)), false);
+        if i >= sortable_count(b) { 512 } else {
+            let grip = plus(left, sortable_inset(b, i));
+            if !handle || (cross >= grip && cross < plus(grip, sortable_grip(b, i))) { i } else { 512 }
+        }
     } else { 512 }
 }
 
 // Count midpoints passed, then exclude the source. The two adjacent
 // gaps collapse to one no-op. Keep the original slots fixed while dragging.
 fn sortable_resolve(b: u64) -> unit needs { native } {
-    let p = sortable_pitch(b);
     let y = minus(plus(cell(plus(b, 7)), sortable_offset(b)), cell(plus(b, 20)));
-    let gap = if p > 0 { minimum(plus(y, p / 2) / p, sortable_count(b)) } else { 0 };
+    let gap = sortable_passed(b, y, true);
     set_cell(plus(b, 4), if gap > sortable_focus(b) { minus(gap, 1) } else { gap })
 }
 
@@ -309,6 +389,17 @@ fn sortable_gap(b: u64) -> u64 needs { native } {
     if dst == 512 || dst == sortable_focus(b) { 512 } else {
         if dst > sortable_focus(b) { plus(dst, 1) } else { dst }
     }
+}
+
+// Preserve where the pointer caught the source, even if its original
+// slot was clipped. The ghost stays in the viewport on the list axis.
+fn sortable_ghost(b: u64) -> u64 needs { native } {
+    ensure(sortable_phase(b) == 2, "no sortable ghost");
+    let src = sortable_focus(b);
+    let start = cell(plus(b, 20));
+    let grab = minus(plus(minus(cell(plus(b, 6)), start), cell(plus(b, 31)) / 1000), sortable_start(b, src));
+    let travel = minus(cell(plus(b, 21)), sortable_size(b, src));
+    plus(start, minimum(travel, minus(cell(plus(b, 7)), plus(start, grab))))
 }
 
 fn sortable_track(b: u64, along: u64, cross: u64) -> unit needs { native } {
@@ -369,23 +460,28 @@ fn sortable_pointer(b: u64, event: bytes, x: u64, y: u64, allowed: bool) -> resu
 
 // Default Rune edge ramp. Fifths of a pixel represent the 40% zone cap
 // exactly. Round once to millipixels, retaining fractional travel per tick.
-fn sortable_scroll_step(pointer: u64, start: u64, extent: u64, offset: u64, limit: u64, dt: u64) -> u64 {
-    let zone = minimum(240, times(2, extent));
+fn sortable_ramp(pointer: u64, start: u64, extent: u64, offset: u64, limit: u64,
+    dt: u64, band: u64, slow: u64, fast: u64) -> u64 {
+    let zone = minimum(times(5, band), times(2, extent));
     let end = plus(start, extent);
     let up = pointer < plus(start, plus(extent, 1) / 2);
     let inset = if up { minus(pointer, start) } else { minus(end, pointer) };
     let depth = minus(zone, times(inset, 5));
     let divisor = times(zone, zone);
     if depth > 0 {
-        let ramp = times(540, times(depth, depth));
-        let travel = times(minimum(dt, 50), plus(times(60, divisor), ramp));
+        let ramp = times(minus(fast, slow), times(depth, depth));
+        let travel = times(minimum(dt, 50), plus(times(slow, divisor), ramp));
         let delta = if divisor > 0 { plus(travel, divisor / 2) / divisor } else { 0 };
         if up { minus(offset, delta) } else { minimum(plus(offset, delta), limit) }
     } else { offset }
 }
 
+fn sortable_scroll_step(pointer: u64, start: u64, extent: u64, offset: u64, limit: u64, dt: u64) -> u64 {
+    sortable_ramp(pointer, start, extent, offset, limit, dt, 48, 60, 600)
+}
+
 fn sortable_tick(b: u64, ms: u64) -> bool needs { native } {
-    if sortable_phase(b) != 2 || sortable_target(b) == 512 || cell(plus(b, 28)) != 0 { false } else {
+    if sortable_phase(b) != 2 || sortable_target(b) == 512 || sortable_scroll_off(b) { false } else {
         let started = cell(plus(b, 10)) != 0;
         let prev = cell(plus(b, 11));
         if !started || ms > prev {
@@ -393,11 +489,11 @@ fn sortable_tick(b: u64, ms: u64) -> bool needs { native } {
             set_cell(plus(b, 11), ms)
         };
         let extent = cell(plus(b, 21));
-        let limit = minus(times(sortable_count(b), sortable_pitch(b)), extent);
+        let limit = sortable_limit(b);
         let offset = cell(plus(b, 9));
         let dt = if started { minus(ms, prev) } else { 0 };
-        let next = sortable_scroll_step(cell(plus(b, 7)), cell(plus(b, 20)), extent,
-            offset, times(1000, limit), dt);
+        let next = sortable_ramp(cell(plus(b, 7)), cell(plus(b, 20)), extent,
+            offset, times(1000, limit), dt, sortable_band(b), sortable_slow(b), sortable_fast(b));
         set_cell(plus(b, 9), next);
         sortable_resolve(b);
         next / 1000 != offset / 1000

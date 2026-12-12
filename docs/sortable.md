@@ -14,20 +14,40 @@ out/gallery png sortable grab 40 136 move 40 304 at 0 at 50 at 100 at 150 > edge
   cycle through enabled tracks. Station ID cannot be picked up. Other
   tracks can move past it, changing its position.
 - Space, Enter or `press` lifts the focused track. Move the amber insertion
-  line with Up, Down, Home or End. Press Space or Enter again to drop.
+  line with Up, Down, Home or End. Page Up and Page Down move it by the
+  current number of visible rows, including clipped rows. The destination
+  stays in range and scrolls into view. Press Space or Enter again to drop.
   Escape restores the original focus and scroll position. Use Alt+Up or
   Alt+Down in the X11 gallery to move the focused track one slot immediately.
   Replay the same shortcuts with `alt+up` and `alt+down`.
-- Drag a dotted grip in the leftmost 44 pixels of a row. Hold at the
-  viewport edge to scroll. The track name and destination stay visible
-  even when its original row scrolls away. Release to drop or Escape to
-  cancel. A tap on the row body focuses it without starting a drag.
+- Drag a dotted grip. Sea Glass and Half Light have right-side grips.
+  Other unlocked tracks use the left edge. Tapping the body focuses the
+  track. Dragging floats a copy at the point you grabbed, clamped to the
+  list. Release to drop or Escape to cancel.
+- Hold at the viewport edge to scroll. The bars beside the scrollbar mark
+  the edge bands. Before dragging, press S or tap the footer control for
+  fine scrolling (28 pixels, 30–240 px/s). Repeat to restore normal speed.
+
+Try these after building with `tools/build-gallery.sh out/gallery`.
+
+```sh
+# Fine mode advances 24 pixels in 100 ms. Omit s for 60 pixels.
+out/gallery tree sortable s grab 40 136 move 40 304 at 0 at 50 at 100
+# The 56-pixel Sea Glass row keeps its height in fifth position.
+out/gallery tree sortable tap 184 228 alt+down
+# Grab eight pixels below the row top. dragPreview now starts at y=194.
+out/gallery tree sortable grab 40 120 move 210 202
+# Move Sea Glass to the top using the right grip.
+out/gallery tree sortable grab 438 228 move 38 85 release 38 85
+# Move After Hours from second to seventh in one page.
+out/gallery tree sortable down space pagedown enter
+```
 
 ## Model
 
 Reserve `sortable_slots(capacity)` disjoint cells per list in 41000–48999.
 Capacity is 1–512. The [Oil module](../src/sortable.oil) stores stable
-unsigned IDs and disabled flags. The caller keeps labels and other data
+unsigned IDs, geometry and disabled flags. The caller keeps labels and other data
 keyed by ID. This example reserves 40 cells and uses vertical 40-pixel
 rows with 24-pixel grips.
 
@@ -40,11 +60,19 @@ let third = sortable_add(41000, 93, false);
 
 The arguments after capacity are x, y, width, height, pitch, grip size
 and horizontal orientation. The viewport must fit within 65535 on each
-axis and contain at least one slot. Grips run along the leading cross-axis
+axis and contain at least one slot. Grips default to the leading cross-axis
 edge, up to the full width (height for horizontal lists). Horizontal lists
 use Left and Right. Initialization resets the entire allocation. Add rows
 while idle. Each successful add returns its zero-based index.
 
+- To customize a row while idle, call
+  `sortable_layout(b, index, size, inset, grip, allowed)`. Size is the
+  height (width for horizontal lists), from 1 through the viewport extent.
+  The grip starts `inset` pixels from the cross-axis origin and must have
+  positive width within the row. All three values follow the ID. Read them
+  with `sortable_size`, `sortable_inset` and `sortable_grip` at `(b, index)`.
+  `sortable_start(b, index)` sums preceding sizes in content pixels.
+  Pass the count for the total extent. `sortable_limit(b)` gives maximum scroll.
 - Read `sortable_count(b)`, `sortable_id(b, index)`, `sortable_find(b, id)`,
   `sortable_disabled(b, index)`, `sortable_focus(b)` and `sortable_offset(b)`
   for layout. A missing index is 512. Use `sortable_focus_at(b, index, allowed)`
@@ -76,10 +104,17 @@ while idle. Each successful add returns its zero-based index.
   lifted (3). Focus identifies the source. Preview reads from
   `sortable_target(b)` and leaves the order intact. `sortable_gap(b)`
   is the insertion edge in the original layout, or 512 for a missing or
-  unchanged destination. The last keyboard or direct-move announcement
+  unchanged destination. During phase 2, `sortable_ghost(b)` returns the
+  preview's main-axis origin in viewport **screen coordinates**. The
+  tree reports its bounds separately from the source slot.
+  The last keyboard or direct-move announcement
   uses `sortable_notice_kind(b)` (0 none, 1 lift, 2 move, 3 drop, 4 cancel),
   `sortable_notice_id(b)` and `sortable_notice_index(b)`. The scene exposes
   this as text and uses one-based positions in its accessible list.
+- Set `sortable_edge(b, band, slow, fast, allowed)` while idle. The band
+  in pixels and speeds in px/s accept 0–65535 with `slow <= fast`.
+  A zero band or maximum speed stops scrolling. The separate scroll switch
+  in `sortable_options` preserves this configuration.
 - Call `sortable_tick(b, ms)` with absolute monotonic milliseconds. The
   first active tick starts the clock. Subsequent ticks advance at most
   50 ms each and return true on a whole-pixel change. Hold at an edge
@@ -99,7 +134,10 @@ use a 48-pixel band capped at 40% of the viewport, a quadratic ramp from
 60 to 600 pixels per second and the 50 ms time cap. Oil rounds travel to
 thousandths of a pixel and uses whole pixels for hit testing and painting.
 
-This subset covers one item in one flat, uniform list per model. Focus
-navigation, disabled rows and restoring the viewport on cancel are Crude
-policies. Multiple selection, cross-group moves, nesting, variable slot
-sizes, drag ghosts and native live-region delivery remain outside scope.
+The scene uses Rune's [clamped ghost](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-kit-core/src/sortable/ghost.rs)
+and [per-item grip](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-kit-core/src/sortable/drag_handle_tests.rs)
+behaviors. Focus stays on the list item, with grip labels and clipped
+bounds in the tree. Paging adapts Rune's [virtual row step](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-kit-core/src/sortable/virtual_rows/measure.rs)
+to a flat list with explicit sizes. Crude scans up to 512 rows and restores
+the viewport on cancel. Virtualization, multiple selection, cross-group
+moves, nesting and native live-region delivery remain outside scope.
