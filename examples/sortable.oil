@@ -1,0 +1,229 @@
+// Night Shift. Only stable IDs live in the model. The station owns
+// the track metadata, including its non-draggable identification break.
+fn sortable_title(id: u64) -> bytes {
+    if id < 5 {
+        if id < 3 { if id == 1 { "Slow Orbit" } else { "After Hours" } } else {
+            if id == 3 { "Station ID" } else { "Sea Glass" }
+        }
+    } else {
+        if id < 7 { if id == 5 { "Heat Mirage" } else { "Wild Signal" } } else {
+            if id == 7 { "Daybreak" } else { if id == 8 { "Half Light" } else { "Last Train" } }
+        }
+    }
+}
+
+fn sortable_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(14, 17, 25));
+    sortable_init(41000, 9, 20, 64, 440, 240, 48, 44, false);
+    for j in range(9) {
+        let added = sortable_add(41000, plus(j, 1), j == 2);
+    }
+}
+
+fn sortable_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    sortable_key(41000, key, allowed)
+}
+
+fn sortable_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    sortable_pointer(41000, phase, x, y, allowed)
+}
+
+fn sortable_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    sortable_scene_pointer("tap", x, y, allowed)
+}
+
+fn sortable_scene_tick(ms: u64) -> bool needs { native } { sortable_tick(41000, ms) }
+
+fn sortable_mint() -> u64 { rgb(101, 232, 196) }
+fn sortable_muted() -> u64 { rgb(164, 177, 199) }
+
+// Miniature record sleeves. Layer the horizon in front of a rising sun.
+fn sortable_sleeve(id: u64, y: u64) -> unit needs { native } {
+    let k = id % 5;
+    let sky = if k == 1 { rgb(115, 94, 213) } else {
+        if k == 2 { rgb(245, 125, 96) } else {
+            if k == 3 { rgb(88, 103, 127) } else {
+                if k == 4 { rgb(66, 190, 178) } else { rgb(237, 162, 69) }
+            }
+        }
+    };
+    let sun = if k == 1 { rgb(255, 185, 215) } else { ivory() };
+    let ink = rgb(28, 34, 59);
+    panel(100, y, 32, 32, 4, sky);
+    if k == 3 {
+        for j in range(5) {
+            let h = minus(10, times(3, distance(j, 2)));
+            panel(plus(105, times(j, 5)), plus(y, minus(16, h)), 2, times(h, 2), 1, ivory())
+        }
+    } else {
+        let cx = plus(109, times(id, 11) % 14);
+        circle(cx, plus(y, 13), if k == 4 { 6 } else { 8 }, sun);
+        for x in range(30) {
+            let ridge = plus(13, minimum(distance(x, times(id, 6) % 26), distance(x, 25) / 2));
+            let top = if k == 4 { 19 } else { minimum(ridge, 25) };
+            panel(plus(101, x), plus(y, top), 1, minus(30, top), 0, ink)
+        };
+        if k == 4 {
+            for j in range(3) { panel(plus(106, times(j, 3)), plus(y, plus(20, times(j, 3))), 11, 1, 0, sky) }
+        }
+    }
+}
+
+fn sortable_row(i: u64, top: u64) -> unit needs { native } {
+    let id = sortable_id(41000, i);
+    let active = sortable_focus(41000) == i;
+    let locked = sortable_disabled(41000, i);
+    let ink = if locked { sortable_muted() } else { ivory() };
+    let accent = if active { sortable_mint() } else { sortable_muted() };
+    let cy = plus(top, 24);
+    let fill = if active { rgb(25, 51, 54) } else { if locked { rgb(22, 25, 34) } else { rgb(30, 35, 48) } };
+    if active {
+        panel(20, plus(top, 2), 440, 44, 8, sortable_mint())
+    };
+    panel(22, plus(top, 4), 436, 40, 6, fill);
+    if locked {
+        panel(38, minus(cy, 8), 10, 12, 5, accent);
+        panel(40, minus(cy, 6), 6, 9, 3, fill);
+        panel(36, minus(cy, 1), 14, 10, 2, accent);
+        panel(42, plus(cy, 2), 2, 4, 1, fill);
+        text(314, minus(cy, 3), "LOCKED", 1, accent)
+    } else {
+        for j in range(6) {
+            circle(plus(39, times(j % 2, 7)), plus(minus(cy, 7), times(j / 2, 7)), 1, accent)
+        }
+    };
+    letter(64, minus(cy, 7), 48, 2, accent);
+    letter(76, minus(cy, 7), plus(49, i), 2, accent);
+    sortable_sleeve(id, minus(cy, 16));
+    text(148, minus(cy, 7), sortable_title(id), 2, ink);
+    let sec = if locked { 12 } else { plus(150, times(id, 77) % 185) };
+    let a = number_right(406, minus(cy, 7), sec / 60, 2, accent);
+    letter(406, minus(cy, 7), 58, 2, accent);
+    letter(418, minus(cy, 7), plus(48, (sec % 60) / 10), 2, accent);
+    letter(430, minus(cy, 7), plus(48, sec % 10), 2, accent)
+}
+
+fn sortable_scene_paint() -> unit needs { native } {
+    let bg = rgb(14, 17, 25);
+    surface(496, 368, bg);
+    let offset = sortable_offset(41000);
+    let phase = sortable_phase(41000);
+    let target = sortable_target(41000);
+    let mint = sortable_mint();
+    for i in range(9) {
+        let y = plus(64, times(i, 48));
+        if y > plus(16, offset) && y < plus(304, offset) { sortable_row(i, minus(y, offset)) }
+    };
+    // Mask partially visible rows without a second surface.
+    panel(0, 0, 496, 64, 0, bg);
+    panel(0, 304, 496, 64, 0, bg);
+    panel(470, 66, 5, 236, 2, rgb(41, 47, 63));
+    panel(470, plus(66, times(offset, 105) / 192), 5, 131, 2, sortable_muted());
+    let gap = sortable_gap(41000);
+    if gap != 512 {
+        let y = plus(64, minimum(240, minus(times(gap, 48), offset)));
+        panel(20, minus(y, 1), 440, 2, 0, amber());
+        circle(20, y, 4, amber());
+        circle(460, y, 4, amber())
+    };
+    for j in range(7) {
+        let h = minus(byte_or("5:7>948", j, 48), 48);
+        panel(plus(23, times(j, 5)), minus(32, h), 3, times(h, 2), 1, mint)
+    };
+    text(72, 22, "NIGHT SHIFT", 3, ivory());
+    if phase >= 2 {
+        text(354, 26, "DROP AT", 2, amber());
+        let left = number_right(470, 26, plus(1, target), 2, amber());
+        text(24, 321, sortable_title(sortable_id(41000, sortable_focus(41000))), 2, amber());
+        text(24, 346, if phase == 3 { "UP / DOWN TO MOVE     SPACE TO DROP     ESC TO CANCEL" } else {
+            "DRAG TO THE EDGE TO SCROLL     RELEASE TO DROP     ESC TO CANCEL"
+        }, 1, ivory())
+    } else {
+        text(378, 26, "9 TRACKS", 2, mint);
+        text(24, 319, "DRAG GRIP OR PRESS SPACE", 2, ivory());
+        text(24, 345, "UP / DOWN TO FOCUS", 1, sortable_muted());
+        text(373, 333, "MOVES", 1, sortable_muted());
+        let left = number_right(471, 329, sortable_changes(41000), 2, mint);
+    }
+}
+
+fn sortable_announcement(b: u64) -> unit needs { native, stdout } {
+    let kind = sortable_notice_kind(b);
+    if kind == 0 { write("null") } else {
+        write("\"");
+        if kind == 1 { write("Picked up ") };
+        if kind == 2 { write("Moved ") };
+        if kind == 3 { write("Dropped ") };
+        if kind == 4 { write("Reorder cancelled. ") };
+        write(sortable_title(sortable_notice_id(b)));
+        if kind == 1 { write(", position ") };
+        if kind == 2 { write(" to position ") };
+        if kind == 3 { write(" at position ") };
+        if kind == 4 { write(" restored to position ") };
+        write(plus(1, sortable_notice_index(b)));
+        write(" of "); write(sortable_count(b));
+        if kind == 1 { write(". Use arrow keys to move, Space or Enter to drop, Escape to cancel") };
+        write(".\"")
+    }
+}
+
+fn sortable_dump_index(i: u64) -> unit needs { stdout } {
+    if i == 512 { write("null") } else { write(i) }
+}
+
+fn sortable_dump_row(b: u64, i: u64) -> unit needs { native, stdout } {
+    let id = sortable_id(b, i);
+    let disabled = sortable_disabled(b, i);
+    let focused = sortable_focus(b) == i;
+    let grabbed = focused && sortable_phase(b) >= 2;
+    let start = times(i, 48);
+    let top = minimum(240, minus(start, sortable_offset(b)));
+    let bottom = minimum(240, minus(plus(start, 48), sortable_offset(b)));
+    write("{\"role\":\"list-item\",\"key\":\"track-"); write(id);
+    write("\",\"id\":"); write(id);
+    write(",\"label\":\""); write(sortable_title(id));
+    write("\",\"position\":"); write(plus(i, 1));
+    write(",\"setSize\":"); write(sortable_count(b));
+    write(",\"disabled\":"); write(if disabled { "true" } else { "false" });
+    write(",\"focusable\":"); write(if disabled { "false" } else { "true" });
+    write(",\"focused\":"); write(if focused { "true" } else { "false" });
+    write(",\"grabbed\":"); write(if grabbed { "true" } else { "false" });
+    if grabbed { write(",\"roleDescription\":\"reorderable item, grabbed\"") };
+    if top == bottom { write(",\"hidden\":true") } else {
+        write(",\"bounds\":[20,"); write(plus(top, 64));
+        write(",440,"); write(minus(bottom, top)); write("]");
+        if !disabled {
+            write(",\"handleBounds\":[20,"); write(plus(top, 64));
+            write(",44,"); write(minus(bottom, top)); write("]")
+        }
+    };
+    write("}")
+}
+
+fn sortable_scene_tree() -> unit needs { native, stdout } {
+    let b = 41000;
+    let phase = sortable_phase(b);
+    write("{\"role\":\"list\",\"label\":\"Night Shift\",\"orientation\":\"vertical\",\"bounds\":[20,64,440,240]");
+    write(",\"phase\":\"");
+    write(if phase == 0 { "idle" } else {
+        if phase == 1 { "pressed" } else { if phase == 2 { "pointerDragging" } else { "keyboardLifted" } }
+    });
+    write("\",\"offset\":"); write(sortable_offset(b));
+    write(",\"focusIndex\":"); sortable_dump_index(sortable_focus(b));
+    write(",\"targetIndex\":"); sortable_dump_index(sortable_target(b));
+    write(",\"indicatorGap\":"); sortable_dump_index(sortable_gap(b));
+    write(",\"changes\":"); write(sortable_changes(b));
+    write(",\"lastChange\":");
+    if sortable_changes(b) == 0 { write("null") } else {
+        write("{\"itemId\":"); write(sortable_changed_id(b));
+        write(",\"fromIndex\":"); write(sortable_from(b));
+        write(",\"toIndex\":"); write(sortable_to(b)); write("}")
+    };
+    write(",\"announcement\":"); sortable_announcement(b);
+    write(",\"children\":[");
+    for i in range(sortable_count(b)) {
+        if i != 0 { write(",") };
+        sortable_dump_row(b, i)
+    };
+    print("]}")
+}
