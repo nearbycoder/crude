@@ -61,6 +61,7 @@ fn gallery_key_name() -> bytes needs { native } {
     let alt = (x_short(28) & 8) != 0;
     let scene = gallery_name(cell(80));
     let range = gallery_has_text(cell(80)) || equal(scene, "spreadsheet") ||
+        equal(scene, "checkbox") || equal(scene, "paragraph") ||
         equal(scene, "nodegraph") || equal(scene, "timeline") || equal(scene, "diffview") || equal(scene, "filetree");
     let select = shift && range && cell(84) == 0 && symbol >= 65360 && symbol <= 65367;
     if ctrl || alt || select { gallery_chord(symbol, ctrl, alt, shift) } else {

@@ -142,13 +142,25 @@ fn gallery_rpc_event(event: u64) -> result needs { native } {
     }
 }
 
+// Reject oversized batches before their first action can fail, allocate a
+// snapshot or make a later action unavailable (for example, a busy button).
+fn gallery_rpc_oversize(list: u64) -> bool needs { native } {
+    if list == 0 || json_kind(list) != 91 { false } else {
+        let end = json_next(list);
+        let last = fold i in range(minimum(4096, minus(end, list) / 7)) with cursor = json_child(list) {
+            if cursor < end { json_next(cursor) } else { end }
+        };
+        last < end
+    }
+}
+
 // Store a snapshot of the gallery state outside the request. The model
 // lives below the first pixel. No request paints or changes external state.
 fn gallery_rpc_input(params: u64) -> result needs { native } {
     let single = json_field(params, "event");
     let list = json_field(params, "events");
     let paced = json_field(params, "paced");
-    if (single != 0 && list != 0) || (list != 0 && json_kind(list) != 91) ||
+    if (single != 0 && list != 0) || (list != 0 && json_kind(list) != 91) || gallery_rpc_oversize(list) ||
         (paced != 0 && json_kind(paced) != 102) { err(32602) } else {
         let saved = packed_copy(32000000, 0, 524288);
         let first = if list != 0 { json_child(list) } else { if single != 0 { single } else { params } };
