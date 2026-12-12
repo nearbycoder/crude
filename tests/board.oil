@@ -1,0 +1,192 @@
+fn board_ok(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(i == expected, "wrong board action") }
+        err(e) { let bad = fault("unexpected rejection", e); }
+    }
+}
+
+fn board_error(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { let bad = fault("unexpected board change", i); }
+        err(e) { ensure(e == expected, "wrong board error") }
+    }
+}
+
+fn board_test_key(k: bytes) -> unit needs { native } {
+    board_ok(board_scene_key(k,true),512)
+}
+
+fn board_model_tests() -> unit needs { native } {
+    board_init(5);
+    for i in range(5) { board_fields(i,0,i % 2,2) };
+    board_error(board_edit(0,1,1,1,false),1);
+    board_error(board_filter(0,0,false),1);
+    board_error(board_group(true,false),1);
+    board_error(board_move(0,1,0,false),1);
+    board_error(board_edit(5,1,0,1,true),2);
+    board_error(board_move(4,3,0,true),2);
+    board_error(board_move(4,1,1,true),2);
+    ensure(board_count(0,9) == 5 && board_tag(0) == 2, "failed model call mutated cards");
+    board_ok(board_filter(0,4,true),512);
+    board_error(board_move(1,0,0,true),2);
+    board_ok(board_move(0,0,2,true),0);
+    board_ok(board_move(0,0,2,true),512);
+    ensure(board_at(0,2,9) == 0 && board_at(0,3,9) == 9, "visible append");
+    board_ok(board_move(4,0,0,true),4);
+    board_ok(board_filter(3,4,true),512);
+    ensure(board_index(1) < board_index(3) && board_index(4) < board_index(2), "hidden order");
+    board_ok(board_move(4,1,0,true),4);
+    ensure(board_count(0,9) == 4 && board_at(1,0,9) == 4 && board_focus() == 4, "empty column")
+}
+
+fn board_permutation_tests() -> unit needs { native } {
+    for src in range(9) {
+        for dst in range(9) {
+            board_init(9);
+            board_ok(board_move(src,0,dst,true),if src == dst { 512 } else { src });
+            ensure(board_id(dst) == src, "incorrect insertion point");
+            for i in range(8) {
+                let cur = if i < dst { i } else { plus(i,1) };
+                let old = if i < src { i } else { plus(i,1) };
+                ensure(board_id(cur) == old, "reorder disturbed other cards")
+            }
+        }
+    }
+}
+
+fn board_drag_tests() -> unit needs { native } {
+    board_scene_setup();
+    board_error(board_scene_pointer("down",290,42,true),2);
+    board_error(board_scene_pointer("up",85,240,true),3);
+    board_error(board_scene_pointer("down",85,240,false),1);
+    board_ok(board_scene_pointer("down",85,240,true),512);
+    board_ok(board_scene_pointer("move",89,242,true),512);
+    ensure(cell(41100) == 1, "drag threshold");
+    board_ok(board_scene_pointer("move",466,390,true),512);
+    board_error(board_scene_pointer("up",466,390,false),1);
+    board_error(board_scene_pointer("cancel",0,0,false),1);
+    board_error(board_scene_key("l",true),3);
+    ensure(cell(41100) == 2 && cell(41104) == 1 && cell(41105) == 1 && board_status(0) == 0, "insertion preview");
+    board_scene_paint();
+    ensure(cell(pixel_index(346,293)) == board_violet(), "insertion dot");
+    board_ok(board_scene_pointer("cancel",0,0,true),512);
+    ensure(board_id(0) == 0 && board_status(0) == 0, "cancel");
+    board_ok(board_scene_pointer("down",85,240,true),512);
+    board_ok(board_scene_pointer("up",999,240,true),512);
+    ensure(board_status(0) == 0, "outside drop");
+    board_ok(board_scene_pointer("down",85,240,true),512);
+    board_ok(board_scene_pointer("up",466,390,true),0);
+    ensure(board_at(1,1,9) == 0 && board_at(1,2,9) == 4 && board_owner(0) == 0, "cross column");
+    board_scene_setup();
+    board_ok(board_scene_pointer("down",96,630,true),512);
+    board_ok(board_scene_pointer("up",96,180,true),2);
+    ensure(board_at(0,0,9) == 2 && board_y(0) == 298, "drag reorder");
+    board_test_key("space");
+    board_test_key("down");
+    board_test_key("down");
+    board_ok(board_scene_key("enter",true),2);
+    ensure(board_at(0,2,9) == 2 && board_y(0) == 150, "keyboard reorder");
+    board_test_key("m");
+    board_test_key("left");
+    board_test_key("escape");
+    ensure(board_status(2) == 0 && board_focus() == 2, "cancel lift")
+}
+
+fn board_lane_tests() -> unit needs { native } {
+    board_scene_setup();
+    // tests/board.replay
+    board_ok(board_scene_tap(750,44,true),512);
+    board_test_key("space");
+    board_test_key("right");
+    board_test_key("pagedown");
+    board_test_key("down");
+    ensure(cell(41104) == 4 && cell(41105) == 1 && board_stack(0) == 0, "lane preview");
+    board_ok(board_scene_key("enter",true),0);
+    ensure(board_lanes() && board_owner(0) == 1 && board_at(4,1,9) == 0, "lane drop");
+    board_scene_paint();
+    board_ok(board_scene_pointer("down",410,plus(board_y(0),20),true),512);
+    board_ok(board_scene_pointer("up",808,600,true),0);
+    ensure(board_owner(0) == 2 && board_status(0) == 2 && board_count_column(2,false) == 4, "pointer reassignment");
+    board_test_key("3");
+    board_ok(board_scene_pointer("down",810,plus(board_y(0),20),true),512);
+    board_ok(board_scene_pointer("up",450,180,true),512);
+    ensure(board_owner(0) == 2, "owner-filtered drop");
+    board_test_key("escape");
+    board_test_key("l");
+    ensure(!board_lanes() && board_stack(0) == 2, "retain reassignment");
+    for i in range(9) { board_fields(i,0,0,0) };
+    board_layout();
+    ensure(plus(board_y(board_at(0,8,9)),board_h(0)) <= 684, "nine-card column");
+    board_test_key("l");
+    for i in range(9) {
+        ensure(board_h(i) >= 30 && board_hit(200,plus(board_y(i),10)) == i, "crowded lane")
+    }
+}
+
+fn board_filter_tests() -> unit needs { native } {
+    board_scene_setup();
+    ensure(board_scene_hover(490,45,true) && !board_scene_hover(489,45,true), "portrait hint");
+    ensure(board_scene_hover(0,0,false), "leave");
+    board_ok(board_scene_tap(490,44,true),512);
+    board_ok(board_scene_tap(888,44,true),512);
+    board_ok(board_scene_tap(780,187,true),512);
+    ensure(board_visible(1) && board_visible(3) && !board_visible(7) && !board_visible(8), "combined filter");
+    board_test_key("tab");
+    ensure(board_focus() == 3, "skip hidden tasks");
+    board_test_key("f");
+    board_test_key("down");
+    board_test_key("enter");
+    ensure(board_focus() == 9 && board_hit(80,180) == 9, "empty result");
+    board_error(board_scene_key("space",true),2);
+    board_test_key("escape");
+    ensure(board_focus() == 0 && board_count(0,9) == 3, "clear filters")
+}
+
+fn board_edit_tests() -> unit needs { native } {
+    board_scene_setup();
+    board_ok(board_scene_pointer("down",100,240,true),512);
+    board_ok(board_scene_pointer("up",102,240,true),512);
+    board_test_key("right");
+    board_test_key("down");
+    board_test_key("left");
+    board_test_key("down");
+    board_test_key("right");
+    board_error(board_scene_tap(680,531,false),1);
+    ensure(cell(41108) == 1 && cell(41109) == 2 && cell(41110) == 1 && board_status(0) == 0, "uncommitted draft");
+    board_ok(board_scene_tap(541,531,true),512);
+    ensure(board_tag(0) == 0 && board_owner(0) == 0 && cell(41100) == 0, "discard changes");
+    board_ok(board_scene_tap(100,240,true),512);
+    board_ok(board_scene_tap(677,270,true),512);
+    board_ok(board_scene_tap(447,350,true),512);
+    board_ok(board_scene_tap(523,440,true),512);
+    board_ok(board_scene_tap(680,531,true),0);
+    ensure(board_status(0) == 2 && board_owner(0) == 1 && board_tag(0) == 2, "apply changes");
+    board_test_key("2");
+    board_test_key("enter");
+    board_test_key("down");
+    board_test_key("left");
+    board_ok(board_scene_key("enter",true),0);
+    ensure(!board_visible(0) && board_visible(board_focus()), "refocus after edit")
+}
+
+fn main() -> unit needs { native } {
+    board_model_tests();
+    board_permutation_tests();
+    board_drag_tests();
+    board_lane_tests();
+    board_filter_tests();
+    board_edit_tests();
+    for i in range(150) { set_cell(plus(41000,i),888) };
+    board_scene_setup();
+    let remaining = bytes_remaining();
+    board_error(board_scene_key("l",false),1);
+    board_error(board_scene_tap(750,44,false),1);
+    board_error(board_scene_tap(0,0,true),2);
+    board_error(board_scene_key("unknown",true),3);
+    board_scene_paint();
+    ensure(!board_lanes() && board_focus() == 0 && cell(41100) == 0 && !board_scene_tick(90), "fresh scene");
+    ensure(width() == 992 && height() == 736 && cell(pixel_index(55,214)) != board_white(), "cover");
+    let color = cell(pixel_index(40,40));
+    board_scene_paint();
+    ensure(bytes_remaining() == remaining && cell(pixel_index(40,40)) == color, "pure repaint")
+}

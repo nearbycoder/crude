@@ -1,0 +1,903 @@
+fn board_bg() -> u64 { rgb(244,245,248) }
+fn board_ink() -> u64 { rgb(34,35,50) }
+fn board_gray() -> u64 { rgb(97,101,120) }
+fn board_violet() -> u64 { rgb(93,69,216) }
+fn board_white() -> u64 { rgb(255,255,255) }
+fn board_border() -> u64 { rgb(222,224,232) }
+
+fn board_title(id: u64) -> bytes {
+    if id < 3 {
+        if id == 0 { "Bloom packaging" } else { if id == 1 { "Checkout wireframes" } else { "Studio business cards" } }
+    } else {
+        if id < 6 {
+            if id == 3 { "Landing page review" } else { if id == 4 { "Orbit motion study" } else { "Type specimen" } }
+        } else {
+            if id == 6 { "Sunset campaign" } else { if id == 7 { "App icon set" } else { "Brand guidelines" } }
+        }
+    }
+}
+
+fn board_name(i: u64) -> bytes {
+    if i == 0 { "Maya" } else { if i == 1 { "Leo" } else { "Nina" } }
+}
+
+fn board_label(i: u64) -> bytes {
+    if i == 0 { "To do" } else { if i == 1 { "In progress" } else { "Done" } }
+}
+
+fn board_type(i: u64) -> bytes {
+    if i == 0 { "Brand" } else {
+        if i == 1 { "Digital" } else { if i == 2 { "Print" } else { if i == 3 { "Motion" } else { "All tags" } } }
+    }
+}
+
+fn board_date(id: u64) -> u64 { minus(byte_or("785524213", id, 48), 38) }
+fn board_x(s: u64) -> u64 { plus(28, times(s % 3, 318)) }
+fn board_y(id: u64) -> u64 needs { native } { cell(plus(41120,id)) }
+fn board_h(id: u64) -> u64 needs { native } { cell(plus(41130,id)) }
+fn board_top(lane: u64) -> u64 needs { native } { cell(plus(41140,lane)) }
+
+fn board_depth(lane: u64) -> u64 needs { native } {
+    fold col in range(3) with depth = 1 {
+        let n = board_count(plus(times(lane,3), col), 9);
+        if n > depth { n } else { depth }
+    }
+}
+
+// Share space between lanes by their deepest stack, keeping even the
+// busiest possible stack on screen. Board view has room for one cover.
+fn board_layout() -> unit needs { native } {
+    let lanes = board_lanes();
+    let rows = if lanes { 3 } else { 1 };
+    let total = fold i in range(rows) with n = 0 { plus(n, board_depth(i)) };
+    set_cell(41140, if lanes { 144 } else { 150 });
+    for lane in range(rows) {
+        let top = board_top(lane);
+        let h = plus(times(38, board_depth(lane)), minus(426, times(38,total)) / 3);
+        set_cell(plus(41141,lane), if lanes { plus(plus(top,40),h) } else { 690 });
+        for col in range(3) {
+            let s = plus(col, times(lane,3));
+            let n = board_count(s,9);
+            let step = if n == 0 { 0 } else { if lanes { minimum(142,h / n) } else { if n > 3 { 544 / n } else { 148 } } };
+            let bottom = fold row in range(n) with y = plus(top, if lanes { 40 } else { 0 }) {
+                let id = board_at(s,row,9);
+                let cover = !lanes && n <= 3 && (id == 0 || id == 4 || id == 6) &&
+                    y == plus(top,times(step,row));
+                let pitch = plus(step,if cover { 104 } else { 0 });
+                set_cell(plus(41120,id),y);
+                set_cell(plus(41130,id),minus(pitch,if lanes { 8 } else { if n > 3 { 10 } else { 14 } }));
+                plus(y,pitch)
+            };
+        }
+    }
+}
+
+// 41100 mode (idle, pressed, dragging, lifted, filters, editor),
+// 101..105 capture and destination, 106 keyboard outline, 107 menu row,
+// 108..110 edit draft, 111 portrait hover, 120..143 cached geometry.
+fn board_scene_setup() -> unit needs { native } {
+    surface(992,736,board_bg());
+    board_init(9);
+    for i in range(44) { set_cell(plus(41100,i),0) };
+    for id in range(9) {
+        board_fields(id,id / 3,minus(byte_or("012120201",id,48),48),minus(byte_or("012132010",id,48),48))
+    };
+    board_layout()
+}
+
+// Uncaptured hover identifies the portrait shortcuts.
+fn board_scene_hover(x: u64, y: u64, inside: bool) -> bool needs { native } {
+    let prev = cell(41111);
+    let hover = if inside && x >= 424 && x < 556 && y >= 22 && y < 66 {
+        plus(1,minus(x,424) / 44)
+    } else { 0 };
+    set_cell(41111,hover);
+    prev != hover
+}
+
+fn board_hint() -> unit needs { native } {
+    let i = minus(cell(41111),1);
+    let x = plus(378,times(i,44));
+    hd_panel(x,69,136,34,9,board_ink());
+    hd_text(plus(x,13),77,if cell(41002) == i { "Clear filter" } else { "Filter by" },17,false,board_white());
+    if cell(41002) != i { hd_text(plus(x,78),77,board_name(i),17,true,board_white()) }
+}
+
+fn board_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn board_hit(x: u64, y: u64) -> u64 needs { native } {
+    fold id in range(9) with found = 9 {
+        let left = board_x(board_stack(id));
+        if board_visible(id) && x >= left && minus(x,left) < 300 &&
+            y >= board_y(id) && minus(y,board_y(id)) < board_h(id) { id } else { found }
+    }
+}
+
+fn board_target(x: u64, y: u64) -> unit needs { native } {
+    let lane = if !board_lanes() || y < board_top(1) { 0 } else { if y < board_top(2) { 1 } else { 2 } };
+    let valid = x >= 19 && x < 973 && y >= 142 && y < 692 &&
+        (!board_lanes() || cell(41002) == 3 || lane == cell(41002));
+    let s = if valid { plus(minus(x,19) / 318,times(lane,3)) } else { 9 };
+    let row = fold i in range(9) with n = 0 {
+        if i != cell(41101) && board_visible(i) && board_stack(i) == s &&
+            y >= plus(board_y(i),board_h(i) / 2) { plus(n,1) } else { n }
+    };
+    set_cell(41104,s);
+    set_cell(41105,row)
+}
+
+fn board_open(id: u64) -> result needs { native } {
+    set_cell(41004,id);
+    set_cell(41100,5);
+    set_cell(41107,0);
+    set_cell(41108,board_status(id));
+    set_cell(41109,board_owner(id));
+    set_cell(41110,board_tag(id));
+    ok(512)
+}
+
+fn board_close() -> result needs { native } {
+    set_cell(41100,0);
+    ok(512)
+}
+
+fn board_save() -> result needs { native } {
+    let action = board_edit(board_focus(),cell(41108),cell(41109),cell(41110),true);
+    set_cell(41100,0);
+    board_layout();
+    action
+}
+
+fn board_drop() -> result needs { native } {
+    if cell(41104) == 9 { board_close() } else {
+        let action = board_move(cell(41101),cell(41104),cell(41105),true);
+        set_cell(41100,0);
+        board_layout();
+        action
+    }
+}
+
+fn board_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let mode = cell(41100);
+    let up = equal(phase,"up");
+    if !allowed { err(1) } else {
+        if equal(phase,"down") {
+            let id = board_hit(x,y);
+            if id == 9 || mode != 0 { err(2) } else {
+                set_cell(41100,1);
+                set_cell(41101,id);
+                set_cell(41102,x);
+                set_cell(41103,y);
+                ok(512)
+            }
+        } else {
+            if mode != 1 && mode != 2 { err(3) } else {
+                if equal(phase,"cancel") { board_close() } else {
+                    if !up && !equal(phase,"move") { err(3) } else {
+                        if mode == 2 || distance(x,cell(41102)) >= 5 || distance(y,cell(41103)) >= 5 {
+                            set_cell(41100,2);
+                            set_cell(41102,x);
+                            set_cell(41103,y);
+                            board_target(x,y);
+                            if up { board_drop() } else { ok(512) }
+                        } else { if up { board_open(cell(41101)) } else { ok(512) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn board_screen(lanes: bool) -> result needs { native } {
+    let action = board_group(lanes,true);
+    board_layout();
+    action
+}
+
+fn board_apply(owner: u64, tag: u64) -> result needs { native } {
+    let action = board_filter(owner,tag,true);
+    set_cell(41100,0);
+    board_layout();
+    action
+}
+
+fn board_person(i: u64) -> result needs { native } {
+    board_apply(if i == cell(41002) { 3 } else { i },cell(41003))
+}
+
+fn board_filters() -> result needs { native } {
+    set_cell(41100,4);
+    set_cell(41107,plus(cell(41003),1) % 5);
+    ok(512)
+}
+
+fn board_option_x(row: u64, i: u64) -> u64 {
+    plus(236,times(i,if row == 2 { 132 } else { 176 }))
+}
+
+fn board_option_y(row: u64) -> u64 { plus(246,times(row,86)) }
+
+fn board_editor_tap(x: u64, y: u64) -> result needs { native } {
+    let row = minus(y,246) / 86;
+    let pitch = if row == 2 { 132 } else { 176 };
+    let local = minus(x,236);
+    if x >= 236 && local < 528 && local % pitch < minus(pitch,8) &&
+        y >= 246 && row < 3 && minus(y,246) % 86 < 46 {
+        set_cell(41107,row);
+        set_cell(plus(41108,row),local / pitch);
+        ok(512)
+    } else {
+        if y >= 508 && y < 556 && x >= 624 && x < 756 { board_save() } else {
+            if y >= 508 && y < 556 && x >= 496 && x < 612 { board_close() } else { err(2) }
+        }
+    }
+}
+
+fn board_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let mode = cell(41100);
+    if !allowed { err(1) } else {
+        if mode == 5 { board_editor_tap(x,y) } else {
+            if mode == 4 {
+                if x >= 728 && x < 952 && y >= 86 && y < 306 {
+                    board_apply(cell(41002),plus(minus(y,86) / 44,4) % 5)
+                } else { board_close() }
+            } else {
+                if mode != 0 { err(3) } else {
+                    if y >= 22 && y < 66 && x >= 424 && x < 556 { board_person(minus(x,424) / 44) } else {
+                        if y >= 22 && y < 66 && x >= 582 && x < 810 { board_screen(x >= 696) } else {
+                            if y >= 22 && y < 66 && x >= 826 && x < 964 { board_filters() } else {
+                                let id = board_hit(x,y);
+                                if id == 9 { err(2) } else { board_open(id) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn board_accept(key: bytes) -> bool {
+    equal(key,"enter") || equal(key,"press") || equal(key,"space")
+}
+
+fn board_cycle(i: u64, n: u64, back: bool) -> u64 {
+    if n == 0 { 0 } else { plus(i,if back { minus(n,1) } else { 1 }) % n }
+}
+
+fn board_vertical(key: bytes) -> bool {
+    equal(key,"up") || equal(key,"down") || equal(key,"tab") || equal(key,"back")
+}
+
+fn board_popup_key(key: bytes) -> result needs { native } {
+    let menu = cell(41100) == 4;
+    let row = cell(41107);
+    if board_accept(key) {
+        if menu { board_apply(cell(41002),plus(row,4) % 5) } else { board_save() }
+    } else {
+        if board_vertical(key) {
+            set_cell(41107,board_cycle(row,if menu { 5 } else { 3 },equal(key,"up") || equal(key,"back")));
+            ok(512)
+        } else {
+            if !menu && (equal(key,"left") || equal(key,"right")) {
+                let p = plus(41108,row);
+                set_cell(p,board_cycle(cell(p),if row == 2 { 4 } else { 3 },equal(key,"left")));
+                ok(512)
+            } else { err(3) }
+        }
+    }
+}
+
+fn board_lift_key(key: bytes) -> result needs { native } {
+    let s = cell(41104);
+    let row = cell(41105);
+    let page = (equal(key,"pageup") || equal(key,"pagedown")) && board_lanes() && cell(41002) == 3;
+    let left = equal(key,"left");
+    if board_accept(key) || equal(key,"m") { board_drop() } else {
+        if page || left || equal(key,"right") || equal(key,"up") || equal(key,"down") {
+            let next = if page { plus(times(3,board_cycle(s / 3,3,equal(key,"pageup"))),s % 3) } else {
+                if left || equal(key,"right") { plus(times(3,s / 3),board_cycle(s % 3,3,left)) } else { s }
+            };
+            let dst = if equal(key,"up") { minus(row,1) } else { if equal(key,"down") { plus(row,1) } else { row } };
+            set_cell(41104,next);
+            set_cell(41105,minimum(dst,board_count(next,board_focus())));
+            ok(512)
+        } else { err(3) }
+    }
+}
+
+fn board_focus_key(key: bytes) -> result needs { native } {
+    let id = board_focus();
+    if id == 9 { err(2) } else {
+        if board_accept(key) || equal(key,"m") {
+            if equal(key,"space") || equal(key,"m") {
+                set_cell(41106,1);
+                set_cell(41100,3);
+                set_cell(41101,id);
+                set_cell(41104,board_stack(id));
+                set_cell(41105,board_row(id));
+                ok(512)
+            } else { board_open(id) }
+        } else {
+            let left = equal(key,"left");
+            let side = left || equal(key,"right");
+            if !side && !board_vertical(key) { err(3) } else {
+                let back = left || equal(key,"up") || equal(key,"back");
+                let s = board_stack(id);
+                let row = board_row(id);
+                let n = board_count(s,9);
+                let across = side || (if back { row == 0 } else { plus(row,1) == n });
+                let next = fold j in range(9) with found = 9 {
+                    let dest = plus(s,times(plus(j,1),if back { 8 } else { 1 })) % 9;
+                    if found == 9 && board_count(dest,9) > 0 { dest } else { found }
+                };
+                let last = minus(board_count(next,9),1);
+                let index = if side { minimum(row,last) } else { if back { last } else { 0 } };
+                set_cell(41004,if across { board_at(next,index,9) } else { board_at(s,board_cycle(row,n,back),9) });
+                set_cell(41106,1);
+                ok(512)
+            }
+        }
+    }
+}
+
+fn board_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    let mode = cell(41100);
+    if !allowed { err(1) } else {
+        if equal(key,"escape") {
+            if mode != 0 { board_close() } else { set_cell(41106,0); board_apply(3,4) }
+        } else {
+            if mode >= 4 { board_popup_key(key) } else {
+                if mode == 3 { board_lift_key(key) } else {
+                    if mode != 0 { err(3) } else {
+                        if equal(key,"l") { board_screen(!board_lanes()) } else {
+                            if equal(key,"f") { board_filters() } else {
+                                if equal(key,"1") || equal(key,"2") || equal(key,"3") {
+                                    board_person(minus(byte_or(key,0,49),49))
+                                } else { board_focus_key(key) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn board_dot(x:u64,y:u64,a:u64,b:u64,r:u64,c:u64) -> unit needs { native } {
+    hd_circle(plus(x,a),plus(y,b),r,c)
+}
+
+fn board_line(x:u64,y:u64,a:u64,b:u64,c:u64,d:u64,w:u64,ink:u64) -> unit needs { native } {
+    hd_line(plus(x,a),plus(y,b),plus(x,c),plus(y,d),w,ink)
+}
+
+fn board_avatar(cx:u64,cy:u64,i:u64) -> unit needs { native } {
+    let x = minus(cx,18);
+    let y = minus(cy,18);
+    let hair = if i == 2 { rgb(138,57,32) } else { rgb(44,33,47) };
+    let skin = if i == 0 { rgb(194,111,72) } else { if i == 1 { rgb(244,179,125) } else { rgb(255,208,161) } };
+    hd_circle(cx,cy,18,if i == 0 { rgb(253,200,119) } else { if i == 1 { rgb(161,211,251) } else { rgb(253,180,185) } });
+    if i == 0 {
+        board_dot(x,y,18,9,8,hair);
+        board_dot(x,y,18,20,13,hair)
+    } else {
+        if i == 2 { hd_panel(plus(x,6),plus(y,5),24,25,11,hair) }
+    };
+    board_line(x,y,18,22,18,29,7,skin);
+    let shirt = if i == 0 { rgb(255,112,64) } else { if i == 1 { rgb(49,77,154) } else { rgb(47,127,110) } };
+    board_line(x,y,12,30,24,30,7,shirt);
+    board_line(x,y,15,32,21,32,7,shirt);
+    board_dot(x,y,18,17,9,skin);
+    board_dot(x,y,9,18,2,skin);
+    board_dot(x,y,27,18,2,skin);
+    if i == 1 {
+        for k in range(4) { board_dot(x,y,plus(11,times(k,5)),if k == 3 { 11 } else { 9 },4,hair) };
+        for k in range(2) {
+            let a = plus(14,times(k,8));
+            board_dot(x,y,a,18,4,hair);
+            board_dot(x,y,a,18,3,skin)
+        }
+    } else {
+        board_line(x,y,9,14,17,8,6,hair);
+        board_line(x,y,18,8,26,13,6,hair);
+        if i == 2 { board_dot(x,y,10,22,2,rgb(255,242,130)); board_dot(x,y,26,22,2,rgb(255,242,130)) }
+    };
+    board_dot(x,y,14,18,1,board_ink());
+    board_dot(x,y,22,18,1,board_ink());
+    board_line(x,y,17,22,19,22,2,board_white())
+}
+
+// Eight rounded petals around a contrasting seed head.
+fn board_flower(cx:u64,cy:u64,r:u64,ink:u64,core:u64) -> unit needs { native } {
+    let d = times(r,3) / 2;
+    let t = times(d,7) / 10;
+    for i in range(2) {
+        let x = if i == 0 { minus(cx,t) } else { plus(cx,t) };
+        hd_circle(x,minus(cy,t),r,ink);
+        hd_circle(x,plus(cy,t),r,ink);
+        hd_circle(if i == 0 { minus(cx,d) } else { plus(cx,d) },cy,r,ink);
+        hd_circle(cx,if i == 0 { minus(cy,d) } else { plus(cy,d) },r,ink)
+    };
+    hd_circle(cx,cy,r,core)
+}
+
+fn board_bloom(x:u64,y:u64) -> unit needs { native } {
+    let green = rgb(16,87,65);
+    let ruby = rgb(233,53,56);
+    let cream = rgb(255,248,210);
+    hd_panel(x,y,276,96,10,rgb(255,193,181));
+    board_line(x,y,45,38,85,93,5,green);
+    board_line(x,y,149,32,117,93,5,green);
+    board_line(x,y,232,40,195,93,5,green);
+    board_line(x,y,69,79,36,77,13,green);
+    board_line(x,y,82,84,94,60,15,green);
+    board_line(x,y,121,87,158,75,15,green);
+    board_line(x,y,191,83,183,56,15,green);
+    board_line(x,y,206,87,238,79,13,green);
+    board_flower(plus(x,48),plus(y,37),14,ruby,board_ink());
+    board_flower(plus(x,144),plus(y,35),13,cream,rgb(253,144,29));
+    board_flower(plus(x,230),plus(y,36),14,ruby,board_ink())
+}
+
+fn board_star(x:u64,y:u64,c:u64) -> unit needs { native } {
+    hd_line(minus(x,7),y,plus(x,7),y,3,c);
+    hd_line(x,minus(y,10),x,plus(y,10),3,c);
+    hd_circle(x,y,4,c)
+}
+
+fn board_orbit(x:u64,y:u64) -> unit needs { native } {
+    let ink = rgb(45,27,144);
+    let bg = rgb(183,167,255);
+    hd_panel(x,y,276,96,10,bg);
+    // Tilt the orbital plane and feather the edges of its nested rings.
+    for j in range(96) {
+        for i in range(256) {
+            let a = distance(i,128);
+            let b = distance(plus(times(j,3),i),272);
+            let d = plus(times(a,a),times(b,b));
+            if d < 13300 {
+                let delta = distance(d % 1920,960);
+                let mix = minimum(255,minus(520,delta));
+                pixel(plus(x,plus(i,10)),plus(y,j),hd_blend(ink,bg,mix))
+            }
+        }
+    };
+    board_dot(x,y,138,48,38,ink);
+    board_dot(x,y,138,48,31,rgb(250,255,108));
+    board_dot(x,y,148,39,19,rgb(255,254,201));
+    board_star(plus(x,45),plus(y,27),board_white());
+    board_star(plus(x,222),plus(y,68),ink);
+    board_dot(x,y,67,19,3,ink);
+    board_dot(x,y,203,78,3,board_white())
+}
+
+fn board_sunset(x:u64,y:u64) -> unit needs { native } {
+    let sky = rgb(255,208,139);
+    let jade = rgb(15,82,82);
+    hd_panel(x,y,276,96,10,sky);
+    board_dot(x,y,174,43,35,rgb(255,94,57));
+    for i in range(276) {
+        let a = distance(i,56);
+        let b = distance(i,252);
+        let c = distance(i,97);
+        let high = plus(2350,times(a,a) / 5);
+        let mid = plus(3700,times(b,b) / 8);
+        let low = plus(6740,times(c,c) / 10);
+        for j in range(74) {
+            let u = plus(x,i);
+            let v = plus(y,plus(22,j));
+            let p = pixel_index(u,v);
+            if cell(p) != board_white() {
+                let t = plus(2300,times(j,100));
+                let far = hd_blend(rgb(174,141,185),cell(p),minimum(255,times(3,minus(t,high))));
+                let near = hd_blend(rgb(58,140,135),far,minimum(255,times(3,minus(t,mid))));
+                pixel(u,v,hd_blend(jade,near,minimum(255,times(3,minus(t,low)))))
+            }
+        }
+    };
+    for i in range(2) {
+        let u = plus(x,plus(85,times(i,24)));
+        let v = plus(y,plus(10,times(i,7)));
+        board_line(u,v,0,0,6,4,2,jade);
+        board_line(u,v,6,4,12,0,2,jade)
+    }
+}
+
+fn board_tag_color(i:u64) -> u64 {
+    if i == 0 { rgb(110,60,175) } else {
+        if i == 1 { rgb(30,91,169) } else { if i == 2 { rgb(152,78,14) } else { rgb(169,47,96) } }
+    }
+}
+
+fn board_tag_bg(i:u64) -> u64 {
+    if i == 0 { rgb(239,229,255) } else {
+        if i == 1 { rgb(224,240,255) } else { if i == 2 { rgb(255,237,204) } else { rgb(255,226,239) } }
+    }
+}
+
+fn board_check(x:u64,y:u64,c:u64) -> unit needs { native } {
+    board_line(x,y,0,5,4,9,3,c);
+    board_line(x,y,4,9,12,0,3,c)
+}
+
+fn board_status_icon(x:u64,y:u64,col:u64) -> unit needs { native } {
+    let orange = rgb(237,144,35);
+    let c = if col == 0 { rgb(143,149,166) } else { if col == 1 { orange } else { rgb(32,155,112) } };
+    hd_circle(x,y,11,c);
+    if col == 2 { board_check(minus(x,6),minus(y,4),board_white()) } else {
+        hd_circle(x,y,8,board_bg());
+        if col == 1 { hd_circle(x,y,5,c) }
+    }
+}
+
+fn board_count_column(col:u64,filtered:bool) -> u64 needs { native } {
+    fold id in range(9) with n = 0 {
+        if board_status(id) == col && (!filtered || board_visible(id)) { plus(n,1) } else { n }
+    }
+}
+
+fn board_header() -> unit needs { native } {
+    let ink = board_ink();
+    let white = board_white();
+    hd_panel(0,0,992,89,0,board_border());
+    hd_panel(0,0,992,88,0,white);
+    board_flower(51,44,9,rgb(248,91,64),ink);
+    hd_text(88,25,"Studio board",37,true,ink);
+    for i in range(3) {
+        let cx = plus(446,times(i,44));
+        if i == cell(41002) { hd_circle(cx,44,22,board_violet()); hd_circle(cx,44,20,white) };
+        board_avatar(cx,44,i)
+    };
+    hd_panel(582,22,228,44,12,board_bg());
+    for i in range(2) {
+        let x = plus(582,times(i,114));
+        let on = i == cell(41001);
+        let c = if on { ink } else { board_gray() };
+        if on {
+            hd_panel(plus(x,2),24,110,40,10,board_border());
+            hd_panel(plus(x,3),25,108,37,9,white)
+        };
+        for k in range(3) {
+            if i == 0 {
+                hd_panel(plus(x,plus(18,times(k,7))),35,5,if k == 1 { 13 } else { 18 },2,c)
+            } else { hd_panel(plus(x,18),plus(35,times(k,7)),19,4,2,c) }
+        };
+        hd_text(plus(x,46),34,if i == 0 { "Board" } else { "Lanes" },19,on,c)
+    };
+    let tag = cell(41003);
+    hd_panel(826,22,138,44,12,if tag < 4 { board_violet() } else { ink });
+    for i in range(2) {
+        let y = plus(39,times(10,i));
+        hd_line(843,y,861,y,2,white);
+        hd_circle(plus(848,times(i,8)),y,4,white)
+    };
+    hd_text(873,34,if tag < 4 { board_type(tag) } else { "Filter" },19,true,white);
+    hd_line(937,42,942,47,2,white);
+    hd_line(942,47,947,42,2,white);
+    for i in range(3) {
+        let x = board_x(i);
+        board_status_icon(plus(x,13),120,i);
+        hd_text(plus(x,36),108,board_label(i),23,true,ink);
+        let cx = plus(plus(x,61),hd_measure(board_label(i),23,true));
+        hd_circle(cx,120,14,rgb(230,232,239));
+        hd_number(minus(cx,5),111,board_count_column(i,true),17,true,board_gray())
+    }
+}
+
+fn board_paper(x:u64,y:u64,w:u64,h:u64,r:u64,focus:bool) -> unit needs { native } {
+    hd_panel(x,plus(y,3),w,h,r,rgb(231,232,238));
+    if focus { hd_panel(minus(x,2),minus(y,2),plus(w,4),plus(h,4),plus(r,2),board_violet()) }
+    else { hd_panel(x,y,w,h,r,board_border()) };
+    hd_panel(plus(x,1),plus(y,1),minus(w,2),minus(h,2),minus(r,1),board_white())
+}
+
+fn board_calendar(x:u64,y:u64,id:u64) -> unit needs { native } {
+    let c = board_gray();
+    hd_panel(x,plus(y,1),17,16,4,c);
+    hd_panel(plus(x,2),plus(y,3),13,12,2,board_white());
+    board_line(x,y,1,6,16,6,2,c);
+    board_line(x,y,5,0,5,3,2,c);
+    board_line(x,y,12,0,12,3,2,c);
+    hd_text(plus(x,26),minus(y,1),"Mar",17,false,c);
+    hd_number(plus(x,59),minus(y,1),board_date(id),17,false,c)
+}
+
+fn board_grip(x:u64,y:u64) -> unit needs { native } {
+    for i in range(6) {
+        board_dot(x,y,times(7,i % 2),times(7,i / 2),2,rgb(163,168,183))
+    }
+}
+
+fn board_compact(x:u64,y:u64,id:u64,h:u64) -> unit needs { native } {
+    let cy = plus(y,h / 2);
+    hd_panel(plus(x,12),minus(cy,9),6,18,3,board_tag_color(board_tag(id)));
+    hd_text(plus(x,28),minus(cy,10),board_title(id),19,true,board_ink());
+    if h >= 42 { board_avatar(plus(x,272),cy,board_owner(id)) } else {
+        board_grip(plus(x,272),minus(cy,7))
+    }
+}
+
+fn board_card(id:u64) -> unit needs { native } {
+    let x = board_x(board_stack(id));
+    let y = board_y(id);
+    let h = board_h(id);
+    let tag = board_tag(id);
+    let mode = cell(41100);
+    let focus = if mode == 2 || mode == 3 { id == cell(41101) } else { cell(41106) == 1 && id == board_focus() };
+    board_paper(x,y,300,h,minimum(16,h / 3),focus);
+    if h < 120 { board_compact(x,y,id,h) } else {
+        if h > 150 {
+            let a = plus(x,12);
+            let b = plus(y,12);
+            if id == 0 { board_bloom(a,b) } else { if id == 4 { board_orbit(a,b) } else { board_sunset(a,b) } }
+        };
+        let left = plus(x,18);
+        let bottom = plus(y,h);
+        let top = if h < 134 { plus(y,11) } else { minus(bottom,118) };
+        hd_panel(left,top,plus(22,hd_measure(board_type(tag),16,true)),26,8,board_tag_bg(tag));
+        hd_text(plus(left,11),plus(top,4),board_type(tag),16,true,board_tag_color(tag));
+        board_grip(plus(x,271),plus(top,6));
+        hd_text(left,plus(top,if h < 134 { 32 } else { 36 }),board_title(id),22,true,board_ink());
+        board_calendar(left,minus(bottom,40),id);
+        board_avatar(plus(x,264),minus(bottom,32),board_owner(id))
+    }
+}
+
+fn board_footer() -> unit needs { native } {
+    let mode = cell(41100);
+    let moving = mode == 2 || mode == 3;
+    let n = board_count_column(2,false);
+    let c = board_gray();
+    board_grip(33,704);
+    hd_text(56,702,if moving {
+        if mode == 2 { "Release to drop   /   Esc to cancel" } else {
+            if board_lanes() && cell(41002) == 3 { "Arrows to move   /   PgUp or PgDn for lane   /   Enter to drop" } else {
+                "Arrows to move   /   Enter to drop   /   Esc to cancel"
+            }
+        }
+    } else {
+        if cell(41002) != 3 || cell(41003) != 4 { "Esc to clear filters" } else {
+            if cell(41106) == 1 { "M to move   /   Enter to edit" } else {
+                if board_lanes() { "Drag between lanes to reassign" } else { "Drag to move   /   Click to edit" }
+            }
+        }
+    },17,false,c);
+    hd_number(699,702,n,17,true,c);
+    hd_text(713,702,"of 9 done",17,false,c);
+    hd_panel(805,707,159,8,4,board_border());
+    if n > 0 { hd_panel(805,707,times(159,n) / 9,8,4,rgb(32,155,112)) }
+}
+
+fn board_lane(i:u64) -> unit needs { native } {
+    let y = board_top(i);
+    let c = if cell(41002) == 3 || i == cell(41002) { board_ink() } else { board_gray() };
+    hd_text(31,plus(y,6),board_name(i),19,true,c);
+    hd_panel(97,plus(y,16),865,2,1,board_border())
+}
+
+fn board_preview() -> unit needs { native } {
+    let id = cell(41101);
+    let s = cell(41104);
+    let row = cell(41105);
+    let c = board_violet();
+    if s != 9 {
+        let x = board_x(s);
+        let next = board_at(s,row,id);
+        let last = board_at(s,minus(row,1),id);
+        let y = if next != 9 { minus(board_y(next),5) } else {
+            if last == 9 { plus(board_top(s / 3),if board_lanes() { 40 } else { 0 }) } else {
+                plus(plus(board_y(last),board_h(last)),5)
+            }
+        };
+        hd_line(x,y,plus(x,300),y,4,c);
+        hd_circle(x,y,5,c);
+        hd_circle(plus(x,300),y,5,c)
+    };
+    if cell(41100) == 2 {
+        let x = minimum(680,minus(cell(41102),46));
+        let y = minimum(665,plus(cell(41103),14));
+        board_paper(x,y,300,60,14,s != 9);
+        board_compact(x,y,id,60)
+    }
+}
+
+fn board_menu() -> unit needs { native } {
+    board_paper(716,74,248,244,16,false);
+    for i in range(5) {
+        let tag = plus(i,4) % 5;
+        let y = plus(86,times(i,44));
+        if i == cell(41107) { hd_panel(728,y,224,44,9,board_bg()) };
+        hd_circle(750,plus(y,22),7,if tag < 4 { board_tag_color(tag) } else { board_gray() });
+        hd_text(772,plus(y,12),board_type(tag),19,tag == cell(41003),board_ink());
+        if tag == cell(41003) { board_check(919,plus(y,17),board_violet()) }
+    }
+}
+
+fn board_option(row:u64,i:u64) -> bytes {
+    if row == 0 { board_label(i) } else { if row == 1 { board_name(i) } else { board_type(i) } }
+}
+
+fn board_option_w(row:u64) -> u64 { if row == 2 { 124 } else { 168 } }
+
+fn board_editor() -> unit needs { native } {
+    for i in range(730112) {
+        let p = plus(65536,i);
+        set_cell(p,hd_blend(board_ink(),cell(p),94))
+    };
+    let white = board_white();
+    let c = board_violet();
+    hd_panel(208,146,576,438,24,white);
+    hd_text(236,172,board_title(board_focus()),30,true,board_ink());
+    for row in range(3) {
+        let y = board_option_y(row);
+        let w = board_option_w(row);
+        let active = cell(41107) == row;
+        hd_text(236,minus(y,26),if row == 0 { "Status" } else { if row == 1 { "Assigned to" } else { "Tag" } },
+            17,true,if active { c } else { board_gray() });
+        for i in range(if row == 2 { 4 } else { 3 }) {
+            let x = board_option_x(row,i);
+            let on = cell(plus(41108,row)) == i;
+            let tone = if row == 2 { board_tag_color(i) } else { board_ink() };
+            hd_panel(x,y,w,46,11,if on { if active { c } else { tone } } else { board_border() });
+            hd_panel(plus(x,2),plus(y,2),minus(w,4),42,9,if on {
+                if row == 2 { board_tag_bg(i) } else { rgb(241,239,255) }
+            } else { white });
+            if row == 0 { board_status_icon(plus(x,24),plus(y,23),i) };
+            if row == 1 { board_avatar(plus(x,32),plus(y,23),i) };
+            let label = board_option(row,i);
+            let dx = if row == 0 { 46 } else { if row == 1 { 65 } else { minus(62,hd_measure(label,18,on) / 2) } };
+            hd_text(plus(x,dx),plus(y,13),label,18,on,tone)
+        }
+    };
+    hd_panel(236,485,520,1,0,board_border());
+    board_calendar(236,524,board_focus());
+    hd_panel(496,508,116,48,12,board_bg());
+    hd_text(524,522,"Cancel",19,true,board_gray());
+    hd_panel(624,508,132,48,12,board_ink());
+    hd_text(669,522,"Save",19,true,white)
+}
+
+fn board_empty(s:u64) -> unit needs { native } {
+    let lane = s / 3;
+    if board_count(s,9) == 0 && (!board_lanes() || cell(41002) == 3 || lane == cell(41002)) {
+        let x = board_x(s);
+        let y = plus(board_top(lane),if board_lanes() { 40 } else { 0 });
+        let h = minimum(82,minus(board_top(plus(lane,1)),plus(y,8)));
+        let active = (cell(41100) == 2 || cell(41100) == 3) && cell(41104) == s;
+        hd_panel(x,y,300,h,13,if active { rgb(230,225,253) } else { rgb(235,237,243) });
+        hd_text(plus(x,112),minus(plus(y,h / 2),9),"Drop here",17,false,if active { board_violet() } else { board_gray() })
+    }
+}
+
+fn board_scene_paint() -> unit needs { native } {
+    surface(992,736,board_bg());
+    board_header();
+    if board_lanes() { for lane in range(3) { board_lane(lane) } };
+    if board_focus() != 9 { for s in range(if board_lanes() { 9 } else { 3 }) { board_empty(s) } };
+    for id in range(9) { if board_visible(id) { board_card(id) } };
+    if board_focus() == 9 {
+        hd_panel(314,347,364,92,16,board_white());
+        hd_text(395,365,"No matching tasks",23,true,board_ink());
+        hd_text(369,399,"Change a filter or press Escape",18,false,board_gray())
+    };
+    board_footer();
+    let mode = cell(41100);
+    if mode == 2 || mode == 3 { board_preview() };
+    if mode == 4 { board_menu() };
+    if mode == 5 { board_editor() };
+    if mode == 0 && cell(41111) != 0 { board_hint() }
+}
+
+fn board_bool(v: bool) -> unit needs { stdout } { write(if v { "true" } else { "false" }) }
+
+fn board_node(role:bytes,label:bytes,x:u64,y:u64,w:u64,h:u64) -> unit needs { stdout } {
+    write("{\"role\":\""); write(role);
+    write("\",\"label\":\""); write(label);
+    write("\",\"bounds\":["); write(x); write(","); write(y);
+    write(","); write(w); write(","); write(h); write("]")
+}
+
+fn board_card_tree(id:u64) -> unit needs { native, stdout } {
+    board_node("button",board_title(id),board_x(board_stack(id)),board_y(id),300,board_h(id));
+    write(",\"id\":"); write(id);
+    write(",\"tag\":\""); write(board_type(board_tag(id)));
+    write("\",\"owner\":\""); write(board_name(board_owner(id)));
+    write("\",\"due\":\"Mar "); write(board_date(id));
+    write("\",\"focused\":"); board_bool(id == board_focus() && cell(41100) < 4);
+    write(",\"grabbed\":"); board_bool(id == cell(41101) && (cell(41100) == 2 || cell(41100) == 3));
+    write("}")
+}
+
+fn board_stacks(lane:u64) -> unit needs { native, stdout } {
+    let top = board_top(lane);
+    let h = minus(board_top(plus(lane,1)),top);
+    if board_lanes() {
+        write(",");
+        board_node("group",board_name(lane),28,top,936,h);
+        write(",\"children\":[")
+    };
+    for i in range(3) {
+        let s = plus(times(3,lane),i);
+        if i != 0 || !board_lanes() { write(",") };
+        board_node("list",board_label(i),board_x(s),top,300,h);
+        write(",\"stack\":"); write(s);
+        write(",\"children\":[");
+        for j in range(board_count(s,9)) {
+            if j != 0 { write(",") };
+            board_card_tree(board_at(s,j,9))
+        };
+        write("]}")
+    };
+    if board_lanes() { write("]}") }
+}
+
+fn board_dialog_tree() -> unit needs { native, stdout } {
+    write(",");
+    board_node("dialog",board_title(board_focus()),208,146,576,438);
+    write(",\"children\":[");
+    for row in range(3) {
+        if row > 0 { write(",") };
+        board_node("radiogroup",if row == 0 { "Status" } else { if row == 1 { "Assigned to" } else { "Tag" } },
+            236,board_option_y(row),520,46);
+        write(",\"focused\":"); board_bool(row == cell(41107));
+        write(",\"children\":[");
+        for i in range(if row == 2 { 4 } else { 3 }) {
+            if i != 0 { write(",") };
+            board_node("radio",board_option(row,i),board_option_x(row,i),board_option_y(row),board_option_w(row),46);
+            write(",\"checked\":"); board_bool(cell(plus(41108,row)) == i); write("}")
+        };
+        write("]}")
+    };
+    write(","); board_node("button","Cancel",496,508,116,48);
+    write("},"); board_node("button","Save",624,508,132,48);
+    write("}]}")
+}
+
+fn board_scene_tree() -> unit needs { native, stdout } {
+    let mode = cell(41100);
+    board_node("group","Studio board",0,0,992,736);
+    if mode == 0 && cell(41111) != 0 {
+        write(",\"hoveredOwner\":\""); write(board_name(minus(cell(41111),1))); write("\"")
+    };
+    write(",\"done\":"); write(board_count_column(2,false));
+    write(",\"total\":9,\"view\":"); write(if board_lanes() { "\"lanes\"" } else { "\"board\"" });
+    if mode >= 1 && mode <= 3 {
+        write(",\"drag\":{\"id\":"); write(cell(41101));
+        write(",\"phase\":"); write(if mode == 1 { "\"pressed\"" } else { if mode == 2 { "\"dragging\"" } else { "\"lifted\"" } });
+        if mode == 2 || mode == 3 {
+            write(",\"stack\":"); write(cell(41104));
+            write(",\"row\":"); write(cell(41105))
+        };
+        write("}")
+    };
+    write(",\"children\":[");
+    for i in range(3) {
+        if i > 0 { write(",") };
+        board_node("button",board_name(i),plus(424,times(i,44)),22,44,44);
+        write(",\"pressed\":"); board_bool(i == cell(41002)); write("}")
+    };
+    for i in range(2) {
+        write(",");
+        board_node("button",if i == 0 { "Board" } else { "Lanes" },plus(582,times(i,114)),22,114,44);
+        write(",\"pressed\":"); board_bool(i == cell(41001)); write("}")
+    };
+    write(","); board_node("button","Filter",826,22,138,44);
+    write(",\"value\":\""); write(board_type(cell(41003)));
+    write("\",\"expanded\":"); board_bool(mode == 4); write("}");
+    for lane in range(if board_lanes() { 3 } else { 1 }) { board_stacks(lane) };
+    if mode == 4 {
+        write(","); board_node("listbox","Tag",716,74,248,244);
+        write(",\"children\":[");
+        for i in range(5) {
+            if i > 0 { write(",") };
+            let tag = plus(i,4) % 5;
+            board_node("option",board_type(tag),728,plus(86,times(i,44)),224,44);
+            write(",\"selected\":"); board_bool(tag == cell(41003));
+            write(",\"focused\":"); board_bool(i == cell(41107)); write("}")
+        };
+        write("]}")
+    };
+    if mode == 5 { board_dialog_tree() };
+    print("]}")
+}

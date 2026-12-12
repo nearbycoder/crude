@@ -1,0 +1,132 @@
+// A small Kanban model. Columns, owners and tags use zero-based indices.
+// 41000..4 hold count, grouping, owner filter, tag filter and focus.
+// Four nine-cell vectors hold order, column, owner and tag. 9 means no ID.
+fn board_size() -> u64 needs { native } { cell(41000) }
+fn board_lanes() -> bool needs { native } { cell(41001) != 0 }
+fn board_focus() -> u64 needs { native } { cell(41004) }
+fn board_id(i: u64) -> u64 needs { native } { cell(plus(41010, i)) }
+fn board_status(id: u64) -> u64 needs { native } { cell(plus(41020, id)) }
+fn board_owner(id: u64) -> u64 needs { native } { cell(plus(41030, id)) }
+fn board_tag(id: u64) -> u64 needs { native } { cell(plus(41040, id)) }
+
+fn board_init(n: u64) -> unit needs { native } {
+    ensure(n > 0 && n <= 9, "invalid board size");
+    for i in range(50) { set_cell(plus(41000, i), 0) };
+    set_cell(41000, n);
+    set_cell(41002, 3);
+    set_cell(41003, 4);
+    for i in range(n) { set_cell(plus(41010, i), i) }
+}
+
+fn board_fields(id: u64, status: u64, owner: u64, tag: u64) -> unit needs { native } {
+    ensure(id < board_size() && status < 3 && owner < 3 && tag < 4, "invalid card");
+    set_cell(plus(41020, id), status);
+    set_cell(plus(41030, id), owner);
+    set_cell(plus(41040, id), tag)
+}
+
+fn board_visible(id: u64) -> bool needs { native } {
+    id < board_size() && (cell(41002) == 3 || cell(41002) == board_owner(id)) &&
+        (cell(41003) == 4 || cell(41003) == board_tag(id))
+}
+
+// Each swimlane has three consecutive stacks. The filtered view is a
+// projection of one permutation, so hidden cards keep their relative order.
+fn board_stack(id: u64) -> u64 needs { native } {
+    plus(board_status(id), if board_lanes() { times(board_owner(id), 3) } else { 0 })
+}
+
+fn board_count(stack: u64, skip: u64) -> u64 needs { native } {
+    fold i in range(board_size()) with n = 0 {
+        if i != skip && board_visible(i) && board_stack(i) == stack { plus(n, 1) } else { n }
+    }
+}
+
+fn board_at(stack: u64, row: u64, skip: u64) -> u64 needs { native } {
+    let state = fold i in range(board_size()) with acc = 0 {
+        let id = board_id(i);
+        if acc <= row && id != skip && board_visible(id) && board_stack(id) == stack {
+            if acc == row { plus(10, id) } else { plus(acc, 1) }
+        } else { acc }
+    };
+    if state < 10 { 9 } else { minus(state, 10) }
+}
+
+fn board_row(id: u64) -> u64 needs { native } {
+    fold i in range(board_size()) with row = 0 {
+        if board_at(board_stack(id), i, 9) == id { i } else { row }
+    }
+}
+
+fn board_first() -> u64 needs { native } {
+    fold s in range(9) with id = 9 {
+        if id == 9 { board_at(s, 0, 9) } else { id }
+    }
+}
+
+fn board_refocus() -> unit needs { native } {
+    if !board_visible(board_focus()) { set_cell(41004, board_first()) }
+}
+
+fn board_group(lanes: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        set_cell(41001, if lanes { 1 } else { 0 });
+        ok(512)
+    }
+}
+
+fn board_filter(owner: u64, tag: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if owner > 3 || tag > 4 { err(2) } else {
+            set_cell(41002, owner);
+            set_cell(41003, tag);
+            board_refocus();
+            ok(512)
+        }
+    }
+}
+
+fn board_edit(id: u64, status: u64, owner: u64, tag: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if id >= board_size() || status > 2 || owner > 2 || tag > 3 { err(2) } else {
+            board_fields(id, status, owner, tag);
+            board_refocus();
+            ok(id & 15)
+        }
+    }
+}
+
+fn board_index(id: u64) -> u64 needs { native } {
+    fold i in range(board_size()) with index = board_size() {
+        if board_id(i) == id { i } else { index }
+    }
+}
+
+// The destination row counts visible cards after removal. Insert before
+// its successor, or just after its predecessor at the end of a stack.
+fn board_move(id: u64, stack: u64, row: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let lanes = board_lanes();
+        let owner = if lanes { stack / 3 } else { board_owner(minimum(id, 8)) };
+        let hidden = cell(41002) != 3 && cell(41002) != owner;
+        if !board_visible(id) || stack >= (if lanes { 9 } else { 3 }) ||
+            row > board_count(stack, id) || hidden { err(2) } else {
+            if board_stack(id) == stack && board_row(id) == row { ok(512) } else {
+                let src = board_index(id);
+                let next = board_at(stack, row, id);
+                let gap = if next == 9 && row != 0 {
+                    plus(board_index(board_at(stack, minus(row, 1), id)), 1)
+                } else { board_index(next) };
+                let dst = if gap > src { minus(gap, 1) } else { gap };
+                for j in range(distance(src, dst)) {
+                    let i = if src < dst { plus(src, j) } else { minus(src, j) };
+                    set_cell(plus(41010, i), board_id(if src < dst { plus(i, 1) } else { minus(i, 1) }))
+                };
+                set_cell(plus(41010, dst), id);
+                board_fields(id, stack % 3, owner, board_tag(id));
+                set_cell(41004, id);
+                ok(id & 15)
+            }
+        }
+    }
+}
