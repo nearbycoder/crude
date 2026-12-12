@@ -1,0 +1,183 @@
+// A coastal timetable. At most thirteen rows, even fully unfolded.
+fn diffview_scene_setup() -> unit needs { native } {
+  surface(496, 368, rgb(15, 18, 24));
+  for i in range(4100) { set_cell(plus(44800, i), 0) };
+  let old = "07:10  HARBOR\n08:20  PIER 2\n09:00  MILL\n09:30  POINT\n10:10  REEF\n11:40  LIGHT\n12:30  JETTY\n14:00  SOUTH\n";
+  let new = "07:10  HARBOR\n08:45  PIER 2\n09:00  MILL\n09:30  POINT\n10:10  REEF\n11:40  LIGHT\n12:30  DUNES\n13:15  WHARF\n14:00  SOUTH\n";
+  match diffview_init(41000, 44800, old, new, 1) {
+    ok(n) {}
+    err(e) { let failed = fault("invalid timetable", e); }
+  }
+}
+
+fn diffview_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+  diffview_key(41000, key, 5, allowed)
+}
+
+fn diffview_scene_tick(ms: u64) -> bool needs { native } { false }
+
+fn diffview_pitch() -> u64 needs { native } {
+  let rows = diffview_rows(41000);
+  if rows > 0 { 286 / rows } else { 22 }
+}
+
+fn diffview_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+  if !allowed { err(1) } else {
+    if x < 16 || x >= 480 || y < 10 { err(2) } else {
+      if y < 42 {
+        if x < 300 { diffview_scene_key("c", true) } else {
+          if (x >= 398) == diffview_split(41000) { ok(0) } else { diffview_scene_key("tab", true) }
+        }
+      } else {
+        let h = diffview_pitch();
+        if h > 0 {
+          diffview_pick(41000, plus(1, minus(y, 52) / h), if x < 248 { 0 } else { 1 }, 2, true)
+        } else { err(2) }
+      }
+    }
+  }
+}
+
+fn diffview_ink(new: bool) -> u64 { if new { rgb(98, 232, 172) } else { rgb(255, 138, 133) } }
+
+fn diffview_focused(point: u64) -> bool needs { native } {
+  cell(41008) == point || (!diffview_split(41000) && cell(41008) / 2 == point / 2)
+}
+
+fn diffview_paint_line(point: u64, x: u64, y: u64, w: u64, h: u64, split: bool) -> unit needs { native } {
+  let e = diffview_edit(41000, point / 2);
+  let new = point % 2 == 1;
+  let changed = cell(e) == 0 || cell(plus(e, 1)) == 0;
+  let tint = if changed { diffview_ink(new) } else { dim() };
+  let ty = plus(y, minus(h, 14) / 2);
+  let focused = diffview_focused(point);
+  let selected = diffview_selected(41000, point, false);
+  let fill = if changed { if new { rgb(21, 52, 45) } else { rgb(59, 32, 39) } } else { rgb(24, 28, 36) };
+  panel(x, y, w, h, 0, if selected { rgb(56, 64, 94) } else { fill });
+  if focused || selected {
+    panel(x, y, 4, h, 0, if focused { amber() } else { rgb(143, 194, 251) })
+  };
+  for side in range(2) {
+    let n = cell(plus(e, side));
+    if n != 0 && (!split || side == point % 2) {
+      let right = plus(x, if side == 0 || split { 23 } else { 49 });
+      let start = number_right(right, plus(ty, 4), if side == 0 { n } else { minus(n, cell(41000)) }, 1, tint);
+    }
+  };
+  let tx = plus(x, if split { 51 } else { 81 });
+  if changed { letter(minus(tx, 19), ty, if new { 43 } else { 45 }, 2, tint) };
+  let p = diffview_line(41000, diffview_id(41000, point));
+  let lo = cell(plus(p, 4));
+  let hi = cell(plus(p, 5));
+  if hi > lo {
+    panel(minus(plus(tx, times(lo, 12)), 3), minus(ty, 3), plus(times(minus(hi, lo), 12), 4), 20, 3,
+      if new { rgb(24, 108, 77) } else { rgb(135, 54, 65) })
+  };
+  for j in range(cell(plus(p, 1))) {
+    letter(plus(tx, times(j, 12)), ty, cell(plus(cell(p), j)), 2, if changed || focused { ivory() } else { rgb(193, 201, 215) })
+  }
+}
+
+fn diffview_scene_paint() -> unit needs { native } {
+  let bg = rgb(15, 18, 24);
+  surface(496, 368, bg);
+  let split = diffview_split(41000);
+  let blue = rgb(143, 194, 251);
+  let slab = rgb(33, 46, 65);
+  text(18, 19, if cell(41012) == 0 { "-" } else { "+" }, 2, blue);
+  text(40, 19, "FERRY.TXT", 2, ivory());
+  text(174, 19, "+", 2, diffview_ink(true));
+  let a = number_right(198, 19, cell(41003), 2, diffview_ink(true));
+  text(215, 19, "-", 2, diffview_ink(false));
+  let d = number_right(239, 19, cell(41004), 2, diffview_ink(false));
+  panel(300, 10, 180, 32, 8, slab);
+  panel(if split { 398 } else { 303 }, 13, if split { 79 } else { 95 }, 26, 5, blue);
+  text(310, 19, "UNIFIED", 2, if split { blue } else { bg });
+  text(408, 19, "SPLIT", 2, if split { bg } else { blue });
+  let h = diffview_pitch();
+  if cell(41012) == 1 { text(92, 178, "TAP FILE TO SHOW CHANGES", 2, blue) };
+  for i in range(diffview_rows(41000)) {
+    let row = plus(i, 1);
+    let r = diffview_row(41000, row);
+    let y = plus(52, times(i, h));
+    let ty = plus(y, minus(h, 7) / 2);
+    if cell(r) == 1 {
+      panel(16, y, 464, h, 0, slab);
+      text(30, ty, "HUNK", 1, blue);
+      let num = number_right(65, ty, diffview_hunk(41000, cell(plus(r, 1))), 1, blue);
+      text(97, ty, if split { "BEFORE" } else { "DEPARTURE / STOP" }, 1, blue);
+      if split { text(299, ty, "AFTER", 1, blue) }
+    } else {
+      if cell(r) == 2 {
+        panel(16, y, 464, h, 0, rgb(30, 34, 43));
+        let num = number_right(204, ty, cell(plus(r, 2)), 1, blue);
+        text(174, ty, "+", 1, blue);
+        text(210, ty, "UNCHANGED LINES", 1, blue)
+      } else {
+        for side in range(if split { 2 } else { 1 }) {
+          let point = diffview_at(41000, row, side);
+          if !split || point % 2 == side {
+            diffview_paint_line(point, plus(16, times(side, 232)), y, if split { 231 } else { 464 }, h, split)
+          }
+        }
+      }
+    }
+  };
+  text(18, 349, "TAB", 1, amber());
+  text(43, 349, "VIEW", 1, dim());
+  text(93, 349, "E/F", 1, amber());
+  text(118, 349, "EXPAND/FOLD", 1, dim());
+  text(211, 349, "SHIFT + UP/DOWN", 1, amber());
+  text(309, 349, "SELECT", 1, dim());
+  text(385, 349, "ESC", 1, amber());
+  text(410, 349, "CLEAR", 1, dim())
+}
+
+fn diffview_tree_line(point: u64) -> unit needs { native, stdout } {
+  let e = diffview_edit(41000, point / 2);
+  let p = diffview_line(41000, diffview_id(41000, point));
+  write(if cell(plus(e, 3)) == 0 { "{\"role\":\"text\"" } else { "{\"role\":\"option\"" });
+  write(",\"label\":\"");
+  for i in range(cell(plus(p, 1))) { let sent = emit_byte(cell(plus(cell(p), i))); };
+  write("\",\"old\":"); write(cell(e));
+  write(",\"new\":"); write(minus(cell(plus(e, 1)), cell(41000)));
+  write(",\"point\":"); write(point);
+  if cell(plus(p, 5)) != 0 {
+    write(",\"change\":["); write(cell(plus(p, 4))); write(","); write(cell(plus(p, 5))); write("]")
+  };
+  write(",\"selected\":"); write(if diffview_selected(41000, point, false) { "true" } else { "false" });
+  write(if diffview_focused(point) { ",\"focused\":true}" } else { ",\"focused\":false}" })
+}
+
+fn diffview_scene_tree() -> unit needs { native, stdout } {
+  let split = diffview_split(41000);
+  write("{\"role\":\"region\",\"label\":\"Ferry timetable diff\",\"mode\":");
+  write(if split { "\"split\"" } else { "\"unified\"" });
+  write(",\"additions\":"); write(cell(41003)); write(",\"deletions\":"); write(cell(41004));
+  write(",\"selection\":["); write(cell(41010)); write(","); write(cell(41011));
+  write("],\"children\":[{\"role\":\"button\",\"label\":\"FERRY.TXT\",\"expanded\":");
+  write(if cell(41012) == 0 { "true" } else { "false" });
+  write("},{\"role\":\"switch\",\"label\":\"Split view\",\"checked\":");
+  write(if split { "true}" } else { "false}" });
+  for j in range(diffview_rows(41000)) {
+    let i = plus(j, 1);
+    let r = diffview_row(41000, i);
+    write(",{\"bounds\":[16,"); write(plus(52, times(j, diffview_pitch())));
+    write(",464,"); write(diffview_pitch()); write("],\"role\":");
+    if cell(r) == 1 {
+      write("\"heading\",\"label\":\"Hunk "); write(diffview_hunk(41000, cell(plus(r, 1)))); write("\"}")
+    } else {
+      if cell(r) == 2 {
+        write("\"button\",\"label\":\"Show "); write(cell(plus(r, 2))); write(" unchanged lines\"}")
+      } else {
+        write("\"row\",\"children\":[");
+        let a = diffview_at(41000, i, 0);
+        let z = diffview_at(41000, i, 1);
+        diffview_tree_line(a);
+        if a != z { write(","); diffview_tree_line(z) };
+        write("]}")
+      }
+    }
+  };
+  print("]}")
+}

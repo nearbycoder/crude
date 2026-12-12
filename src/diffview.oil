@@ -1,0 +1,564 @@
+// Storage: 3800 model cells, 4100 scratch.
+// Header: old/new counts, edits, additions, deletions, hunks, visible rows,
+// split, cursor, preferred side, anchor, focus, collapsed. IDs start at 1.
+// Source lines: byte address, size, missing LF, match, change start/end.
+fn diffview_line(b: u64, id: u64) -> u64 { plus(plus(b, 16), times(id, 6)) }
+// Document order: old ID, new ID, partner edit, hunk, revealed.
+fn diffview_edit(b: u64, i: u64) -> u64 { plus(plus(b, 600), times(i, 5)) }
+// Rows: kind (1 header, 2 gap, 3 revealed, 4 line), edit, hidden count.
+fn diffview_row(b: u64, i: u64) -> u64 { plus(plus(b, 1090), times(i, 3)) }
+fn diffview_inc(p: u64) -> unit needs { native } { set_cell(p, plus(cell(p), 1)) }
+
+fn diffview_source(b: u64, s: bytes, offset: u64, side: u64) -> u64 needs { native } {
+  let first = cell(b);
+  let count = plus(b, side);
+  let end = fold i in range(len(s)) with start = 0 {
+    let c = byte_or(s, i, 0);
+    set_cell(plus(offset, i), c);
+    if c == 10 || plus(i, 1) == len(s) {
+      let stop = if c == 10 { i } else { plus(i, 1) };
+      diffview_inc(count);
+      let p = diffview_line(b, plus(first, cell(count)));
+      set_cell(p, plus(offset, start));
+      let cr = stop > start && byte_or(s, minus(stop, 1), 0) == 13;
+      set_cell(plus(p, 1), minus(minus(stop, start), if cr { 1 } else { 0 }));
+      if c != 10 { set_cell(plus(p, 2), 1) };
+      plus(i, 1)
+    } else { start }
+  };
+  cell(count)
+}
+
+fn diffview_same(a: u64, z: u64, n: u64) -> bool needs { native } {
+  fold i in range(n) with same = true { same && cell(plus(a, i)) == cell(plus(z, i)) }
+}
+
+fn diffview_equal(b: u64, i: u64, j: u64) -> bool needs { native } {
+  let a = diffview_line(b, i);
+  let z = diffview_line(b, j);
+  let n = cell(plus(a, 1));
+  n == cell(plus(z, 1)) && cell(plus(a, 2)) == cell(plus(z, 2)) &&
+    diffview_same(cell(a), cell(z), n)
+}
+
+// Bidirectional Myers. Both searches store distance from their own end
+// plus one (zero is unreachable). Diagonal 128 is the local main diagonal.
+// Scan in descending absolute diagonal order, including on the return pass.
+fn diffview_middle(b: u64, s: u64, a: u64, z: u64, n: u64, m: u64) -> unit needs { native } {
+  let sum = plus(n, m);
+  for i in range(512) { set_cell(plus(s, i), 0) };
+  set_cell(plus(s, 128), 1);
+  set_cell(plus(s, 384), 1);
+  let found = plus(s, 512);
+  set_cell(found, 0);
+  for step in range(plus(sum, 1)) {
+    if cell(found) == 0 {
+      let back = step % 2 == 1;
+      let v = if back { plus(s, 256) } else { s };
+      let w = if back { s } else { plus(s, 256) };
+      let depth = plus(1, step / 2);
+      let lo = minus(depth, m);
+      let hi = minimum(depth, n);
+      for r in range(plus(1, minus(hi, lo))) {
+        if cell(found) == 0 {
+          let k = if back { plus(lo, r) } else { minus(hi, r) };
+          let d = minus(plus(128, times(k, 2)), depth);
+          let p = plus(v, d);
+          let del = if k > 0 { cell(minus(p, 1)) } else { 0 };
+          let ins = if k < depth { cell(plus(p, 1)) } else { 0 };
+          let x = if del >= ins { del } else { minus(ins, 1) };
+          let y = minus(plus(x, 128), d);
+          let snake = fold t in range(minimum(minus(n, x), minus(m, y))) with l = 0 {
+            let i = if back { minus(n, plus(plus(x, t), 1)) } else { plus(x, t) };
+            let j = if back { minus(m, plus(plus(y, t), 1)) } else { plus(y, t) };
+            if t == l && diffview_equal(b, plus(a, i), plus(z, j)) { plus(l, 1) } else { l }
+          };
+          let reach = plus(x, snake);
+          set_cell(p, plus(reach, 1));
+          let other = cell(plus(w, minus(plus(256, n), plus(m, d))));
+          if step % 2 != sum % 2 && other != 0 && plus(reach, other) > n {
+            let h = plus(y, snake);
+            set_cell(found, plus(a, if back { minus(n, reach) } else { minimum(n, reach) }));
+            set_cell(plus(found, 1), plus(z, if back { minus(m, h) } else { minimum(m, h) }))
+          }
+        }
+      }
+    }
+  }
+}
+
+fn diffview_box(p: u64, a: u64, z: u64, end: u64, stop: u64) -> unit needs { native } {
+  set_cell(p, a);
+  set_cell(plus(p, 1), z);
+  set_cell(plus(p, 2), end);
+  set_cell(plus(p, 3), stop)
+}
+
+fn diffview_matches(b: u64, s: u64) -> unit needs { native } {
+  let stack = plus(s, 520);
+  let cut = plus(cell(b), 1);
+  set_cell(stack, plus(stack, 1));
+  diffview_box(cell(stack), 1, cut, cut, plus(cut, cell(plus(b, 1))));
+  while cell(stack) > stack {
+    let p = cell(stack);
+    let x = cell(p);
+    let y = cell(plus(p, 1));
+    let u = cell(plus(p, 2));
+    let v = cell(plus(p, 3));
+    let size = minimum(minus(u, x), minus(v, y));
+    let head = fold i in range(size) with h = 0 {
+      if i == h && diffview_equal(b, plus(x, i), plus(y, i)) {
+        set_cell(plus(diffview_line(b, plus(x, i)), 3), plus(y, i));
+        plus(h, 1)
+      } else { h }
+    };
+    let tail = fold i in range(minus(size, head)) with t = 0 {
+      let l = minus(u, plus(i, 1));
+      let r = minus(v, plus(i, 1));
+      if i == t && diffview_equal(b, l, r) {
+        set_cell(plus(diffview_line(b, l), 3), r);
+        plus(t, 1)
+      } else { t }
+    };
+    let a = plus(x, head);
+    let z = plus(y, head);
+    let end = minus(u, tail);
+    let stop = minus(v, tail);
+    set_cell(stack, minus(p, 4));
+    if a < end && z < stop {
+      diffview_middle(b, s, a, z, minus(end, a), minus(stop, z));
+      let i = cell(plus(s, 512));
+      let j = cell(plus(s, 513));
+      if i != 0 && (i != a || j != z) && (i != end || j != stop) {
+        diffview_box(p, a, z, i, j);
+        set_cell(stack, plus(p, 4));
+        diffview_box(cell(stack), i, j, end, stop)
+      }
+    }
+  }
+}
+
+// jsdiff WordsWithSpace. Whitespace and word characters form runs.
+// All other scalars stand alone. Offsets are bytes, limits count UTF-16.
+fn diffview_space(c: u64) -> bool {
+  (c >= 9 && c <= 13) || c == 32 || c == 160 || c == 5760 ||
+  (c >= 8192 && c <= 8202) || c == 8232 || c == 8233 || c == 8239 ||
+  c == 8287 || c == 12288 || c == 65279
+}
+
+fn diffview_class(c: u64) -> u64 {
+  if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c == 95 ||
+   (c >= 97 && c <= 122) || c == 173 || (c >= 192 && c <= 214) ||
+   (c >= 216 && c <= 246) || (c >= 248 && c <= 710) ||
+   (c >= 712 && c <= 727) || (c >= 734 && c <= 767) || (c >= 7680 && c <= 7935) {
+    1
+  } else { if c != 13 && diffview_space(c) { 2 } else { 0 } }
+}
+
+// Either write token boundaries, or strip whitespace for line alignment.
+fn diffview_scan(p: u64, out: u64, strip: bool) -> u64 needs { native } {
+  let n = cell(plus(p, 1));
+  let count = plus(out, if strip { 2048 } else { 1001 });
+  set_cell(count, 0);
+  let units = fold i in range(n) with u = 0 {
+    let pos = plus(cell(p), i);
+    if utf8_continuation(cell(pos)) || (!strip && u > 1000) { u } else {
+      let c = match utf8_decode(cell(p), n, i) { ok(v) { v } err(e) { 0 } };
+      let k = diffview_class(c);
+      if strip {
+        if !diffview_space(c) {
+          if c >= 65536 {
+            set_cell(plus(out, cell(count)), plus(55296, minus(c, 65536) / 1024));
+            diffview_inc(count)
+          };
+          set_cell(plus(out, cell(count)), if c < 65536 { c } else { plus(56320, c % 1024) });
+          diffview_inc(count)
+        }
+      } else {
+        if i == 0 || k == 0 || k != cell(plus(count, 1)) {
+          set_cell(plus(out, cell(count)), pos);
+          diffview_inc(count)
+        };
+        set_cell(plus(count, 1), k)
+      };
+      plus(u, if c >= 65536 { 2 } else { 1 })
+    }
+  };
+  if !strip && units > 1000 { 1001 } else {
+    let total = cell(count);
+    if !strip { set_cell(plus(out, total), plus(cell(p), n)) };
+    total
+  }
+}
+
+fn diffview_token(a: u64, z: u64) -> bool needs { native } {
+  let len_a = minus(cell(plus(a, 1)), cell(a));
+  len_a == minus(cell(plus(z, 1)), cell(z)) && diffview_same(cell(a), cell(z), len_a)
+}
+
+fn diffview_span(p: u64, t: u64, span: u64) -> unit needs { native } {
+  if span != 0 {
+    set_cell(plus(p, 4), minus(cell(plus(t, minus(span % 1024, 1))), cell(p)));
+    set_cell(plus(p, 5), minus(cell(plus(t, span / 1024)), cell(p)))
+  }
+}
+
+// Forward Myers only. Store first and last touched token on each side
+// (two 10-bit pairs) with x+1 in the low 10 bits of each reachable path.
+fn diffview_words(a: u64, z: u64, s: u64) -> unit needs { native } {
+  let t = plus(s, 1003);
+  let n = diffview_scan(a, s, false);
+  let m = diffview_scan(z, t, false);
+  if n <= 1000 && m <= 1000 {
+    let v = plus(s, 2006);
+    let best = plus(s, 4010);
+    set_cell(best, 0);
+    for step in range(plus(1, plus(n, m))) {
+      if cell(best) == 0 {
+        let lo = minus(step, m);
+        for r in range(plus(1, minus(minimum(step, n), lo))) {
+          let k = plus(lo, r);
+          let d = minus(plus(m, times(k, 2)), step);
+          let p = plus(v, d);
+          let l = if k > 0 { cell(minus(p, 1)) } else { 0 };
+          let h = if k < step { cell(plus(p, 1)) } else { 0 };
+          let del = l % 1024;
+          let ins = h % 1024;
+          let remove = del <= n && del != 0;
+          let add = ins != 0 && plus(ins, m) > plus(d, 1) && ins <= plus(d, 1);
+          if step == 0 || remove || add {
+            let left = remove && (!add || del >= ins);
+            let x = if left { del } else { minus(ins, 1) };
+            let y = minus(plus(x, m), d);
+            let prev = (if left { l } else { h }) / 1024;
+            let span = (if left { prev } else { prev / 1048576 }) % 1048576;
+            let at = if left { x } else { y };
+            let delta = times(minus(at, span / 1024), 1024);
+            let change = plus(delta, if span == 0 { at } else { 0 });
+            let path = plus(prev, if left { change } else { times(change, 1048576) });
+            let cursor = plus(best, 1);
+            set_cell(cursor, 0);
+            while plus(x, cell(cursor)) < n && plus(y, cell(cursor)) < m &&
+              diffview_token(plus(s, plus(x, cell(cursor))), plus(t, plus(y, cell(cursor)))) {
+              diffview_inc(cursor)
+            };
+            set_cell(p, plus(times(path, 1024), plus(plus(x, cell(cursor)), 1)));
+            if plus(x, cell(cursor)) == n && plus(y, cell(cursor)) == m { set_cell(best, cell(p)) }
+          } else { set_cell(p, 0) }
+        }
+      }
+    };
+    let path = cell(best) / 1024;
+    diffview_span(a, s, path % 1048576);
+    diffview_span(z, t, path / 1048576)
+  }
+}
+
+fn diffview_score(a: u64, z: u64, s: u64) -> u64 needs { native } {
+  let n = diffview_scan(a, s, true);
+  let t = plus(s, n);
+  let m = diffview_scan(z, t, true);
+  let size = minimum(n, m);
+  let longest = plus(size, distance(n, m));
+  let head = fold i in range(size) with h = 0 {
+    if i == h && cell(plus(s, i)) == cell(plus(t, i)) { plus(h, 1) } else { h }
+  };
+  let tail = fold i in range(minus(size, head)) with h = 0 {
+    if i == h && cell(minus(t, plus(i, 1))) == cell(minus(plus(t, m), plus(i, 1))) { plus(h, 1) } else { h }
+  };
+  if longest > 0 { times(plus(head, tail), 1000000000000) / longest } else { 1000000000000 }
+}
+
+fn diffview_push(b: u64, old: u64, new: u64) -> u64 needs { native } {
+  diffview_inc(plus(b, 2));
+  let i = cell(plus(b, 2));
+  let p = diffview_edit(b, i);
+  set_cell(p, old);
+  set_cell(plus(p, 1), new);
+  if old == 0 { diffview_inc(plus(b, 3)) };
+  if new == 0 { diffview_inc(plus(b, 4)) };
+  i
+}
+
+// Shift the shorter block only when the gain exceeds 0.5 per pair.
+fn diffview_block(b: u64, s: u64, a: u64, z: u64, n: u64, m: u64) -> unit needs { native } {
+  let count = minimum(n, m);
+  let extra = distance(n, m);
+  let best = plus(s, 4099);
+  set_cell(best, 0);
+  let shift = fold j in range(if count > 0 && extra > 0 { plus(extra, 1) } else { 0 }) with winner = 0 {
+    let score = fold k in range(count) with sum = 0 {
+      let x = plus(plus(a, k), if n > m { j } else { 0 });
+      let y = plus(plus(z, k), if n < m { j } else { 0 });
+      plus(sum, diffview_score(diffview_line(b, x), diffview_line(b, y), s))
+    };
+    if j == 0 || score > cell(best) {
+      set_cell(best, plus(score, if j == 0 { times(count, 500000000000) } else { 0 }));
+      j
+    } else { winner }
+  };
+  let before = if m > n { shift } else { 0 };
+  let skip = if n > m { shift } else { 0 };
+  for i in range(before) { let id = diffview_push(b, 0, plus(z, i)); };
+  let removed = if skip > 0 { plus(skip, count) } else { n };
+  let start = plus(plus(cell(plus(b, 2)), 1), skip);
+  for i in range(removed) { let id = diffview_push(b, plus(a, i), 0); };
+  for j in range(minus(m, before)) {
+    let y = plus(plus(z, before), j);
+    let id = diffview_push(b, 0, y);
+    if j < count {
+      let partner = plus(start, j);
+      let p = diffview_edit(b, partner);
+      set_cell(plus(p, 2), id);
+      set_cell(plus(diffview_edit(b, id), 2), partner);
+      diffview_words(diffview_line(b, cell(p)), diffview_line(b, y), s)
+    }
+  };
+  for i in range(minus(n, removed)) { let id = diffview_push(b, plus(plus(a, removed), i), 0); }
+}
+
+fn diffview_rows(b: u64) -> u64 needs { native } { cell(plus(b, 6)) }
+fn diffview_split(b: u64) -> bool needs { native } { cell(plus(b, 7)) == 1 }
+fn diffview_hunk(b: u64, i: u64) -> u64 needs { native } { cell(plus(diffview_edit(b, i), 3)) }
+
+fn diffview_emit(b: u64, kind: u64, i: u64) -> unit needs { native } {
+  diffview_inc(plus(b, 6));
+  let p = diffview_row(b, diffview_rows(b));
+  set_cell(p, kind);
+  set_cell(plus(p, 1), i);
+  set_cell(plus(p, 2), if kind == 2 { 1 } else { 0 })
+}
+
+fn diffview_project(b: u64) -> unit needs { native } {
+  set_cell(plus(b, 6), 0);
+  if cell(plus(b, 5)) != 0 && cell(plus(b, 12)) == 0 {
+    for j in range(cell(plus(b, 2))) {
+      let i = plus(j, 1);
+      let e = diffview_edit(b, i);
+      let prev = diffview_row(b, diffview_rows(b));
+      if diffview_hunk(b, i) == 0 {
+        if cell(plus(e, 4)) != 0 { diffview_emit(b, 3, i) } else {
+          if cell(prev) == 2 { diffview_inc(plus(prev, 2)) } else { diffview_emit(b, 2, i) }
+        }
+      } else {
+        if diffview_hunk(b, j) == 0 { diffview_emit(b, 1, i) };
+        if !diffview_split(b) || cell(e) != 0 || cell(plus(e, 2)) == 0 {
+          diffview_emit(b, 4, i)
+        }
+      }
+    }
+  }
+}
+
+fn diffview_init(b: u64, s: u64, old: bytes, new: bytes, context: u64) -> result needs { native } {
+  let data = plus(b, 1700);
+  let size = plus(len(old), len(new));
+  if !utf8_span(b, 3800) || !utf8_span(s, 4100) ||
+   (b < plus(s, 4100) && s < plus(b, 3800)) || size > 2048 { err(2) } else {
+    let lines = fold i in range(size) with n = 0 {
+      let c = if i < len(old) { byte_or(old, i, 0) } else { byte_or(new, minus(i, len(old)), 0) };
+      set_cell(plus(s, i), c);
+      if c == 10 || plus(i, 1) == len(old) || plus(i, 1) == size { plus(n, 1) } else { n }
+    };
+    let valid = match utf8_validate(s, size) { ok(v) { true } err(e) { false } };
+    if lines > 96 || !valid || !utf8_is_boundary(s, size, len(old)) {
+      err(if lines > 96 { 2 } else { 3 })
+    } else {
+      for i in range(3800) { set_cell(plus(b, i), 0) };
+      let n = diffview_source(b, old, data, 0);
+      let m = diffview_source(b, new, plus(data, len(old)), 1);
+      set_cell(plus(b, 9), 1);
+      diffview_matches(b, s);
+      let cut = plus(n, 1);
+      let begin = plus(s, 4097);
+      set_cell(begin, cut);
+      let rest = fold j in range(cut) with start = 1 {
+        let i = plus(j, 1);
+        let y = if i == cut { plus(cut, m) } else { cell(plus(diffview_line(b, i), 3)) };
+        if y == 0 { start } else {
+          diffview_block(b, s, start, cell(begin), minus(i, start), minus(y, cell(begin)));
+          if i != cut { let id = diffview_push(b, i, y); };
+          set_cell(begin, plus(y, 1));
+          plus(i, 1)
+        }
+      };
+      let edits = cell(plus(b, 2));
+      for j in range(edits) {
+        let e = diffview_edit(b, plus(j, 1));
+        if cell(e) == 0 || cell(plus(e, 1)) == 0 {
+          let lo = minus(j, context);
+          for k in range(minus(minimum(edits, plus(plus(j, 1), context)), lo)) {
+            set_cell(plus(diffview_edit(b, plus(plus(lo, k), 1)), 3), 1)
+          }
+        }
+      };
+      for j in range(edits) {
+        if diffview_hunk(b, plus(j, 1)) != 0 {
+          if diffview_hunk(b, j) == 0 { diffview_inc(plus(b, 5)) };
+          set_cell(plus(diffview_edit(b, plus(j, 1)), 3), cell(plus(b, 5)))
+        }
+      };
+      diffview_project(b);
+      ok(cell(plus(b, 5)) & 127)
+    }
+  }
+}
+
+// A stable point is twice its document index plus side (0 old, 1 new).
+// A split row may point at two different edits. Missing sides fall back.
+fn diffview_at(b: u64, row: u64, side: u64) -> u64 needs { native } {
+  if row == 0 || row > diffview_rows(b) { 0 } else {
+    let r = diffview_row(b, row);
+    if cell(r) < 3 { 0 } else {
+      let i = cell(plus(r, 1));
+      let p = diffview_edit(b, i);
+      let pair = cell(plus(p, 2));
+      if cell(p) == 0 || (cell(plus(p, 1)) != 0 && (!diffview_split(b) || side == 1)) {
+        plus(times(i, 2), 1)
+      } else {
+        if diffview_split(b) && side == 1 && pair != 0 { plus(times(pair, 2), 1) } else { times(i, 2) }
+      }
+    }
+  }
+}
+
+fn diffview_id(b: u64, point: u64) -> u64 needs { native } {
+  cell(plus(diffview_edit(b, point / 2), point % 2))
+}
+
+fn diffview_cursor_row(b: u64) -> u64 needs { native } {
+  let i = cell(plus(b, 8)) / 2;
+  fold j in range(diffview_rows(b)) with row = 0 {
+    let r = plus(j, 1);
+    if i != 0 && (diffview_at(b, r, 0) / 2 == i || diffview_at(b, r, 1) / 2 == i) { r } else { row }
+  }
+}
+
+fn diffview_selected(b: u64, point: u64, copy: bool) -> bool needs { native } {
+  let fallback = copy && cell(plus(b, 10)) == 0;
+  let a = cell(plus(b, if fallback { 8 } else { 10 }));
+  let z = if fallback { a } else { cell(plus(b, 11)) };
+  let i = point / 2;
+  a != 0 && i >= minimum(a, z) / 2 && (i <= a / 2 || i <= z / 2) &&
+    diffview_hunk(b, i) != 0 && (!diffview_split(b) || a % 2 != z % 2 || point % 2 == a % 2)
+}
+
+// Allow 2049 cells to join two unterminated 1024-byte lines.
+fn diffview_copy(b: u64, out: u64) -> u64 needs { native } {
+  ensure(utf8_span(out, 2049) && (plus(out, 2049) <= b || plus(b, 3800) <= out), "invalid copy span");
+  let side = if cell(plus(b, 10)) == 0 { cell(plus(b, 8)) % 2 } else { cell(plus(b, 10)) % 2 };
+  let size = fold j in range(cell(plus(b, 2))) with used = 0 {
+    let i = plus(j, 1);
+    let p = diffview_edit(b, i);
+    let pick = if cell(p) == 0 { 1 } else { if cell(plus(p, 1)) == 0 { 0 } else { side } };
+    let point = plus(times(i, 2), pick);
+    if !diffview_selected(b, point, true) { used } else {
+      let l = diffview_line(b, diffview_id(b, point));
+      if used > 0 { set_cell(plus(out, minus(used, 1)), 10) };
+      for k in range(cell(plus(l, 1))) { set_cell(plus(out, plus(used, k)), cell(plus(cell(l), k))) };
+      plus(plus(used, 1), cell(plus(l, 1)))
+    }
+  };
+  minus(size, 1)
+}
+
+fn diffview_select(b: u64, a: u64, z: u64) -> unit needs { native } {
+  set_cell(plus(b, 10), a);
+  set_cell(plus(b, 11), z)
+}
+
+fn diffview_toggle(b: u64, point: u64) -> unit needs { native } {
+  let clear = cell(plus(b, 10)) == point && cell(plus(b, 11)) == point;
+  let next = if clear { 0 } else { point };
+  diffview_select(b, next, next)
+}
+
+fn diffview_pick(b: u64, row: u64, side: u64, step: u64, allowed: bool) -> result needs { native } {
+  if !allowed { err(1) } else {
+    if row == 0 || row > diffview_rows(b) { err(2) } else {
+      let r = diffview_row(b, row);
+      if cell(r) == 2 && step > 0 {
+        for j in range(minimum(step, cell(plus(r, 2)))) {
+          set_cell(plus(diffview_edit(b, plus(cell(plus(r, 1)), j)), 4), 1)
+        };
+        diffview_project(b);
+        ok(0)
+      } else {
+        let point = diffview_at(b, row, side);
+        if cell(r) != 4 || (diffview_split(b) && point % 2 != side) { err(2) } else {
+          set_cell(plus(b, 8), point);
+          set_cell(plus(b, 9), point % 2);
+          diffview_toggle(b, point);
+          ok(0)
+        }
+      }
+    }
+  }
+}
+
+fn diffview_move(b: u64, key: bytes, page: u64) -> result needs { native } {
+  let home = equal(key, "home") || equal(key, "shift+home");
+  let end = equal(key, "end") || equal(key, "shift+end");
+  let up = equal(key, "pageup") || equal(key, "shift+pageup");
+  let down = equal(key, "pagedown") || equal(key, "shift+pagedown");
+  let prev = equal(key, "[");
+  let jump = prev || equal(key, "]");
+  let back = prev || up || equal(key, "up") || equal(key, "shift+up");
+  if !back && !jump && !home && !end && !down && !equal(key, "down") && !equal(key, "shift+down") { err(3) } else {
+    let row = diffview_cursor_row(b);
+    let cursor = cell(plus(b, 8));
+    let target = if (up || down) && page > 1 && row != 0 { page } else { 1 };
+    let count = fold j in range(diffview_rows(b)) with n = 0 {
+      let i = if back || end { minus(diffview_rows(b), j) } else { plus(j, 1) };
+      let first = cell(diffview_row(b, minus(i, 1))) == 1;
+      let pos = diffview_at(b, i, cell(plus(b, 9)));
+      if n < target && cell(diffview_row(b, i)) == 4 &&
+       (home || end || row == 0 || (back && i < row) || (!back && i > row)) &&
+       (!jump || (first && diffview_hunk(b, pos / 2) != diffview_hunk(b, cursor / 2))) {
+        set_cell(plus(b, 8), pos);
+        plus(n, 1)
+      } else { n }
+    };
+    let next = cell(plus(b, 8));
+    if byte_or(key, 0, 0) == 115 && next != 0 {
+      let anchor = cell(plus(b, 10));
+      diffview_select(b, if anchor != 0 { anchor } else { if cursor != 0 { cursor } else { next } }, next)
+    };
+    ok(0)
+  }
+}
+
+fn diffview_key(b: u64, key: bytes, page: u64, allowed: bool) -> result needs { native } {
+  let cursor = cell(plus(b, 8));
+  let mode = equal(key, "tab") || equal(key, "back");
+  let fold_key = equal(key, "e") || equal(key, "f");
+  if !allowed { err(1) } else {
+    if mode || fold_key || equal(key, "c") {
+      if mode { set_cell(plus(b, 7), cell(plus(b, 7)) ^ 1) };
+      if fold_key {
+        for i in range(cell(plus(b, 2))) {
+          set_cell(plus(diffview_edit(b, plus(i, 1)), 4), if equal(key, "e") { 1 } else { 0 })
+        }
+      };
+      if equal(key, "c") {
+        set_cell(plus(b, 12), cell(plus(b, 12)) ^ 1);
+        set_cell(plus(b, 8), 0)
+      };
+      diffview_project(b);
+      ok(0)
+    } else {
+      if equal(key, "escape") { diffview_select(b, 0, 0); ok(0) } else {
+        if equal(key, "space") || equal(key, "press") {
+          if cursor == 0 { err(2) } else { diffview_toggle(b, cursor); ok(0) }
+        } else {
+          if diffview_split(b) && (equal(key, "left") || equal(key, "right")) {
+            let side = if equal(key, "left") { 0 } else { 1 };
+            set_cell(plus(b, 9), side);
+            set_cell(plus(b, 8), diffview_at(b, diffview_cursor_row(b), side));
+            ok(0)
+          } else { diffview_move(b, key, page) }
+        }
+      }
+    }
+  }
+}
