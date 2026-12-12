@@ -133,9 +133,161 @@ fn dialog_test_paint() -> unit needs { native } {
     ensure(cell(pixel_index(24, 250)) == amber() && cell(pixel_index(45, 36)) == sample, "restore pixels")
 }
 
+// 01 Header capture excludes controls, follows the original grab and preserves focus.
+fn dialog_test_move() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_reject(dialog_scene_pointer("down", 120, 120, true), 2);
+    dialog_expect(dialog_scene_key("press", true), 0);
+    dialog_expect(dialog_scene_key("back", true), 0);
+    dialog_reject(dialog_scene_pointer("down", 404, 124, true), 2);
+    dialog_reject(dialog_scene_pointer("down", 300, 224, true), 2);
+    dialog_reject(dialog_scene_pointer("down", 55, 120, true), 2);
+    dialog_reject(dialog_scene_pointer("down", 120, 120, false), 1);
+    dialog_expect(dialog_scene_pointer("down", 120, 120, true), 0);
+    dialog_reject(dialog_scene_pointer("down", 120, 120, true), 3);
+    dialog_reject(dialog_scene_key("tab", true), 3);
+    dialog_reject(dialog_scene_tap(300, 224, true), 3);
+    dialog_expect(dialog_scene_pointer("move", 0, 0, true), 0);
+    ensure(dialog_left(41000) == 16 && dialog_top(41000) == 16, "top left clamp");
+    dialog_expect(dialog_scene_pointer("move", 900, 700, true), 0);
+    ensure(dialog_left(41000) == 96 && dialog_top(41000) == 160, "bottom right clamp");
+    dialog_expect(dialog_scene_pointer("up", 140, 100, true), 0);
+    ensure(dialog_left(41000) == 76 && dialog_top(41000) == 68, "grab slipped");
+    ensure(dialog_focus(41000) == 2 && dialog_width(41000) == 384, "move changed focus or size");
+    dialog_scene_paint();
+    ensure(cell(pixel_index(352, 184)) == ivory(), "focus ring did not move");
+    dialog_reject(dialog_scene_tap(390, 128, true), 2);
+    dialog_expect(dialog_scene_tap(430, 100, true), 1)
+}
+
+// 02 Resize keeps the opposite corner fixed and respects both kinds of limit.
+fn dialog_test_resize() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_expect(dialog_scene_key("press", true), 0);
+    dialog_reject(dialog_scene_pointer("down", 423, 272, true), 2);
+    dialog_expect(dialog_scene_pointer("down", 432, 272, true), 0);
+    dialog_expect(dialog_scene_pointer("move", 0, 0, true), 0);
+    ensure(dialog_width(41000) == 352 && dialog_height(41000) == 176, "minimum size");
+    dialog_expect(dialog_scene_pointer("move", 900, 800, true), 0);
+    ensure(dialog_width(41000) == 424 && dialog_height(41000) == 264, "viewport size limit");
+    dialog_expect(dialog_scene_pointer("up", 452, 302, true), 0);
+    ensure(dialog_width(41000) == 404 && dialog_height(41000) == 222, "resize slipped");
+    ensure(dialog_left(41000) == 56 && dialog_top(41000) == 88, "resize drift");
+    dialog_reject(dialog_scene_tap(300, 220, true), 2);
+    dialog_expect(dialog_scene_tap(420, 260, true), 2);
+    ensure(dialog_archived(0), "resized confirm missed");
+    surface(1200, 900, 0);
+    let b = 48984;
+    dialog_init(b, 4);
+    dialog_reject(dialog_open_panel(48985, 4, true, 0, "A", true), 3);
+    dialog_expect(dialog_open_panel(b, 4, true, 0, "A", true), 0);
+    dialog_expect(dialog_pointer(b, "down", 784, 538, true), 0);
+    dialog_expect(dialog_pointer(b, "move", 2000, 2000, true), 0);
+    ensure(dialog_width(b) == 640 && dialog_height(b) == 480, "size cap");
+    surface(384, 192, 0);
+    dialog_expect(dialog_pointer(b, "up", 2000, 2000, true), 0);
+    ensure(plus(dialog_left(b), dialog_width(b)) <= 384 && dialog_width(b) >= 352, "width after shrink");
+    ensure(plus(dialog_top(b), dialog_height(b)) <= 192 && dialog_height(b) >= 176, "height after shrink")
+}
+
+// 03 Roll back to a moved panel and commit final coordinates outside the viewport.
+fn dialog_test_cancel() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_expect(dialog_scene_key("press", true), 0);
+    dialog_expect(dialog_scene_pointer("down", 120, 120, true), 0);
+    dialog_expect(dialog_scene_pointer("up", 100, 100, true), 0);
+    dialog_expect(dialog_scene_pointer("down", 412, 252, true), 0);
+    dialog_expect(dialog_scene_pointer("move", 450, 310, true), 0);
+    dialog_reject(dialog_scene_pointer("move", 0, 0, false), 1);
+    dialog_reject(dialog_scene_pointer("cancel", 0, 0, false), 1);
+    dialog_reject(dialog_scene_pointer("up", 0, 0, false), 1);
+    ensure(dialog_width(41000) == 422 && dialog_capture(41000) == 2, "denied preview changed");
+    dialog_expect(dialog_scene_key("escape", true), 0);
+    ensure(dialog_width(41000) == 384 && dialog_height(41000) == 192, "resize escape");
+    dialog_expect(dialog_scene_pointer("down", 120, 100, true), 0);
+    dialog_expect(dialog_scene_pointer("move", 250, 240, true), 0);
+    dialog_expect(dialog_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(dialog_left(41000) == 36 && dialog_top(41000) == 68, "move cancel");
+    dialog_reject(dialog_scene_pointer("up", 420, 260, true), 3);
+    dialog_reject(dialog_scene_pointer("move", 0, 0, true), 3);
+    dialog_expect(dialog_scene_pointer("down", 120, 100, true), 0);
+    dialog_expect(dialog_scene_pointer("up", 900, 700, true), 0);
+    ensure(dialog_left(41000) == 96 && dialog_top(41000) == 160 && dialog_capture(41000) == 0, "outside release");
+    dialog_expect(dialog_scene_key("escape", true), 1);
+    ensure(!dialog_archived(0), "drag activated a button")
+}
+
+// 04 Background traversal, activation and dismissal have distinct targets.
+fn dialog_test_nonmodal() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_reject(dialog_scene_key("m", false), 1);
+    dialog_expect(dialog_scene_key("m", true), 0);
+    ensure(!dialog_modal(41000) && !dialog_has_focus(41000) && dialog_focus(41000) == 0, "stole focus");
+    dialog_scene_paint();
+    ensure(cell(pixel_index(45, 36)) == amber() && cell(pixel_index(24, 120)) == amber(), "non-modal scrim");
+    dialog_reject(dialog_scene_tap(0, 0, true), 2);
+    dialog_reject(dialog_scene_tap(240, 220, true), 2);
+    ensure(dialog_trigger(41000) == 0 && dialog_active(41000), "panel click-through");
+    dialog_expect(dialog_scene_key("tab", true), 0);
+    ensure(dialog_trigger(41000) == 0 && dialog_focus(41000) == 1, "tab retargeted");
+    dialog_expect(dialog_scene_key("tab", true), 0);
+    ensure(dialog_has_focus(41000) && dialog_focus(41000) == 0, "tab into panel");
+    dialog_expect(dialog_scene_key("back", true), 0);
+    ensure(!dialog_has_focus(41000) && dialog_focus(41000) == 1, "focus trapped");
+    dialog_expect(dialog_scene_key("escape", true), 1);
+    ensure(dialog_focus(41000) == 1, "escape stole background focus");
+    dialog_expect(dialog_scene_key("m", true), 0);
+    dialog_reject(dialog_scene_tap(36, 110, false), 1);
+    ensure(dialog_trigger(41000) == 1, "denied retarget");
+    dialog_expect(dialog_scene_tap(36, 110, true), 0);
+    ensure(dialog_active(41000) && dialog_trigger(41000) == 0, "outside input blocked");
+    dialog_expect(dialog_scene_key("tab", true), 0);
+    dialog_expect(dialog_scene_key("enter", true), 0);
+    ensure(dialog_trigger(41000) == 1 && !dialog_archived(1), "activation committed");
+    dialog_expect(dialog_scene_tap(300, 220, true), 2);
+    ensure(dialog_archived(1) && !dialog_archived(0), "wrong non-modal commit")
+}
+
+// 05 Only the body scrolls. The pinned actions stay painted and clickable.
+fn dialog_test_footer() -> unit needs { native } {
+    dialog_scene_setup();
+    dialog_expect(dialog_scene_key("press", true), 0);
+    dialog_expect(dialog_scene_key("back", true), 0);
+    ensure(dialog_limit(41000) == 3 && dialog_page(41000) == 2, "body page");
+    dialog_scene_paint();
+    let first = cell(pixel_index(426, 150));
+    dialog_expect(dialog_scene_key("pagedown", true), 0);
+    dialog_reject(dialog_scene_key("down", false), 1);
+    ensure(dialog_scroll(41000) == 2, "page step");
+    dialog_expect(dialog_scene_key("home", true), 0);
+    dialog_expect(dialog_scene_pointer("down", 180, 170, true), 0);
+    dialog_expect(dialog_scene_pointer("move", 180, 120, true), 0);
+    ensure(dialog_scroll(41000) == 3, "drag scroll");
+    dialog_expect(dialog_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(dialog_scroll(41000) == 0, "cancel scroll");
+    dialog_expect(dialog_scene_key("end", true), 0);
+    dialog_expect(dialog_scene_key("down", true), 0);
+    dialog_scene_paint();
+    ensure(first == amber() && cell(pixel_index(426, 150)) != first, "scroll indicator");
+    ensure(dialog_scroll(41000) == 3 && dialog_button_y(41000, 2) == 208, "footer moved");
+    ensure(cell(pixel_index(332, 204)) == ivory() && dialog_focus(41000) == 2, "footer lost focus");
+    dialog_expect(dialog_scene_pointer("down", 432, 272, true), 0);
+    dialog_expect(dialog_scene_pointer("move", 600, 500, true), 0);
+    ensure(dialog_scroll(41000) == 0 && dialog_limit(41000) == 0, "resize scroll clamp");
+    dialog_expect(dialog_scene_pointer("cancel", 0, 0, true), 0);
+    ensure(dialog_scroll(41000) == 3, "lost offset on resize cancel");
+    dialog_expect(dialog_scene_tap(300, 220, true), 2);
+    ensure(dialog_archived(0), "scrolled confirm")
+}
+
 fn main() -> unit needs { native } {
     dialog_test_module();
     dialog_test_keyboard();
     dialog_test_pointer();
-    dialog_test_paint()
+    dialog_test_paint();
+    dialog_test_move();
+    dialog_test_resize();
+    dialog_test_cancel();
+    dialog_test_nonmodal();
+    dialog_test_footer()
 }

@@ -1,7 +1,7 @@
 // Each snapshot has a reversible archive flag. The modal owns focus until
 // it closes, and only a confirmed action changes a snapshot.
 fn dialog_archived(i: u64) -> bool needs { native } {
-    cell(plus(41003, i)) != 0
+    cell(plus(41016, i)) != 0
 }
 
 fn dialog_name(i: u64) -> bytes {
@@ -21,8 +21,8 @@ fn dialog_title(i: u64) -> bytes needs { native } {
 }
 
 fn dialog_detail(i: u64) -> bytes needs { native } {
-    if dialog_archived(i) { "RETURN THIS SNAPSHOT TO YOUR ACTIVE SET." } else {
-        "YOU CAN RESTORE THIS SNAPSHOT FROM THE ARCHIVE."
+    if dialog_archived(i) { "RETURN THIS SNAPSHOT TO YOUR ACTIVE SET.\nTHE ORIGINAL NAME AND SIZE WILL STAY THE SAME.\nTHE ACTIVE COUNT WILL INCREASE BY ONE.\nTHE OTHER SNAPSHOT WILL STAY AS IT IS.\nYOU CAN ARCHIVE THIS SNAPSHOT AGAIN." } else {
+        "YOU CAN RESTORE THIS SNAPSHOT FROM THE ARCHIVE.\nTHE SNAPSHOT WILL LEAVE YOUR ACTIVE SET.\nTHE ACTIVE COUNT WILL DECREASE BY ONE.\nTHE OTHER SNAPSHOT WILL STAY AS IT IS.\nNO SNAPSHOT DATA WILL BE DELETED."
     }
 }
 
@@ -31,15 +31,15 @@ fn dialog_row_y(i: u64) -> u64 { plus(76, times(i, 118)) }
 fn dialog_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     dialog_init(41000, 0);
-    set_cell(41003, 0);
-    set_cell(41004, 0)
+    set_cell(41016, 0);
+    set_cell(41017, 0)
 }
 
 fn dialog_apply(event: result) -> result needs { native } {
     match event {
         ok(action) {
             if action == 2 {
-                let index = plus(41003, dialog_trigger(41000));
+                let index = plus(41016, dialog_trigger(41000));
                 set_cell(index, cell(index) ^ 1)
             };
             ok(action)
@@ -50,25 +50,40 @@ fn dialog_apply(event: result) -> result needs { native } {
 
 fn dialog_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if dialog_active(41000) { dialog_apply(dialog_key(41000, key, allowed)) } else {
-            let row = dialog_focus(41000);
+        let row = dialog_focus(41000);
+        let activate = equal(key, "press") || equal(key, "enter");
+        if dialog_active(41000) {
+            if activate && !dialog_has_focus(41000) {
+                dialog_retarget(41000, row, dialog_detail(row), true)
+            } else { dialog_apply(dialog_key(41000, key, true)) }
+        } else {
             if equal(key, "tab") || equal(key, "back") {
-                dialog_set_trigger(41000, row ^ 1, allowed)
+                dialog_set_trigger(41000, row ^ 1, true)
             } else {
-                if equal(key, "press") || equal(key, "enter") {
-                    dialog_open(41000, row, true, allowed)
+                let floating = equal(key, "m") || equal(key, "M");
+                if activate || floating {
+                    dialog_open_panel(41000, row, true, if floating { 2 } else { 0 }, dialog_detail(row), true)
                 } else { err(3) }
             }
         }
     }
 }
 
+fn dialog_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    dialog_pointer(41000, phase, x, y, allowed)
+}
+
 fn dialog_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if dialog_active(41000) { dialog_apply(dialog_tap(41000, x, y, allowed)) } else {
+        let open = dialog_active(41000);
+        if open && (dialog_modal(41000) || dialog_contains(41000, x, y) || dialog_capture(41000) != 0) {
+            dialog_apply(dialog_tap(41000, x, y, true))
+        } else {
             let row = if y < dialog_row_y(1) { 0 } else { 1 };
             if dialog_inside(x, y, 24, dialog_row_y(row), 448, 104) {
-                dialog_open(41000, row, true, allowed)
+                if open { dialog_retarget(41000, row, dialog_detail(row), true) } else {
+                    dialog_open_panel(41000, row, true, 0, dialog_detail(row), true)
+                }
             } else { err(2) }
         }
     }
@@ -99,7 +114,7 @@ fn dialog_landscape(y: u64, desert: bool) -> unit needs { native } {
 
 fn dialog_paint_row(i: u64) -> unit needs { native } {
     let top = dialog_row_y(i);
-    let active = !dialog_active(41000) && dialog_focus(41000) == i;
+    let active = !dialog_has_focus(41000) && dialog_focus(41000) == i;
     let edge = if active { amber() } else { rgb(58, 59, 64) };
     panel(24, top, 448, 104, 14, edge);
     panel(26, plus(top, 2), 444, 100, 12, if active { rgb(42, 36, 27) } else { rgb(25, 26, 29) });
@@ -123,16 +138,23 @@ fn dialog_scene_paint() -> unit needs { native } {
     text(73, 30, "SNAPSHOTS", 3, ivory());
     panel(368, 26, 104, 29, 14, rgb(36, 34, 29));
     circle(385, 40, 3, amber());
-    let count = plus(cell(41003), cell(41004));
+    let count = plus(cell(41016), cell(41017));
     text(398, 37, if count == 0 { "2 ACTIVE" } else { if count == 1 { "1 ACTIVE" } else { "0 ACTIVE" } }, 1, ivory());
     for i in range(2) { dialog_paint_row(i) };
     panel(24, 320, 448, 1, 0, rgb(45, 46, 49));
     text(26, 340, "TAB", 1, amber());
     text(55, 340, "NEXT", 1, dim());
-    text(138, 340, "SHIFT+TAB", 1, amber());
-    text(205, 340, "BACK", 1, dim());
-    text(346, 340, "ENTER", 1, amber());
-    text(390, 340, "OPEN DIALOG", 1, dim());
+    if dialog_active(41000) {
+        text(138, 340, "UP / DOWN", 1, amber());
+        text(207, 340, "SCROLL", 1, dim());
+        text(346, 340, "ESC", 1, amber());
+        text(377, 340, "CANCEL", 1, dim())
+    } else {
+        text(138, 340, "M", 1, amber());
+        text(155, 340, "NON-MODAL", 1, dim());
+        text(346, 340, "ENTER", 1, amber());
+        text(390, 340, "OPEN DIALOG", 1, dim())
+    };
     dialog_paint(41000, dialog_title(row), dialog_detail(row), dialog_verb(row))
 }
 
@@ -147,9 +169,9 @@ fn dialog_scene_tree() -> unit needs { native, stdout } {
         write("\",\"archived\":");
         write(if dialog_archived(i) { "true" } else { "false" });
         write(",\"focused\":");
-        write(if !open && row == i { "true" } else { "false" });
+        write(if !dialog_has_focus(41000) && dialog_focus(41000) == i { "true" } else { "false" });
         write(",\"inert\":");
-        write(if open { "true" } else { "false" });
+        write(if open && dialog_modal(41000) { "true" } else { "false" });
         dialog_bounds(24, dialog_row_y(i), 448, 104);
         write("}")
     };
