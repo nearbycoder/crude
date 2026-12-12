@@ -7,6 +7,25 @@ fn progress_scale(value: u64, total: u64, extent: u64) -> u64 needs { native } {
     } else { 0 }
 }
 
+// Ease between two fractions in ten-thousandths. Retarget by passing the
+// current sample as the next start. No accumulation between display frames.
+fn progress_transition(start: u64, target: u64, elapsed: u64, duration: u64, reduced: bool) -> u64 needs { native } {
+    let a = minimum(start, 10000);
+    let b = minimum(target, 10000);
+    if reduced || elapsed >= duration { b } else {
+        let t = progress_scale(elapsed, duration, 10000);
+        let ease = times(times(t, t), minus(30000, times(2, t)));
+        let delta = plus(times(distance(a, b), ease), 500000000000) / 1000000000000;
+        if b < a { minus(a, delta) } else { plus(a, delta) }
+    }
+}
+
+// Compare the exact fraction, even when the rounded label is already 100%.
+fn progress_reached(value: u64, total: u64, percent: u64) -> bool needs { native } {
+    ensure(total <= 4294967295 && percent <= 100, "invalid progress threshold");
+    total > 0 && times(minimum(value, total), 100) >= times(total, percent)
+}
+
 // Pill test in doubled coordinates, sampling pixel centres.
 fn progress_inside(x: u64, y: u64, w: u64, h: u64) -> bool {
     let r = minimum(w, h);
@@ -34,6 +53,26 @@ fn progress_linear(x: u64, y: u64, w: u64, h: u64, value: u64, total: u64, ms: u
             }
         }
     }
+}
+
+// Each segment represents the same fraction of work. Partition the usable
+// width cumulatively so rounding never loses the last column or fills gaps.
+fn progress_segments(x: u64, y: u64, w: u64, h: u64, value: u64, total: u64, count: u64, gap: u64, ink: u64, track: u64) -> unit needs { native } {
+    ensure(w <= 2048 && h <= 2016 && count > 0 && count <= w && gap <= w, "invalid progress segments");
+    let usable = minus(w, times(minus(count, 1), gap));
+    ensure(usable >= count && total > 0 && total <= 4294967295, "invalid segment span or total");
+    let units = times(minimum(value, total), count);
+    for i in range(count) {
+        let left = progress_scale(i, count, usable);
+        let right = progress_scale(plus(i, 1), count, usable);
+        let amount = minus(units, times(i, total));
+        progress_linear(plus(x, plus(left, times(i, gap))), y, minus(right, left), h, amount, total, 0, false, ink, track)
+    }
+}
+
+// Only explicitly essential indicators keep moving under reduced motion.
+fn progress_held(reduced: bool, essential: bool) -> bool {
+    reduced && !essential
 }
 
 // A 1.8 second sweep, sampled at 30 Hz. Use ten-thousandths of a turn.
@@ -72,7 +111,7 @@ fn progress_clockwise(c: u64, ax: u64, ay: u64, bx: u64, by: u64) -> bool {
     plus(times(ax, by), times(c, plus(ay, bx))) >= plus(times(ay, bx), times(c, plus(ax, by)))
 }
 
-fn progress_circle(x: u64, y: u64, size: u64, thickness: u64, value: u64, total: u64, ms: u64, reduced: bool, ink: u64, track: u64) -> unit needs { native } {
+fn progress_arc(x: u64, y: u64, size: u64, thickness: u64, start: u64, span: u64, ink: u64, track: u64) -> unit needs { native } {
     ensure(size <= 2048, "progress circle too large");
     let c = times(size, 4);
     let outer = times(size, 7) / 2;
@@ -80,8 +119,6 @@ fn progress_circle(x: u64, y: u64, size: u64, thickness: u64, value: u64, total:
     let inner = minus(outer, stroke);
     let radius = minus(outer, stroke / 2);
     let cap = times(stroke / 2, stroke / 2);
-    let start = if total == 0 { progress_phase(ms, reduced) } else { 0 };
-    let span = if total == 0 { 2500 } else { progress_scale(value, total, 10000) };
     let end = plus(start, span);
     let sx = progress_endpoint(c, radius, start);
     let sy = progress_endpoint(c, radius, plus(start, 7500));
@@ -113,6 +150,22 @@ fn progress_circle(x: u64, y: u64, size: u64, thickness: u64, value: u64, total:
             }
         }
     }
+}
+
+fn progress_circle(x: u64, y: u64, size: u64, thickness: u64, value: u64, total: u64, ms: u64, reduced: bool, ink: u64, track: u64) -> unit needs { native } {
+    let start = if total == 0 { progress_phase(ms, reduced) } else { 0 };
+    let span = if total == 0 { 2500 } else { progress_scale(value, total, 10000) };
+    progress_arc(x, y, size, thickness, start, span, ink, track)
+}
+
+// Rune Loader holds at noon and turns twice as fast as the radar.
+fn progress_loader_phase(ms: u64, reduced: bool) -> u64 {
+    if reduced { 0 } else { times(times(ms % 900, 30) / 1000, 10000) / 27 }
+}
+
+fn progress_loader(x: u64, y: u64, size: u64, ms: u64, reduced: bool, ink: u64, background: u64) -> unit needs { native } {
+    let stroke = plus(minimum(size, 2048), 4) / 8;
+    progress_arc(x, y, size, stroke, progress_loader_phase(ms, reduced), 3333, ink, progress_mix(background, ink, 20))
 }
 
 // Index the two square rings clockwise from the top centre. The middle

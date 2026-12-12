@@ -4,31 +4,112 @@ fn progress_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     set_cell(41000, 62);
     set_cell(41001, 0);
-    set_cell(41002, 0)
+    set_cell(41002, 0);
+    set_cell(41003, 6200); // Initial fill in ten-thousandths.
+    set_cell(41004, 0);    // Time of the last target change.
+    set_cell(41005, 0);    // Continuous, ten or twenty segments.
+    set_cell(41006, 0);    // Essential index icon.
+    set_cell(41007, 0)     // Radar, loader or quarter circle.
+}
+
+fn progress_scene_fill(ms: u64) -> u64 needs { native } {
+    progress_transition(cell(41003), times(cell(41000), 100), minus(ms, cell(41004)), 400, cell(41001) != 0)
+}
+
+fn progress_scene_set(value: u64) -> result needs { native } {
+    if value != cell(41000) {
+        let current = progress_scene_fill(cell(41002));
+        set_cell(41003, if cell(41001) == 0 { current } else { times(value, 100) });
+        set_cell(41004, cell(41002));
+        set_cell(41000, value)
+    };
+    ok(1)
+}
+
+fn progress_scene_count() -> u64 needs { native } {
+    if cell(41005) == 0 { 1 } else { times(10, cell(41005)) }
+}
+
+fn progress_scene_layout() -> bytes needs { native } {
+    if cell(41005) == 0 { "CONTINUOUS" } else { if cell(41005) == 1 { "10 SEGMENTS" } else { "20 SEGMENTS" } }
+}
+
+fn progress_scene_milestone(value: u64) -> u64 needs { native } {
+    if progress_reached(value, 100, 100) { 100 } else {
+        if progress_reached(value, 100, 75) { 75 } else {
+            if progress_reached(value, 100, 25) { 25 } else { minimum(1, value) }
+        }
+    }
+}
+
+fn progress_scene_stage(value: u64) -> bytes needs { native } {
+    let mark = progress_scene_milestone(value);
+    if mark == 100 { "COMPLETE" } else {
+        if mark == 75 { "FINAL QUARTER" } else {
+            if mark == 25 { "IN PROGRESS" } else { if mark == 0 { "QUEUED" } else { "FIRST QUARTER" } }
+        }
+    }
+}
+
+fn progress_scene_ink(value: u64) -> u64 needs { native } {
+    let mark = progress_scene_milestone(value);
+    if mark == 100 { rgb(115, 224, 162) } else {
+        if mark == 75 { rgb(102, 213, 211) } else { if mark == 25 { amber() } else { rgb(150, 181, 255) } }
+    }
+}
+
+fn progress_scene_icon() -> bytes needs { native } {
+    if cell(41007) == 0 { "RADAR" } else { if cell(41007) == 1 { "LOADER" } else { "SWEEP" } }
+}
+
+fn progress_scene_held() -> bool needs { native } {
+    progress_held(cell(41001) != 0, cell(41006) != 0)
+}
+
+fn progress_scene_shortcut(key: bytes) -> result needs { native } {
+    if equal(key, "s") || equal(key, "S") {
+        set_cell(41005, plus(cell(41005), 1) % 3);
+        ok(2)
+    } else {
+        if equal(key, "i") || equal(key, "I") {
+            set_cell(41007, plus(cell(41007), 1) % 3);
+            ok(3)
+        } else {
+            if equal(key, "e") || equal(key, "E") {
+                set_cell(41006, cell(41006) ^ 1);
+                ok(4)
+            } else { err(3) }
+        }
+    }
 }
 
 fn progress_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         if equal(key, "press") {
             set_cell(41001, cell(41001) ^ 1);
+            set_cell(41003, times(cell(41000), 100));
             ok(0)
         } else {
             let more = equal(key, "right") || equal(key, "up");
             let less = equal(key, "left") || equal(key, "down");
             if more || less || equal(key, "home") || equal(key, "end") {
                 let v = cell(41000);
-                set_cell(41000, if more { minimum(100, plus(v, 5)) } else {
+                progress_scene_set(if more { minimum(100, plus(v, 5)) } else {
                     if less { minus(v, 5) } else { if equal(key, "end") { 100 } else { 0 } }
-                });
-                ok(1)
-            } else { err(3) }
+                })
+            } else { progress_scene_shortcut(key) }
         }
     }
 }
 
 fn progress_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if x >= 342 && x < 472 && y >= 19 && y < 59 { progress_scene_key("press", true) } else { err(2) }
+        if x >= 342 && x < 472 && y >= 19 && y < 59 { progress_scene_key("press", true) } else {
+            let dx = minus(x, 24);
+            if y >= 322 && y < 354 && x >= 24 && x < 472 && dx % 152 < 144 {
+                progress_scene_key(if dx < 152 { "s" } else { if dx < 304 { "i" } else { "e" } }, true)
+            } else { err(2) }
+        }
     }
 }
 
@@ -37,12 +118,19 @@ fn progress_scene_time(ms: u64) -> u64 {
     plus(ms % 12600, 400)
 }
 
+fn progress_scene_icon_phase(ms: u64) -> u64 needs { native } {
+    if cell(41007) == 1 { progress_loader_phase(ms, progress_scene_held()) } else {
+        progress_phase(ms, progress_scene_held())
+    }
+}
+
 fn progress_scene_tick(ms: u64) -> bool needs { native } {
     let old = progress_scene_time(cell(41002));
     let now = progress_scene_time(ms);
+    let changed = progress_scene_fill(cell(41002)) != progress_scene_fill(ms);
     set_cell(41002, ms);
-    cell(41001) == 0 && (progress_slide(300, old, false) != progress_slide(300, now, false) ||
-        progress_phase(old, false) != progress_phase(now, false))
+    changed || progress_scene_icon_phase(old) != progress_scene_icon_phase(now) ||
+        (cell(41001) == 0 && progress_slide(300, old, false) != progress_slide(300, now, false))
 }
 
 fn progress_scene_percent(value: u64) -> unit needs { native } {
@@ -54,15 +142,26 @@ fn progress_scene_percent(value: u64) -> unit needs { native } {
     panel(plus(mark, 6), 136, 4, 4, 1, ivory())
 }
 
+fn progress_scene_option(x: u64, key: bytes, label: bytes, active: bool) -> unit needs { native } {
+    panel(x, 322, 144, 32, 9, if active { rgb(55, 44, 27) } else { rgb(33, 34, 37) });
+    panel(plus(x, 8), 328, 20, 20, 5, if active { amber() } else { rgb(62, 63, 67) });
+    text(plus(x, 15), 335, key, 1, if active { rgb(26, 26, 30) } else { ivory() });
+    text(plus(x, 38), 335, label, 1, if active { amber() } else { ivory() })
+}
+
 fn progress_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     let value = cell(41000);
     let reduced = cell(41001) != 0;
     let ms = progress_scene_time(cell(41002));
+    let ink = progress_scene_ink(value);
+    let fill = progress_scene_fill(cell(41002));
+    let stage = progress_scene_stage(value);
     let face = rgb(27, 28, 30);
     let track = rgb(64, 63, 62);
     let edge = rgb(52, 53, 55);
-    text(25, 29, "LIBRARY SYNC", 3, ivory());
+    text(25, 19, "LIBRARY SYNC", 3, ivory());
+    text(25, 52, "LEFT/RIGHT  ADJUST    END  FINISH    PRESS  MOTION", 1, dim());
     panel(342, 19, 130, 40, 13, amber());
     panel(344, 21, 126, 36, 11, rgb(42, 36, 27));
     text(357, 36, "MOTION", 1, ivory());
@@ -73,30 +172,54 @@ fn progress_scene_paint() -> unit needs { native } {
         panel(24, y, 448, 110, 15, edge);
         panel(25, plus(y, 1), 446, 108, 14, face)
     };
-    progress_circle(34, 85, 96, 9, value, 100, ms, reduced, amber(), track);
+    progress_circle(34, 85, 96, 9, fill, 10000, ms, reduced, ink, track);
     progress_scene_percent(value);
+    let badge = minus(449, plus(20, times(len(stage), 6)));
+    panel(badge, 97, minus(449, badge), 22, 8, progress_mix(face, ink, 14));
+    text(plus(badge, 10), 105, stage, 1, ink);
     text(149, 101, "RAW PHOTOS", 2, ivory());
     let digits = if value < 10 { 1 } else { if value < 100 { 2 } else { 3 } };
     let right = plus(149, times(digits, 6));
     let left = number_right(right, 129, value, 1, dim());
     text(right, 129, " OF 100 UPLOADED", 1, dim());
-    progress_linear(149, 154, 300, 10, value, 100, ms, reduced, amber(), track);
-    progress_spinner(42, 217, 80, ms, reduced, amber(), face);
+    progress_segments(149, 154, 300, 10, fill, 10000, progress_scene_count(), 3, ink, track);
+    let held = progress_scene_held();
+    if cell(41007) == 0 {
+        progress_spinner(42, 217, 80, ms, held, amber(), face)
+    } else {
+        if cell(41007) == 1 { progress_loader(42, 217, 80, ms, held, amber(), face) } else {
+            progress_circle(42, 217, 80, 7, 0, 0, ms, held, amber(), track)
+        }
+    };
     text(149, 225, "PHOTO INDEX", 2, ivory());
     text(149, 253, "READING METADATA...", 1, dim());
     progress_linear(149, 278, 300, 10, 0, 0, ms, reduced, amber(), track);
-    text(25, 340, "LEFT / RIGHT   ADJUST", 1, dim());
-    text(206, 340, "END   FINISH", 1, dim());
-    text(387, 340, "PRESS   MOTION", 1, amber())
+    progress_scene_option(24, "S", progress_scene_layout(), cell(41005) != 0);
+    progress_scene_option(176, "I", progress_scene_icon(), cell(41007) != 0);
+    progress_scene_option(328, "E", if cell(41006) == 0 { "ESSENTIAL OFF" } else { "ESSENTIAL ON" }, cell(41006) != 0)
 }
 
 fn progress_scene_tree() -> unit needs { native, stdout } {
-    write("{\"role\":\"group\",\"name\":\"Library sync\",\"children\":[");
+    write("{\"role\":\"group\",\"name\":\"Library sync\",\"fillBasisPoints\":");
+    write(progress_scene_fill(cell(41002)));
+    write(",\"stage\":");
+    progress_string(progress_scene_stage(cell(41000)));
+    write(",\"children\":[");
     write("{\"role\":\"switch\",\"name\":\"Motion\",\"bounds\":[342,19,130,40],\"focused\":true,\"checked\":");
     write(if cell(41001) == 0 { "true" } else { "false" });
     write("},");
     progress_node("Raw photos", "", 24, 78, 448, 110, cell(41000), 100);
     write(",");
     progress_node("Photo index", "Reading metadata", 24, 202, 448, 110, 0, 0);
-    print("]}")
+    write(",{\"role\":\"button\",\"name\":\"Upload segments\",\"shortcut\":\"S\",\"bounds\":[24,322,144,32],\"segments\":");
+    write(progress_scene_count());
+    write(",\"value\":");
+    progress_string(progress_scene_layout());
+    write("},{\"role\":\"button\",\"name\":\"Index indicator\",\"shortcut\":\"I\",\"bounds\":[176,322,144,32],\"value\":");
+    progress_string(progress_scene_icon());
+    write(",\"moving\":");
+    write(if progress_scene_held() { "false" } else { "true" });
+    write("},{\"role\":\"switch\",\"name\":\"Essential index motion\",\"shortcut\":\"E\",\"bounds\":[328,322,144,32],\"checked\":");
+    write(if cell(41006) == 0 { "false" } else { "true" });
+    print("}]}")
 }

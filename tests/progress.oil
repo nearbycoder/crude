@@ -105,9 +105,101 @@ fn progress_test_scene() -> unit needs { native } {
     ensure(cell(41000) == 5, "step")
 }
 
+fn progress_test_transition() -> unit needs { native } {
+    ensure(progress_transition(0, 10000, 100, 400, false) == 1563, "smooth first quarter");
+    ensure(progress_transition(10000, 0, 100, 400, false) == 8437, "reverse easing");
+    ensure(progress_transition(0, 12000, 0, 0, false) == 10000, "instant clamp");
+    ensure(progress_transition(10000, 0, 1, 400, true) == 0, "reduced transition");
+    progress_scene_setup();
+    progress_expect(progress_scene_key("end", true), 0);
+    ensure(progress_scene_fill(0) == 6200 && cell(41000) == 100, "target and display");
+    ensure(progress_scene_tick(200) && progress_scene_fill(200) == 8100, "halfway");
+    progress_expect(progress_scene_key("end", true), 0);
+    ensure(progress_scene_fill(400) == 10000, "same target restarted");
+    progress_expect(progress_scene_key("home", true), 0);
+    ensure(progress_scene_fill(200) == 8100 && progress_scene_fill(400) == 4050, "continuous reversal");
+    ensure(progress_scene_tick(400) && !progress_scene_tick(400), "same instant changed");
+    progress_expect(progress_scene_key("press", true), 0);
+    ensure(progress_scene_fill(400) == 0 && !progress_scene_tick(401), "snap to target");
+    progress_expect(progress_scene_key("right", true), 0);
+    progress_expect(progress_scene_key("press", true), 0);
+    ensure(progress_scene_fill(402) == 500, "old animation resumed")
+}
+
+fn progress_test_segments() -> unit needs { native } {
+    surface(32, 10, 0);
+    // 26 pixels minus two gaps of two gives widths 7, 8, 7.
+    progress_segments(2, 1, 26, 6, 1, 2, 3, 2, ivory(), dim());
+    ensure(progress_at(8, 4) == ivory() && progress_at(9, 4) == 0 && progress_at(10, 4) == 0, "segment gap");
+    ensure(progress_at(14, 4) == ivory() && progress_at(15, 4) == dim(), "half middle segment");
+    ensure(progress_at(27, 4) == dim() && progress_at(28, 4) == 0, "last track column");
+    progress_segments(2, 1, 26, 6, 99, 3, 3, 2, ivory(), dim());
+    ensure(progress_at(27, 4) == ivory() && progress_at(20, 4) == 0, "clamped segments");
+    progress_segments(28, 2, 8, 6, 0, 3, 2, 0, amber(), dim());
+    ensure(progress_at(31, 4) == dim(), "clipped empty segments");
+    progress_scene_setup();
+    progress_expect(progress_scene_tap(24, 322, false), 1);
+    progress_expect(progress_scene_tap(168, 335, true), 2);
+    ensure(progress_scene_count() == 1, "layout changed on miss");
+    progress_expect(progress_scene_tap(167, 353, true), 0);
+    ensure(progress_scene_count() == 10, "ten segments");
+    progress_scene_paint();
+    ensure(progress_at(177, 159) == rgb(27, 28, 30), "visible first gap");
+    progress_expect(progress_scene_key("s", true), 0);
+    ensure(progress_scene_count() == 20, "twenty segments");
+    progress_expect(progress_scene_key("S", true), 0);
+    ensure(progress_scene_count() == 1 && cell(41000) == 62, "return to continuous")
+}
+
+fn progress_test_thresholds() -> unit needs { native } {
+    ensure(!progress_reached(0, 0, 0) && progress_reached(0, 3, 0), "unknown threshold");
+    ensure(!progress_reached(7499, 10000, 75) && progress_reached(3, 4, 75), "exact threshold");
+    ensure(!progress_reached(999, 1000, 100) && progress_reached(4294967296, 4294967295, 100), "true completion");
+    ensure(equal(progress_scene_stage(0), "QUEUED") && equal(progress_scene_stage(24), "FIRST QUARTER"), "early upload");
+    ensure(equal(progress_scene_stage(25), "IN PROGRESS") && equal(progress_scene_stage(74), "IN PROGRESS"), "middle");
+    ensure(equal(progress_scene_stage(75), "FINAL QUARTER") && equal(progress_scene_stage(100), "COMPLETE"), "late upload");
+    ensure(progress_scene_ink(24) != progress_scene_ink(25) && progress_scene_ink(74) != progress_scene_ink(75), "threshold colors");
+    progress_scene_setup();
+    progress_expect(progress_scene_key("end", true), 0);
+    progress_scene_paint();
+    ensure(progress_at(200, 159) == progress_scene_ink(100) && progress_at(400, 159) != progress_scene_ink(100), "stage precedes fill")
+}
+
+fn progress_test_variants() -> unit needs { native } {
+    ensure(progress_loader_phase(33, false) == 0 && progress_loader_phase(34, false) > 0, "loader pacing");
+    ensure(progress_loader_phase(900, false) == 0 && progress_loader_phase(300, true) == 0, "loader wrap and hold");
+    surface(48, 48, 0);
+    progress_loader(0, 0, 48, 300, true, ivory(), 0);
+    let track = progress_mix(0, ivory(), 20);
+    ensure(progress_at(42, 24) == ivory() && progress_at(24, 42) == track, "noon loader");
+    progress_loader(0, 0, 48, 300, false, ivory(), 0);
+    ensure(progress_at(42, 24) == track && progress_at(24, 42) == ivory(), "rotating third");
+    progress_scene_setup();
+    progress_expect(progress_scene_key("press", true), 0);
+    progress_expect(progress_scene_key("i", false), 1);
+    progress_expect(progress_scene_tap(328, 322, false), 1);
+    ensure(equal(progress_scene_icon(), "RADAR") && progress_scene_held(), "denied variant");
+    progress_expect(progress_scene_tap(176, 322, true), 0);
+    ensure(equal(progress_scene_icon(), "LOADER") && !progress_scene_tick(500), "loader held");
+    progress_expect(progress_scene_tap(471, 353, true), 0);
+    ensure(!progress_scene_held() && !progress_scene_tick(533) && progress_scene_tick(534), "essential icon cadence");
+    progress_scene_paint();
+    ensure(progress_at(299, 282) == amber() && progress_at(190, 282) != amber(), "nonessential slide moved");
+    progress_expect(progress_scene_key("i", true), 0);
+    ensure(equal(progress_scene_icon(), "SWEEP") && progress_scene_tick(600), "quarter arc");
+    progress_expect(progress_scene_key("e", true), 0);
+    ensure(!progress_scene_tick(700) && progress_scene_icon_phase(1100) == 2000, "quarter arc held");
+    progress_expect(progress_scene_key("I", true), 0);
+    ensure(equal(progress_scene_icon(), "RADAR"), "return to radar")
+}
+
 fn main() -> unit needs { native } {
     progress_test_linear();
     progress_test_circle();
     progress_test_spinner();
-    progress_test_scene()
+    progress_test_scene();
+    progress_test_transition();
+    progress_test_segments();
+    progress_test_thresholds();
+    progress_test_variants()
 }
