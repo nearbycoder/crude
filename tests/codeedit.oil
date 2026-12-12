@@ -1,0 +1,230 @@
+fn codeedit_ok(action: result) -> unit needs { native } {
+    match action {
+        ok(pos) { ensure(pos <= 8000, "caret out of range") }
+        err(code) { let stopped = fault("unexpected codeedit error", code); }
+    }
+}
+
+fn codeedit_error(action: result, want: u64) -> unit needs { native } {
+    match action {
+        ok(pos) { let stopped = fault("unexpected codeedit success", pos); }
+        err(code) { ensure(code == want, "unexpected codeedit error code") }
+    }
+}
+
+fn codeedit_check(b: u64, s: bytes, a: u64, c: u64) -> unit needs { native } {
+    ensure(codeedit_length(b) == len(s), "length");
+    for i in range(len(s)) { ensure(codeedit_byte(b, i) == byte_or(s, i, 0), "content") };
+    ensure(codeedit_anchor(b) == a && codeedit_caret(b) == c, "selection");
+    ensure(minus(codeedit_line(b, c), codeedit_top(b)) < cell(plus(b, 2)), "vertical reveal");
+    ensure(codeedit_column(b, c) >= codeedit_left(b) &&
+        minus(codeedit_column(b, c), codeedit_left(b)) < cell(plus(b, 1)), "horizontal reveal")
+}
+
+fn codeedit_press(b: u64, key: bytes) -> unit needs { native } { codeedit_ok(codeedit_key(b, key, true)) }
+
+// rune-kit-core code_editor/tests.rs, tab_and_shift_tab... and
+// auto_indent_on_enter... plus direction, history and endpoint checks.
+fn codeedit_reference_cases() -> unit needs { native } {
+    let b = 42000;
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 4, "ab"));
+    codeedit_press(b, "tab");
+    codeedit_check(b, "ab  ", 4, 4);
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 0, "x"));
+    codeedit_press(b, "home");
+    codeedit_press(b, "tab");
+    codeedit_check(b, "\tx", 1, 1);
+    codeedit_press(b, "back");
+    codeedit_check(b, "x", 0, 0);
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 2, "alpha"));
+    codeedit_press(b, "ctrl+a");
+    codeedit_press(b, "tab");
+    codeedit_check(b, "  alpha", 0, 7);
+    codeedit_press(b, "shift+tab");
+    codeedit_check(b, "alpha", 0, 5);
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 4, "one\ntwo\nthree"));
+    codeedit_ok(codeedit_select(b, 0, 8, true));
+    codeedit_press(b, "tab");
+    codeedit_check(b, "    one\n    two\nthree", 0, 16);
+    codeedit_press(b, "home");
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, "one\ntwo\nthree", 0, 8);
+    codeedit_press(b, "ctrl+shift+z");
+    codeedit_check(b, "    one\n    two\nthree", 0, 16);
+    codeedit_ok(codeedit_select(b, 16, 2, true));
+    codeedit_press(b, "back");
+    codeedit_check(b, "one\ntwo\nthree", 8, 0);
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 4, "  one\n\ttwo\n      three"));
+    codeedit_ok(codeedit_select(b, 2, codeedit_length(b), true));
+    codeedit_press(b, "back");
+    codeedit_check(b, "one\ntwo\n  three", 0, 15);
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 2, "  if ok:"));
+    codeedit_press(b, "enter");
+    codeedit_check(b, "  if ok:\n    ", 13, 13);
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 4, "  fn main() {}"));
+    codeedit_press(b, "left");
+    codeedit_press(b, "enter");
+    codeedit_check(b, "  fn main() {\n      \n  }", 20, 20);
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, "  fn main() {}", 13, 13);
+    codeedit_ok(codeedit_init(b, 48, 4, 8, 2, 4, "    abc"));
+    codeedit_ok(codeedit_select(b, 2, 2, true));
+    codeedit_press(b, "enter");
+    codeedit_check(b, "  \n    abc", 5, 5)
+}
+
+fn codeedit_test_history() -> unit needs { native } {
+    let b = minus(49000, codeedit_cells(8, 2));
+    codeedit_error(codeedit_init(40999, 8, 2, 4, 2, 4, ""), 3);
+    codeedit_error(codeedit_init(plus(b, 1), 8, 2, 4, 2, 4, ""), 3);
+    codeedit_error(codeedit_init(b, 8, 2, 0, 2, 4, ""), 3);
+    codeedit_error(codeedit_init(b, 8, 2, 4, 2, 4, "bad\r"), 3);
+    codeedit_ok(codeedit_init(b, 8, 2, 4, 2, 4, ""));
+    codeedit_press(b, "delete");
+    codeedit_press(b, "back");
+    codeedit_press(b, "x");
+    codeedit_press(b, "y");
+    codeedit_press(b, "ctrl+z");
+    codeedit_check(b, "", 0, 0);
+    codeedit_press(b, "ctrl+y");
+    codeedit_ok(codeedit_replace(b, "\n123", true));
+    codeedit_check(b, "xy\n123", 6, 6);
+    codeedit_ok(codeedit_replace(b, "45", true));
+    codeedit_press(b, "ctrl+z");
+    codeedit_press(b, "ctrl+a");
+    codeedit_error(codeedit_key(b, "tab", true), 3);
+    codeedit_error(codeedit_key(b, "ctrl+/", true), 3);
+    codeedit_error(codeedit_replace(b, "é", true), 3);
+    codeedit_error(codeedit_select(b, 9, 0, true), 3);
+    codeedit_check(b, "xy\n123", 0, 6);
+    codeedit_press(b, "ctrl+y");
+    codeedit_check(b, "xy\n12345", 8, 8);
+    codeedit_error(codeedit_key(b, "enter", true), 3);
+    for j in range(3) { codeedit_press(b, "ctrl+z") };
+    codeedit_check(b, "xy", 2, 2);
+    codeedit_press(b, "space");
+    codeedit_press(b, "ctrl+y");
+    codeedit_check(b, "xy ", 3, 3);
+    codeedit_ok(codeedit_init(41100, 12, 0, 3, 2, 4, "ab\ncd"));
+    codeedit_press(41100, "home");
+    codeedit_press(41100, "backspace");
+    codeedit_press(41100, "ctrl+z");
+    codeedit_check(41100, "abcd", 2, 2);
+    codeedit_check(b, "xy ", 3, 3)
+}
+
+fn codeedit_test_view() -> unit needs { native } {
+    let b = 41000;
+    let src = "abcd\nx\n\tz\n";
+    codeedit_ok(codeedit_init(b, 64, 3, 4, 2, 4, src));
+    ensure(codeedit_lines(b) == 4 && codeedit_top(b) == 2, "final empty line");
+    for i in range(plus(len(src), 1)) {
+        let row = codeedit_line(b, i);
+        ensure(codeedit_offset(b, row, minus(i, codeedit_start(b, row))) == i, "source offset");
+        ensure(codeedit_hit(b, row, times(2, codeedit_column(b, i))) == i, "visual offset")
+    };
+    ensure(codeedit_offset(b, 9, 9) == 10 && codeedit_offset(b, 1, 9) == 6, "clamp offsets");
+    ensure(codeedit_hit(b, 2, 3) == 7 && codeedit_hit(b, 2, 4) == 8, "tab midpoint");
+    codeedit_press(b, "ctrl+home");
+    codeedit_press(b, "end");
+    codeedit_press(b, "shift+down");
+    codeedit_check(b, src, 4, 6);
+    codeedit_press(b, "shift+down");
+    codeedit_check(b, src, 4, 8);
+    ensure(codeedit_top(b) == 1 && codeedit_left(b) == 1, "scrolled caret");
+    codeedit_press(b, "left");
+    codeedit_check(b, src, 4, 4);
+    codeedit_press(b, "delete");
+    codeedit_check(b, "abcdx\n\tz\n", 4, 4);
+    codeedit_press(b, "ctrl+a");
+    codeedit_ok(codeedit_replace(b, "abcdefgh", true));
+    ensure(codeedit_left(b) == 5, "pan");
+    codeedit_press(b, "ctrl+a");
+    codeedit_ok(codeedit_replace(b, "hi", true));
+    ensure(codeedit_left(b) == 0, "shorter replacement");
+    codeedit_ok(codeedit_replace(b, "\n  // x\n\n\ty\n", true));
+    codeedit_press(b, "ctrl+shift+home");
+    codeedit_press(b, "ctrl+/");
+    codeedit_check(b, "// hi\n  // // x\n\n\t// y\n", 23, 0);
+    codeedit_press(b, "ctrl+/");
+    codeedit_check(b, "hi\n  // x\n\n\ty\n", 14, 0)
+}
+
+fn codeedit_test_scene() -> unit needs { native } {
+    codeedit_scene_setup();
+    let arena = bytes_remaining();
+    codeedit_error(codeedit_scene_key("ctrl+/", false), 1);
+    codeedit_error(codeedit_scene_text("wrong", false), 1);
+    codeedit_error(codeedit_scene_tap(20, 100, false), 1);
+    codeedit_error(codeedit_scene_pointer("down", 60, 52, false), 1);
+    codeedit_error(codeedit_scene_pointer("move", 70, 90, true), 3);
+    codeedit_error(codeedit_scene_pointer("down", 335, 22, true), 2);
+    codeedit_error(codeedit_scene_key("unknown", true), 3);
+    ensure(codeedit_anchor(41000) == 53 && codeedit_caret(41000) == 55 && cell(41010) == 0, "denial");
+    codeedit_scene_paint();
+    ensure(cell(pixel_index(0, 103)) == codeedit_ink(5), "active gutter");
+    ensure(cell(pixel_index(252, 101)) == rgb(52, 86, 136), "selection");
+    ensure(cell(pixel_index(275, 104)) == ivory(), "caret");
+    ensure(cell(pixel_index(67, 81)) == codeedit_ink(2), "keyword");
+    ensure(cell(pixel_index(69, 57)) == codeedit_ink(4), "comment");
+    ensure(!codeedit_scene_tick(499) && codeedit_scene_tick(500), "blink");
+    codeedit_scene_paint();
+    ensure(cell(pixel_index(275, 104)) != ivory() && bytes_remaining() == arena, "paint effects");
+    codeedit_ok(codeedit_scene_pointer("down", 60, 52, true));
+    codeedit_ok(codeedit_scene_pointer("move", 900, 600, true));
+    codeedit_error(codeedit_scene_pointer("up", 60, 52, false), 1);
+    codeedit_error(codeedit_scene_text("test", true), 3);
+    ensure(cell(48992) == 1 && codeedit_caret(41000) == 183, "drag outside");
+    codeedit_ok(codeedit_scene_pointer("cancel", 0, 0, true));
+    ensure(codeedit_caret(41000) == 55 && !codeedit_scene_visible(500), "cancel");
+    codeedit_ok(codeedit_scene_pointer("down", 252, 110, true));
+    codeedit_ok(codeedit_scene_pointer("up", 276, 110, true));
+    codeedit_ok(codeedit_scene_text("home\nend", true));
+    ensure(codeedit_lines(41000) == 12 && codeedit_caret(41000) == 61, "atomic paste");
+    codeedit_ok(codeedit_scene_tap(340, 30, true));
+    ensure(codeedit_lines(41000) == 11 && codeedit_anchor(41000) == 53, "undo tap");
+    codeedit_ok(codeedit_scene_tap(435, 20, true));
+    ensure(codeedit_lines(41000) == 12 && codeedit_caret(41000) == 61, "redo tap");
+    codeedit_scene_setup();
+    codeedit_ok(codeedit_scene_tap(108, 108, true));
+    codeedit_ok(codeedit_scene_key("shift+down", true));
+    codeedit_ok(codeedit_scene_key("ctrl+/", true));
+    codeedit_ok(codeedit_scene_key("end", true));
+    codeedit_ok(codeedit_scene_key("shift+home", true));
+    codeedit_scene_paint();
+    ensure(codeedit_anchor(41000) == 83 && codeedit_caret(41000) == 60, "replay range");
+    ensure(cell(pixel_index(0, 126)) == codeedit_ink(5) && cell(pixel_index(59, 128)) == ivory(), "replay pixels");
+    ensure(cell(41010) == 1 && cell(41011) == 0 && bytes_remaining() == arena, "replay history")
+}
+
+fn codeedit_test_pan() -> unit needs { native } {
+    codeedit_scene_setup();
+    codeedit_ok(codeedit_scene_key("ctrl+a", true));
+    codeedit_ok(codeedit_scene_text("\n\n\n\n\n\n\n\n\n\n\n// 0123456789012345678901234567890123456789", true));
+    ensure(codeedit_top(41000) == 1 && codeedit_left(41000) == 9, "reveal both axes");
+    codeedit_scene_paint();
+    ensure(cell(pixel_index(61, 299)) == codeedit_ink(4), "clipped comment keeps syntax color");
+    ensure(cell(pixel_index(475, 319)) == codeedit_ink(5), "horizontal indicator");
+    ensure(cell(pixel_index(488, 313)) == codeedit_ink(5), "vertical indicator");
+    codeedit_ok(codeedit_scene_tap(60, 300, true));
+    ensure(codeedit_caret(41000) == 20, "panned tap");
+    codeedit_ok(codeedit_scene_tap(18, 300, true));
+    ensure(codeedit_caret(41000) == 11 && codeedit_left(41000) == 0, "gutter tap");
+    codeedit_ok(codeedit_scene_key("ctrl+a", true));
+    codeedit_ok(codeedit_scene_text("\"a\\\"//b\" let let2", true));
+    let token = fold i in range(17) with kind = 0 {
+        let next = codeedit_token(41000, i, kind);
+        if i == 4 { ensure(next == 5, "escaped quote in string") };
+        if i == 10 { ensure(next == 2, "keyword span") };
+        if i == 14 { ensure(next == 1, "identifier prefix") };
+        next
+    };
+}
+
+fn main() -> unit needs { native } {
+    codeedit_reference_cases();
+    codeedit_test_history();
+    codeedit_test_view();
+    codeedit_test_scene();
+    codeedit_test_pan()
+}

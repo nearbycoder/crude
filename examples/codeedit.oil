@@ -1,0 +1,156 @@
+// 41000..48766 editor. Clock, blink epoch, capture and saved selection
+// (including scroll and preferred column) live at 48990..48999.
+fn codeedit_scene_setup() -> unit needs { native } {
+    surface(496, 368, rgb(19, 26, 40));
+    let init = codeedit_init(41000, 512, 12, 35, 11, 4, "// Decode a radio signal\nfn main() {\n    let power = 72;\n    let band = \"FM\";\n\n    if power > 50 {\n        println!(\"On {}\", band);\n    } else {\n        println!(\"No signal\");\n    }\n}");
+    let selected = codeedit_select(41000, 53, 55, true);
+    for i in range(10) { set_cell(plus(48990, i), 0) }
+}
+
+fn codeedit_scene_input(action: result) -> result needs { native } {
+    match action {
+        ok(pos) { set_cell(48991, cell(48990)); ok(pos) }
+        err(code) { err(code) }
+    }
+}
+
+fn codeedit_scene_visible(ms: u64) -> bool needs { native } {
+    (minus(ms, cell(48991)) / 500) % 2 == 0
+}
+
+fn codeedit_scene_tick(ms: u64) -> bool needs { native } {
+    let old = codeedit_scene_visible(cell(48990));
+    set_cell(48990, ms);
+    old != codeedit_scene_visible(ms)
+}
+
+fn codeedit_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(48992) != 0 { err(3) } else { codeedit_scene_input(codeedit_replace(41000, value, true)) }
+    }
+}
+
+fn codeedit_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if cell(48992) != 0 { err(3) } else { codeedit_scene_input(codeedit_key(41000, key, true)) }
+    }
+}
+
+// Resolve pointer coordinates against the viewport at press time. This
+// keeps a sampled drag independent of intermediate moves and tick count.
+fn codeedit_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let down = equal(phase, "down");
+    let up = equal(phase, "up");
+    let cancel = equal(phase, "cancel");
+    if !allowed { err(1) } else {
+        if down != (cell(48992) == 0) || !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+            if down && (y < 52 || y >= 316 || x >= 480) { err(2) } else {
+                if cancel {
+                    for i in range(5) { set_cell(plus(41004, i), cell(plus(48993, i))) };
+                    set_cell(41014, cell(48998));
+                    set_cell(48991, cell(48999));
+                    set_cell(48992, 0);
+                    ok(codeedit_caret(41000) & 8191)
+                } else {
+                    if down {
+                        for i in range(5) { set_cell(plus(48993, i), cell(plus(41004, i))) };
+                        set_cell(48998, cell(41014));
+                        set_cell(48999, cell(48991));
+                        set_cell(48992, 1)
+                    };
+                    let row = if y < 52 { minus(cell(48995), 1) } else { plus(cell(48995), minus(y, 52) / 24) };
+                    let target = if x < 48 { 0 } else { plus(times(cell(48996), 2), minus(x, 60) / 6) };
+                    let pos = if row >= codeedit_lines(41000) { codeedit_length(41000) }
+                        else { codeedit_hit(41000, row, target) };
+                    let anchor = if down { pos } else { codeedit_anchor(41000) };
+                    if up { set_cell(48992, 0) };
+                    set_cell(41006, cell(48995));
+                    set_cell(41007, cell(48996));
+                    codeedit_scene_input(codeedit_select(41000, anchor, pos, true))
+                }
+            }
+        }
+    }
+}
+
+fn codeedit_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if y >= 10 && y < 42 && x >= 316 && x < 480 && (x < 394 || x >= 402) {
+            codeedit_scene_key(if x < 394 { "ctrl+z" } else { "ctrl+y" }, true)
+        } else {
+            match codeedit_scene_pointer("down", x, y, true) {
+                ok(pos) { codeedit_scene_pointer("up", x, y, true) }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn codeedit_scene_paint() -> unit needs { native } {
+    let mint = codeedit_ink(5);
+    let muted = codeedit_ink(4);
+    surface(496, 368, rgb(19, 26, 40));
+    panel(0, 0, 496, 47, 0, rgb(26, 36, 53));
+    panel(16, 10, 34, 26, 6, mint);
+    codeedit_glyph(22, 16, 62, rgb(19, 26, 40));
+    panel(34, 28, 10, 2, 0, rgb(19, 26, 40));
+    for i in range(8) { codeedit_glyph(plus(64, times(i, 12)), 16, byte_or("radio.rs", i, 32), ivory()) };
+    panel(16, 45, 151, 2, 0, mint);
+    for i in range(2) {
+        let x = plus(316, times(i, 86));
+        let tone = if cell(plus(41010, i)) == 0 { muted } else { mint };
+        panel(x, 10, 78, 32, 7, rgb(37, 50, 70));
+        text(plus(x, 15), 19, if i == 0 { "UNDO" } else { "REDO" }, 2, tone)
+    };
+    codeedit_paint(41000, 0, 52, codeedit_scene_visible(cell(48990)));
+    let lines = codeedit_lines(41000);
+    if lines > 11 {
+        panel(487, 52, 3, 264, 1, rgb(43, 56, 76));
+        if lines > 0 {
+            panel(487, plus(52, times(264, codeedit_top(41000)) / lines), 3, 2904 / lines, 1, mint)
+        }
+    };
+    let span = plus(cell(41015), 1);
+    if span > 35 {
+        panel(60, 318, 420, 3, 1, rgb(43, 56, 76));
+        if span > 0 {
+            panel(plus(60, times(420, codeedit_left(41000)) / span), 318, 14700 / span, 3, 1, mint)
+        }
+    };
+    panel(0, 324, 496, 44, 0, rgb(26, 36, 53));
+    let c = codeedit_caret(41000);
+    text(17, 342, "LN", 1, muted);
+    let ln = number_right(55, 342, plus(1, codeedit_line(41000, c)), 1, mint);
+    text(69, 342, "COL", 1, muted);
+    let col = number_right(112, 342, plus(1, codeedit_column(41000, c)), 1, mint);
+    text(168, 342, "TAB", 1, mint);
+    text(194, 342, "INDENT", 1, muted);
+    text(256, 342, "CTRL+/", 1, mint);
+    text(300, 342, "COMMENT", 1, muted);
+    text(368, 342, "SHIFT+ARROW", 1, mint);
+    text(442, 342, "SELECT", 1, muted)
+}
+
+fn codeedit_scene_tree() -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"label\":\"Code editor\",\"children\":[");
+    for i in range(2) {
+        write("{\"role\":\"button\",\"label\":\"");
+        write(if i == 0 { "Undo" } else { "Redo" });
+        write("\",\"enabled\":");
+        write(if cell(plus(41010, i)) > 0 { "true" } else { "false" });
+        write(",\"bounds\":["); write(plus(316, times(i, 86))); write(",10,78,32]},")
+    };
+    write("{\"role\":\"textbox\",\"label\":\"radio.rs\",\"multiline\":true,\"focused\":true,\"bounds\":[0,52,480,264],\"value\":");
+    codeedit_write(41000);
+    write(",\"anchor\":"); write(codeedit_anchor(41000));
+    write(",\"caret\":"); write(codeedit_caret(41000));
+    write(",\"selection\":["); write(codeedit_lo(41000)); write(","); write(codeedit_hi(41000));
+    write("],\"lines\":"); write(codeedit_lines(41000));
+    write(",\"line\":"); write(plus(1, codeedit_line(41000, codeedit_caret(41000))));
+    write(",\"column\":"); write(plus(1, codeedit_column(41000, codeedit_caret(41000))));
+    write(",\"viewport\":["); write(codeedit_left(41000)); write(","); write(codeedit_top(41000));
+    write(",35,11],\"undo\":"); write(cell(41010));
+    write(",\"redo\":"); write(cell(41011));
+    write(",\"captured\":"); write(if cell(48992) == 0 { "false" } else { "true" });
+    print("}]}")
+}
