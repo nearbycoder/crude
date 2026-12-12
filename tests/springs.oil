@@ -1,0 +1,224 @@
+fn springs_ok(event: result) -> unit needs { native } {
+    match event {
+        ok(i) {}
+        err(code) { let failed = fault("unexpected springs rejection", code); }
+    }
+}
+
+fn springs_reject(event: result, want: u64) -> unit needs { native } {
+    match event {
+        ok(i) { let failed = fault("unexpected springs success", i); }
+        err(code) { ensure(code == want, "wrong springs rejection") }
+    }
+}
+
+fn springs_samples(reduced: bool) -> unit needs { native, stdout } {
+    let b = 41000;
+    springs_init(b, 2);
+    springs_ok(springs_reduce(b, reduced, true));
+    springs_ok(springs_put(b, 1, 0, 0, 0, 100, 40, false, true));
+    springs_ok(springs_put(b, 2, 1, 0, 0, 100, 40, true, true));
+    springs_ok(springs_put(b, 1, 0, 200, 0, 100, 40, true, true));
+    let lane = springs_edge(springs_at(b, 0), 0);
+    for ms in range(1401) {
+        let dirty = springs_tick(b, ms);
+        if ms == 80 {
+            springs_ok(springs_put(b, 1, 0, 20, 0, 100, 40, true, true));
+            springs_ok(springs_remove(b, 2, true))
+        };
+        if ms == 155 {
+            springs_ok(springs_put(b, 1, 0, 160, 0, 100, 40, true, true));
+            springs_ok(springs_put(b, 2, 1, 0, 0, 100, 40, true, true))
+        };
+        if ms == 1000 { springs_ok(springs_remove(b, 2, true)) };
+        let p = springs_find(b, 2);
+        write(if p == 0 { 0 } else { springs_phase(p) });
+        write(" ");
+        write(cell(lane));
+        write(" ");
+        write(cell(plus(lane, 1)));
+        write(" ");
+        write(if p == 0 { springs_zero() } else { plus(springs_zero(), springs_alpha(p)) });
+        write(" ");
+        print(if p == 0 { springs_zero() } else { cell(plus(p, 4)) })
+    }
+}
+
+// Compare an uninterrupted frame change with arbitrarily many samples.
+// The right and bottom edges stay pinned as the other two move.
+fn springs_edges_test() -> unit needs { native } {
+    let b = 41000;
+    let c = minus(49000, springs_slots(1));
+    let z = springs_zero();
+    ensure(springs_slots(0) == 0 && springs_slots(81) == 0 && springs_slots(80) == 7287, "capacity");
+    for i in range(2) {
+        let base = if i == 0 { b } else { c };
+        springs_init(base, 1);
+        springs_ok(springs_put(base, 0, 0, 0, 0, 300, 50, false, true));
+        ensure(!springs_tick(base, 9000), "initial mount in motion");
+        springs_ok(springs_put(base, 0, 0, 200, 20, 100, 30, true, true));
+        if i == 0 {
+            for j in range(79) { ensure(springs_tick(base, plus(9001, j)), "stalled") }
+        };
+        ensure(springs_tick(base, 9080), "jump failed");
+        let p = springs_at(base, 0);
+        ensure(springs_pixel(p, 2) == 300 && springs_pixel(p, 3) == 50, "fixed edges moved");
+        ensure(springs_velocity(p, 2) == z && springs_velocity(p, 3) == z, "fixed velocity");
+        let x = springs_value(p, 0);
+        let v = springs_velocity(p, 0);
+        ensure(distance(minus(x, z), 71547910000) < 100000, "REFLOW position at 80 ms");
+        ensure(distance(minus(v, z), 1123593444000) < 1000000, "REFLOW velocity at 80 ms");
+        springs_ok(springs_put(base, 0, 0, 20, 20, 280, 30, true, true));
+        ensure(x == springs_value(p, 0) && v == springs_velocity(p, 0), "retarget discontinuity");
+        ensure(!springs_tick(base, 9080) && !springs_tick(base, 8), "old time moved");
+        ensure(springs_tick(base, 9081) && springs_value(p, 0) > x, "incoming momentum");
+        ensure(springs_tick(base, 9155) && springs_velocity(p, 0) < z, "failed reversal");
+        springs_ok(springs_put(base, 0, 0, 20, 20, 280, 30, true, true));
+        ensure(springs_velocity(p, 0) < z, "same target restarted")
+    };
+    for k in range(4) {
+        ensure(springs_value(springs_at(b, 0), k) == springs_value(springs_at(c, 0), k), "sampling changed position");
+        ensure(springs_velocity(springs_at(b, 0), k) == springs_velocity(springs_at(c, 0), k), "sampling changed velocity")
+    };
+    springs_ok(springs_put(b, 0, 0, 20, 20, 280, 30, false, true));
+    ensure(!springs_tick(b, 10000) && springs_pixel(springs_at(b, 0), 0) == 20, "instant unchanged frame");
+    ensure(springs_tick(c, 86400000) && !springs_tick(c, 86400001), "large pause or overlapping storage")
+}
+
+fn springs_keys_test() -> unit needs { native } {
+    let b = 41000;
+    springs_init(b, 3);
+    springs_ok(springs_put(b, 42, 0, 0, 0, 20, 20, false, true));
+    springs_ok(springs_put(b, 98, 1, 20, 0, 20, 20, false, true));
+    springs_ok(springs_put(b, 37, 2, 40, 0, 20, 20, true, true));
+    let p = springs_at(b, 2);
+    springs_ok(springs_remove(b, 37, true));
+    ensure(springs_find(b, 37) == 0, "invisible mount retained");
+    springs_ok(springs_put(b, 37, 0, 40, 0, 20, 20, true, true));
+    ensure(p == springs_at(b, 0) && springs_tick(b, 80), "key reuse");
+    let enter = springs_alpha(p);
+    let speed = springs_velocity(p, 4);
+    ensure(distance(enter, 499112500) < 2000 && speed > springs_zero(), "SETTLE entrance");
+    springs_ok(springs_remove(b, 37, true));
+    springs_ok(springs_remove(b, 37, true));
+    ensure(springs_alpha(p) == enter && springs_velocity(p, 4) == speed, "exit interrupted entrance");
+    ensure(springs_phase(p) == 3 && springs_generation(p) == 1 && springs_count(b) == 2, "exit lifetime");
+    springs_reject(springs_put(b, 78, 0, 0, 0, 10, 10, true, true), 4);
+    ensure(springs_tick(b, 155), "exit stalled");
+    let alpha = springs_alpha(p);
+    let rate = springs_velocity(p, 4);
+    ensure(distance(alpha, 276780931) < 2000 && rate < springs_zero(), "shorter exit");
+    springs_ok(springs_put(b, 37, 1, 200, 0, 20, 20, true, true));
+    ensure(springs_at(b, 1) == p && springs_phase(p) == 1 && springs_generation(p) == 2, "revival identity");
+    ensure(springs_alpha(p) == alpha && springs_velocity(p, 4) == rate, "revival discontinuity");
+    springs_ok(springs_put(b, 42, 2, 40, 0, 20, 20, true, true));
+    ensure(springs_at(b, 0) == p && cell(springs_at(b, 1)) == 98 && cell(springs_at(b, 2)) == 42, "reorder");
+    ensure(springs_tick(b, 1000) && springs_phase(p) == 2 && springs_alpha(p) == springs_one(), "stale retirement");
+    springs_ok(springs_remove(b, 37, true));
+    ensure(springs_tick(b, 1294) && springs_find(b, 37) == p, "visible exit retired");
+    ensure(springs_tick(b, 1295) && springs_find(b, 37) == 0, "invisible exit retained");
+    springs_ok(springs_put(b, 99, 0, 0, 0, 4096, 4096, false, true));
+    ensure(springs_at(b, 0) == p && springs_generation(p) == 0, "recycled exit");
+    springs_ok(springs_put(b, 99, 0, 30, 0, 40, 20, true, true));
+    springs_ok(springs_remove(b, 99, true));
+    ensure(springs_tick(b, 1355), "travel during exit");
+    springs_ok(springs_put(b, 99, 0, 30, 0, 40, 20, false, true));
+    ensure(!springs_tick(b, 2000) && springs_pixel(p, 0) == 30 && springs_phase(p) == 2, "initial revival")
+}
+
+fn springs_reduce_test() -> unit needs { native } {
+    let b = 41000;
+    springs_init(b, 1);
+    springs_ok(springs_reduce(b, true, true));
+    springs_ok(springs_put(b, 8, 0, 20, 30, 50, 50, true, true));
+    let p = springs_at(b, 0);
+    ensure(springs_tick(b, 45) && distance(springs_alpha(p), 129161930) < 1000, "ease-in-out quarter");
+    ensure(springs_tick(b, 90) && distance(springs_alpha(p), 500000000) < 10, "reduced midpoint");
+    springs_ok(springs_put(b, 8, 0, 170, 30, 50, 50, true, true));
+    ensure(springs_pixel(p, 0) == 170 && springs_velocity(p, 0) == springs_zero(), "reduced travel");
+    ensure(springs_tick(b, 181) && springs_phase(p) == 2, "fade did not settle");
+    springs_ok(springs_remove(b, 8, true));
+    ensure(springs_tick(b, 271), "exit fade");
+    let rate = springs_velocity(p, 4);
+    springs_ok(springs_put(b, 8, 0, 30, 30, 50, 50, true, true));
+    ensure(rate < springs_zero() && springs_velocity(p, 4) == rate, "additive reversal");
+    ensure(springs_tick(b, 316) && distance(springs_alpha(p), 258323860) < 1000, "overlapping fades");
+    ensure(springs_tick(b, 362) && cell(plus(p, 5)) == 1, "completed layer retained");
+    for i in range(5) {
+        springs_ok(springs_remove(b, 8, true));
+        springs_ok(springs_put(b, 8, 0, 30, 30, 50, 50, true, true))
+    };
+    ensure(cell(plus(p, 5)) <= 8 && springs_tick(b, 600) && springs_phase(p) == 2, "fade stack merge");
+    springs_ok(springs_tune(b, 0, 0, 0, true));
+    springs_ok(springs_remove(b, 8, true));
+    ensure(springs_find(b, 8) == 0, "instant removal faded");
+    springs_ok(springs_put(b, 9, 0, 0, 0, 0, 0, true, true));
+    ensure(!springs_tick(b, 700) && springs_phase(p) == 2, "instant enter faded")
+}
+
+fn springs_save() -> unit needs { native } {
+    for i in range(373) { set_cell(plus(42000, i), cell(plus(41000, i))) }
+}
+
+fn springs_unchanged() -> unit needs { native } {
+    for i in range(373) { ensure(cell(plus(42000, i)) == cell(plus(41000, i)), "model changed") }
+}
+
+fn springs_scene_test() -> unit needs { native } {
+    let b = 41002;
+    springs_scene_setup();
+    springs_save();
+    springs_reject(springs_put(b, 8, 8, 5000, 0, 0, 0, true, false), 1);
+    springs_reject(springs_remove(b, 100, false), 1);
+    springs_reject(springs_tune(b, 0, 0, 0, false), 1);
+    springs_reject(springs_reduce(b, true, false), 1);
+    springs_reject(springs_land_layout(b, false), 1);
+    springs_reject(springs_tune(b, 99, 200, 300, true), 3);
+    springs_reject(springs_tune(b, 100, 200, 2001, true), 3);
+    springs_reject(springs_put(b, 1, 4, 0, 0, 0, 0, true, true), 3);
+    springs_reject(springs_put(b, 1, 0, 4096, 0, 1, 0, true, true), 3);
+    springs_reject(springs_remove(b, 100, true), 2);
+    springs_reject(springs_scene_key("right", false), 1);
+    springs_reject(springs_scene_key("tab", false), 1);
+    springs_reject(springs_scene_tap(215, 291, false), 1);
+    springs_reject(springs_scene_tap(0, 0, false), 1);
+    springs_reject(springs_scene_tap(152, 265, true), 2);
+    springs_reject(springs_scene_tap(160, 317, true), 2);
+    springs_reject(springs_scene_key("unknown", true), 3);
+    springs_scene_paint();
+    springs_unchanged();
+    ensure(width() == 496 && height() == 368 && cell(pixel_index(150, 111)) == springs_color(2), "initial card");
+    springs_ok(springs_scene_key("right", true));
+    ensure(springs_scene_tick(80), "rotate");
+    springs_ok(springs_scene_tap(215, 291, true));
+    ensure(springs_scene_tick(155) && springs_count(b) == 3, "hide");
+    springs_ok(springs_scene_key("press", true));
+    ensure(springs_scene_tick(225), "revive");
+    let p = springs_at(b, 0);
+    ensure(cell(p) == 2 && springs_pixel(p, 0) == 39 && springs_generation(p) == 2, "replay order");
+    let alpha = springs_alpha(p);
+    ensure(distance(alpha, 550961000) < 2000, "replay alpha");
+    springs_scene_paint();
+    ensure(cell(pixel_index(50, 111)) == springs_blend(springs_ground(), springs_color(2), alpha), "rendered revival");
+    ensure(cell(pixel_index(150, 111)) == springs_color(3) && cell(pixel_index(160, 291)) == springs_color(3), "rendered move and focus");
+    springs_ok(springs_scene_key("tab", true));
+    springs_ok(springs_scene_key("enter", true));
+    ensure(springs_reduced(b) && springs_pixel(p, 0) == 24, "reduce in flight");
+    springs_ok(springs_scene_key("left", true));
+    ensure(cell(springs_at(b, 0)) == 1 && springs_pixel(p, 0) == 139, "reduced rotation");
+    springs_scene_setup();
+    ensure(!springs_reduced(b) && springs_now(b) == 0 && cell(41000) == 0 && cell(48987) == 0, "fresh visit")
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    if argc() == 0 {
+        springs_edges_test();
+        springs_keys_test();
+        springs_reduce_test();
+        springs_scene_test()
+    } else {
+        ensure(equal(arg(0), "samples"), "expected samples");
+        springs_samples(false);
+        springs_samples(true)
+    }
+}

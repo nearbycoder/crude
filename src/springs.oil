@@ -1,0 +1,440 @@
+// Flat keyed scene. Header: capacity, in-flow count, clock, reduced,
+// enter, exit, layout periods. Then the in-flow order and stable slots.
+// Slot: key, phase (0 free, 1 entering, 2 present, 3 exiting), generation,
+// combined presence + velocity, layer count, four edges and eight layers.
+fn springs_slots(n: u64) -> u64 {
+    if n > 0 && n <= 80 { plus(7, times(n, 91)) } else { 0 }
+}
+
+fn springs_init(b: u64, n: u64) -> unit needs { native } {
+    let size = springs_slots(n);
+    ensure(size > 0 && b >= 41000 && plus(b, size) <= 49000, "invalid springs storage");
+    for i in range(size) { set_cell(plus(b, i), 0) };
+    set_cell(b, n);
+    set_cell(plus(b, 4), 300);
+    set_cell(plus(b, 5), 240);
+    set_cell(plus(b, 6), 400)
+}
+
+fn springs_capacity(b: u64) -> u64 needs { native } {
+    ensure(b >= 41000 && b < 49000, "invalid springs base");
+    let size = springs_slots(cell(b));
+    ensure(size > 0 && plus(b, size) <= 49000, "uninitialized springs");
+    cell(b)
+}
+
+fn springs_count(b: u64) -> u64 needs { native } { cell(plus(b, 1)) }
+fn springs_now(b: u64) -> u64 needs { native } { cell(plus(b, 2)) }
+fn springs_reduced(b: u64) -> bool needs { native } { cell(plus(b, 3)) != 0 }
+
+fn springs_slot(b: u64, i: u64) -> u64 needs { native } {
+    let n = springs_capacity(b);
+    ensure(i < n, "invalid springs slot");
+    plus(plus(b, plus(7, n)), times(i, 90))
+}
+
+fn springs_at(b: u64, i: u64) -> u64 needs { native } {
+    ensure(i < springs_count(b), "invalid springs index");
+    cell(plus(plus(b, 7), i))
+}
+
+fn springs_phase(p: u64) -> u64 needs { native } { cell(plus(p, 1)) }
+fn springs_generation(p: u64) -> u64 needs { native } { cell(plus(p, 2)) }
+
+fn springs_find(b: u64, key: u64) -> u64 needs { native } {
+    fold i in range(springs_capacity(b)) with found = 0 {
+        let p = springs_slot(b, i);
+        if cell(p) == key && springs_phase(p) != 0 { p } else { found }
+    }
+}
+
+// Scalars are biased billionths, velocities in the same units per second.
+// Split both operands so the fractional product fits even at high speed.
+fn springs_zero() -> u64 { 1000000000000000000 }
+fn springs_one() -> u64 { 1000000000 }
+
+fn springs_mul(a: u64, k: u64) -> u64 {
+    let s = 1000000000;
+    let fraction = plus(times(a % s, k % s), 500000000) / s;
+    plus(plus(times(a / s, k), times(a % s, k / s)), fraction)
+}
+
+fn springs_add(a: u64, v: u64, k: u64) -> u64 {
+    let n = springs_mul(distance(v, springs_zero()), k);
+    if v < springs_zero() { minus(a, n) } else { plus(a, n) }
+}
+
+// e^(-q/2). Evaluate e^(-q/64) in Horner form, then square five
+// times. Apply the result twice to retain precision deep in the tail.
+fn springs_decay(q: u64) -> u64 {
+    let small = fold i in range(10) with sum = springs_one() {
+        let d = minus(10, i);
+        if d > 0 { minus(springs_one(), springs_mul(sum, q / 64) / d) } else { 0 }
+    };
+    fold j in range(5) with e = small { springs_mul(e, e) }
+}
+
+fn springs_tail(origin: u64, v: u64, e: u64) -> u64 {
+    springs_add(origin, springs_add(springs_zero(), v, e), e)
+}
+
+// Seven cells per lane: x, velocity, target, x0, v0, start ms, curve.
+// Curve 0 is at rest, 1 is the reduced fade, otherwise a natural period.
+fn springs_land(l: u64, target: u64) -> unit needs { native } {
+    set_cell(l, target);
+    set_cell(plus(l, 1), springs_zero());
+    set_cell(plus(l, 2), target);
+    set_cell(plus(l, 6), 0)
+}
+
+fn springs_start(l: u64, x: u64, v: u64, target: u64, now: u64, curve: u64) -> unit needs { native } {
+    if curve == 0 || (x == target && v == springs_zero()) {
+        springs_land(l, target)
+    } else {
+        set_cell(l, x);
+        set_cell(plus(l, 1), v);
+        set_cell(plus(l, 2), target);
+        set_cell(plus(l, 3), x);
+        set_cell(plus(l, 4), v);
+        set_cell(plus(l, 5), now);
+        set_cell(plus(l, 6), curve)
+    }
+}
+
+// Cubic Bezier (.42,0,.58,1). Invert x=1.26t-.26y by bisection.
+fn springs_y(t: u64) -> u64 {
+    springs_mul(springs_mul(t, t), minus(3000000000, times(2, t)))
+}
+
+fn springs_bezier(u: u64) -> u64 {
+    let pair = fold i in range(30) with ends = 1000000000 {
+        let lo = ends / 1000000001;
+        let hi = ends % 1000000001;
+        let t = plus(lo, hi) / 2;
+        if t < springs_one() && times(126, t) <= plus(times(100, u), times(26, springs_y(t))) {
+            plus(times(t, 1000000001), hi)
+        } else { plus(times(lo, 1000000001), t) }
+    };
+    pair / 1000000001
+}
+
+fn springs_fade(l: u64, ms: u64, goal: u64) -> unit needs { native } {
+    // Rune stores 0.18 as f32 (slightly over 180 ms). The value has
+    // reached the endpoint at 180 ms, the layer retires one tick later.
+    if ms > 180 { springs_land(l, goal) } else {
+        let s = 1000000000;
+        let z = springs_zero();
+        let u = times(ms, s) / 180;
+        let t = springs_bezier(u);
+        let dy = times(6, springs_mul(t, minus(s, t)));
+        let dx = minus(1260000000, times(26, dy) / 100);
+        let speed = if dx > 0 { times(dy, s) / dx } else { 0 };
+        let delta = minus(plus(z, goal), cell(plus(l, 3)));
+        let x = springs_add(cell(plus(l, 3)), delta, springs_y(t));
+        let v = springs_add(z, delta, times(speed, 1000) / 180);
+        // A merged layer carries v0*t*(1-u)^2, with zero final slope.
+        let w = minus(s, u);
+        let g = springs_mul(times(ms, 1000000), springs_mul(w, w));
+        let dg = springs_mul(w, distance(s, times(3, u)));
+        let v0 = cell(plus(l, 4));
+        set_cell(l, springs_add(x, v0, g));
+        set_cell(plus(l, 1), springs_add(v, if times(3, u) > s { minus(times(2, z), v0) } else { v0 }, dg))
+    }
+}
+
+// Once inside both tolerances, check the one possible future extremum
+// of each curve. A slow crossing today need not mean rest tomorrow.
+fn springs_peak(n: u64, b: u64, limit: u64) -> bool {
+    let z = springs_zero();
+    let m = distance(b, z);
+    if m > limit && (n < z) == (b < z) {
+        let q = if m > 0 { times(distance(n, z), springs_one()) / m } else { 0 };
+        q < 32000000000 && distance(springs_tail(z, b, springs_decay(q)), z) > limit
+    } else { false }
+}
+
+fn springs_settled(x: u64, goal: u64, v: u64, w: u64, eps: u64) -> bool {
+    let z = springs_zero();
+    if distance(x, goal) > eps || distance(v, z) > times(10, eps) { false } else {
+        let b = springs_add(v, minus(plus(z, x), goal), w);
+        !springs_peak(v, b, springs_mul(w, eps)) &&
+            !springs_peak(minus(plus(v, b), z), b, times(10, eps))
+    }
+}
+
+fn springs_limit(value: u64, extent: u64) -> u64 {
+    let lower = minus(springs_zero(), extent);
+    if value < lower { lower } else { minimum(value, plus(springs_zero(), extent)) }
+}
+
+// Critical solution d=(a+bt)e^(-wt), v=(v0-wtb)e^(-wt).
+// Always sample from the segment origin, independent of frame cadence.
+fn springs_solve(l: u64, ms: u64, period: u64, goal: u64, eps: u64) -> unit needs { native } {
+    if ms >= times(5, period) { springs_land(l, goal) } else {
+        let z = springs_zero();
+        let w = if period > 0 { 6283185307180 / period } else { 0 };
+        let q = times(w, ms) / 1000;
+        let e = springs_decay(q);
+        let a = minus(plus(z, cell(plus(l, 3))), goal);
+        let v0 = cell(plus(l, 4));
+        let b = springs_add(v0, a, w);
+        let d = springs_add(a, b, times(ms, 1000000));
+        let x = springs_tail(goal, d, e);
+        let v = springs_tail(z, springs_add(v0, minus(times(2, z), b), q), e);
+        if springs_settled(x, goal, v, w, eps) {
+            springs_land(l, goal)
+        } else {
+            // Bound the next segment even after pathological retuning.
+            // With w <= 63, |b| < 8e15 and q < 32, all products fit.
+            set_cell(l, springs_limit(x, 100000000000000));
+            set_cell(plus(l, 1), springs_limit(v, 1000000000000000))
+        }
+    }
+}
+
+fn springs_sample(l: u64, now: u64, eps: u64) -> bool needs { native } {
+    let curve = cell(plus(l, 6));
+    if curve != 0 {
+        let ms = minus(now, cell(plus(l, 5)));
+        let goal = cell(plus(l, 2));
+        if curve == 1 { springs_fade(l, ms, goal) } else { springs_solve(l, ms, curve, goal, eps) }
+    };
+    curve != 0
+}
+
+fn springs_edge(p: u64, i: u64) -> u64 needs { native } {
+    ensure(i < 4, "invalid frame edge");
+    plus(plus(p, 6), times(7, i))
+}
+
+fn springs_pixel(p: u64, i: u64) -> u64 needs { native } {
+    plus(minus(cell(springs_edge(p, i)), springs_zero()), 500000000) / 1000000000
+}
+
+fn springs_alpha(p: u64) -> u64 needs { native } {
+    minimum(springs_one(), minus(cell(plus(p, 3)), springs_zero()))
+}
+
+// Lane 4 denotes combined presence. Raw reads preserve the sign and
+// subpixel precision across retargets. Subtract springs_zero() to decode.
+fn springs_value(p: u64, i: u64) -> u64 needs { native } {
+    if i == 4 { cell(plus(p, 3)) } else { cell(springs_edge(p, i)) }
+}
+
+fn springs_velocity(p: u64, i: u64) -> u64 needs { native } {
+    if i == 4 { cell(plus(p, 4)) } else { cell(plus(springs_edge(p, i), 1)) }
+}
+
+fn springs_layer(p: u64, i: u64) -> u64 {
+    plus(plus(p, 34), times(7, i))
+}
+
+// Springs merge from the current sample. Reduced fades add a signed
+// target delta over the running layers, merging at Rune's limit of eight.
+fn springs_presence(b: u64, p: u64, shown: bool, animated: bool) -> unit needs { native } {
+    let n = cell(plus(p, 5));
+    let period = cell(plus(b, if shown { 4 } else { 5 }));
+    let z = springs_zero();
+    let goal = if shown { plus(z, springs_one()) } else { z };
+    let moving = animated && period != 0;
+    if !moving {
+        set_cell(plus(p, 3), goal);
+        set_cell(plus(p, 4), z);
+        set_cell(plus(p, 5), 0)
+    } else {
+        let add = springs_reduced(b) && n > 0 && n < 8;
+        let i = if add { n } else { 0 };
+        let from = if add { z } else { cell(plus(p, 3)) };
+        let v = if add { z } else { cell(plus(p, 4)) };
+        let to = if add && !shown { minus(z, springs_one()) } else { goal };
+        let l = springs_layer(p, i);
+        springs_start(l, from, v, to, springs_now(b), if springs_reduced(b) { 1 } else { period });
+        set_cell(plus(p, 5), if cell(plus(l, 6)) == 0 { 0 } else { plus(i, 1) })
+    };
+    let live = cell(plus(p, 5)) > 0;
+    set_cell(plus(p, 1), if shown { if live { 1 } else { 2 } } else { if live { 3 } else { 0 } })
+}
+
+fn springs_step_presence(p: u64, now: u64) -> unit needs { native } {
+    let z = springs_zero();
+    set_cell(plus(p, 3), z);
+    set_cell(plus(p, 4), z);
+    let n = cell(plus(p, 5));
+    let active = fold i in range(n) with live = 0 {
+        let l = springs_layer(p, i);
+        let changed = springs_sample(l, now, 10000);
+        for j in range(2) {
+            let a = plus(plus(p, 3), j);
+            set_cell(a, minus(plus(cell(a), cell(plus(l, j))), z))
+        };
+        if cell(plus(l, 6)) == 0 { live } else {
+            if live != i {
+                let dest = springs_layer(p, live);
+                for k in range(7) { set_cell(plus(dest, k), cell(plus(l, k))) }
+            };
+            plus(live, 1)
+        }
+    };
+    let exiting = springs_phase(p) == 3;
+    if active == 0 || (exiting && times(255, springs_alpha(p)) < springs_one()) {
+        set_cell(plus(p, 1), if exiting { 0 } else { 2 });
+        set_cell(plus(p, 5), 0)
+    } else {
+        // Fold finished deltas into the first live layer's origin and
+        // goal, freeing space without changing its velocity or timing.
+        if active < n {
+            let delta = fold k in range(active) with left = cell(plus(p, 3)) {
+                minus(plus(left, z), cell(springs_layer(p, k)))
+            };
+            let first = springs_layer(p, 0);
+            for j in range(4) {
+                let a = plus(first, j);
+                if j != 1 { set_cell(a, minus(plus(cell(a), delta), z)) }
+            };
+            set_cell(plus(p, 5), active)
+        }
+    }
+}
+
+fn springs_tick(b: u64, ms: u64) -> bool needs { native } {
+    let n = springs_capacity(b);
+    if ms <= springs_now(b) { false } else {
+        set_cell(plus(b, 2), ms);
+        fold i in range(n) with dirty = false {
+            let p = springs_slot(b, i);
+            if springs_phase(p) == 0 { dirty } else {
+                let presence = cell(plus(p, 5)) != 0;
+                if presence { springs_step_presence(p, ms) };
+                fold j in range(4) with moved = dirty || presence {
+                    springs_sample(springs_edge(p, j), ms, 3906250) || moved
+                }
+            }
+        }
+    }
+}
+
+fn springs_period(ms: u64) -> bool {
+    ms == 0 || (ms >= 100 && ms <= 2000)
+}
+
+fn springs_tune(b: u64, enter: u64, leave: u64, layout: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = springs_capacity(b);
+        if !springs_period(enter) || !springs_period(leave) || !springs_period(layout) { err(3) } else {
+            set_cell(plus(b, 4), enter);
+            set_cell(plus(b, 5), leave);
+            set_cell(plus(b, 6), layout);
+            ok(0)
+        }
+    }
+}
+
+fn springs_reduce(b: u64, on: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let n = springs_capacity(b);
+        set_cell(plus(b, 3), if on { 1 } else { 0 });
+        ok(0)
+    }
+}
+
+// Explicitly settle existing travel without finishing any fades.
+fn springs_land_layout(b: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        for i in range(springs_capacity(b)) {
+            let p = springs_slot(b, i);
+            if springs_phase(p) != 0 {
+                for j in range(4) {
+                    let l = springs_edge(p, j);
+                    springs_land(l, cell(plus(l, 2)))
+                }
+            }
+        };
+        ok(0)
+    }
+}
+
+fn springs_frame(b: u64, p: u64, x: u64, y: u64, w: u64, h: u64, animated: bool) -> unit needs { native } {
+    let period = if animated { cell(plus(b, 6)) } else { 0 };
+    for i in range(4) {
+        let coord = if i % 2 == 0 { x } else { y };
+        let size = if i % 2 == 0 { w } else { h };
+        let value = if i < 2 { coord } else { plus(coord, size) };
+        let goal = plus(springs_zero(), times(value, springs_one()));
+        let l = springs_edge(p, i);
+        if period == 0 {
+            springs_land(l, goal)
+        } else {
+            if cell(plus(l, 2)) != goal {
+                let curve = if springs_reduced(b) { 0 } else { period };
+                springs_start(l, cell(l), cell(plus(l, 1)), goal, springs_now(b), curve)
+            }
+        }
+    }
+}
+
+// Pop the key out of layout immediately. The slot stays mounted and
+// addressable by key until its fade retires it or a put revives it.
+fn springs_unlink(b: u64, p: u64) -> unit needs { native } {
+    let count = springs_count(b);
+    let removed = fold i in range(count) with seen = false {
+        let a = plus(plus(b, 7), i);
+        let item = cell(a);
+        if seen { set_cell(minus(a, 1), item) };
+        seen || item == p
+    };
+    if removed { set_cell(plus(b, 1), minus(count, 1)) }
+}
+
+fn springs_remove(b: u64, key: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let p = springs_find(b, key);
+        if p == 0 { err(2) } else {
+            if springs_phase(p) != 3 {
+                springs_unlink(b, p);
+                set_cell(plus(p, 2), plus(springs_generation(p), 1));
+                springs_presence(b, p, false, springs_alpha(p) >= 1000000)
+            };
+            ok(0)
+        }
+    }
+}
+
+// Insert or move to a final in-flow index. Validate before any mutation.
+fn springs_put(b: u64, key: u64, index: u64, x: u64, y: u64, w: u64, h: u64,
+    animated: bool, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let old = springs_find(b, key);
+        let fresh = old == 0;
+        let revive = !fresh && springs_phase(old) == 3;
+        let limit = minus(springs_count(b), if fresh || revive { 0 } else { 1 });
+        if index > limit || plus(x, w) > 4096 || plus(y, h) > 4096 { err(3) } else {
+            let p = if fresh {
+                fold i in range(springs_capacity(b)) with free = 0 {
+                    let slot = springs_slot(b, i);
+                    if free == 0 && springs_phase(slot) == 0 { slot } else { free }
+                }
+            } else { old };
+            if p == 0 { err(4) } else {
+                if fresh {
+                    set_cell(p, key);
+                    set_cell(plus(p, 2), 0);
+                    set_cell(plus(p, 3), springs_zero());
+                    set_cell(plus(p, 4), springs_zero());
+                    set_cell(plus(p, 5), 0)
+                };
+                if revive { set_cell(plus(p, 2), plus(springs_generation(p), 1)) };
+                if fresh || revive || !animated { springs_presence(b, p, true, animated) };
+                springs_frame(b, p, x, y, w, h, animated && !fresh);
+                if !fresh && !revive { springs_unlink(b, p) };
+                let start = plus(b, 7);
+                for j in range(minus(limit, index)) {
+                    let a = plus(start, minus(limit, j));
+                    set_cell(a, cell(minus(a, 1)))
+                };
+                set_cell(plus(start, index), p);
+                set_cell(plus(b, 1), plus(limit, 1));
+                ok(index & 127)
+            }
+        }
+    }
+}
