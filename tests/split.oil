@@ -103,11 +103,119 @@ fn split_test_vertical() -> unit needs { native } {
     ensure(split_extent(b) == 82, "reset height")
 }
 
+fn split_test_snap() -> unit needs { native } {
+    let b = 44000;
+    ensure(split_init(b, 16, 10, 20, 220, 90, false, 10, 51, 150, 81, 100), "snap setup");
+    split_accept(split_track(b, "grab", 117, 70, true, true));
+    split_accept(split_track(b, "move", 115, 0, true, true));
+    ensure(split_extent(b) == 98, "outside middle");
+    split_accept(split_track(b, "move", 116, 0, true, true));
+    ensure(split_extent(b) == 105, "middle - 6");
+    split_accept(split_track(b, "move", 128, 0, true, true));
+    ensure(split_extent(b) == 105, "middle + 6");
+    split_accept(split_track(b, "move", 129, 0, true, true));
+    ensure(split_extent(b) == 112, "leave middle");
+    split_accept(split_track(b, "move", 186, 0, true, true));
+    ensure(split_extent(b) == 129, "41px tail stays open");
+    split_accept(split_track(b, "move", 187, 0, true, true));
+    ensure(split_tail_closed(b) && split_extent(b) == 210 && !split_hit(b, 2, 229, 20), "40px tail closes");
+    split_accept(split_track(b, "move", 186, 0, true, true));
+    ensure(!split_tail_closed(b) && split_extent(b) == 129, "reopen during drag");
+    split_accept(split_track(b, "release", 999, 0, true, true));
+    split_accept(split_track(b, "grab", 229, 20, true, true));
+    split_accept(split_track(b, "move", 0, 20, true, true));
+    ensure(split_closed(b) && !split_tail_closed(b), "only one hidden side");
+    split_accept(split_key(b, "escape", true));
+    ensure(split_tail_closed(b) && split_preferred(b) == 129, "cancel from trailing edge");
+    split_accept(split_key(b, "shiftright", true));
+    ensure(split_tail_closed(b), "outward step");
+    split_accept(split_pointer(b, "tap", 220, 20, true));
+    ensure(split_extent(b) == 129, "restore trailing");
+    split_accept(split_track(b, "double", 140, 20, true, true));
+    ensure(split_extent(b) == 105, "double balance");
+    split_reject(split_key(b, "collapsetail", false), 1);
+    split_reject(split_key(b, "equalize", false), 1)
+}
+
+fn split_test_pressure() -> unit needs { native } {
+    let b = 44000;
+    ensure(split_init(b, 16, 0, 0, 410, 90, false, 10, 120, 250, 180, 180), "pressure setup");
+    ensure(!split_reflow_flexible(b, 0, 0, 11, 90) && split_extent(b) == 180, "need two pixels");
+    ensure(split_reflow_flexible(b, 0, 0, 12, 90) && split_extent(b) == 1, "pixel minima");
+    ensure(split_reflow_flexible(b, 0, 0, 210, 90), "compress");
+    ensure(split_floor(b) == 80 && split_max(b) == 80 && split_bound(b, 2, 2) == 120, "proportional fit");
+    split_accept(split_pointer(b, "grab", 81, 10, true));
+    ensure(!split_reflow_flexible(b, 0, 0, 410, 90), "blocked flexible reflow");
+    split_reject(split_action(b, "load", 214, true), 3);
+    split_accept(split_pointer(b, "release", 150, 10, true));
+    ensure(split_preferred(b) == 180, "compressed drag lost preference");
+    split_reject(split_action(b, "load", 214, false), 1);
+    split_reject(split_key(b, "load", true), 3);
+    split_accept(split_action(b, "load", 214, true));
+    ensure(split_extent(b) == 80 && split_preferred(b) == 214, "saved width while compressed");
+    ensure(split_reflow(b, 0, 0, 410, 90) && split_extent(b) == 214, "restore loaded width");
+    split_accept(split_key(b, "home", true));
+    ensure(split_extent(b) == 180, "default was changed by load")
+}
+
+fn split_test_scene() -> unit needs { native } {
+    split_scene_setup();
+    let b = split_demo();
+    split_accept(split_scene_key("pageup", true));
+    split_reject(split_scene_key("s", false), 1);
+    ensure(cell(split_slot(b)) == 148, "denied save");
+    split_accept(split_scene_tap(50, 338, true));
+    split_accept(split_scene_tap(205, 25, true));
+    split_scene_paint();
+    ensure(split_tail_closed(b) && cell(pixel_index(469, 70)) == amber(), "trailing grip");
+    split_accept(split_scene_key("tab", true));
+    ensure(split_tail_closed(split_demo()) && split_extent(split_demo()) == 234, "carry side");
+    split_accept(split_scene_tap(270, 305, true));
+    split_accept(split_scene_key("r", true));
+    ensure(split_extent(split_demo()) == 80, "independent saved height");
+    split_accept(split_scene_key("back", true));
+    split_accept(split_scene_key("home", true));
+    split_accept(split_scene_tap(200, 338, true));
+    split_accept(split_scene_tap(105, 338, true));
+    split_scene_paint();
+    ensure(split_extent(b) == 105 && split_preferred(b) == 180, "recall while compact");
+    split_accept(split_scene_tap(130, 180, true));
+    ensure(split_photo() == 1 && cell(pixel_index(205, 70)) == amber(), "compact hits");
+    split_accept(split_scene_key("c", true));
+    ensure(split_extent(b) == 180, "expand");
+    split_accept(split_scene_pointer("down", 207, 160, true));
+    split_reject(split_scene_key("tab", true), 3);
+    split_reject(split_scene_tap(200, 25, true), 3);
+    split_accept(split_scene_pointer("move", 390, 160, true));
+    split_reject(split_scene_pointer("cancel", 0, 0, false), 1);
+    ensure(split_demo() == b && split_tail_closed(b) && split_captured(b), "capture guard");
+    split_accept(split_scene_pointer("cancel", 0, 0, true));
+    ensure(split_extent(b) == 180, "scene cancel");
+    split_accept(split_scene_tap(207, 160, true));
+    ensure(split_closed(b) && !split_scene_tick(300), "first tap");
+    split_reject(split_scene_tap(207, 160, false), 1);
+    split_accept(split_scene_tap(211, 164, true));
+    ensure(split_extent(b) == 221 && split_bound(b, 2, 2) == 221, "double tap window");
+    split_accept(split_scene_tap(248, 160, true));
+    ensure(!split_scene_tick(601), "timeout");
+    split_reject(split_scene_tap(248, 160, true), 2);
+    split_accept(split_scene_tap(281, 340, true));
+    ensure(split_extent(b) == 221, "equal button");
+    split_accept(split_scene_key("tab", true));
+    split_accept(split_scene_key("=", true));
+    ensure(split_extent(split_demo()) == 104, "constrained equalization");
+    split_accept(split_scene_key("c", true));
+    split_scene_paint();
+    ensure(split_extent(split_demo()) == 54 && split_hit(split_demo(), 1, 100, 150), "stack compression")
+}
+
 fn main() -> unit needs { native } {
     split_scene_setup();
     split_test_bounds();
     split_test_drag();
     split_test_vertical();
+    split_test_snap();
+    split_test_pressure();
     split_scene_paint();
     ensure(cell(pixel_index(175, 70)) == amber(), "initial divider");
     split_reject(split_scene_key("tab", false), 1);
@@ -135,5 +243,6 @@ fn main() -> unit needs { native } {
     split_accept(split_scene_tap(324, 326, true));
     ensure(split_extent(split_demo()) == 180, "shrink button");
     split_accept(split_scene_tap(393, 355, true));
-    ensure(split_extent(split_demo()) == 188, "grow button")
+    ensure(split_extent(split_demo()) == 188, "grow button");
+    split_test_scene()
 }

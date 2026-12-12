@@ -7,33 +7,79 @@ fn split_scene_setup() -> unit needs { native } {
     ensure(split_init(41000, 16, 20, 66, 456, 248, false, 14, 116, 230, 212, 148), "sidebar");
     ensure(split_init(41016, 16, 20, 66, 456, 248, true, 14, 58, 104, 130, 80), "stack");
     set_cell(41032, 41000);
-    set_cell(41033, 0)
+    set_cell(41033, 0);
+    // One saved size per axis, then the clock, double-tap deadline and point.
+    set_cell(41034, split_preferred(41000));
+    set_cell(41035, split_preferred(41016));
+    for i in range(4) { set_cell(plus(41036, i), 0) }
 }
 
 fn split_name(i: u64) -> bytes {
     if i == 0 { "DUNE" } else { if i == 1 { "PINE" } else { "COVE" } }
 }
 
+fn split_slot(b: u64) -> u64 needs { native } {
+    if split_vertical(b) { 41035 } else { 41034 }
+}
+
+// Only accepted intervening actions end a possible double tap.
+fn split_clear_tap(action: result) -> result needs { native } {
+    match action {
+        ok(index) { set_cell(41037, 0); ok(index) }
+        err(code) { err(code) }
+    }
+}
+
 fn split_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
     if equal(phase, "cancel") { split_key(split_demo(), "escape", allowed) } else {
-        split_pointer(split_demo(), control_phase(phase), x, y, allowed)
+        split_clear_tap(split_track(split_demo(), control_phase(phase), x, y, true, allowed))
+    }
+}
+
+fn split_scene_size(b: u64, key: bytes) -> result needs { native } {
+    if equal(key, "s") || equal(key, "r") {
+        if equal(key, "s") {
+            set_cell(split_slot(b), split_preferred(b));
+            ok(1)
+        } else { split_action(b, "load", cell(split_slot(b)), true) }
+    } else {
+        if equal(key, "c") {
+            let narrow = !split_squeezed(b);
+            let side = narrow && !split_vertical(b);
+            let stack = narrow && split_vertical(b);
+            ensure(split_reflow_flexible(b, if side { 93 } else { 20 }, if stack { 96 } else { 66 },
+                if side { 310 } else { 456 }, if stack { 188 } else { 248 }), "fit split");
+            ok(1)
+        } else {
+            let action = if equal(key, "p") { "toggletail" } else { if equal(key, "=") { "equalize" } else { key } };
+            split_key(b, action, true)
+        }
+    }
+}
+
+fn split_scene_command(b: u64, key: bytes) -> result needs { native } {
+    let vertical = split_vertical(b);
+    let next = equal(key, if vertical { "right" } else { "down" });
+    let prev = equal(key, if vertical { "left" } else { "up" });
+    if equal(key, "tab") || equal(key, "back") {
+        let other = if vertical { 41000 } else { 41016 };
+        set_cell(41032, other);
+        split_key(other, if split_tail_closed(b) { "collapsetail" } else {
+            if split_closed(b) { "collapse" } else { "restore" }
+        }, true)
+    } else {
+        if next || prev {
+            set_cell(41033, plus(split_photo(), if next { 1 } else { 2 }) % 3);
+            ok(0)
+        } else { split_scene_size(b, key) }
     }
 }
 
 fn split_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let b = split_demo();
-        let vertical = split_vertical(b);
-        let next = equal(key, if vertical { "right" } else { "down" });
-        let prev = equal(key, if vertical { "left" } else { "up" });
-        if equal(key, "tab") || equal(key, "back") {
-            set_cell(41032, if vertical { 41000 } else { 41016 });
-            split_key(split_demo(), if split_closed(b) { "collapse" } else { "restore" }, true)
-        } else {
-            if next || prev {
-                set_cell(41033, plus(split_photo(), if next { 1 } else { 2 }) % 3);
-                ok(0)
-            } else { split_key(b, key, true) }
+        if split_captured(b) { split_key(b, key, true) } else {
+            split_clear_tap(split_scene_command(b, key))
         }
     }
 }
@@ -41,8 +87,8 @@ fn split_scene_key(key: bytes, allowed: bool) -> result needs { native } {
 fn split_tile(i: u64, k: u64) -> u64 needs { native } {
     let b = split_demo();
     let vertical = split_vertical(b);
-    if k == 0 { if vertical { plus(28, times(148, i)) } else { 28 } } else {
-        if k == 1 { if vertical { 74 } else { plus(105, times(67, i)) } } else {
+    if k == 0 { if vertical { plus(28, times(148, i)) } else { plus(split_get(b, 0), 8) } } else {
+        if k == 1 { if vertical { plus(split_get(b, 1), 8) } else { plus(105, times(67, i)) } } else {
             if k == 2 { if vertical { 144 } else { minus(split_extent(b), 16) } } else {
                 if vertical { minus(split_extent(b), 16) } else { 61 }
             }
@@ -63,26 +109,60 @@ fn split_select_tile(x: u64, y: u64) -> result needs { native } {
     }
 }
 
-fn split_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
-    if !allowed { err(1) } else {
-        let b = split_demo();
-        if y >= 17 && y < 51 {
-            if x >= 374 && x < 476 { split_scene_key("toggle", true) } else {
-                if x >= 289 && x < 365 { split_scene_key("tab", true) } else { err(2) }
-            }
-        } else {
-            if y >= 326 && y < 356 {
-                if x >= 324 && x < 356 { split_scene_key("decrement", true) } else {
-                    if x >= 362 && x < 394 { split_scene_key("increment", true) } else { err(2) }
+fn split_footer_key(i: u64) -> bytes {
+    if i == 0 { "s" } else { if i == 1 { "r" } else { if i == 2 { "c" } else { "=" } } }
+}
+
+fn split_content_tap(b: u64, x: u64, y: u64) -> result needs { native } {
+    // Single taps act immediately, so the second lands at the old grip.
+    if cell(41037) > 0 && cell(41036) <= cell(41037) &&
+       distance(x, cell(41038)) <= 4 && distance(y, cell(41039)) <= 4 {
+        split_scene_key("equalize", true)
+    } else {
+        if split_hit(b, 0, x, y) { split_clear_tap(split_select_tile(x, y)) } else {
+            match split_pointer(b, "tap", x, y, true) {
+                ok(index) {
+                    set_cell(41037, plus(cell(41036), 300));
+                    set_cell(41038, x);
+                    set_cell(41039, y);
+                    ok(index)
                 }
-            } else {
-                if split_hit(b, 0, x, y) { split_select_tile(x, y) } else { split_pointer(b, "tap", x, y, true) }
+                err(code) { err(code) }
             }
         }
     }
 }
 
-fn split_scene_tick(ms: u64) -> bool needs { native } { false }
+fn split_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let b = split_demo();
+        if split_captured(b) { err(3) } else {
+            if y >= 17 && y < 51 {
+                if x >= 374 && x < 476 { split_scene_key("toggle", true) } else {
+                    if x >= 289 && x < 365 { split_scene_key("tab", true) } else {
+                        if x >= 178 && x < 280 { split_scene_key("p", true) } else { err(2) }
+                    }
+                }
+            } else {
+                if y >= 326 && y < 356 {
+                    let dx = minus(x, 20);
+                    if x >= 20 && dx < 304 && dx % 76 < 70 {
+                        split_scene_key(split_footer_key(dx / 76), true)
+                    } else {
+                        if x >= 324 && x < 356 { split_scene_key("decrement", true) } else {
+                            if x >= 362 && x < 394 { split_scene_key("increment", true) } else { err(2) }
+                        }
+                    }
+                } else { split_content_tap(b, x, y) }
+            }
+        }
+    }
+}
+
+fn split_scene_tick(ms: u64) -> bool needs { native } {
+    set_cell(41036, ms);
+    false
+}
 
 fn split_wave(n: u64, period: u64) -> u64 {
     if period > 0 { distance(n % period, period / 2) } else { 0 }
@@ -148,8 +228,8 @@ fn split_landscape(x: u64, y: u64, w: u64, h: u64, i: u64) -> unit needs { nativ
 
 fn split_gallery() -> unit needs { native } {
     let b = split_demo();
-    panel(20, 66, split_bound(b, 0, 2), split_bound(b, 0, 3), 12, rgb(26, 27, 30));
-    if !split_vertical(b) { text(36, 83, "COLLECTION", 1, dim()) };
+    panel(split_get(b, 0), split_get(b, 1), split_bound(b, 0, 2), split_bound(b, 0, 3), 12, rgb(26, 27, 30));
+    if !split_vertical(b) { text(plus(split_get(b, 0), 16), 83, "COLLECTION", 1, dim()) };
     for i in range(3) {
         let x = split_tile(i, 0);
         let y = split_tile(i, 1);
@@ -162,9 +242,39 @@ fn split_gallery() -> unit needs { native } {
             panel(x, y, w, h, 8, rgb(64, 50, 32));
             panel(x, minus(cy, 10), 3, 21, 1, amber())
         };
-        split_landscape(plus(x, 8), minus(cy, 16), 32, 32, i);
-        text(plus(x, 49), minus(cy, 7), split_name(i), 2, tone)
+        if split_tail_closed(b) {
+            // Use the freed space for contact sheets in both orientations.
+            let stack = split_vertical(b);
+            split_landscape(plus(x, 8), plus(y, 8), minus(w, if stack { 16 } else { 80 }),
+                            minus(h, if stack { 46 } else { 16 }), i);
+            text(if stack { plus(x, 12) } else { minus(plus(x, w), 60) },
+                 if stack { minus(plus(y, h), 26) } else { minus(cy, 7) }, split_name(i), 2, tone)
+        } else {
+            split_landscape(plus(x, 8), minus(cy, 16), 32, 32, i);
+            let small = w < 100;
+            text(plus(x, 49), minus(cy, if small { 4 } else { 7 }), split_name(i), if small { 1 } else { 2 }, tone)
+        }
     }
+}
+
+fn split_footer_label(i: u64) -> bytes needs { native } {
+    if i == 0 { "SAVE" } else { if i == 1 { "RECALL" } else {
+        if i == 2 { if split_squeezed(split_demo()) { "EXPAND" } else { "COMPACT" } } else { "EQUAL" }
+    } }
+}
+
+fn split_preview(b: u64) -> unit needs { native } {
+    let x = split_bound(b, 2, 0);
+    let y = split_bound(b, 2, 1);
+    let w = split_bound(b, 2, 2);
+    let h = split_bound(b, 2, 3);
+    let bottom = plus(y, h);
+    panel(x, y, w, h, 12, rgb(32, 33, 36));
+    split_landscape(plus(x, 10), plus(y, 10), minus(w, 20), minus(h, 58), split_photo());
+    text(plus(x, 16), minus(bottom, 30), split_name(split_photo()), 2, ivory());
+    text(minus(plus(x, w), 58), minus(bottom, 26), if split_photo() == 0 { "01 / 03" } else {
+        if split_photo() == 1 { "02 / 03" } else { "03 / 03" }
+    }, 1, dim())
 }
 
 fn split_scene_paint() -> unit needs { native } {
@@ -173,25 +283,26 @@ fn split_scene_paint() -> unit needs { native } {
     let closed = split_closed(b);
     let stacked = split_vertical(b);
     text(20, 27, "FIELD NOTES", 2, ivory());
+    panel(178, 17, 102, 34, 8, rgb(38, 39, 43));
+    text(196, 30, if split_tail_closed(b) { "SHOW PHOTO" } else { "HIDE PHOTO" }, 1, ivory());
     panel(289, 17, 76, 34, 8, rgb(38, 39, 43));
     text(312, 30, if stacked { "SIDE" } else { "STACK" }, 1, ivory());
     panel(374, 17, 102, 34, 8, rgb(62, 48, 28));
     text(398, 30, if closed { "SHOW LIST" } else { "HIDE LIST" }, 1, amber());
     if !closed { split_gallery() };
     split_paint(b, true);
-    let x = split_bound(b, 2, 0);
-    let y = split_bound(b, 2, 1);
-    let w = split_bound(b, 2, 2);
-    let h = split_bound(b, 2, 3);
-    panel(x, y, w, h, 12, rgb(32, 33, 36));
-    split_landscape(plus(x, 10), plus(y, 10), minus(w, 20), minus(h, 58), split_photo());
-    text(plus(x, 16), 284, split_name(split_photo()), 2, ivory());
-    text(418, 288, if split_photo() == 0 { "01 / 03" } else {
-        if split_photo() == 1 { "02 / 03" } else { "03 / 03" }
-    }, 1, dim());
-    text(20, 338, if stacked { "UP/DOWN RESIZE" } else { "LEFT/RIGHT RESIZE" }, 1, dim());
-    text(150, 338, "TAB LAYOUT", 1, dim());
-    text(241, 338, "HOME RESET", 1, dim());
+    if !split_tail_closed(b) { split_preview(b) };
+    for i in range(4) {
+        let left = plus(20, times(i, 76));
+        let label = split_footer_label(i);
+        panel(left, 326, 70, 30, 7, rgb(38, 39, 43));
+        if i == 1 {
+            text(plus(left, 5), 338, label, 1, ivory());
+            let edge = number_right(plus(left, 64), 338, cell(split_slot(b)), 1, amber());
+        } else {
+            text(minus(plus(left, 35), times(len(label), 3)), 338, label, 1, ivory())
+        }
+    };
     panel(324, 326, 32, 30, 7, rgb(38, 39, 43));
     panel(362, 326, 32, 30, 7, rgb(38, 39, 43));
     text(335, 334, "-", 2, ivory());
@@ -214,6 +325,17 @@ fn split_scene_tree() -> unit needs { native, stdout } {
     let closed = split_closed(b);
     let vertical = split_vertical(b);
     write("{\"role\":\"group\",\"label\":\"Field notes\",\"bounds\":[0,0,496,368],\"children\":[");
+    write("{\"role\":\"button\",\"bounds\":[178,17,102,34],\"label\":");
+    write(if split_tail_closed(b) { "\"Show photo\"}," } else { "\"Hide photo\"}," });
+    for i in range(4) {
+        write("{\"role\":\"button\",\"bounds\":[");
+        write(plus(20, times(i, 76)));
+        write(",326,70,30],\"label\":\"");
+        write(split_footer_label(i));
+        write("\"");
+        if i == 1 { write(",\"value\":"); write(cell(split_slot(b))) };
+        write("},")
+    };
     write("{\"role\":\"button\",\"bounds\":[289,17,76,34],\"label\":");
     write(if vertical { "\"Side\"" } else { "\"Stack\"" });
     write("},{\"role\":\"button\",\"bounds\":[374,17,102,34],\"label\":");
@@ -246,14 +368,23 @@ fn split_scene_tree() -> unit needs { native, stdout } {
     write(",\"value\":");
     write(split_extent(b));
     write(",\"min\":0,\"expandedMin\":");
-    write(split_min(b));
+    write(split_floor(b));
+    write(",\"preferred\":");
+    write(split_preferred(b));
+    write(",\"compressed\":");
+    write(if split_squeezed(b) { "true" } else { "false" });
+    write(",\"trailingExpanded\":");
+    write(if split_tail_closed(b) { "false" } else { "true" });
     write(",\"max\":");
+    write(if split_tail_closed(b) { split_available(b) } else { split_max(b) });
+    write(",\"expandedMax\":");
     write(split_max(b));
     write(",\"step\":8");
     split_dump_bounds(1);
     write("},{\"role\":\"img\",\"label\":\"");
     write(split_name(split_photo()));
-    write("\"");
+    write("\",\"hidden\":");
+    write(if split_tail_closed(b) { "true" } else { "false" });
     split_dump_bounds(2);
     print("}]}")
 }
