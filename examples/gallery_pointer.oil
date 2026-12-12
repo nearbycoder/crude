@@ -26,7 +26,9 @@ fn gallery_control_pointer(scene: bytes, phase: bytes, x: u64, y: u64) -> result
                 } else {
                     if equal(scene, "precision") {
                         if cancel { slider_cancel(true) } else { slider_pointer(local, x, y, true) }
-                    } else { err(2) }
+                    } else {
+                        if equal(scene, "transition") { transition_scene_pointer(phase, x, y, true) } else { err(2) }
+                    }
                 }
             }
         }

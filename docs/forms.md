@@ -7,8 +7,7 @@ ASCII casing. It simulates delayed responses locally. No server is needed.
 
 ## Try it
 
-With `forms` registered in the [gallery](gallery.md), run these commands
-from the repository root. Use a fresh output path for the build.
+Run the [gallery](gallery.md) from the repository root. Use a fresh output path for the build.
 
 ```sh
 mkdir -p out
@@ -143,9 +142,7 @@ outstanding answer per configured field.
 
 Run [tests/forms.sh](../tests/forms.sh) with Bash and Python 3. It runs
 [Oil model and scene tests](../tests/forms.oil) and [gallery assertions](../tests/forms.py),
-including the [reserved-name replay](../tests/forms.replay). Before gallery
-registration it generates a temporary two-scene registry. Once registered
-it uses the regular gallery build. On x64, set the emulator path for
+including the [reserved-name replay](../tests/forms.replay). It uses the regular gallery build. On x64, set the emulator path for
 cross-target comparisons. Set `OIL_ARM64` to compare both compilers' ARM64
 test executables as well.
 

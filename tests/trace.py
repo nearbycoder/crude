@@ -52,6 +52,9 @@ def check(scene, steps, fps, script=b""):
         observed = {labels[key]: rect for key, rect in rects.items()}
         assert frame["scene"] in observed
         view = [*base, "--at", f"{t / 1000:.3f}"]
+        if scene == "transition":
+            tree = json.loads(run(APP, *view, "--tree", "-", script=script))
+            assert observed["station log"] == tree["log"]["bounds"]
         if scene == "motion":
             tree = json.loads(run(APP, *view, "--tree", "-", script=script))
             assert observed["cable car"] == tree["children"][0]["bounds"]
@@ -64,6 +67,7 @@ def check(scene, steps, fps, script=b""):
 
 check("motion", 5, 3)
 check("spring", 4, 10)
+check("transition", 8, 10, Path("examples/transition_drag.json").read_bytes())
 check("precision", 4, 10, b'[{"type":"drag","x":248,"y":144,"dx":100,"dur":0.3}]')
 assert check("button", 2, 60)[1]["dirtyPx"] is None
 nav = check("gallery", 3, 2, b'[{"type":"key","name":"Down","t":0.5}]')

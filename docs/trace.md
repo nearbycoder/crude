@@ -35,7 +35,8 @@ and adds RGB measurements.
 
 The first sample counts the entire surface. All scenes report a root
 rectangle. Motion, Spring, Pitch Lab and Scroll also identify the cable car,
-spring mass, three handles and scroll thumb respectively. The host translates
+spring mass, three handles and scroll thumb respectively. North Head
+tracks the station log with a zero-width rectangle when hidden. The host translates
 rectangles to window coordinates in the browser. Pixel changes include
 the entire browser, including its sidebar. An empty element array with
 nonzero pixel changes is possible when an element changes color or text.

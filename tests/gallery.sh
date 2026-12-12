@@ -34,6 +34,7 @@ fi
 steps=()
 for scene in "${scenes[@]}"; do
     extra=()
+    if [[ $scene == grapheme ]]; then extra=(src/utf8.oil src/grapheme_data.oil); fi
     if [[ $scene == precision ]]; then
         fixed=${OIL_HOME:-../oil}/bootstrap/lib/fixed
         extra=("$fixed/fixed.oil" "$fixed/decimal.oil")
@@ -186,3 +187,37 @@ for escaped in '\uD800' '\uDC00' '\uDA09\u0041' '\u0000' '\q' '\u1fff\uZ000'; do
 done
 reject window /tmp/unused --scene button --scene editor
 reject window /tmp/unused --scene vector --image examples/slider.png
+
+# Pasting is a single edit, regardless of text that resembles a command.
+for scene in grapheme forms editor; do
+    "$app" tree "$scene" ctrl+a paste "home end" >"$d/pasted"
+    "$app" --scene "$scene" --script - --tree - <<<'[{"type":"shortcut","chord":"Ctrl+A"},{"type":"paste","text":"home end"}]' | cmp - "$d/pasted"
+    "$app" --scene "$scene" --script - --tree - <<<'[{"type":"key","name":"Ctrl+A"},{"paste":"home\u0020end"}]' | cmp - "$d/pasted"
+    "$app" denied "$scene" paste ABC | cmp - <("$app" tree "$scene")
+done
+steps='[{"type":"key","name":"Ctrl+A"},{"type":"type","text":"\u00e9\u96ea\ud83c\udf12"}]'
+"$app" --scene grapheme --script - --tree - --at 0.035 <<<"$steps" | cmp - <("$app" tree grapheme ctrl+a é 雪)
+"$app" --scene grapheme --script - --tree - <<<"$steps" | cmp - <("$app" tree grapheme ctrl+a paste é雪🌒)
+"$app" --scene grapheme --script - --tree - <<<'[{"type":"key","name":"Ctrl+A"},{"paste":"e\u0301🇯🇵👩🏽‍💻\r\n"}]' >"$d/clusters"
+grep -Fq '"boundaries":[0,3,11,26,28]' "$d/clusters"
+if (( ${#arm[@]} )); then
+    "${arm[@]}" --scene grapheme --script - --tree - <<<"$steps" | cmp - <("$app" tree grapheme ctrl+a paste é雪🌒)
+fi
+reject tree forms ctrl+a paste "12345678901234567890"
+reject tree grapheme paste
+reject tree grapheme paste "$(printf '%0129d' 0)"
+reject --scene grapheme --script - --tree - <<<'[{"type":"paste","text":"a","every":0.2}]'
+reject --scene grapheme --script - --tree - <<<'[{"type":"paste","text":"a","paste":"b"}]'
+reject --scene grapheme --script - --tree - <<<$'[{"paste":"\300\200"}]'
+reject --scene grapheme --script - --tree - <<<$'[{"paste":"\355\240\200"}]'
+reject --scene grapheme --script - --tree - <<<$'[{"paste":"\360\237"}]'
+echo "Verified UTF-8 typing, grapheme boundaries and atomic text paste"
+
+for bad in 239x180 240x179 2049x180 240x2017 300x40x; do
+    reject --scene adaptive --size "$bad" --tree -
+done
+"$app" --scene adaptive --size 447x272 --tree - | grep -Fq '"layout":"stack"'
+"$app" --scene adaptive --size 448x272 --tree - | grep -Fq '"layout":"split"'
+"$app" --scene adaptive --size 240x180 --trace - --frames 2 | grep -Fq '"dirtyPx":[0,0,240,180]'
+"$app" --scene adaptive --size 296x368 --frames 1 --strip - | cmp - <("$app" --scene adaptive --size 296x368 --snap -)
+echo "Verified adaptive layout breakpoints, capture size and limits"

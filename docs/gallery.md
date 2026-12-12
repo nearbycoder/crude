@@ -40,11 +40,15 @@ in `src/`, `examples/` and `tests/` use the scene name.
 | Move a sunset, inspect a vector path, zoom a landscape or switch plot types | [gradient](gradient.md), [vector](vector.md), [bitmap](bitmap.md), [chart](chart.md) |
 | Pick a color, compare palettes, wrap text or inspect Unicode scalars | [colorpicker](colorpicker.md), [theme](theme.md), [paragraph](paragraph.md), [utf8](utf8.md) |
 | Inspect Studio actions and navigate a variable-height build log | [semantics](semantics.md), [virtuallist](virtuallist.md) |
-| Tune signed gain, pitch and pan | [precision](precision.md) |
+| Tune signed gain, pitch and pan, or resize a three-channel mixer | [precision](precision.md), [adaptive](adaptive.md) |
+| Edit grapheme clusters or validate a team settings form | [grapheme](grapheme.md), [forms](forms.md) |
+| Crossfade a lighthouse at sunset and drag its station log closed | [transition](transition.md) |
 
 ## Input and output
 
-Use `out/gallery MODE NAME [ACTIONS...]`. A named scene is 496 × 368.
+Use `out/gallery MODE NAME [ACTIONS...]`. A named scene defaults to 496 × 368.
+For Soundcheck, use `--scene adaptive --size 296x368` with any flag output.
+The supported range is 240 × 180 through 2048 × 2016.
 The special name `gallery` opens the 800 × 512 browser. Coordinates within
 the embedded scene are local to its group at (272, 88). The scene tree is
 the last group's child. Selecting a different scene resets the example's
@@ -54,7 +58,8 @@ workspace and relative clock. Returning focus with F1 preserves the scene.
   depend on the scene. `rgb` emits RGB24, row by row. `png` emits a PNG.
 - Use named keys such as `right`, `press`, `tab` and `back`, a single
   printable character, `tap X Y` or `at MS`. The [decimal sliders](precision.md)
-  also accept `set N`. Times are absolute integer
+  also accept `set N`. Use `paste TEXT` to replace a selection in the
+  grapheme, editor or forms scene in a single operation. Times are absolute integer
   milliseconds and must never decrease. See [the editor replay](../tests/editor.replay).
 - `denied` submits the same input without permission. Ticks still run.
   `paint-tree` checks the semantic state after painting.
@@ -76,6 +81,7 @@ including events at that instant. Omit it to run through the final event.
 | `{"type":"key","name":"Right","t":0.1}` | Named key, normalized to lower case |
 | `{"type":"tap","x":224,"y":300}` | Immediate primary tap, also accepts `click` or an omitted type |
 | `{"type":"type","text":"Mt Hood","every":0.05}` | UTF-8 scalars, case preserved, first at `t`, default spacing 0.035 seconds |
+| `{"type":"paste","text":"é🇯🇵"}` | Immediate text replacement, also accepts `{"paste":"é🇯🇵"}` |
 | `{"type":"shortcut","chord":"Ctrl+Shift+B"}` | Named chord in the shortcuts scene |
 | `{"type":"down","x":248,"y":144}` | Capture a control, follow with `move` and `up` at integer coordinates |
 | `{"type":"cancel"}` | Cancel the active capture |
@@ -84,12 +90,12 @@ including events at that instant. Omit it to run through the final event.
 An omitted `t` means zero. Use ordered, non-overlapping events. The parser
 checks all event shapes, including events after a cutoff. Only dispatched
 events undergo scene-specific checks. The limits are 4,096 objects, 1 MiB
-of input, one day and millisecond precision. The `text` field accepts UTF-8
+of input, one day and millisecond precision. The `text` and `paste` fields accept UTF-8
 and JSON escapes, including paired UTF-16 surrogates, up to 128 decoded
 bytes. NUL and invalid UTF-8 are rejected. The active scene decides which
 characters it accepts. Other strings take at most 63 plain ASCII bytes
 without escapes. Bad input fails before opening the output.
-Buttons, split dividers, scroll thumbs, color controls and decimal sliders
+Buttons, split dividers, scroll thumbs, color controls, decimal sliders and the station log
 accept pointer capture. Use `grab X Y`, `move X Y`, `release X Y` or
 `escape` on the command line. The browser routes captured input outside
 the preview until release, Escape or loss of focus. Dragging uses the same
@@ -108,14 +114,16 @@ xauth list "$DISPLAY" | awk '$2 == "MIT-MAGIC-COOKIE-1" {print $3; exit}' | out/
 
 Only send credentials to your own trusted display. Append `--scene NAME`
 after `--cookie` to open a scene directly. Use `--image PATH` with
-`--scene bitmap` or the browser to load a PNG on startup.
+`--scene bitmap` or the browser to load a PNG on startup. Open `--scene adaptive` for a
+resizable Soundcheck window. Other scenes and the browser have fixed sizes.
 
 In the browser, click a scene or browse with arrows, Page Up, Page Down, Home and End.
 Enter activates the preview. F1 switches between preview and list.
 Use Ctrl+Q or the window close button to exit and print the final tree.
 The mouse wheel sends Up or Down to the current focus. The host uses the
-first two X11 keyboard levels for basic ASCII and supports Shift selection
-in the editor. It has no IME or desktop shortcut registration.
+first two X11 keyboard levels, including Latin-1 and Unicode KeySyms.
+Both editors support Shift selection. Composed dead keys, IME, the system
+clipboard and desktop shortcut registration are outside this host.
 
 ## Adding and checking a scene
 

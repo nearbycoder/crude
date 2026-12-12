@@ -135,6 +135,10 @@ fi
 echo "Verified Crude actions, layout, tree and PNG output"
 tests/gallery.sh
 tests/semantics.sh
+tests/grapheme.sh
+tests/forms.sh
+python3 tests/transition.py --pointer
+python3 tests/adaptive.py
 tests/virtuallist.sh
 python3 tests/image.py
 python3 tests/pixeldiff.py

@@ -41,6 +41,15 @@ fn test_tap(x: u64, y: u64) -> unit needs { native, local } {
     test_event(5, 1, x, y)
 }
 
+fn test_resize(w: u64, h: u64) -> unit needs { native, local } {
+    x_begin(12, 0, 20);
+    x_put32(4, cell(42));
+    x_put16(8, 12);
+    x_put32(12, w);
+    x_put32(16, h);
+    x_send()
+}
+
 // Read the actual window, independent of the client's surface and pixmap.
 fn read_window() -> unit needs { native, local, stdout } {
     for y in range(height()) {

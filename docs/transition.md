@@ -26,7 +26,7 @@ At 720 ms Enter reverses it at half presence. At 795 ms the log occupies
   600 ms either way. The log enters in 300 ms and leaves in 240 ms.
   Reduced motion replaces travel with a fade in place of at most 180 ms.
 
-With the `transition` scene registered, sample the gallery at a chosen time.
+Sample the gallery at a chosen time.
 
 ```sh
 out/gallery --scene transition --script examples/transition.json --at 0.795 --snap out/log.png
@@ -152,12 +152,11 @@ across CPU targets and only the easing function directly against Rune.
 
 Run `python3 tests/transition.py` with `OIL_HOME` set to the Oil checkout
 (default `../oil`). Set `QEMU_AARCH64` on Linux x64 to include ARM64.
-The [test runner](../tests/transition.py) builds the real gallery using
-a temporary manifest if needed. It checks [Oil logic](../tests/transition.oil),
+The [test runner](../tests/transition.py) builds the real gallery. It checks [Oil logic](../tests/transition.oil),
 timed trees, denied actions, midpoints against independently blended
 pixels and all six captured frames. Pass `--capture NEW.png` to write
 a fresh sheet instead of checking the committed one. Pass `--pointer`
-after wiring gallery drag dispatch to compare a held gesture with the
+to compare a held gesture with the
 same pose reached by reversing a timed exit.
 
 For the direct easing check, set `RUNE_EASING` to the pinned checkout's

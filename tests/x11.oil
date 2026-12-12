@@ -19,12 +19,7 @@ fn main() -> unit needs { args, native, local, stdin, stdout } {
         test_key(65289);
         test_event(4, 1, 407, 208);
         // ConfigureWindow requests a real resize during pointer capture.
-        x_begin(12, 0, 20);
-        x_put32(4, cell(42));
-        x_put16(8, 12);
-        x_put32(12, 640);
-        x_put32(16, 480);
-        x_send();
+        test_resize(640, 480);
         test_event(5, 1, 407, 208);
         test_tap(184, 350)
     };

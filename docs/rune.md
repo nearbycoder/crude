@@ -6,9 +6,9 @@ not silently change the target. Crude uses freestanding Oil throughout.
 The checks below compare Crude runs across inputs and CPU architectures.
 They do not establish pixel equality with Rune.
 
-[The interactive gallery](gallery.md) packages 33 independently testable
+[The interactive gallery](gallery.md) packages 37 independently testable
 examples. Each module documents what it implements and where it differs
-from the reference. The gallery is also available as a fixed-size X11 window.
+from the reference. The gallery is also available as a fixed-size X11 window. Individual scenes can open directly, including a resizable mixer.
 
 ## What the tests exercise
 
@@ -21,7 +21,11 @@ from the reference. The gallery is also available as a fixed-size X11 window.
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
-| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 33 replays and inspect composed scenes |
+| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 37 replays and inspect composed scenes |
+| Unicode 17 extended grapheme clusters and UTF-8 editing | [Conformance checks](../tests/grapheme.sh) cover all 766 official break cases and the full property map. [Gallery tests](../tests/gallery.sh) exercise typed and pasted text. |
+| Keyed forms and delayed validation | [Team settings](forms.md) rejects stale responses, restores committed values and reports errors to the accessibility tree |
+| Reversal, reduced motion and gesture dismissal | [North Head](transition.md) checks blended RGB and compares 10,001 samples with Rune’s pinned ease-in-out curve when `RUNE_EASING` is set |
+| Adaptive layout and resize | [Soundcheck](adaptive.md) checks nested clipping, wrapping, retained focus and private X11 readback after reflow |
 | Control states, layout, lists, motion and drawing primitives | [Module index](gallery.md#scene-index) links each implementation to its example, tests and limits |
 | Text entry, modifier keys and live gallery presentation | [X11 gallery tests](../tests/gallery_x11.oil) exercise the actual window loop on a private display |
 | Timed frame strips and pixel crops | [Strip tests](../tests/strip.py) check sampled motion, text, scene changes, padding and cross-target PNGs |
@@ -48,11 +52,11 @@ observable check before it can be counted as working.
 | Area | Next checks |
 |---|---|
 | Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
-| App model and layout | Extend keyed state to nested views. Compose intrinsic sizing, wrapping, clipping, scrolling and overlays in one adaptive hierarchy. |
+| App model and layout | Extend keyed state across nested views. Add fractional layout, flex shrink and adaptive overlays. |
 | Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video and window selection. |
-| Motion, graphics and media | Compare sampled curves and raster output directly against Rune. Add transitions, effects, video and GPU presentation. |
-| Text and accessibility | Extend scalar navigation and ASCII editing to graphemes, shaped text, IME and clipboard input. Inspect native accessibility actions. |
-| Components and tooling | Complete the remaining controls, arbitrary content slots, forms, shell, rich editors, project scaffolding and live reload. |
+| Motion, graphics and media | Compare sampled curves and raster output directly against Rune. Add spring-driven transitions, effects, video and GPU presentation. |
+| Text and accessibility | Extend grapheme editing to shaped text, bidirectional runs, IME and system clipboard input. Inspect native accessibility actions. |
+| Components and tooling | Complete the remaining controls, arbitrary content slots, general form adapters, shell, rich editors, project scaffolding and live reload. |
 
 ## Freestanding Oil dependencies
 

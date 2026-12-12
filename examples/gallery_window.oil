@@ -1,3 +1,17 @@
+// Single-key Latin-1 and Unicode KeySyms fit in four UTF-8 bytes.
+// This uses the display's first two levels without composing dead keys.
+fn gallery_character(symbol: u64) -> bytes needs { native } {
+    let scalar = if symbol >= 16777472 && symbol <= 17891327 { minus(symbol, 16777216) } else {
+        if (symbol >= 33 && symbol <= 126) || (symbol >= 160 && symbol <= 255) { symbol } else { 0 }
+    };
+    if scalar == 0 { "" } else {
+        match utf8_encode(63632, 4, scalar) {
+            ok(n) { if bytes_remaining() > n { bytes_from_cells(63632, n) } else { "" } }
+            err(code) { "" }
+        }
+    }
+}
+
 // Use the server's first two keyboard levels. Unbound modifiers must not
 // accidentally insert a letter in the editor or a filter.
 fn gallery_key_name() -> bytes needs { native } {
@@ -21,17 +35,16 @@ fn gallery_key_name() -> bytes needs { native } {
             }
         }
     } else {
-        if symbol >= 33 && symbol <= 126 {
-            let upper = cell(plus(63256, code));
-            let pos = if shift && upper >= 33 && upper <= 126 { 63256 } else { 63000 };
-            if bytes_remaining() > 1 { bytes_from_cells(plus(pos, code), 1) } else { "" }
-        } else {
-            let scene = gallery_name(cell(80));
-            if symbol == 32 && (equal(scene, "editor") || equal(scene, "combo")) { "space" } else {
+        let upper = cell(plus(63256, code));
+        let key = gallery_character(if shift && upper != 0 { upper } else { symbol });
+        let scene = gallery_name(cell(80));
+        let editor = equal(scene, "editor") || equal(scene, "grapheme");
+        if len(key) > 0 { key } else {
+            if symbol == 32 && (editor || equal(scene, "combo") || equal(scene, "forms")) { "space" } else {
                 if symbol == 65470 { "f1" } else {
                     if symbol == 65288 { "backspace" } else {
                         if symbol == 65535 { "delete" } else {
-                            if shift && equal(scene, "editor") && cell(84) == 0 {
+                            if shift && editor && cell(84) == 0 {
                                 if symbol == 65361 { "shift+left" } else {
                                     if symbol == 65363 { "shift+right" } else {
                                         if symbol == 65360 { "shift+home" } else {
@@ -52,7 +65,9 @@ fn gallery_open(path: bytes, cookie: bool, name: bytes) -> unit needs { native, 
     gallery_begin(name);
     gallery_render();
     x_connect(path, cookie);
-    x_window_limits(if cell(83) == 1 { "Crude / Gallery" } else { name }, width(), height(), width(), height());
+    if equal(name, "adaptive") { x_window("Crude / Soundcheck", 240, 180) } else {
+        x_window_limits(if cell(83) == 1 { "Crude / Gallery" } else { name }, width(), height(), width(), height())
+    };
     x_present();
     gallery_local()
 }
@@ -86,7 +101,7 @@ fn gallery_window_args() -> unit needs { args, native, fs, stdin, local } {
     gallery_open(arg(1), cookie, name)
 }
 
-fn gallery_input(event: u64) -> bool needs { native, local } {
+fn gallery_dispatch(event: u64) -> bool needs { native, local } {
     if event == 12 && x_short(16) == 0 {
         gallery_viewport();
         x_expose();
@@ -121,6 +136,18 @@ fn gallery_input(event: u64) -> bool needs { native, local } {
             }
         }
     }
+}
+
+fn gallery_input(event: u64) -> bool needs { native, local } {
+    if event == 22 && cell(83) == 0 && equal(gallery_name(cell(80)), "adaptive") {
+        let w = minimum(2048, x_short(20));
+        let h = minimum(2016, x_short(22));
+        if w >= 240 && h >= 180 && (w != width() || h != height()) {
+            adaptive_scene_resize(w, h);
+            x_replace_pixmap();
+            true
+        } else { false }
+    } else { gallery_dispatch(event) }
 }
 
 fn gallery_loop() -> unit needs { native, local, clock } {

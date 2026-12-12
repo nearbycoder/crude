@@ -125,7 +125,7 @@ fn script_field(name: bytes) -> u64 {
     field_bit(name, "key", 4) | field_bit(name, "x", 8) | field_bit(name, "y", 16) |
     field_bit(name, "t", 32) | field_bit(name, "hold", 64) | field_bit(name, "dur", 128) |
     field_bit(name, "dx", 256) | field_bit(name, "dy", 512) | field_bit(name, "text", 1024) |
-    field_bit(name, "every", 2048) | field_bit(name, "chord", 4096)
+    field_bit(name, "every", 2048) | field_bit(name, "chord", 4096) | field_bit(name, "paste", 8192)
 }
 
 fn read_fields(allow_text: bool) -> u64 needs { native, stdin } {
@@ -146,7 +146,7 @@ fn read_fields(allow_text: bool) -> u64 needs { native, stdin } {
         set_cell(70, cell(70) | field);
         script_consume(58);
         if field >= 1024 { script_check(allow_text, "unexpected scene field at byte") };
-        if field == 1024 { script_text() };
+        if field == 1024 || field == 8192 { script_text() };
         if field == 2048 { set_cell(69, read_decimal(true)) };
         if field == 4096 { read_name(40600, true) };
         if field == 1 { read_name(40100, false) };

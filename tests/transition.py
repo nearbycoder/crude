@@ -1,4 +1,4 @@
-"""Exercise the actual gallery scene, including when its registry entry is pending."""
+"""Exercise the transition scene through the gallery host."""
 import argparse
 import json
 import os
@@ -23,17 +23,6 @@ def run(*args):
 
 
 def build(temp):
-    # Reuse the normal registry generator and host. No checkout edits.
-    gallery = ROOT
-    manifest = (ROOT / "examples/scenes.txt").read_text()
-    if "transition" not in manifest.splitlines():
-        gallery = temp
-        (temp / "src").symlink_to(ROOT / "src")
-        (temp / "tools").symlink_to(ROOT / "tools")
-        (temp / "examples").mkdir()
-        for f in (ROOT / "examples").glob("*.oil"):
-            (temp / "examples" / f.name).symlink_to(f)
-        (temp / "examples/scenes.txt").write_text(manifest.rstrip() + "\ntransition\n")
     os.environ.update(OIL=str(OIL), OIL_HOME=str(OIL_HOME))
     targets = [(HOST, [])]
     if HOST == "linux-x64" and os.environ.get("QEMU_AARCH64"):
@@ -44,7 +33,7 @@ def build(temp):
         run(OIL, "build", *LIB, "-o", logic, "--target", target)
         run(*prefix, logic)
         curves.append(run(*prefix, logic, "curve"))
-        run(gallery / "tools/build-gallery.sh", app, target)
+        run(ROOT / "tools/build-gallery.sh", app, target)
         apps.append([*prefix, app])
     assert curves[0] == curves[-1]
     if "RUNE_EASING" in os.environ:

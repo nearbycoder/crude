@@ -33,6 +33,15 @@ fn editor_scene_reset(action: result) -> result needs { native } {
     }
 }
 
+fn editor_scene_text(value: bytes, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        let active = editor_scene_active();
+        if active == 2 { err(3) } else {
+            editor_scene_reset(editor_replace(editor_scene_base(active), value, true))
+        }
+    }
+}
+
 fn editor_scene_key(key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
         let active = editor_scene_active();

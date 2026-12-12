@@ -31,7 +31,7 @@ running a prebuilt compiler. Output binary paths must be new.
 
 ## Component gallery
 
-[Explore 33 examples](docs/gallery.md) covering controls, layout, data views,
+[Explore 37 examples](docs/gallery.md) covering controls, layout, data views,
 editing, motion and graphics. Use the arrows and Enter to explore the desktop
 gallery, then F1 to return to the list. Headless commands run the same scenes.
 
@@ -40,6 +40,8 @@ mkdir -p out
 tools/build-gallery.sh out/gallery
 out/gallery --list-scenes --json
 out/gallery tree calendar right
+out/gallery tree grapheme ctrl+a paste "é🇯🇵👩🏽‍💻" shift+left
+out/gallery --scene adaptive --size 296x368 --snap out/mixer.png
 out/gallery png vector right > out/fox.png
 out/gallery --scene motion --script examples/motion.json --at 0.75 --snap out/car.png
 out/gallery --scene motion --fps 2 --frames 8 --cols 2 --strip out/ride.png
@@ -57,6 +59,12 @@ with a virtual clock. [Load a PNG](docs/image.md) with `--image` in the bitmap s
 [one million variable-height rows](docs/virtuallist.md) in Build History.
 [Pixeldiff](docs/pixeldiff.md) reports RGB differences, bounds and the first
 mismatch for regression checks.
+
+[Soundcheck](docs/adaptive.md) reflows as its X11 window resizes.
+[Team settings](docs/forms.md) tests validation with delayed replies.
+The [grapheme editor](docs/grapheme.md) moves by Unicode 17 clusters.
+[North Head](docs/transition.md) lets you reverse a transition or drag
+a panel closed.
 
 ## Input, services and views
 

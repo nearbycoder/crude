@@ -31,3 +31,7 @@ utf8
 semantics
 virtuallist
 precision
+grapheme
+forms
+transition
+adaptive

@@ -13,27 +13,12 @@ trap 'rm -rf "$d"' EXIT
 lib=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/list.oil src/slider.oil)
 unit=("${lib[@]}" src/forms.oil examples/forms.oil tests/forms.oil)
 
-# Run the stock gallery when registered. On the independent forms branch
-# generate just the two hooks needed by the host (bitmap handles --image).
-if ! grep -qx forms examples/scenes.txt; then
-    "$oil" build tools/registry.oil -o "$d/forms_registry" --target "$host"
-    "$d/forms_registry" bitmap forms >"$d/forms_dispatch.oil"
-    gallery=("${lib[@]}" src/script.oil src/x11.oil src/inflate.oil src/image.oil
-             src/bitmap.oil examples/bitmap.oil src/forms.oil examples/forms.oil
-             "$d/forms_dispatch.oil" examples/gallery.oil examples/gallery_input.oil
-             examples/gallery_window.oil examples/gallery_main.oil)
-fi
-
 verify_forms() {
     local target=$1 dir="$d/$1"
     shift
     mkdir "$dir"
     "$oil" build "${unit[@]}" -o "$dir/forms_test" --target "$target"
-    if [[ -e $d/forms_dispatch.oil ]]; then
-        "$oil" build "${gallery[@]}" -o "$dir/forms_gallery" --target "$target"
-    else
-        OIL="$oil" tools/build-gallery.sh "$dir/forms_gallery" "$target"
-    fi
+    OIL="$oil" tools/build-gallery.sh "$dir/forms_gallery" "$target"
     "$@" "$dir/forms_test"
     local bad status
     for bad in capacity overflow outside epoch big-epoch duplicate empty key index long default length range maximum unknown kind full late late-async; do

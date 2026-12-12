@@ -19,6 +19,10 @@ fn gallery_trace_sample() -> unit needs { native } {
             trace_rect(r, plus(dx, minus(slider_x(i), 8)), plus(dy, plus(prop(i, 1), 40)), 17, 17, 8)
         }
     };
+    if equal(scene, "transition") {
+        let w = transition_log_width();
+        trace_rect(r, plus(dx, minus(472, w)), plus(dy, 68), w, 212, 0)
+    };
     if equal(scene, "scroll") {
         trace_rect(r, plus(dx, 461), plus(dy, scroll_thumb_y(41000)), 6, scroll_thumb_height(41000), 3)
     }
@@ -30,7 +34,9 @@ fn gallery_trace_label(scene: bytes, index: u64) -> bytes {
             if index == 1 { "gain" } else { if index == 2 { "tune" } else { "pan" } }
         } else {
             if equal(scene, "motion") { "cable car" } else {
-                if equal(scene, "spring") { "spring mass" } else { "scroll thumb" }
+                if equal(scene, "spring") { "spring mass" } else {
+                    if equal(scene, "transition") { "station log" } else { "scroll thumb" }
+                }
             }
         }
     }

@@ -22,6 +22,7 @@ files=(src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil
 fixed=${OIL_HOME:-../oil}/bootstrap/lib/fixed
 files+=("$fixed/fixed.oil" "$fixed/decimal.oil")
 for scene in "${scenes[@]}"; do
+    if [[ $scene == grapheme ]]; then files+=(src/grapheme_data.oil); fi
     files+=("src/$scene.oil" "examples/$scene.oil")
 done
 files+=("$d/dispatch.oil" examples/gallery.oil examples/gallery_pointer.oil examples/gallery_trace.oil examples/gallery_strip.oil examples/gallery_text.oil examples/gallery_input.oil examples/gallery_window.oil)
