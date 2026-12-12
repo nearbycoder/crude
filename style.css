@@ -1,0 +1,181 @@
+:root {
+  color-scheme: dark;
+  --bg: #101113; --surface: #191a1d; --line: #303136; --hover: #242529;
+  --ink: #f7f6f3; --muted: #a4a5ab; --accent: #ffba55; --on: #21180a;
+  --inset: #0b0c0e; --active: #f5f4f2; --back: #131416;
+  font: 16px/1.45 Inter, "Helvetica Neue", Arial, sans-serif;
+}
+:root.light {
+  color-scheme: light;
+  --bg: #f7f6f2; --surface: #fff; --line: #dad9d4; --hover: #ebeae6;
+  --ink: #18191c; --muted: #5a5a60; --accent: #ffbb51; --inset: #f0efeb;
+  --active: #191a1d; --back: #fff;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, p, pre { margin: 0 }
+body { color: var(--ink); background: var(--bg) }
+body:has(dialog[open]) { overflow: hidden }
+a { color: inherit; text-decoration: none }
+button, input, select { font: inherit; color: inherit; border: 0; background: none; padding: 0 }
+button, a, select { cursor: pointer }
+button:disabled { cursor: default; opacity: .5 }
+:focus-visible { outline: 3px solid #d98b16; outline-offset: 3px }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none }
+.symbols, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.wrap { width: min(1240px, 91%); margin: auto }
+header { border-bottom: 1px solid var(--line) }
+nav, nav a, .brand, .tools, #filters, .search, .bar, button, .player, .links, .links a, .switch, footer {
+  display: flex; align-items: center;
+}
+button { justify-content: center; gap: 7px; font-weight: 550; border-radius: 8px }
+button:hover:not(:disabled) { background: var(--hover) }
+nav { height: 72px; gap: 28px; font-size: 14px; font-weight: 550 }
+nav a { gap: 8px }
+nav .brand { font-size: 25px; letter-spacing: -1.2px; font-weight: 750; margin-right: auto; gap: 10px }
+.guide svg, .links svg { width: 14px; height: 14px }
+nav a:hover, .links a:hover, footer a:hover { opacity: .72 }
+.icon { width: 34px; height: 34px; flex: none; border: 1px solid var(--line) }
+.hero {
+  position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: center;
+  background: #19162a; color: #fffcf7; border-radius: 16px;
+  height: clamp(200px,17vw,244px); margin: 32px auto 0;
+}
+.lookout { position: absolute; inset: 0 0 0 auto; width: 55%; overflow: hidden; z-index: -1 }
+.lookout img { display: block; width: 110.715%; height: auto; position: absolute; top: 50%; left: -5.357%; transform: translateY(-42.7%); image-rendering: pixelated }
+.lookout::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #19162a, #19162a99 12%, #19162a00 38%) }
+.lookout:focus-visible { outline-offset: -4px }
+.intro { padding: 0 4%; pointer-events: none }
+h1 { font-size: clamp(39px,4.25vw,62px); line-height: 1.08; letter-spacing: -.059em; font-weight: 650 }
+h1 span { color: var(--accent) }
+.intro p { margin-top: 14px; color: #d0cadc; font-size: clamp(15px,1.25vw,18px); letter-spacing: -.02em }
+.intro a { pointer-events: auto; color: #fff; text-decoration: underline; text-underline-offset: 3px }
+.tools { justify-content: space-between; gap: 16px; margin: 32px 0 24px }
+#filters { flex-wrap: wrap; gap: 6px }
+#filters button { padding: 0 16px; height: 38px; font-size: 14px; color: var(--muted); white-space: nowrap }
+#filters [aria-pressed=true], #filters [aria-pressed=true]:hover { background: var(--active); color: var(--back) }
+#filters svg { width: 15px; height: 15px; stroke-width: 2 }
+.search { gap: 10px; padding: 0 12px; width: min(28%, 300px); height: 41px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--surface) }
+.search:focus-within { border-color: var(--muted) }
+.search input { flex: 1; outline: none; min-width: 0; color: var(--ink); font-size: 14px }
+.search input::placeholder { color: var(--muted) }
+kbd { border: 1px solid var(--line); border-radius: 4px; font-size: 12px; padding: 1px 6px }
+#cards { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 24px }
+.card { display: block; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; transition: border-color .14s, transform .14s }
+.card:hover { border-color: var(--muted); transform: translateY(-3px) }
+.card img { display: block; width: 100%; aspect-ratio: 496/368; height: auto; object-fit: contain; background: #0c0d0f }
+.caption { display: flex; align-items: center; gap: 12px; padding: 17px 19px; border-top: 1px solid var(--line) }
+.caption strong { font-size: 17px; letter-spacing: -.03em; font-weight: 600; margin-right: auto }
+.caption small { color: var(--muted); font-size: 13px }
+.caption svg { width: 16px; color: var(--muted) }
+.card:hover .caption svg { color: var(--ink) }
+#empty { text-align: center; padding: 60px 0 }
+#clear { padding: 10px 20px; margin: 20px auto; border: 1px solid var(--line) }
+footer.wrap { margin-top: 54px; padding: 24px 0 36px; border-top: 1px solid var(--line); color: var(--muted); justify-content: space-between; font-size: 14px }
+dialog { width: min(950px, 95vw); max-width: none; max-height: 93dvh; padding: 0; border-radius: 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 30px 100px #0006 }
+dialog::backdrop { background: #050509ba; backdrop-filter: blur(6px) }
+.bar { padding: 16px 22px; border-bottom: 1px solid var(--line); gap: 8px }
+.bar h2 { margin-right: auto; font-size: 22px; letter-spacing: -.04em }
+#exit { margin-left: 8px; border: 0 }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 320px }
+.stage { padding: 24px; display: flex; flex-direction: column; justify-content: center; gap: 20px; background: var(--inset); min-width: 0 }
+#surface { position: relative; width: 100%; display: grid; align-content: center; background: #0c0d0f; border-radius: 10px; overflow: hidden; touch-action: none; user-select: none }
+#surface canvas, #surface img { display: block; width: 100%; height: auto }
+#surface canvas { cursor: crosshair }
+.player { font-size: 14px; gap: 10px }
+.player button { height: 36px; border: 1px solid var(--line) }
+#step, #replay { padding: 0 15px; gap: 5px }
+#replay, #replay:hover { background: var(--accent); color: var(--on); border: none }
+#replay:hover { filter: brightness(1.08) }
+#step svg, #replay svg { width: 15px }
+#position { margin-left: auto; font: 13px ui-monospace, monospace; color: var(--muted) }
+aside { padding: 23px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; min-width: 0 }
+.switch { padding: 4px; border-radius: 9px; background: var(--inset); gap: 4px }
+.switch button { flex: 1; padding: 7px; color: var(--muted); font-size: 14px; border-radius: 6px }
+.switch [aria-pressed=true] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 4px #0002 }
+aside p { font-size: 15px; line-height: 1.55 }
+aside label, aside h3 { display: block; margin: 22px 0 8px; font-size: 13px; font-weight: 600 }
+select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); background: var(--inset); border-radius: 7px; font-size: 14px }
+#active { display: block; margin-top: 7px; font-size: 12px; color: var(--muted) }
+#sequence { display: flex; flex-wrap: wrap; gap: 5px; max-height: 104px; overflow-y: auto }
+#sequence button { padding: 6px 8px; border-radius: 6px; background: var(--inset); border: 1px solid var(--line); font: 12px ui-monospace, monospace }
+#sequence button:hover, #sequence [aria-current=step] { border-color: var(--accent) }
+#tree { font: 12px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; height: 344px; overflow: auto; padding: 12px; background: var(--inset); border-radius: 6px }
+.links { margin-top: auto; border-top: 1px solid var(--line); padding-top: 16px; gap: 16px; font-size: 13px }
+.links button { font-size: inherit; margin-left: auto }
+.links a { gap: 4px }
+#error { padding: 14px 24px; color: var(--ink) }
+@media (max-width:1050px) {
+  #filters { gap: 2px }
+  #filters button { padding: 0 10px }
+  .caption { gap: 8px; padding: 14px }
+  #cards { gap: 16px }
+  .intro p { max-width: 355px }
+  .lookout { width: 53% }
+}
+@media (max-width:850px) {
+  #cards { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .tools { flex-direction: column-reverse; align-items: stretch; margin: 20px 0 }
+  .search { width: 100% }
+  .hero { height: 178px }
+  h1 { font-size: 34px }
+  .intro p { max-width: 275px }
+  .workspace { grid-template-columns: minmax(0,1fr) 278px }
+  aside, .stage { padding: 16px }
+}
+@media (max-width:690px) {
+  nav { height: 60px; gap: 15px; font-size: 13px }
+  nav .brand { font-size: 21px; gap: 5px }
+  .brand img { width: 30px }
+  .hero { margin-top: 18px; height: 244px; align-items: flex-start }
+  .intro { padding: 22px 20px }
+  .intro p { max-width: 300px; margin-top: 8px; font-size: 14px }
+  .lookout { width: 100%; top: 78px }
+  .lookout::after { background: linear-gradient(#19162a, #19162a00 54%) }
+  .lookout img { transform: translateY(-44%) }
+  h1 { font-size: clamp(26px, 7.4vw, 35px) }
+  #filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 2px; padding: 3px 0 }
+  #filters button { height: 34px; font-size: 13px; padding: 0 12px }
+  .tools { gap: 12px; margin: 16px 0 }
+  .workspace { grid-template-columns: 1fr }
+  .bar { padding: 10px 14px; gap: 5px }
+  .bar h2 { font-size: 19px }
+  #exit { margin-left: 2px }
+  aside { border-left: 0; gap: 12px }
+  aside label, aside h3 { margin-top: 12px }
+  dialog { max-height: 96dvh }
+  .stage { gap: 14px }
+  #tree { height: 238px }
+  .caption small { display: none }
+  footer.wrap { font-size: 12px }
+}
+@media (max-width:535px) {
+  #cards { grid-template-columns: minmax(0,1fr); gap: 20px }
+  .caption small { display: inline }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: none }
+  .card:hover { transform: none }
+}
+
+#keys, #key-buttons button { font-size: 13px; padding: 0 11px }
+#key-buttons { display: flex; gap: 5px; flex-wrap: wrap }
+#key-buttons button { background: var(--surface); min-height: 36px; border: 1px solid var(--line) }
+#key-buttons button:active, #keys[aria-expanded=true] { color: var(--on); background: var(--accent) }
+#typing { margin-top: 10px; width: 100%; padding: 10px; background: var(--surface); border-radius: 6px; border: 1px solid var(--line) }
+#tree { scrollbar-width: thin }
+@media (max-width:420px) {
+  .player { gap: 6px }
+  #step, #replay, #keys { padding-inline: 9px }
+  #position { font-size: 11px }
+  .stage { padding: 12px }
+  #step svg { display: none }
+  .search input { font-size: 16px }
+}
+@media (max-width:355px) {
+  #position { display:none }
+  .caption small { display:none }
+  .lookout { top: 102px }
+  .lookout img { transform: translateY(-45%) }
+  nav { gap: 10px }
+}
