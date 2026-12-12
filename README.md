@@ -3,7 +3,12 @@
 A UI framework written in [Oil](https://github.com/nearbycoder/oil).
 Inspect a control tree, replay input and render pixels without a display,
 graphics library, system fonts or PNG library. The same controls also
-run in a [native Linux window](#linux-window).
+run in a [native Linux window](#linux-window) and in the browser.
+
+**[Try 71 live demos](https://nearbycoder.github.io/crude/)** ·
+[Liquid metal](https://nearbycoder.github.io/crude/#material) ·
+[Code editor](https://nearbycoder.github.io/crude/#codeedit) ·
+[Docking workspace](https://nearbycoder.github.io/crude/#dock)
 
 ![Crude Gallery displaying a pixel landscape and its placement controls](examples/gallery.png)
 
@@ -31,7 +36,12 @@ running a prebuilt compiler. Output binary paths must be new.
 
 ## Component gallery
 
-[Explore 67 examples](docs/gallery.md) covering controls, workspaces, data
+The [web gallery](docs/pages.md) runs one Oil WebAssembly module per demo.
+Try the controls, step through a recorded interaction and inspect its UI
+tree. The [material lab](docs/material.md) has twelve finishes and two
+shapes. Switch between WebGPU, WebGL 2 and software rendering.
+
+[Explore 68 gallery scenes](docs/gallery.md) covering controls, workspaces, data
 views, editing, motion and graphics. Type a scene name or use the arrows
 to browse. Enter activates the preview and F1 returns to the list.
 Headless commands run the same scenes.
@@ -267,6 +277,6 @@ See [compatibility and Oil dependencies](docs/rune.md) for the reference
 revision, verified behaviors and remaining work. The software renderer uses
 an RGB surface up to 2048 × 2016 pixels and a limited ASCII pixel font.
 Its PNG encoder uses uncompressed DEFLATE blocks. Other native hosts,
-OS accessibility bridges, Unicode shaping and GPU rendering remain open.
+OS accessibility bridges, Unicode shaping and native GPU rendering remain open.
 
 MIT licensed.

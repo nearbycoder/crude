@@ -6,7 +6,7 @@ not silently change the target. Crude uses freestanding Oil throughout.
 The checks below compare Crude runs across inputs and CPU architectures.
 They do not establish pixel equality with Rune.
 
-[The interactive gallery](gallery.md) packages 67 independently testable
+[The interactive gallery](gallery.md) packages 68 independently testable
 examples. Each module documents what it implements and where it differs
 from the reference. The gallery is also available as a fixed-size X11 window. Individual scenes can open directly, including a resizable mixer.
 
@@ -21,8 +21,9 @@ from the reference. The gallery is also available as a fixed-size X11 window. In
 | Deterministic tree, PNG and RGB24 output | [Verification script](../tests/verify.sh) on Linux x64 and ARM64 |
 | Stable control keys, timed input and mid-drag snapshots | [Playback script](../examples/playback.json) and [bounded reader](../src/script.oil) for a subset of [Rune's script events](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune/src/tooling/script.rs) |
 | Local X11 input, exposure, focus loss, resize, close and pixel presentation | [Window tests](../tests/window.sh) send events and read the resulting frames back on a private X server, including a [resize during a drag](../tests/x11.oil) compared with headless `--size` |
-| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 67 replays and inspect composed scenes |
-| Captured gestures and pointer hover | [Input tests](../tests/scene_input.py) exercise 20 drag routes, coordinate translation, cancellation, hover deadlines and name lookup |
+| Scene discovery, navigation, text, shortcuts and clock sampling | [Gallery tests](../tests/gallery.sh) compare trees and RGB before and after 68 replays and inspect composed scenes |
+| [Browser gallery](pages.md) | 71 Oil Wasm modules compared with native trees and RGB. The [material lab](material.md) also checks 12 finishes on two shapes across software, WebGL 2 and WebGPU. |
+| Captured gestures and pointer hover | [Input tests](../tests/scene_input.py) exercise 21 drag routes, coordinate translation, cancellation, hover deadlines and name lookup |
 | Unicode 17 extended grapheme clusters and UTF-8 editing | [Conformance checks](../tests/grapheme.sh) cover all 766 official break cases and the full property map. [Gallery tests](../tests/gallery.sh) exercise typed and pasted text. |
 | Keyed forms and delayed validation | [Team settings](forms.md) rejects stale responses, restores committed values and reports errors to the accessibility tree |
 | Reversal, reduced motion and gesture dismissal | [North Head](transition.md) checks blended RGB and compares 10,001 samples with Rune’s pinned ease-in-out curve when `RUNE_EASING` is set |
@@ -104,7 +105,7 @@ observable check before it can be counted as working.
 | Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Connect keyed reconciliation to the live gallery. Add fractional layout, flex shrink and adaptive overlays. |
 | Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video and multi-window selection. Extend semantic identity beyond the current tree-order fallback. |
-| Motion, graphics and media | Compare complete frames directly against Rune. Extend spring-driven transitions and compositing. Add video and GPU presentation. |
+| Motion, graphics and media | Compare complete frames directly against Rune. Extend spring-driven transitions and compositing. Add video and native GPU rendering. |
 | Text and accessibility | Extend grapheme editing to shaped text, bidirectional runs, IME and system clipboard input. Inspect native accessibility actions. |
 | Components and tooling | Extend custom content slots, form adapters, multi-pane shells, rich editing and language services. Add project scaffolding and live reload. |
 

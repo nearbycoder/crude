@@ -1,0 +1,71 @@
+# Browser gallery
+
+[Open the gallery](https://nearbycoder.github.io/crude/). The 68 registered
+scenes and three standalone demos run locally as Oil WebAssembly modules.
+The page downloads a module when you open its card. Search with **/**,
+filter by category, or share a direct link such as
+[the material lab](https://nearbycoder.github.io/crude/#material).
+
+- Click or tap inside a demo and use the keys described in its guide.
+  F1 moves focus to the replay controls. Escape cancels a drag or closes
+  the viewer. Use **Keys** to send Escape to the example itself, type on
+  touch devices or try arrows, Tab and Enter.
+- **Replay** starts from a fresh instance and plays the recorded inputs.
+  **Step** advances one input. Select a step to reconstruct its state.
+  The delays between steps make the actions readable. Only recorded
+  `at` events advance the example's virtual clock during replay.
+- **UI tree** shows the current Oil accessibility JSON. This is an
+  inspector. The canvas has no per-control DOM accessibility bridge.
+- **Renderer** selects WebGPU, WebGL 2 or Oil software rendering without
+  resetting the example. Automatic selection tries them in that order.
+  The active backend appears below the menu. Hardware acceleration
+  depends on the device and browser. Software WebGPU adapters also work.
+
+Oil handles all scene input, layout, model state, drawing and tree output.
+The browser hosts the canvas, time, input and display through standard APIs.
+The [material lab](material.md) evaluates its finishes in fragment shaders
+on the GPU paths. Other scenes present their Oil RGB output through a
+texture or a 2D canvas. The web gallery uses a fixed example size scaled
+to the viewer. It does not connect to the X11 inspector. It does not send
+input text to a server. Each Wasm instance has an 8 MiB byte snapshot
+arena. Reset the demo to release its state.
+
+## Build and check
+
+Use a Linux x64 or ARM64 checkout with Python 3, Bash, Git, tar, Node.js
+and a sibling Oil clone containing
+[the pinned Wasm compiler](https://github.com/nearbycoder/oil/tree/9f8f90618ebdb3f169c8fc3beef05b3d1c45dd8c/bootstrap/targets/wasm).
+Set `OIL_HOME` to another Oil clone if needed.
+
+```sh
+tools/pages.sh
+```
+
+The command prints the new static directory under `out/`. It reads the
+pinned compiler sources and seeds from Git without changing Oil. To test a
+different local compiler checkout, set `OIL_HOME` and run
+`python3 tools/pages.py out/my-build` with a new destination.
+All links and assets resolve relative to the Pages project path.
+
+[The builder](../tools/pages.py) checks the [catalog](../site/catalog.txt)
+against the manifest, builds a one-scene registry for each Wasm module
+and losslessly recompresses native PNG previews. It runs
+[the Node test](../tests/pages.mjs) against each module. Both its initial
+and final replay frames must match all native RGB bytes and tree fields.
+Standalone switches, list and slider examples have small adapters in
+`site/`. The native and browser drivers share the same models and painters.
+
+For optional browser verification, use Playwright with Chromium and run
+`node tests/pages-browser.mjs PATH_TO_PUBLIC`. Set `PLAYWRIGHT_MODULE`
+to an installed Playwright ES module or `CHROMIUM` to a particular
+executable as needed. This test intercepts requests locally and exercises
+both GPU APIs using Chromium's software drivers, including fragment
+readback, renderer changes, input, replay and mobile navigation.
+
+## Publish
+
+Maintainers can run `tools/pages.sh --publish` from the committed revision
+to rebuild, verify and push the generated site to the dedicated `gh-pages`
+branch. GitHub Pages serves that branch at its root. Publishing preserves
+the previous site commit and does not switch the current checkout.
+Changes on main reach the public gallery on the next publish.

@@ -1,0 +1,6 @@
+fn console_scene_setup() -> unit needs { native } { setup() }
+fn console_scene_paint() -> unit needs { native } { surface(744, 480, rgb(12, 13, 15)); paint() }
+fn console_scene_tree() -> unit needs { native, stdout } { dump_tree() }
+fn console_scene_tick(ms: u64) -> bool { false }
+fn console_scene_key(key: bytes, allowed: bool) -> result needs { native } { handle(key, allowed) }
+fn console_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } { activate(hit(x, y), allowed) }

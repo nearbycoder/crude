@@ -1,5 +1,7 @@
 # Gallery
 
+[Try the live web gallery](https://nearbycoder.github.io/crude/) or read the [browser guide](pages.md).
+
 Use the same scene, input handlers and painter from a script, the command
 line or a Linux window. Each example is an independent Oil program fragment.
 The [scene manifest](../examples/scenes.txt) sets their order.
@@ -53,6 +55,7 @@ in `src/`, `examples/` and `tests/` use the scene name.
 | Compare two files or follow a log with ANSI escape sequences | [diffview](diffview.md), [ansilog](ansilog.md) |
 | Connect graph ports and trim clips on a timeline | [nodegraph](nodegraph.md), [timeline](timeline.md) |
 | Adjust layered effects, explore path fills and joins or animate a queue | [fxlayer](fxlayer.md), [pathdraw](pathdraw.md), [springs](springs.md) |
+| Compare liquid metal, mesh, dither and nine more finishes on bars and cards | [material](material.md) |
 | Move items and inspect which views retain their state | [keyed](keyed.md) |
 
 ## Input and output

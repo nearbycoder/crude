@@ -1,0 +1,11 @@
+fn slider_scene_setup() -> unit needs { native } { setup() }
+fn slider_scene_paint() -> unit needs { native } { surface(496, 368, rgb(12, 13, 15)); paint() }
+fn slider_scene_tree() -> unit needs { native, stdout } { dump_accessibility() }
+fn slider_scene_tick(ms: u64) -> bool { false }
+fn slider_scene_key(key: bytes, allowed: bool) -> result needs { native } { slider_key(key, allowed) }
+fn slider_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } { slider_tap(x, y, allowed) }
+fn slider_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    if equal(phase, "cancel") { slider_cancel(allowed) } else {
+        slider_pointer(control_phase(phase), x, y, allowed)
+    }
+}

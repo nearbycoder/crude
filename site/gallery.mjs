@@ -1,0 +1,414 @@
+import {scene, steps, fixed} from "./runtime.mjs"
+import {renderer} from "./renderer.mjs"
+
+const $ = id => document.getElementById(id)
+const dialog = document.querySelector("dialog")
+const surface = $("surface")
+const repo = "https://github.com/nearbycoder/crude/blob/main/"
+const modes = {software: "Oil software", webgl: "WebGL 2", webgpu: "WebGPU"}
+const categories = ["All", "Controls", "Layout", "Data", "Text", "Graphics", "Motion"]
+let entries = [], visible = [], category = "All", current = null, generation = 0
+const modules = new Map()
+const prefersReduced = matchMedia("(prefers-reduced-motion: reduce)")
+
+function remember(name, value) {
+  try {
+    if (value === undefined) return localStorage.getItem("crude-" + name)
+    localStorage.setItem("crude-" + name, value)
+  } catch { /* Storage is optional in private windows. */ }
+}
+document.documentElement.classList.toggle("light", remember("mode") === "light")
+$("appearance").onclick = () => remember("mode", document.documentElement.classList.toggle("light") ? "light" : "dark")
+$("backend").value = Object.hasOwn(modes, remember("renderer")) ? remember("renderer") : "auto"
+
+function card(info, i) {
+  const link = document.createElement("a")
+  link.className = "card"
+  link.href = "#" + info.name
+  link.innerHTML = `<img alt="" width="496" height="368" loading="${i < 6 ? "eager" : "lazy"}" src="frames/${info.name}.png">
+    <div class="caption"><strong>${info.title}</strong><small>${info.category}</small><svg><use href="#arrow"/></svg></div>`
+  return link
+}
+
+function filter() {
+  const query = $("search").value.toLowerCase().trim().split(/\s+/)
+  visible = entries.filter(e => {
+    const haystack = [e.name, e.category, e.title, e.hint].join(" ").toLowerCase()
+    return (category === "All" || category === e.category) && query.every(term => haystack.includes(term))
+  })
+  const matched = new Set(visible)
+  for (const [i, link] of Array.from($("cards").children).entries()) link.hidden = !matched.has(entries[i])
+  for (const el of $("filters").children) el.setAttribute("aria-pressed", el.dataset.category === category)
+  $("empty").hidden = visible.length > 0
+  $("status").textContent = visible.length + (visible.length === 1 ? " demo" : " demos")
+}
+
+function fail(message, e) {
+  console.error(e)
+  $("error").textContent = message
+  $("error").hidden = false
+}
+
+function stop() {
+  if (!current) return
+  clearInterval(current.timer)
+  cancelAnimationFrame(current.frame)
+  current.view?.close()
+  current.abort.abort()
+  current = null
+}
+
+function coordinates(event, info) {
+  const rect = surface.getBoundingClientRect()
+  return [Math.max(0, Math.floor((event.clientX - rect.left) * info.width / rect.width)),
+          Math.max(0, Math.floor((event.clientY - rect.top) * info.height / rect.height))]
+}
+
+function chord(event, info) {
+  const ctrl = event.metaKey || event.ctrlKey
+  const shift = event.shiftKey
+  const name = info.name
+  const raw = event.key
+  const enter = ["picker","sidebar","richtext","markdown","list"].includes(name)
+  const space = info.hooks.includes("t") || ["combo","datetime"].includes(name)
+  const special = {Enter: enter ? "enter" : "press", " ": space || ctrl ? "space" : "press",
+    Tab: shift ? "back" : "tab", ContextMenu: "shift+f10"}
+  let base = special[raw] || raw.replace(/^Arrow/, "").toLowerCase()
+  if (!ctrl && !event.altKey && [...raw].length === 1 && raw !== " ") return raw
+  if (["Shift", "Alt", "Control", "Meta", "Dead", "Unidentified", "Process"].includes(raw)) return ""
+  if (ctrl && raw === "Enter") base = "enter"
+  const select = ctrl || event.altKey || info.hooks.includes("t") ||
+    ["spreadsheet","nodegraph","timeline","diffview","filetree"].includes(name)
+  const modified = shift && raw !== "Tab" && (select || raw === "F3" || raw === "F10")
+  return (ctrl ? "ctrl+" : "") + (event.altKey ? "alt+" : "") + (modified ? "shift+" : "") + base
+}
+
+function attach(session) {
+  const {info, module, sequence} = session
+  let model, cursor, time, last, held, start, paused
+  function listen(name, handler) {
+    surface.addEventListener(name, handler, {signal: session.abort.signal})
+  }
+  function draw() {
+    session.view.draw(model)
+    if (!$("tree").hidden) $("tree").textContent = JSON.stringify(model.tree(), null, 2)
+  }
+  function playLabel(playing) {
+    $("replay").querySelector("span").textContent = playing ? "Stop" : "Replay"
+    $("replay").querySelector("svg").style.display = playing ? "none" : ""
+  }
+  function pause() {
+    clearInterval(session.timer)
+    session.timer = 0
+    playLabel(false)
+    paused = true
+  }
+  function refresh() {
+    $("position").textContent = cursor + " / " + sequence.length
+    Array.from($("sequence").children).forEach((button, i) => {
+      if (i === cursor - 1) button.setAttribute("aria-current", "step")
+      else button.removeAttribute("aria-current")
+    })
+    draw()
+  }
+  function startOver() {
+    held = null
+    model = scene(module, info)
+    cursor = time = 0
+    last = performance.now()
+  }
+  function jump(to) {
+    if (held !== null) cancel()
+    pause()
+    startOver()
+    while (cursor < to) advance()
+    refresh()
+  }
+  function advance() {
+    const action = sequence[cursor++]
+    if (action[0] === "at") time = Number(action[1])
+    model.step(action)
+  }
+  function step() {
+    // Always start from the recorded state, even after live input or ticks.
+    jump(cursor === sequence.length ? 1 : cursor + 1)
+  }
+  function replay() {
+    if (session.timer) return pause()
+    jump(0)
+    playLabel(true)
+    session.timer = setInterval(() => {
+      advance()
+      refresh()
+      if (cursor === sequence.length) pause()
+    }, prefersReduced.matches ? 900 : 550)
+  }
+  function interact(...args) {
+    if (session.timer) pause()
+    if (paused) last = performance.now()
+    paused = false
+    const status = model.call(...args)
+    if (status === 1) draw()
+    return status === 1
+  }
+  function tick(now) {
+    if (!paused && !document.hidden && now - last >= 32) {
+      time += Math.min(Math.round(now - last), 100)
+      last = now
+      if (model.call(5, time) === 1) draw()
+    }
+    session.frame = requestAnimationFrame(tick)
+  }
+  function cancel() {
+    if (held === null) return
+    const id = held
+    held = null
+    if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id)
+    interact(6, 0, 0, "cancel")
+  }
+  listen("keydown", event => {
+    if (event.isComposing || event.key === "Escape" && held === null) return
+    if (event.key === "F1") {
+      event.preventDefault()
+      $("replay").focus()
+      return
+    }
+    if (event.key === "Escape") {
+      cancel()
+      event.preventDefault()
+      return
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") return
+    const key = chord(event, info)
+    if (!key || held !== null) return
+    // Ctrl+Tab remains browser-owned. Escape always offers a way out.
+    if (event.key === "Tab" && (event.ctrlKey || event.metaKey)) return
+    if (interact(3, 0, 0, key)) event.preventDefault()
+  })
+  listen("paste", event => {
+    if (held !== null || !info.hooks.includes("t")) return
+    event.preventDefault()
+    if (!interact(8, 0, 0, event.clipboardData.getData("text/plain"))) {
+      $("active").textContent = "Paste rejected. Try a shorter selection."
+    }
+  })
+  listen("pointerdown", event => {
+    if (held !== null || event.button !== 0 || !event.isPrimary) return
+    surface.focus({preventScroll: true})
+    const [x,y] = coordinates(event, info)
+    if (info.hooks.includes("p") && interact(6,x,y,"down")) {
+      held = event.pointerId
+      start = [x,y]
+      surface.setPointerCapture(held)
+    } else interact(4,x,y)
+  })
+  listen("pointermove", event => {
+    const [x,y] = coordinates(event, info)
+    if (held === event.pointerId) interact(6,x,y,"move")
+    else if (held === null && info.hooks.includes("h") && !session.timer) interact(7,x,y,"",1)
+  })
+  listen("pointerleave", () => {
+    if (held === null && info.hooks.includes("h") && !session.timer) interact(7,0,0)
+  })
+  listen("pointerup", event => {
+    if (held !== event.pointerId) return
+    held = null
+    const [x,y] = coordinates(event, info)
+    interact(6,x,y,"up")
+    if (info.name === "split" && x === start[0] && y === start[1]) interact(4,x,y)
+  })
+  listen("lostpointercapture", e => { if (held === e.pointerId) cancel() })
+  listen("pointercancel", cancel)
+  listen("blur", cancel)
+  if (info.name === "menu") listen("contextmenu", event => {
+    event.preventDefault()
+    interact(7,...coordinates(event,info),"",1)
+    interact(3,0,0,"shift+f10")
+  })
+  if (info.hooks.includes("w")) listen("wheel", event => {
+    const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? info.height : 1
+    const delta = d => fixed(Math.max(-9999, Math.min(9999, -d * factor)))
+    const [x,y] = coordinates(event, info)
+    const mods = (event.ctrlKey || event.metaKey ? 4 : 0) | (event.altKey ? 8 : 0) | +event.shiftKey
+    const swap = event.shiftKey && !event.deltaX
+    if (held === null && interact(9,x,y,"",delta(swap ? event.deltaY : event.deltaX),delta(swap ? 0 : event.deltaY),mods))
+      event.preventDefault()
+  })
+  startOver()
+  paused = prefersReduced.matches
+  refresh()
+  session.frame = requestAnimationFrame(tick)
+  function send(key) {
+    if (held === null) interact(3, 0, 0, key)
+  }
+  Object.assign(session, {draw, jump, step, replay, send})
+}
+
+function inspect(enabled) {
+  $("settings").hidden = enabled
+  $("tree").hidden = !enabled
+  $("inspect").setAttribute("aria-pressed", enabled)
+  $("controls").setAttribute("aria-pressed", !enabled)
+  if (enabled) current?.draw?.()
+}
+
+async function render(session, choice) {
+  const version = ++generation
+  const view = await renderer(choice, session.info, () => {
+    if (current === session && generation === version) render(session, "software")
+  })
+  if (current !== session || version !== generation) return view.close()
+  session.view?.close()
+  session.view = view
+  surface.replaceChildren(view.canvas)
+  const fallback = choice !== "auto" && view.name !== choice
+  const kind = view.name === "software" ? "CPU rendering" :
+    session.info.name === "material" ? "GPU material shading" : "GPU presentation"
+  $("active").textContent = (fallback ? "Unavailable. Using " : "") + modes[view.name] + " · " + kind
+  if (session.draw) session.draw()
+  else attach(session)
+  for (const el of dialog.querySelectorAll(".player button, #sequence button, select")) el.disabled = false
+}
+
+async function openDemo(info) {
+  stop()
+  const session = current = {info, sequence: steps(info.replay), abort: new AbortController()}
+  $("error").hidden = true
+  $("keys").setAttribute("aria-expanded", "false")
+  $("pad").hidden = true
+  $("typing").value = ""
+  $("demo-title").textContent = info.title
+  $("hint").textContent = info.hint
+  $("source").href = repo + "examples/" + info.name + ".oil"
+  const anchors = {console:"input-services-and-views", list:"keyboard-list", slider:"sliders"}
+  $("docs").href = repo + (anchors[info.name] ? "README.md#" + anchors[info.name] : "docs/" + info.name + ".md")
+  const img = new Image()
+  img.src = "frames/" + info.name + ".png"
+  img.alt = info.title
+  surface.replaceChildren(img)
+  surface.setAttribute("aria-label", info.title + " interactive demo")
+  $("active").textContent = "Loading Oil module…"
+  $("position").textContent = ""
+  $("replay").querySelector("span").textContent = "Replay"
+  $("replay").querySelector("svg").style.display = ""
+  $("tree").textContent = ""
+  $("sequence").replaceChildren(...session.sequence.map((step, i) => {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = step.join(" ")
+    button.title = "Run through step " + (i + 1)
+    button.onclick = () => session.jump(i + 1)
+    return button
+  }))
+  for (const el of dialog.querySelectorAll(".player button, #sequence button, select")) el.disabled = true
+  inspect(false)
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+  surface.focus({preventScroll:true})
+  document.title = info.title + " · Crude"
+  try {
+    if (!modules.has(info.name)) {
+      const response = await fetch("modules/" + info.name + ".wasm")
+      if (!response.ok) throw Error("Unavailable module " + info.name)
+      modules.set(info.name, await WebAssembly.compile(await response.arrayBuffer()))
+    }
+    if (current !== session) return
+    session.module = modules.get(info.name)
+    await render(session, $("backend").value)
+  } catch (error) {
+    if (current === session) {
+      $("active").textContent = "Preview only"
+      fail("Could not start the live demo. Reload the page to try again.", error)
+    }
+  }
+}
+
+function route() {
+  const info = entries.find(item => "#" + item.name === location.hash)
+  if (info) openDemo(info)
+  else {
+    stop()
+    dialog.close()
+    document.title = "Crude · Component gallery"
+  }
+}
+function navigate(dir) {
+  const list = visible.includes(current.info) ? visible : entries
+  if (!list.length) return
+  const index = (list.indexOf(current.info) + dir + list.length) % list.length
+  history.replaceState(null, "", "#" + list[index].name)
+  route()
+}
+function dismiss() {
+  history.replaceState(null, "", location.pathname + location.search)
+  route()
+}
+$("keys").onclick = () => {
+  $("pad").hidden = !$("pad").hidden
+  $("keys").setAttribute("aria-expanded", !$("pad").hidden)
+}
+for (const [key, caption] of Object.entries({ArrowLeft:"←", ArrowUp:"↑", ArrowDown:"↓", ArrowRight:"→", Tab:"Tab",
+  Enter:"Enter", " ":"Space", Backspace:"⌫", Escape:"Esc"})) {
+  const button = document.createElement("button")
+  button.textContent = caption
+  button.setAttribute("aria-label", key === " " ? "Space" : key)
+  button.onclick = () => current?.send?.(chord({key}, current.info))
+  $("key-buttons").append(button)
+}
+$("typing").oninput = e => {
+  if (e.isComposing) return
+  for (const key of e.target.value) current?.send?.(key === " " ? "space" : key)
+  e.target.value = ""
+}
+$("typing").onkeydown = e => {
+  if (e.key === "Backspace" || e.key === "Enter") {
+    e.preventDefault()
+    current?.send?.(chord(e, current.info))
+  }
+}
+$("exit").onclick = dismiss
+dialog.oncancel = event => { event.preventDefault(); dismiss() }
+dialog.onclick = e => { if (e.target === dialog) dismiss() }
+$("prev").onclick = () => navigate(-1)
+$("next").onclick = () => navigate(1)
+$("restart").onclick = () => { current.jump(0); surface.focus({preventScroll:true}) }
+$("step").onclick = () => current.step()
+$("replay").onclick = () => current.replay()
+$("inspect").onclick = () => inspect(true)
+$("controls").onclick = () => inspect(false)
+$("backend").onchange = event => {
+  remember("renderer", event.target.value)
+  render(current, event.target.value).catch(e => fail("Renderer unavailable", e))
+}
+$("share").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(location.href)
+    $("share").textContent = "Copied"
+    setTimeout(() => { $("share").textContent = "Copy link" }, 1800)
+  } catch { prompt("Link to this demo", location.href) }
+}
+$("search").oninput = filter
+$("clear").onclick = () => { category = "All"; $("search").value = ""; filter(); $("search").focus() }
+window.addEventListener("keydown", event => {
+  if (dialog.open || event.ctrlKey || event.metaKey || document.activeElement === $("search")) return
+  if (event.key === "/") { event.preventDefault(); $("search").focus() }
+})
+window.addEventListener("hashchange", route)
+try {
+  entries = await (await fetch("./catalog.json")).json()
+  $("count").textContent = entries.length
+  for (const label of categories) {
+    const button = document.createElement("button")
+    button.dataset.category = label
+    button.innerHTML = label === "All" ? '<svg><use href="#grid"/></svg>All demos' : label
+    button.onclick = () => { category = label; filter() }
+    $("filters").append(button)
+  }
+  $("cards").replaceChildren(...entries.map(card))
+  filter()
+  route()
+} catch (error) {
+  $("status").classList.remove("sr")
+  $("status").textContent = "Could not load the gallery. Please reload the page."
+  console.error(error)
+}

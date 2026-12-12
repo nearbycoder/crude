@@ -1,0 +1,127 @@
+// Optional test-only dependency. Serve the generated files through request
+// interception so paths match Pages without needing a listening server.
+import assert from "node:assert/strict"
+import path from "node:path"
+import {readFile} from "node:fs/promises"
+
+const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || "playwright")
+const root = path.resolve(process.argv[2])
+const entries = JSON.parse(await readFile(path.join(root, "catalog.json")))
+const origin = "https://example.test/crude/"
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || undefined,
+  args: ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
+    "--enable-features=Vulkan", "--use-vulkan=swiftshader"]
+})
+
+async function checkBackends() {
+  const {scene} = await import("./runtime.mjs")
+  const {renderer} = await import("./renderer.mjs")
+  const entries = await (await fetch("catalog.json")).json()
+  let count = 0
+  for (const key of ["material", "bitmap"]) {
+    const info = entries.find(item => item.name === key)
+    const module = await WebAssembly.compile(await (await fetch("modules/" + key + ".wasm")).arrayBuffer())
+    const capture = document.createElement("canvas")
+    capture.width = info.width
+    capture.height = info.height
+    const ctx = capture.getContext("2d", {willReadFrequently: true})
+    for (const backend of ["software", "webgl", "webgpu"]) {
+      const model = scene(module, info)
+      const view = await renderer(backend, info, () => { throw Error("Unexpected device loss") })
+      if (view.name !== backend) throw Error(backend + " unavailable")
+      for (let i = 0; i < (key === "material" ? 24 : 1); i++) {
+        if (key === "material") {
+          if (i && i % 6 === 0) model.call(3, 0, 0, "pagedown")
+          if (i === 12) model.call(3, 0, 0, "s")
+          model.call(4, 40 + (i % 6) * 76, 260)
+          model.call(5, i * 333)
+          model.call(4, 110 + i % 6 * 60, 312)
+          const state = model.tree()
+          if (!state.children[0].children[i % 6].checked || state.shape !== (i < 12 ? "bars" : "card"))
+            throw Error("Incorrect finish or shape at " + i)
+        }
+        const expected = model.paint().slice()
+        view.draw(model)
+        ctx.drawImage(view.canvas, 0, 0)
+        const actual = ctx.getImageData(0, 0, capture.width, capture.height).data
+        const bad = expected.findIndex((v, k) => actual[k] !== v)
+        if (bad >= 0) throw Error(backend + " " + key + " mismatch in frame " + i + " at byte " + bad)
+        count++
+      }
+      view.close()
+    }
+  }
+  return count
+}
+
+try {
+  const page = await browser.newPage({viewport: {width: 1366, height: 900}})
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()) })
+  await page.route("**/*", async route => {
+    const url = route.request().url()
+    if (!url.startsWith(origin)) return route.abort()
+    const file = url.slice(origin.length) || "index.html"
+    assert(!file.includes(".."))
+    return route.fulfill({path: path.join(root, file), contentType: file.endsWith(".mjs") ? "text/javascript" : undefined})
+  })
+  await page.goto(origin)
+  await page.waitForSelector(".card")
+  assert.equal(await page.locator(".card").count(), entries.length)
+  const frames = await page.evaluate(checkBackends)
+  console.log("Matched", frames, "canvas, WebGL 2 and WebGPU frames against native-equivalent Oil")
+  await page.keyboard.press("/")
+  await page.keyboard.type("liquid")
+  assert.equal(await page.locator(".card:visible").count(), 1)
+  await page.locator(".card:visible").click()
+  await page.waitForSelector("canvas")
+  await page.keyboard.press("ArrowRight")
+  await page.click("#inspect")
+  const state = async () => JSON.parse(await page.innerText("#tree"))
+  assert((await state()).children[0].children[1].checked)
+  await page.click("#controls")
+  await page.selectOption("#backend", "webgl")
+  await page.waitForFunction(() => document.querySelector("#active").textContent.startsWith("WebGL 2"))
+  const box = await page.locator("canvas").boundingBox()
+  await page.mouse.move(box.x + box.width * 0.41, box.y + box.height * 0.85)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.85)
+  await page.mouse.up()
+  await page.click("#inspect")
+  assert.equal((await state()).children[1].value, 30)
+  await page.click("#controls")
+  await page.selectOption("#backend", "software")
+  await page.waitForFunction(() => document.querySelector("#active").textContent.startsWith("Oil"))
+  await page.click("#replay")
+  await page.waitForFunction(() => document.querySelector("#position").textContent === "4 / 4")
+  await page.click("#inspect")
+  assert.equal((await state()).phase, 50)
+  await page.click("#exit")
+  await page.fill("#search", "no such control here")
+  await page.click("#clear")
+  await page.getByRole("button", {name:"Graphics", exact:true}).click()
+  assert.equal(await page.locator(".card:visible").count(), entries.filter(e => e.category === "Graphics").length)
+  await page.getByRole("button", {name:"All demos"}).click()
+  await page.setViewportSize({width: 375, height: 812})
+  await page.click(".card[href='#list']")
+  await page.click("#keys")
+  await page.click("button[aria-label=ArrowDown]")
+  await page.click("button[aria-label=Enter]")
+  await page.click("#inspect")
+  assert((await state()).children[1].selected)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth &&
+    document.querySelector("dialog").scrollWidth === document.querySelector("dialog").clientWidth))
+  await page.click("#exit")
+  // A direct URL must load and expose a usable canvas for every scene.
+  for (const info of entries) {
+    await page.evaluate(name => { location.hash = name }, info.name)
+    await page.waitForFunction(title => document.querySelector("canvas")?.getAttribute("aria-label") === title, info.title)
+    assert.equal(await page.locator("#error").isVisible(), false, info.name)
+  }
+  assert.deepEqual(errors, [])
+  console.log("Verified live input, replay, filtering, mobile keys and all", entries.length, "deep links")
+} finally {
+  await browser.close()
+}

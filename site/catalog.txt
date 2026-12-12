@@ -1,0 +1,72 @@
+# Scene | Section | Title | Instructions
+material|Graphics|Liquid metal|Use 1 / 2 to switch finishes and Bars to change shape. Drag Flow or try the arrow keys.
+bitmap|Graphics|Pixel landscape|Choose Fit, Fill or Stretch. Tap the lookout to zoom in.
+dock|Layout|Docking workspace|Drag a panel header onto another pane to rearrange the workspace.
+picker|Controls|Time picker|Spin the wheels or type a time. Press H for a 12-hour clock.
+vector|Graphics|Vector illustration|Select a palette or press Right to recolor the paper fox.
+timeline|Data|Audio timeline|Select a clip, drag its ends to trim it or use + to zoom.
+sheet|Layout|Bottom sheet|Drag the handle between stops. Press Escape to dismiss the sheet.
+gradient|Graphics|Gradient mixer|Choose a sunset and tap the sunlight track to change its intensity.
+button|Controls|Button group|Roll the dice, add a die or clear the tray.
+zoompan|Graphics|Zoom and pan|Tap to zoom, drag to pan or use Ctrl and the wheel to zoom at the pointer.
+calendar|Controls|Calendar|Pick a day or use the arrow keys to move through February.
+codeedit|Text|Code editor|Click to edit. Try Ctrl+F to find text and F3 to jump between matches.
+motion|Motion|Cable car|Pause the ride, scrub the track or change the easing curve.
+slider|Controls|Playback sliders|Drag a thumb or use Tab and the arrow keys to trim the loop.
+filetree|Data|File tree|Expand a folder, type to filter or enable Multi for range selection.
+scroll|Data|Scrolling list|Drag the thumb or use the wheel to browse a million field recordings.
+fxlayer|Graphics|Layer effects|Change blur, shadow, saturation and opacity on a translucent radio panel.
+tabs|Controls|Planet tabs|Move through the planets and press Enter to open a tab.
+nodegraph|Data|Node graph|Connect the ports, move nodes or select a wire and delete it.
+checkbox|Controls|Layer checkboxes|Toggle individual map layers or use Select all.
+navigation|Layout|Navigation stack|Open a transit line, choose a stop and press Escape to go back.
+richtext|Text|Rich text|Select text and use Ctrl+B or the toolbar to format the selection.
+adaptive|Layout|Responsive mixer|Choose an input and press W to try the narrow layout.
+transition|Motion|Scene transitions|Change the time of day, open the station log and drag it away.
+colorpicker|Controls|Color picker|Pick a hue and drag inside the color field to adjust saturation and value.
+table|Data|Sortable table|Tap a column header to sort departures. Page Down moves through the list.
+segmented|Controls|Segmented controls|Change the location or time of day. Press M to animate the indicator.
+dialog|Layout|Dialog|Open an archive dialog, then drag its title or resize from the corner.
+springs|Motion|Spring queue|Rotate the queue or hide a tape while the others are moving.
+radio|Controls|Radio group|Choose one waveform with the pointer or arrow keys.
+sidebar|Layout|Sidebar|Select a trail and press F2 to edit its name.
+forms|Text|Form validation|Edit the team name and save to see the delayed validation result.
+spreadsheet|Data|Spreadsheet|Drag across cells to select a range or drag a column header to reorder.
+shortcuts|Controls|Keyboard shortcuts|Change the focused track and try Ctrl+Shift+B.
+split|Layout|Split panes|Drag the divider to change the space available to each pane.
+chart|Data|Interactive chart|Pick a time on the curve and switch between lines and bars.
+menu|Controls|Popup menus|Open Sky Map or use F2 to reveal a longer menu. Try a right-click.
+ansilog|Text|ANSI log|Add data, toggle automatic following or select the log.
+swiperow|Motion|Swipe actions|Drag a postcard sideways to reveal its available actions.
+select|Controls|Select list|Open the film list, type to search and press Enter to select a stock.
+markdown|Text|Markdown|Press Enter to stream the next block. Toggle a task with Space.
+grid|Layout|Grid layout|Select a tile and change how many tracks it spans.
+progress|Motion|Progress indicators|Start a transfer, adjust progress or turn off motion.
+rangepair|Controls|Range slider|Drag either end of the selection to change the loop boundaries.
+sortable|Data|Reorderable tracks|Drag a track vertically or move it with Alt and the arrow keys.
+overlay|Layout|Anchored overlays|Select a waypoint to reposition the callout on the map.
+grapheme|Text|Grapheme editor|Move through combined accents, flags and emoji one cluster at a time.
+toast|Motion|Toast stack|Hover over a message to pause it. Press R to refresh it.
+tabstrip|Layout|Reorderable tabs|Drag the tape tabs into a new order.
+datetime|Controls|Date and time|Select a date segment and adjust it with Up and Down.
+virtuallist|Data|Virtual list|Jump to the end of a million build records. Press F to filter the list.
+pathdraw|Graphics|Path rendering|Switch fill rules and adjust the line joins and stroke width.
+combo|Controls|Airport combobox|Type an airport code and select a matching destination.
+spring|Motion|Spring motion|Choose a spring curve and tap a new target while it moves.
+disclosure|Layout|Accordion|Expand a trail section and try opening another one.
+diffview|Text|Source diff|Use Tab for a split diff, drag to select and press M to attach a review.
+theme|Graphics|Theme switcher|Switch between light, dark and high contrast. Choose a new accent color.
+numberfield|Controls|Numeric input|Type a value or scrub horizontally across a field.
+tooltip|Layout|Tooltips|Hover over a point on the tide chart to open the station card.
+tree|Data|Directory tree|Expand a folder with Right or collapse it with Left.
+palette|Graphics|Color tokens|Change the mode and seed color to generate semantic color tokens.
+editor|Text|Text fields|Replace the selected text and move between the two fields with Tab.
+precision|Controls|Decimal sliders|Adjust gain, tuning and pan in small fractional steps.
+flex|Layout|Flex layout|Change the arrangement and relative weights of the three tracks.
+keyed|Data|Keyed views|Move or remove a herb to see which controls keep their state.
+paragraph|Text|Text layout|Change alignment, line width and spacing in the paragraph preview.
+semantics|Controls|Accessible actions|Adjust the studio controls and open the tree to inspect each action.
+state|Data|Retained state|Reorder mixer channels while retaining their volume settings.
+utf8|Text|UTF-8 inspector|Select a character and step through its encoded bytes.
+list|Controls|Single selection|Use Up and Down to move focus and Enter to select a metric.
+console|Controls|Switches|Change the interface settings with a tap or Tab and Enter.
