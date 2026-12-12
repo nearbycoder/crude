@@ -24,6 +24,9 @@ fn button_groups() -> unit needs { native } {
     button_error(button_key(a, "enter", false), 1);
     button_add(a, "1234567890123456789012345678901234567890", "neutral", 0, 0, 500, 36);
     ensure(cell(48999) == 48, "last label byte");
+    for k in range(40) {
+        ensure(button_letter(button_record(a, 0), k) == plus(48, plus(k, 1) % 10), "packed label")
+    };
     button_add(b, "FIRST", "contrast", 0, 40, 100, 40);
     button_add(b, "SECOND", "outline", 110, 40, 100, 40);
     button_add(b, "THIRD", "danger", 220, 40, 100, 40);
@@ -146,8 +149,117 @@ fn button_tray_checks() -> unit needs { native } {
     button_error(button_scene_tap(152, 280, true), 1)
 }
 
+fn button_hover_drag_checks() -> unit needs { native } {
+    button_scene_setup();
+    let b = 41000;
+    ensure(!button_scene_hover(150, 280, true), "disabled hover");
+    ensure(button_scene_hover(300, 280, true) && button_hovered(b, 2), "hover enter");
+    ensure(button_focus_index(b) == 0 && !button_scene_hover(301, 281, true), "hover stole focus or repainted");
+    ensure(button_scene_hover(300, 280, false) && !button_hovered(b, 2), "hover leave");
+    button_ok(button_scene_pointer("down", 70, 280, true), 512);
+    button_ok(button_scene_pointer("move", 78, 288, true), 512);
+    ensure(button_pressed(b, 0) && !button_scene_hover(300, 280, true), "lost press within drag limit");
+    button_error(button_scene_pointer("move", 79, 280, false), 1);
+    ensure(!button_cancelled(b, 0), "denied drag cancelled");
+    button_ok(button_scene_pointer("move", 79, 280, true), 512);
+    button_ok(button_scene_pointer("move", 70, 280, true), 512);
+    ensure(button_cancelled(b, 0) && !button_pressed(b, 0) && !button_hovered(b, 0), "drag rearmed");
+    button_ok(button_scene_pointer("up", 70, 280, true), 512);
+    button_ok(button_scene_pointer("down", 70, 280, true), 512);
+    button_ok(button_scene_pointer("up", 70, 289, true), 512);
+    ensure(cell(41201) == 97, "drag rolled dice")
+}
+
+fn button_hold_checks() -> unit needs { native } {
+    button_scene_setup();
+    let b = 41000;
+    button_ok(button_scene_tap(400, 280, true), 512);
+    ensure(!button_scene_tick(100), "idle clock");
+    button_ok(button_scene_pointer("down", 400, 280, true), 512);
+    button_error(button_advance(b, 800, false), 1);
+    ensure(button_scene_tick(500), "missing progress");
+    button_scene_paint();
+    ensure(cell(pixel_index(421, 300)) == rgb(255, 144, 129) &&
+        cell(pixel_index(422, 300)) == rgb(105, 98, 87), "half progress");
+    ensure(button_scene_tick(899) && !button_scene_tick(899) && !button_scene_tick(500), "clock changed");
+    button_ok(button_scene_pointer("up", 400, 280, true), 512);
+    ensure(button_sum() == 19, "premature clear");
+    button_ok(button_scene_pointer("down", 400, 280, true), 512);
+    ensure(button_scene_tick(1699) && button_sum() == 0 && button_focus_index(b) == 1, "hold threshold");
+    button_error(button_scene_pointer("up", 400, 280, false), 1);
+    button_ok(button_scene_pointer("move", 150, 280, true), 512);
+    button_ok(button_scene_pointer("up", 150, 280, true), 512);
+    button_ok(button_scene_key("space", true), 1);
+    ensure(!button_scene_tick(5000) && cell(41200) == 1, "stale clear");
+
+    // The model also supports a hold that leaves its control enabled.
+    button_drag_limit(b, 3, 0);
+    button_ok(button_pointer(b, "grab", 400, 280, true), 512);
+    button_ok(button_advance(b, 799, true), 0);
+    button_ok(button_pointer(b, "move", 0, 0, true), 512);
+    button_ok(button_pointer(b, "move", 400, 280, true), 512);
+    button_ok(button_advance(b, 799, true), 0);
+    button_ok(button_advance(b, 1, true), 1);
+    button_ok(button_pointer(b, "move", 0, 0, true), 512);
+    button_ok(button_pointer(b, "move", 400, 280, true), 512);
+    button_ok(button_advance(b, 5000, true), 0);
+    button_ok(button_pointer(b, "release", 400, 280, true), 512)
+}
+
+fn button_repeat_checks() -> unit needs { native } {
+    button_scene_setup();
+    button_ok(button_scene_pointer("down", 300, 280, true), 512);
+    ensure(button_scene_tick(399) && cell(41200) == 5, "repeat before delay");
+    ensure(button_scene_tick(400) && cell(41200) == 4, "repeat delay");
+    button_ok(button_scene_pointer("move", 150, 280, true), 512);
+    ensure(!button_scene_tick(1000) && cell(41200) == 4, "repeat outside");
+    button_ok(button_scene_pointer("move", 300, 280, true), 512);
+    ensure(button_scene_tick(1299) && cell(41200) == 3, "repeat phase");
+    ensure(button_scene_tick(1300) && cell(41200) == 2, "repeat interval");
+    button_ok(button_scene_pointer("up", 300, 280, true), 512);
+    ensure(cell(41200) == 2, "extra click after repeat");
+    button_ok(button_scene_pointer("down", 150, 280, true), 512);
+    ensure(button_scene_tick(99999999) && cell(41200) == 5, "repeat capacity");
+    button_ok(button_scene_pointer("cancel", 0, 0, true), 512);
+    let seed = cell(41201);
+    button_scene_setup();
+    button_ok(button_scene_pointer("down", 300, 280, true), 512);
+    ensure(button_scene_tick(700) && cell(41200) == 2, "coalesced repeat");
+    button_ok(button_scene_pointer("cancel", 0, 0, true), 512);
+    for j in range(3) { button_ok(button_scene_tap(150, 280, true), 1) };
+    ensure(cell(41201) == seed, "repeat skipped or overran generator")
+}
+
+fn button_busy_checks() -> unit needs { native } {
+    button_scene_setup();
+    let b = 41000;
+    button_ok(button_scene_key("space", true), 0);
+    let seed = cell(41201);
+    ensure(button_is_busy(b, 0) && !button_scene_hover(70, 280, true), "busy hover");
+    button_scene_paint();
+    ensure(cell(pixel_index(74, 300)) == amber(), "busy indicator");
+    button_error(button_scene_tap(70, 280, true), 1);
+    button_error(button_scene_pointer("down", 70, 280, true), 1);
+    button_error(button_action(b, 0, true), 1);
+    button_ok(button_scene_key("tab", true), 512);
+    button_ok(button_scene_key("back", true), 512);
+    ensure(button_focus_index(b) == 0 && !button_scene_tick(599), "busy focus or expiry");
+    button_error(button_scene_key("enter", true), 1);
+    ensure(cell(41201) == seed && button_scene_tick(600) && !button_is_busy(b, 0), "busy release");
+    button_ok(button_scene_pointer("down", 70, 280, true), 512);
+    button_busy(b, 0, true);
+    ensure(!button_pressed(b, 0) && !button_hovered(b, 0), "busy kept press");
+    button_disabled(b, 0, true, false);
+    button_busy(b, 0, false);
+    button_error(button_action(b, 0, true), 1)
+}
+
 fn main() -> unit needs { native } {
     button_groups();
     button_pointer_checks();
-    button_tray_checks()
+    button_tray_checks();
+    button_hover_drag_checks();
+    button_hold_checks();
+    button_repeat_checks();
+    button_busy_checks()
 }
