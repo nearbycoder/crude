@@ -84,7 +84,7 @@ Run the optional [comparison](../tests/sheet-compare.sh) with a local
 checkout at the linked revision, Rust 2024 support and an Oil host compiler.
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 tests/sheet-compare.sh /path/to/rune
+OIL="$PWD/oil" tests/sheet-compare.sh /path/to/rune
 ```
 
 The sweep compares 8,192 one- and two-move drags on a 390 × 844 viewport

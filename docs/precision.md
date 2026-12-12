@@ -2,7 +2,7 @@
 
 The [Pitch Lab scene](../examples/precision.oil) uses the same keyboard,
 pointer capture and painting code as Playback. Signed values use Oil's
-[fixed-point library](https://github.com/nearbycoder/oil/tree/c9153316ec34998f0dcc152eedad261ecce1122e/bootstrap/lib/fixed)
+[fixed-point library](https://github.com/nearbycoder/oil/tree/v0.2.0/bootstrap/lib/fixed)
 with six places of precision. The monitor visualizes gain, tuning and
 stereo position. The demo produces no audio.
 
@@ -26,9 +26,9 @@ halfway through. Escape restores the value from the start of a grab.
 ## API
 
 Include `bootstrap/lib/fixed/fixed.oil` and `bootstrap/lib/fixed/decimal.oil`
-from the sibling Oil checkout before [precision.oil](../src/precision.oil).
-The gallery build and tests do this automatically. Set `OIL_HOME` to the
-root of an alternate Oil checkout. Both helpers are compiled into the
+from the [locked snapshot](oil.md) under `out/toolchain` before
+[precision.oil](../src/precision.oil). The gallery build and tests select
+these files automatically. Both helpers are compiled into the
 executable. They add no runtime dependencies.
 
 - After setting up a column, call

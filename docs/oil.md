@@ -1,25 +1,91 @@
 # Keeping Crude in sync with Oil
 
-[oil.lock](../oil.lock) contains one full Oil commit ID. The native gallery,
-the main tests and the Pages builder use its Linux seeds, fixed-point
-library and Wasm compiler. Git supplies the files directly from that
-commit. Pulling Oil or editing its sources does not change these builds.
-The [live gallery](https://nearbycoder.github.io/crude/oil.lock) publishes
-its own copy of the lock.
+Crude supports [Oil v0.2.0](https://github.com/nearbycoder/oil/tree/v0.2.0).
+The [release notes](https://github.com/nearbycoder/oil/blob/v0.2.0/docs/releases/v0.2.0.md#install-or-pin-the-release)
+list the seed hashes. Crude's [lock](../oil.lock) holds the full commit ID
+of the tested toolchain. The native gallery, main tests and Pages builder
+extract that commit's Linux seeds, compiler, fixed-point library and Wasm
+compiler from Git. Uncommitted edits in Oil do not affect a locked build.
 
-The maintainer's scheduled check looks at Oil's published `main` branch
-every six hours. It defers updates while Crude has local edits. The
-schedule runs separately from the repository.
+## Update an existing installation
+
+Start in the Crude repository after updating it. The [first build](../README.md#build)
+explains the host requirements. A full Oil clone containing the locked
+commit is sufficient. To get a missing release tag in a sibling clone,
+run the following commands. They leave its working tree alone.
+
+```sh
+git -C ../oil fetch origin tag v0.2.0
+git -C ../oil cat-file -t refs/tags/v0.2.0
+git -C ../oil rev-parse 'refs/tags/v0.2.0^{commit}'
+cat oil.lock
+```
+
+The type must be `tag`. For the 0.2.0 upgrade, both commit IDs should be
+[`7f8c078f3cdfca4fc3184e1ba5fbecab2998840d`](https://github.com/nearbycoder/oil/commit/7f8c078f3cdfca4fc3184e1ba5fbecab2998840d).
+Later tested updates may advance the lock. Fetch `origin main` in Oil if a
+later commit is missing. Set `OIL_HOME` to the absolute path of another
+Oil Git repository for the snapshot helper or release checker.
+
+To refresh a manually built compiler without overwriting earlier binaries,
+use a fresh directory and verify the rebuild against the matching seed.
+
+```sh
+mkdir -p out
+build=$(mktemp -d "$PWD/out/oil.XXXXXXXX")
+tools/oil-snapshot.sh "$build/toolchain"
+case "$(uname -m)" in
+    x86_64) host=linux-x64 ;;
+    aarch64) host=linux-arm64 ;;
+    *) echo "Use a Linux x64 or ARM64 host" >&2; exit 1 ;;
+esac
+seed="$build/toolchain/bootstrap/seeds/oil-$host"
+"$seed" build "$build/toolchain/bootstrap/oil.oil" -o "$build/oil"
+cmp "$seed" "$build/oil"
+```
+
+## Run an individual test
+
+The component guides use `./oil` and `out/toolchain` from the first build.
+When using the fresh directory above, substitute `"$build/oil"` and
+`"$build/toolchain"`. For a test that compiles multiple programs, keep
+its libraries and compilers together. Limit overrides to that command.
+
+```sh
+OIL="$build/oil" OIL_HOME="$build/toolchain" \
+  OIL_ARM64="$build/toolchain/bootstrap/seeds/oil-linux-arm64" tests/forms.sh
+```
+
+With no overrides, `tools/build-gallery.sh`, `tools/build-hd.sh`,
+`tests/verify.sh` and `tests/rune.sh` select the lock automatically.
+For these native commands, setting `OIL_HOME` selects a **source directory**
+and setting `OIL` selects a compiler. Unset `OIL`, `OIL_ARM64` and
+`OIL_HOME` to restore the defaults. For `tools/pages.sh`,
+`tools/check-oil.sh` and `tools/oil-snapshot.sh`, `OIL_HOME` always
+selects a **Git repository**.
 
 ## Check a candidate
 
-Use a trusted Oil clone with both revisions available. The following
-commands fetch the published branch into the sibling clone without
-switching branches or touching its working files.
+Start from a trusted Oil clone with both revisions available. To verify
+the 0.2.0 release, compare both IDs with the published Git references.
+The line ending in `^{}` names the commit the tag points to. Use the full commit
+ID for both the check and the update.
+
+```sh
+git ls-remote https://github.com/nearbycoder/oil.git refs/tags/v0.2.0 'refs/tags/v0.2.0^{}'
+git -C ../oil rev-parse --verify refs/tags/v0.2.0
+revision=$(git -C ../oil rev-parse --verify 'refs/tags/v0.2.0^{commit}')
+printf '%s\n' "$revision"
+tools/check-oil.sh "$revision"
+```
+
+For a development update, fetch once and resolve the result before
+starting the comparison.
 
 ```sh
 git -C ../oil fetch origin main
-tools/check-oil.sh FETCH_HEAD
+revision=$(git -C ../oil rev-parse --verify 'FETCH_HEAD^{commit}')
+tools/check-oil.sh "$revision"
 ```
 
 Omit the revision to test the sibling's committed HEAD. Set `OIL_HOME`
@@ -47,13 +113,13 @@ and `sha256sum`.
 
 The checker reports skipped suites. Review Oil changes before using its
 seeds. Checksums and self-builds establish consistency. See [Oil's
-provenance notes](https://github.com/nearbycoder/oil/tree/main/bootstrap#verification-and-provenance)
+provenance notes](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/README.md#verification-and-provenance)
 for independent verification.
 
 ## Advance the lock
 
 ```sh
-tools/check-oil.sh --update FETCH_HEAD
+tools/check-oil.sh --update "$revision"
 git diff -- oil.lock
 ```
 
@@ -63,18 +129,23 @@ fixed library and Wasm target unchanged. It leaves commits and
 [publication](pages.md#publish) to the maintainer. When a comparison
 fails, keep the last tested revision and investigate the first failing
 scene or generated test. The [offline tests](../tests/oil.sh) simulate
-local edits, a damaged seed, unchanged inputs and a rollback attempt in
-temporary Git repositories.
+local edits, an annotated tag, a damaged seed, unchanged inputs and a
+rollback attempt in temporary Git repositories.
 
-For local experiments, setting `OIL_HOME` selects that working tree for
-`tools/build-gallery.sh`, `tests/verify.sh` and `tests/rune.sh`. Setting
-`OIL` overrides the host compiler. Unset both variables to return to the
-lock. To extract the lock from a different clone for native development,
-use `OIL_HOME=/path/to/oil tools/oil-snapshot.sh out/toolchain` with a
-fresh destination, then set `OIL_HOME` to the extracted directory.
-`tools/pages.sh` always reads the lock from Crude.
+After committing and pushing the tested revision, run
+`tools/pages.sh --publish`. Compare the [published lock](https://nearbycoder.github.io/crude/oil.lock)
+with `oil.lock` after GitHub Pages finishes deploying. The scheduled
+maintenance check tracks Oil's public `main` every six hours and defers
+when Crude has local edits. It runs separately from the repository.
 
 ## Shared language limits
+
+The [native compiler](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/README.md#implementation-boundaries)
+accepts up to 4 MiB of combined source and 1,048,576 token slots. The
+[Wasm compiler in runtime mode](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration)
+accepts 256 KiB and 1,024 functions per module. Include dependencies
+when checking a new example. The gallery builds one Wasm module per
+demo and one combined native executable.
 
 Linux and Wasm preserve all 64 bits of a numeric `result` payload between
 Oil functions. A local `result` uses two slots, one for the tag and one for
@@ -87,5 +158,5 @@ The [gallery host](../site/host.oil) handles results inside Oil and
 writes a status code to cell 69 for JavaScript. If you export a function
 that passes a `result` directly to JavaScript, the default Wasm interface
 packs the tag and a 63-bit payload into one word. Use
-[`--wide-results`](https://github.com/nearbycoder/oil/blob/07b14d6ead15143dac2b9739de4f89408eaf2653/bootstrap/targets/wasm/README.md#result-abi)
+[`--wide-results`](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/targets/wasm/README.md#result-abi)
 to pass the tag and full payload separately.

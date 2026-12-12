@@ -34,11 +34,11 @@ an incomplete departure that can be committed as empty.
 
 Build [datetime.oil](../src/datetime.oil) after the normal gallery base.
 The model has no clock, renderer or calendar scene dependency. This runs
-the [standalone tests](../tests/datetime.oil) in Bash with a fresh output path.
+the [standalone tests](../tests/datetime.oil) in Bash with the [locked compiler](../README.md#build).
 
 ```sh
 d=$(mktemp -d)
-"${OIL:-../oil/bootstrap/seeds/oil-linux-x64}" build \
+./oil build \
   src/{surface,text,png,ui,widgets,list,slider,datetime}.oil \
   examples/datetime.oil tests/datetime.oil -o "$d/test"
 "$d/test"

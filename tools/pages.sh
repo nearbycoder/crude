@@ -11,7 +11,7 @@ work=$(mktemp -d "$PWD/out/pages.XXXXXXXX")
 tools/oil-snapshot.sh "$work/oil"
 unset OIL
 OIL_HOME="$work/oil" python3 tools/pages.py "$work/public"
-cp "$work/oil/oil.lock" "$work/public/oil.lock"
+cmp "$work/oil/oil.lock" "$work/public/oil.lock"
 echo "Built $work/public"
 if [[ ${1:-} == --publish ]]; then
     # Publish only the generated files. Use an independent index and keep

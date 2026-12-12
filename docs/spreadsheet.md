@@ -151,8 +151,8 @@ Crude choices. The model uses fixed row heights, integer pixels, a single
 rectangle and static source indices. It omits editing, formulas, hidden
 columns and platform-specific command modifiers.
 
-Run the [standalone tests](../tests/spreadsheet.oil) on Linux x64 with
-`OIL` set to the host compiler. The optional reference comparison uses
+Run the [standalone tests](../tests/spreadsheet.oil) with the
+[locked compiler](../README.md#build). The optional reference comparison uses
 Python 3.10+, rustc with edition 2024 support and the pinned checkout.
 It compiles extracted pure functions with minimal event types and compares
 1,000 mixed-width drops and resulting orders, handling and selection for
@@ -161,8 +161,8 @@ compare Rune rendering or its full runtime.
 
 ```bash
 d=$(mktemp -d)
-"$OIL" build src/{surface,text,png,ui,widgets,list,slider,spreadsheet}.oil \
+./oil build src/{surface,text,png,ui,widgets,list,slider,spreadsheet}.oil \
   examples/spreadsheet.oil tests/spreadsheet.oil -o "$d/sheet"
 "$d/sheet"
-python3 tests/spreadsheet-reference.py /path/to/rune-d14c951
+OIL="$PWD/oil" python3 tests/spreadsheet-reference.py /path/to/rune-d14c951
 ```

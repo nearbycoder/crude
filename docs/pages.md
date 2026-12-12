@@ -37,17 +37,20 @@ on the GPU paths. Other scenes present their Oil RGB output through a
 texture or a 2D canvas. The web gallery scales the canvas to the viewer.
 The catalog records physical `width` and `height` and the number of output
 pixels per logical unit in `pixelRatio`. Pointer input goes through the
-canvas bounds and that ratio. Tree bounds and replays stay in logical units. It does not connect to the X11 inspector. It does not send
-input text to a server. Each Wasm instance has an 8 MiB byte snapshot
+canvas bounds and that ratio. Tree bounds and replays stay in logical units.
+The browser keeps input text local and runs independently of the X11
+inspector. Each Wasm instance has an 8 MiB byte snapshot
 arena. Reset the demo to release its state.
 
 ## Build and check
 
-Use a Linux x64 or ARM64 checkout with Python 3, Bash, Git, tar, Node.js
-and an Oil clone containing the commit in [oil.lock](../oil.lock).
-Set `OIL_HOME` to point at that clone if it is outside `../oil`.
-The [published lock](https://nearbycoder.github.io/crude/oil.lock)
-identifies the toolchain that built the live site.
+Start with the [Linux build prerequisites](../README.md#build) and add
+Python 3 and Node.js. The builder extracts the Linux seed, fixed-point
+library and [Oil 0.2 Wasm compiler](https://github.com/nearbycoder/oil/tree/v0.2.0/bootstrap/targets/wasm)
+from the commit in [oil.lock](../oil.lock). Set `OIL_HOME` to the Oil
+Git repository if it is outside `../oil`. The gallery footer shows the
+first eight characters of that commit. Follow the link for the
+[full published revision](https://nearbycoder.github.io/crude/oil.lock).
 
 ```sh
 tools/pages.sh
@@ -56,8 +59,9 @@ tools/pages.sh
 The command prints the new static directory under `out/`. It reads the
 pinned compiler sources and seeds from Git without changing Oil. Use
 [the upgrade check](oil.md) to compare a candidate with the current pin.
-For a one-off build from a working tree, set `OIL_HOME` and run
-`python3 tools/pages.py out/my-build` with a new destination.
+For a one-off build from a working tree, set `OIL_HOME` to that tree and
+run `python3 tools/pages.py out/my-build` with a new destination.
+The revision link is omitted for source checkouts and compiler overrides.
 All links and assets resolve relative to the Pages project path.
 
 [The builder](../tools/pages.py) checks the [catalog](../site/catalog.txt)
@@ -67,8 +71,9 @@ URLs keep cached scripts, catalog data, previews and modules in sync.
 [The Node test](../tests/pages.mjs) checks each module. Both its initial
 and final replay frames must match all native RGB bytes and tree fields.
 The builder repeats this check for all 200 walkthroughs. The initial frame
-of every 2× scene must also contain detail within its 2 × 2 sample blocks. Refusing input
-must leave the native tree unchanged apart from recorded clock ticks.
+of every 2× scene must also contain detail within its 2 × 2 sample blocks.
+Refusing input must leave the native tree unchanged apart from recorded
+clock ticks.
 Standalone switches, list and slider examples have small adapters in
 `site/`. The native and browser drivers share the same models and painters.
 

@@ -15,28 +15,43 @@ run in a [native Linux window](#linux-window) and in the browser.
 
 ## Build
 
-Clone the repositories side by side. The compiler and example run on Linux
-x64 or ARM64. The commands below use the x64 compiler. For ARM64, use
-`oil-linux-arm64`. The [Oil lock](oil.lock) identifies the tested compiler,
-seeds and library sources. Read Oil's [verification and provenance notes](https://github.com/nearbycoder/oil/tree/main/bootstrap#verification-and-provenance)
+Crude targets [Oil 0.2.0](https://github.com/nearbycoder/oil/blob/v0.2.0/docs/releases/v0.2.0.md).
+The [lock](oil.lock) records the exact compiler revision used by the native
+gallery, tests and [published demos](https://nearbycoder.github.io/crude/oil.lock).
+The build needs Linux x64 or ARM64, Bash, Git, tar, `sha256sum` and `cmp`.
+Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/README.md#verification-and-provenance)
 before running a prebuilt compiler.
 
+Clone both repositories side by side. The snapshot helper reads the locked
+commit from Git, extracts the compiler, libraries and Wasm sources into a
+fresh directory and verifies the seed checksums. You can keep an existing
+Oil checkout on its current branch.
+
 ```sh
-git clone https://github.com/nearbycoder/oil
-git clone https://github.com/nearbycoder/crude
+git clone https://github.com/nearbycoder/oil.git
+git clone https://github.com/nearbycoder/crude.git
 cd crude
 mkdir -p out
 tools/oil-snapshot.sh out/toolchain
-out/toolchain/bootstrap/seeds/oil-linux-x64 build out/toolchain/bootstrap/oil.oil -o oil
+case "$(uname -m)" in
+    x86_64) host=linux-x64 ;;
+    aarch64) host=linux-arm64 ;;
+    *) echo "Use a Linux x64 or ARM64 host" >&2; exit 1 ;;
+esac
+seed="out/toolchain/bootstrap/seeds/oil-$host"
+"$seed" build out/toolchain/bootstrap/oil.oil -o oil
+cmp "$seed" ./oil
 ./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil examples/console.oil -o crude
-./crude tree
+./crude tree | cmp - tests/default.json
 ./crude tree tab press
 ./crude png tap 350 240 > console.png
 ```
 
-Choose fresh output paths for the snapshot and binaries. The gallery and
-test scripts prepare their own snapshots. Run `tools/check-oil.sh` to
-[compare a new Oil revision](docs/oil.md) with the lock without changing it.
+Both `cmp` commands are silent on success. Use new paths for the snapshot
+and binaries. For an [existing install](docs/oil.md#update-an-existing-installation),
+refresh the local compiler when the lock changes. The gallery and test
+scripts prepare their own snapshots by default. See the
+[Oil guide](docs/oil.md) for individual test commands and upgrade checks.
 
 ## Component gallery
 
@@ -295,7 +310,8 @@ not a display frame rate.
 [Rune](https://github.com/anomalyco/rune) inspired the headless workflow.
 See [compatibility and Oil dependencies](docs/rune.md) for the reference
 revision, verified behaviors and remaining work. The software renderer uses
-an RGB surface up to 2048 × 2016 pixels and a limited ASCII pixel font.
+an RGB surface up to 2048 × 2016 logical pixels. The original pixel font
+and the [2× renderer](docs/hd.md) use bundled glyphs.
 Its PNG encoder uses uncompressed DEFLATE blocks. Other native hosts,
 OS accessibility bridges, Unicode shaping and native GPU rendering remain open.
 

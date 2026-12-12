@@ -105,7 +105,7 @@ uses Python 3 and Rust with edition 2024 support only during testing.
 
 ```sh
 d=$(mktemp -d)
-"$OIL" build src/{surface,text,png,ui,widgets,list,slider,springs}.oil \
+./oil build src/{surface,text,png,ui,widgets,list,slider,springs}.oil \
   examples/springs.oil tests/springs.oil -o "$d/test"
 "$d/test"
 python3 tests/springs.py "$RUNE" "$d/test"

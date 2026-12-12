@@ -14,12 +14,12 @@ clusters take 13 scalars and 35 bytes. The initial selection runs from
 byte 35 back to byte 20. Numbers under clusters are byte lengths.
 Each bar grows up to 16 bytes.
 
-From the repository root, with the host Oil seed in `OIL`, build the
+From the repository root, with the [locked compiler](../README.md#build), build the
 [standalone driver](../examples/grapheme_main.oil) to a new path.
 
 ```bash
 mkdir -p out
-"$OIL" build src/surface.oil src/utf8.oil src/grapheme_data.oil src/grapheme.oil \
+./oil build src/surface.oil src/utf8.oil src/grapheme_data.oil src/grapheme.oil \
     src/text.oil src/png.oil src/ui.oil src/widgets.oil \
     examples/grapheme.oil examples/grapheme_main.oil -o out/grapheme
 read -ra replay < tests/grapheme.replay
@@ -100,7 +100,7 @@ search with at most 21 comparisons in the current Oil workspace.
 
 ## Evidence and limits
 
-Run `tests/grapheme.sh` with `OIL` set as above. On x64, set
+Run `OIL="$PWD/oil" tests/grapheme.sh`. On x64, set
 `QEMU_AARCH64` to the ARM64 emulator to run the same tests on both
 targets and compare trees, RGB and PNG before and after replay.
 No network, Python or external Unicode library is needed for this suite.

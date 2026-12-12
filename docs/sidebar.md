@@ -126,10 +126,10 @@ and `sidebar_mode` queries expose grouping, expansion and state. Mode
 
 ```sh
 d=$(mktemp -d)
-"$OIL" build src/{surface,text,png,ui,widgets,list,slider,editor,sidebar}.oil \
+./oil build src/{surface,text,png,ui,widgets,list,slider,editor,sidebar}.oil \
     examples/sidebar.oil tests/sidebar.oil -o "$d/test"
 "$d/test"
-tests/sidebar-reference.sh /path/to/rune
+OIL="$PWD/oil" tests/sidebar-reference.sh /path/to/rune
 ```
 
 [The optional comparison](../tests/sidebar-reference.sh) compiles the

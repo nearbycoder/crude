@@ -14,22 +14,20 @@ described here.
 
 ## Run the example
 
-From the Crude root on Linux x64, choose a new binary path.
+Use the [locked compiler](../README.md#build) from the Crude root and a new binary path.
 
 ```sh
 mkdir -p out
-oil=../oil/bootstrap/seeds/oil-linux-x64
-"$oil" build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/virtuallist.oil examples/virtuallist.oil examples/history.oil -o out/virtuallist
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/virtuallist.oil examples/virtuallist.oil examples/history.oil -o out/virtuallist
 out/virtuallist tree center 500000
 out/virtuallist tree go 5 enter failed all reverse reveal 5
 out/virtuallist png end up enter up > out/history.png
 out/virtuallist rgb scroll 17 > out/history.rgb
-OIL="$oil" tests/virtuallist.sh
+OIL="$PWD/oil" tests/virtuallist.sh
 ```
 
-Use the ARM64 seed on Linux ARM64. On x64, set `QEMU_AARCH64` to a
-user-mode emulator to run the [checks](../tests/virtuallist.sh) on both
-targets. The two frame modes produce 560 × 480 pixels. RGB is top-first
+On x64, set `QEMU_AARCH64` to a user-mode emulator to run the
+[checks](../tests/virtuallist.sh) on both targets. The two frame modes produce 560 × 480 pixels. RGB is top-first
 RGB24. The JSON tree gives zero-based, half-open `visible` and `window`
 ranges. Each child has a list-relative `top`, a height and a numeric key.
 

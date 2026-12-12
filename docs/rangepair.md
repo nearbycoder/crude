@@ -101,11 +101,11 @@ bridge, scaling transforms or resizing during capture.
 
 [Oil tests](../tests/rangepair.oil) cover the model, permission failures,
 capture, cancellation, replay and painted pixels. For an optional independent
-numerical check, set `OIL` and `OIL_HOME` and run the following from the
+numerical check, use the [locked compiler](../README.md#build) from the
 repository root with Python 3, rustc and a local Rune checkout at d14c951.
 
 ```sh
-python3 tests/rangepair_reference.py /path/to/rune
+OIL="$PWD/oil" OIL_HOME="$PWD/out/toolchain" python3 tests/rangepair_reference.py /path/to/rune
 ```
 
 The script compiles the pure Rust spec in a temporary directory and

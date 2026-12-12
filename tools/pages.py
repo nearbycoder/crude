@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shlex
 import shutil
 import struct
@@ -111,6 +112,25 @@ def version_assets(out, page, assets):
     (out / page).write_text(source)
 
 
+def stamp_toolchain(out):
+    # Only a snapshot built with its own seed can identify the compiler.
+    # A source checkout or an override may contain unpublished changes.
+    lock = OIL_HOME / "oil.lock"
+    seed = OIL_HOME / "bootstrap/seeds" / f"oil-{TARGET}"
+    if not lock.is_file() or Path(OIL).resolve() != seed.resolve():
+        return
+    revision = lock.read_text().strip()
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("Invalid Oil snapshot revision")
+    shutil.copyfile(lock, out / "oil.lock")
+    index = out / "index.html"
+    label = f'<a id="oil-build" href="./oil.lock?v={revision}">Oil {revision[:8]}</a>'
+    html, count = re.subn("<!-- oil-build -->.*?<!-- /oil-build -->", label, index.read_text())
+    if count != 1:
+        raise ValueError("Expected one Oil build label")
+    index.write_text(html)
+
+
 def pages(out, work):
     out.mkdir(parents=True)
     (out / ".nojekyll").touch()
@@ -120,6 +140,7 @@ def pages(out, work):
         for path in Path("site").glob(ext):
             shutil.copyfile(path, out / path.name)
     shutil.copyfile("docs/hd-LICENSE.txt", out / "hd-LICENSE.txt")
+    stamp_toolchain(out)
     cover = build(work / "cover", *COMMON, "src/hd_font.oil", "src/hd.oil", "src/material.oil", "site/cover.oil")
     (out / "frames/cover.png").write_bytes(compress(run(cover))[0])
     tours = walkthroughs()

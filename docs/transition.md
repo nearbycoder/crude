@@ -150,8 +150,8 @@ across CPU targets and only the easing function directly against Rune.
 
 ## Verification
 
-Run `python3 tests/transition.py` with `OIL_HOME` set to the Oil checkout
-(default `../oil`). Set `QEMU_AARCH64` on Linux x64 to include ARM64.
+After the [first build](../README.md#build), run
+`OIL_HOME="$PWD/out/toolchain" python3 tests/transition.py`. Set `QEMU_AARCH64` on Linux x64 to include ARM64.
 The [test runner](../tests/transition.py) builds the real gallery. It checks [Oil logic](../tests/transition.oil),
 timed trees, denied actions, midpoints against independently blended
 pixels and all six captured frames. Pass `--capture NEW.png` to write

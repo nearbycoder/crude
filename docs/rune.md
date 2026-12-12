@@ -116,7 +116,7 @@ observable check before it can be counted as working.
 
 | Area | Next checks |
 |---|---|
-| Hosts and input | Add display scaling and multiple windows to the Linux X11 host. Exercise other desktop, mobile and web hosts separately. |
+| Hosts and input | Extend the Linux X11 host beyond 1× and 2× to fractional scaling and multiple windows. Exercise other desktop, mobile and web hosts separately. |
 | App model and layout | Connect keyed reconciliation to the live gallery. Add fractional layout, intrinsic measurement and nested adaptive overlays. |
 | Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video and multi-window selection. Extend semantic identity beyond the current tree-order fallback. |
 | Motion, graphics and media | Compare complete frames directly against Rune. Extend spring-driven transitions and compositing. Add video and native GPU rendering. |
@@ -125,36 +125,22 @@ observable check before it can be counted as working.
 
 ## Freestanding Oil dependencies
 
-[Guarded division and remainder](https://github.com/nearbycoder/oil/commit/ee61c8d169657ba2fdbec45c255af8c7179e46ad)
-allow runtime step sizes and pixel spans without an unchecked divisor.
-The Linux host uses [local streams](https://github.com/nearbycoder/oil/commit/1743ea7)
-and [constant-stack loops](https://github.com/nearbycoder/oil/commit/4bd8dcf)
-to transfer binary frames and service events until close. Its fixed
-workspace currently accepts server setup and key map replies up to 13,000
-bytes each. The script parser uses [checked immutable byte snapshots](https://github.com/nearbycoder/oil/commit/93a4ca5)
-to pass input names to existing control handlers. Snapshots use
-[data output mode](https://github.com/nearbycoder/oil/commit/9289356)
-to create new files without execute permission.
-The gallery uses [larger bundles and result folds](https://github.com/nearbycoder/oil/commit/0a98478091296be046f735636c05e8ce297cbc53)
-to compile the whole catalog and propagate the first rejected typed character.
-[File and stream input](https://github.com/nearbycoder/oil/commit/2c1d73d4d8e08190734cdee8c941f2c8c1c35a35)
-lets image imports preserve stdin and lets the regression tool report
-open errors, truncated frames and distinct exit codes.
-[Independent pixel storage](https://github.com/nearbycoder/oil/commit/ef2a8d13b3d0ce660f3c18aaaade7c7d78a43c14)
-lets the gallery capture a strip without overwriting the working surface or model.
-Oil's [fixed-point arithmetic](https://github.com/nearbycoder/oil/tree/c9153316ec34998f0dcc152eedad261ecce1122e/bootstrap/lib/fixed)
-supports signed slider positions and exact decimal formatting.
-The inspector uses [stdout capture](https://github.com/nearbycoder/oil/commit/1d1aa29)
-to frame tree responses, [local listeners](https://github.com/nearbycoder/oil/commit/9277a6811d5bb2f4ad68df1f33e994a5f0e7ce88)
-to accept a client and [exclusive binary output](https://github.com/nearbycoder/oil/commit/0b8d549dec97914ab3a0c39ccb91df1f76f02f5e)
-to save PNGs without redirecting JSON replies.
-[Oil 678e855](https://github.com/nearbycoder/oil/commit/678e855f82c2246c74d7b802522757a5820cb4eb)
-accepts 4 MiB of combined source and 1,048,576 token slots.
-The desktop inspector uses [Oil bb988d6](https://github.com/nearbycoder/oil/commit/bb988d65d141900fefe3bcd46dbb46f79f68656a)
-for a nonblocking accepted stream alongside the X11 connection.
+Crude builds against [Oil 0.2.0](https://github.com/nearbycoder/oil/tree/v0.2.0).
+[The lock and upgrade checks](oil.md) keep the Linux seeds, libraries
+and WebAssembly compiler together. The Pages builder compiles a separate
+Wasm module for each example. The native build produces one Linux executable
+for the complete gallery.
 
-Crude [tests Oil updates](oil.md) on Linux and in WebAssembly before
-changing the toolchain. The Linux compiler supports records and enums.
-Shared gallery code still uses the portable subset, including numbered
-cells, synchronous effects and a single active viewport. Native adapters
-for additional operating systems remain separate work.
+| Crude feature | Oil support |
+|---|---|
+| Sliders and pointer input | Guarded division and remainder handle runtime steps. The [fixed-point library](https://github.com/nearbycoder/oil/tree/v0.2.0/bootstrap/lib/fixed) represents signed positions in millionths. |
+| Desktop host | [Local streams and time](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/README.md#local-streams-and-time) support X11 events and a nonblocking inspector connection. Crude reserves 13,000 bytes per setup or key map reply. |
+| Scripts and files | [Byte I/O](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/README.md#byte-io) provides immutable input snapshots, binary image reads and exclusive file output. Stdout capture lets the inspector return trees and save PNGs separately. |
+| Rendering | The [packed pixel arena](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/README.md#packed-pixels) holds up to 16,777,216 samples separately from the model. Crude uses it for frame strips and 2× drawing. |
+| Browser | The [Wasm runtime](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration) checks dynamic cell access and supports repeated calls into a scene with persistent state. |
+
+Crude's native host targets Linux x64 and ARM64. The browser uses the
+same Oil models and painters through WebAssembly. The [Oil platform
+matrix](https://github.com/nearbycoder/oil/blob/v0.2.0/docs/platform-bootstrap.md)
+describes compiler targets. Crude still needs native hosts for other
+operating systems.

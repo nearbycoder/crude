@@ -168,7 +168,7 @@ The [optional comparison](../tests/segmented-reference.py) needs Python 3,
 Rust and a local Rune checkout at `d14c95174d9eaa414724c7c3fc16035a522790fd`.
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 python3 tests/segmented-reference.py ../rune
+OIL="$PWD/oil" python3 tests/segmented-reference.py ../rune
 ```
 
 It compiles extracted Rune functions for 24 `next_selected` cases and 960

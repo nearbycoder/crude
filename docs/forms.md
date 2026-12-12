@@ -144,10 +144,10 @@ Run [tests/forms.sh](../tests/forms.sh) with Bash and Python 3. It runs
 [Oil model and scene tests](../tests/forms.oil) and [gallery assertions](../tests/forms.py),
 including the [reserved-name replay](../tests/forms.replay). It uses the regular gallery build. On x64, set the emulator path for
 cross-target comparisons. Set `OIL_ARM64` to compare both compilers' ARM64
-test executables as well.
+test executables as well. The paths below use the [first build](../README.md#build).
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 \
-OIL_ARM64=../oil/bootstrap/seeds/oil-linux-arm64 \
+OIL="$PWD/oil" OIL_HOME="$PWD/out/toolchain" \
+OIL_ARM64="$PWD/out/toolchain/bootstrap/seeds/oil-linux-arm64" \
 QEMU_AARCH64=/usr/bin/qemu-aarch64 tests/forms.sh
 ```

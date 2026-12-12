@@ -7,13 +7,11 @@ models mixer settings and does no audio I/O.
 
 ## Run and replay
 
-From the Crude root, point `OIL` at the freestanding compiler for the host.
-The build needs a new output path.
+Use the [locked compiler](../README.md#build) from the Crude root and a fresh output path.
 
 ```sh
-export OIL=../oil/bootstrap/seeds/oil-linux-x64
 mkdir -p out
-"$OIL" build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil \
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil \
   src/list.oil src/slider.oil src/adaptive.oil examples/adaptive.oil \
   examples/adaptive_main.oil -o out/adaptive
 out/adaptive png > out/adaptive.png
@@ -145,7 +143,7 @@ in 4–14 and twelve control records in 128–2047. Surface and PNG buffers
 use their normal Crude locations. The layout engine has no fixed base.
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 python3 tests/adaptive.py
+OIL="$PWD/oil" python3 tests/adaptive.py
 ```
 
 Set `QEMU_AARCH64` on x64 to run the ARM64 builds too. If the emulator

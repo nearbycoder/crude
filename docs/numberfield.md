@@ -129,5 +129,5 @@ for a required scale-two field with bounds ±100, fixed padding and step
 directory and does not run the Rune UI.
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 python3 tests/numberfield_compare.py ../rune
+OIL="$PWD/oil" python3 tests/numberfield_compare.py ../rune
 ```

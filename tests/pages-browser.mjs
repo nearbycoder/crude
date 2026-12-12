@@ -70,6 +70,18 @@ try {
   await page.goto(origin)
   await page.waitForSelector(".card")
   assert.equal(await page.locator(".card").count(), entries.length)
+  const lock = await readFile(path.join(root, "oil.lock"), "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error
+  })
+  const build = page.locator("#oil-build")
+  if (lock === undefined) {
+    assert.equal(await build.count(), 0)
+  } else {
+    const revision = lock.trim()
+    assert.match(revision, /^[a-f0-9]{40}$/)
+    assert.equal(await build.innerText(), "Oil " + revision.slice(0, 8))
+    assert.equal(await build.getAttribute("href"), "./oil.lock?v=" + revision)
+  }
   const frames = await page.evaluate(checkBackends)
   console.log("Matched", frames, "canvas, WebGL 2 and WebGPU frames against native-equivalent Oil")
   await page.keyboard.press("/")

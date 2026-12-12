@@ -167,7 +167,7 @@ Run it with Oil, a compatible Rust toolchain and the Rune checkout.
 Cargo may need to fetch dependencies.
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 tests/codeedit-reference.sh ../rune
+OIL="$PWD/oil" tests/codeedit-reference.sh ../rune
 ```
 
 Rune scans for a single delimiter type and skips some quoted literals.

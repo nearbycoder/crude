@@ -23,6 +23,7 @@ git init -q "$OIL_HOME"
     echo x64 > bootstrap/seeds/oil-linux-x64
     (cd bootstrap && sha256sum seeds/* > SHA256SUMS)
     fixture_commit base
+    git -c user.email=test@example.org -c user.name=Test tag -a v0.2.0 -m "Test release"
     echo doc > README
     fixture_commit docs
     echo damaged > bootstrap/seeds/oil-linux-x64
@@ -38,6 +39,9 @@ fixture_commit locked
 tools/oil-snapshot.sh snapshot
 test ! -s snapshot/bootstrap/oil.oil
 cmp snapshot/oil.lock oil.lock
+tools/check-oil.sh --update refs/tags/v0.2.0 > log
+grep -Fxq "Checking Oil $(<oil.lock) against $(<oil.lock)" log
+grep -q 'inputs unchanged' log
 tools/check-oil.sh --update HEAD~1 > log
 grep -q 'inputs unchanged' log
 git diff --exit-code HEAD -- oil.lock
@@ -52,4 +56,4 @@ reject_update HEAD~3 'outside its history'
 reject_update HEAD 'oil-linux-x64: FAILED'
 echo edited > oil.lock
 reject_update HEAD 'local changes'
-echo "Verified Oil snapshot isolation, unchanged inputs and rejected lock updates"
+echo "Verified Oil snapshot isolation, annotated release tags, unchanged inputs and rejected lock updates"

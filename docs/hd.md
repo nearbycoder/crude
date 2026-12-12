@@ -123,7 +123,7 @@ browser sizes accept the same command-line events.
 Use [surface.oil](../src/surface.oil), [hd_font.oil](../src/hd_font.oil)
 and [hd.oil](../src/hd.oil) in that order. Add [png.oil](../src/png.oil)
 after the surface for PNG output. This small program needs only those four
-files and the Oil compiler.
+files and the [locked compiler](../README.md#build).
 
 ```oil
 fn main() -> unit needs { native, stdout } {
@@ -140,7 +140,7 @@ fn main() -> unit needs { native, stdout } {
 ```
 
 ```sh
-../oil/bootstrap/seeds/oil-linux-x64 build src/{surface,png,hd_font,hd}.oil view.oil -o out/view
+./oil build src/{surface,png,hd_font,hd}.oil view.oil -o out/view
 out/view > out/view.png
 ```
 

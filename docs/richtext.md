@@ -123,14 +123,14 @@ The [Oil tests](../tests/richtext.oil) include fixtures derived from
 and [pill tests](https://github.com/anomalyco/rune/blob/d14c95174d9eaa414724c7c3fc16035a522790fd/crates/rune-edit/src/rich_tests.rs).
 
 ```bash
-"$OIL" build src/{surface,text,png,ui,widgets,list,slider,utf8,grapheme_data,grapheme,richtext}.oil \
+./oil build src/{surface,text,png,ui,widgets,list,slider,utf8,grapheme_data,grapheme,richtext}.oil \
     examples/richtext.oil tests/richtext.oil -o out/richtext-test
 out/richtext-test
-python3 tests/richtext_compare.py /path/to/rune-d14c951
+OIL="$PWD/oil" python3 tests/richtext_compare.py /path/to/rune-d14c951
 ```
 
 The optional [comparison](../tests/richtext_compare.py) requires Cargo,
-Python 3, an exported `OIL` and the pinned Rune checkout. It builds temporary
+Python 3, the [locked compiler](../README.md#build) and the pinned Rune checkout. It builds temporary
 drivers, then compares text bytes, both endpoints and per-byte mark masks
 including pill coverage after 1,000 seeded sequences of 30 events. It
 exercises horizontal navigation, editing, undo and redo. It does not

@@ -106,7 +106,7 @@ compiles the local Rune machine and swipe modules in a temporary directory.
 Use a checkout at `d14c95174d9eaa414724c7c3fc16035a522790fd`.
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 tests/swiperow-reference.sh /path/to/rune
+OIL="$PWD/oil" tests/swiperow-reference.sh /path/to/rune
 ```
 
 It compares phase, logical offset, latch and ordered effect triples on

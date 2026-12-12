@@ -3,10 +3,11 @@
 [Studio](../examples/semantics.oil) drives a switch, volume slider, disabled
 limiter and reset button from one [Oil semantics group](../src/semantics.oil).
 The group supplies both the inspection tree and the values and focus for
-Crude's renderer. From the repository root on Linux x64, use a new output path.
+Crude's renderer. Use the [locked compiler](../README.md#build) from the
+repository root with a new output path.
 
 ```sh
-../oil/bootstrap/seeds/oil-linux-x64 build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/semantics.oil examples/semantics.oil examples/studio.oil -o studio
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil src/slider.oil src/semantics.oil examples/semantics.oil examples/studio.oil -o studio
 ./studio a11y
 ./studio a11y tab click monitor set-value volume 42 increment volume tab
 ./studio png tab click monitor set-value volume 42 increment volume tab > studio.png
@@ -121,7 +122,7 @@ to also exercise ARM64 and compare JSON and PNG bytes. Optionally supply
 `OIL_ARM64` to compare ARM64 executables built independently by both seeds.
 
 ```sh
-OIL=../oil/bootstrap/seeds/oil-linux-x64 \
-OIL_ARM64=../oil/bootstrap/seeds/oil-linux-arm64 \
+OIL="$PWD/oil" OIL_HOME="$PWD/out/toolchain" \
+OIL_ARM64="$PWD/out/toolchain/bootstrap/seeds/oil-linux-arm64" \
 QEMU_AARCH64=/usr/bin/qemu-aarch64 tests/semantics.sh
 ```

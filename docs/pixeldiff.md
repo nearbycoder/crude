@@ -1,18 +1,15 @@
 # Compare two Crude snapshots
 
 [Pixeldiff](../examples/pixeldiff.oil) compares two raw RGB24 files without a
-display, child processes or external libraries. Use a freestanding Linux x64
-or ARM64 [Oil seed from 2c1d73d or later](https://github.com/nearbycoder/oil/commit/2c1d73d4d8e08190734cdee8c941f2c8c1c35a35).
-The example below runs from the Crude root on x64. Set `OIL` to the ARM64
-seed on an ARM64 host.
+display, child processes or external libraries. Use the [locked Linux compiler](../README.md#build)
+and run the example from the Crude root on x64 or ARM64.
 
 ## Replay a known change
 
 ```sh
-oil=${OIL:-../oil/bootstrap/seeds/oil-linux-x64}
 d=$(mktemp -d)
-"$oil" build src/surface.oil src/pixeldiff.oil examples/pixeldiff.oil -o "$d/pixeldiff"
-"$oil" build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil \
+./oil build src/surface.oil src/pixeldiff.oil examples/pixeldiff.oil -o "$d/pixeldiff"
+./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil \
     src/slider.oil src/script.oil examples/playback.oil examples/slider.oil -o "$d/slider"
 "$d/slider" --rgb "$d/before.rgb"
 "$d/slider" --script examples/playback.json --at 0.2 --rgb "$d/mid.rgb"
@@ -100,8 +97,9 @@ The standalone CLI uses cells 61,440–65,535 followed by pixels at 65,536
 through at most 4,194,303. This overlaps the renderer and host buffers.
 Run the CLI separately or supply a disjoint range when embedding.
 
-Run `python3 tests/pixeldiff.py` with Python 3.9+ and the optional `OIL`
-override. Set `QEMU_AARCH64` on x64 for ARM64 coverage. The test uses the
-adjacent ARM64 seed under QEMU when present and otherwise cross-compiles.
+Run `OIL="$PWD/oil" python3 tests/pixeldiff.py` with Python 3.9+.
+Set `QEMU_AARCH64` on x64 for ARM64 coverage. The test runs the ARM64
+seed under QEMU when it is next to the selected host compiler. Otherwise
+it cross-compiles from the host.
 It checks a separate RGB calculation, boundary sizes up to 2048 × 2016,
 file errors, workspace reuse and the Playback comparison above.
