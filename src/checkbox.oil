@@ -1,6 +1,6 @@
 // Each independent group owns four header cells (count, capacity, focus,
-// select-all) followed by 72 cells per row (bounds, checked, mixed, disabled,
-// label length, label bytes). Index 512 means no enabled row.
+// interaction flags) followed by 72 cells per row (bounds, state, keyboard
+// and pointer snapshots, label length, label bytes). Index 512 means none.
 fn checkbox_init(base: u64, capacity: u64, select_all: bool) -> unit needs { native } {
     ensure(capacity > 0 && capacity <= 111 && base >= 41000 &&
         plus(plus(base, 4), times(72, capacity)) <= 49000, "checkbox capacity");
@@ -19,7 +19,7 @@ fn checkbox_focus(base: u64) -> u64 needs { native } {
 }
 
 fn checkbox_parent(base: u64, i: u64) -> bool needs { native } {
-    i == 0 && cell(plus(base, 3)) != 0
+    i == 0 && (cell(plus(base, 3)) & 1) != 0
 }
 
 fn checkbox_row(base: u64, i: u64) -> u64 needs { native } {
@@ -41,18 +41,19 @@ fn checkbox_valid_label(label: bytes) -> bool {
 // Bit zero means at least one unchecked value, bit one at least one
 // checked value. Mixed contributes both. A locked child contributes neither.
 fn checkbox_bits(row: u64) -> u64 needs { native } {
-    if cell(plus(row, 5)) != 0 { 3 } else { plus(1, cell(plus(row, 4))) }
+    let flags = cell(plus(row, 4));
+    if (flags & 2) != 0 { 3 } else { plus(1, flags & 1) }
 }
 
 fn checkbox_summary(base: u64) -> u64 needs { native } {
     fold i in range(checkbox_count(base)) with bits = 0 {
         let row = checkbox_row(base, i);
-        if i == 0 || cell(plus(row, 6)) != 0 { bits } else { bits | checkbox_bits(row) }
+        if checkbox_parent(base, i) || (cell(plus(row, 4)) & 4) != 0 { bits } else { bits | checkbox_bits(row) }
     }
 }
 
 fn checkbox_is_disabled(base: u64, i: u64) -> bool needs { native } {
-    cell(plus(checkbox_row(base, i), 6)) != 0 ||
+    (cell(plus(checkbox_row(base, i), 4)) & 4) != 0 ||
         (checkbox_parent(base, i) && checkbox_summary(base) == 0)
 }
 
@@ -75,8 +76,55 @@ fn checkbox_next(base: u64, back: bool) -> u64 needs { native } {
     }
 }
 
+// Header cell 3 holds select-all (bit 0), a live keyboard range (bit 1)
+// and the captured row plus one in the remaining bits.
+fn checkbox_capture(base: u64) -> u64 needs { native } {
+    let start = cell(plus(base, 3)) / 4;
+    if start == 0 { 512 } else { minus(start, 1) }
+}
+
+// Flags in row cell 4: checked 1, mixed 2, disabled 4, range anchor 8.
+// During a drag the pressed row temporarily takes the anchor's place.
+fn checkbox_anchor(base: u64) -> u64 needs { native } {
+    let start = checkbox_capture(base);
+    if start != 512 { start } else {
+        fold i in range(checkbox_count(base)) with found = 512 {
+            if (cell(plus(checkbox_row(base, i), 4)) & 8) != 0 { i } else { found }
+        }
+    }
+}
+
+fn checkbox_reanchor(base: u64, index: u64) -> unit needs { native } {
+    set_cell(plus(base, 3), cell(plus(base, 3)) & 1);
+    for i in range(checkbox_count(base)) {
+        let slot = plus(checkbox_row(base, i), 4);
+        let anchor = i == index && !checkbox_parent(base, i);
+        set_cell(slot, (cell(slot) & 7) | (if anchor { 8 } else { 0 }))
+    }
+}
+
+fn checkbox_cancel(base: u64) -> unit needs { native } {
+    if checkbox_capture(base) != 512 {
+        for i in range(checkbox_count(base)) {
+            let row = checkbox_row(base, i);
+            let saved = cell(plus(row, 6));
+            set_cell(plus(row, 4), saved & 15);
+            if (saved & 16) != 0 { set_cell(plus(base, 2), i) }
+        };
+        set_cell(plus(base, 3), cell(plus(base, 3)) & 3)
+    }
+}
+
+// Configuration changes supersede unfinished input.
+fn checkbox_configure(base: u64) -> unit needs { native } {
+    checkbox_cancel(base);
+    set_cell(plus(base, 3), cell(plus(base, 3)) & 1)
+}
+
 fn checkbox_disabled(base: u64, i: u64, disabled: bool) -> unit needs { native } {
-    set_cell(plus(checkbox_row(base, i), 6), if disabled { 1 } else { 0 });
+    checkbox_configure(base);
+    let slot = plus(checkbox_row(base, i), 4);
+    set_cell(slot, if disabled { (cell(slot) & 3) | 4 } else { cell(slot) & 11 });
     let current = checkbox_focus(base);
     if current == 512 || checkbox_is_disabled(base, current) {
         set_cell(plus(base, 2), checkbox_next(base, false))
@@ -88,6 +136,7 @@ fn checkbox_add(base: u64, label: bytes, x: u64, y: u64, w: u64, h: u64, checked
     ensure(i < cell(plus(base, 1)) && checkbox_valid_label(label), "invalid checkbox");
     ensure(plus(x, w) <= width() && plus(y, h) <= height() && h >= 36 &&
         w >= plus(60, times(12, len(label))), "invalid checkbox bounds");
+    checkbox_configure(base);
     set_cell(base, plus(i, 1));
     let row = checkbox_row(base, i);
     set_cell(row, x);
@@ -96,6 +145,7 @@ fn checkbox_add(base: u64, label: bytes, x: u64, y: u64, w: u64, h: u64, checked
     set_cell(plus(row, 3), h);
     set_cell(plus(row, 4), if checked { 1 } else { 0 });
     set_cell(plus(row, 5), 0);
+    set_cell(plus(row, 6), 0);
     set_cell(plus(row, 7), len(label));
     for j in range(len(label)) { set_cell(plus(plus(row, 8), j), byte_or(label, j, 0)) };
     checkbox_disabled(base, i, disabled)
@@ -103,46 +153,148 @@ fn checkbox_add(base: u64, label: bytes, x: u64, y: u64, w: u64, h: u64, checked
 
 fn checkbox_indeterminate(base: u64, i: u64, mixed: bool) -> unit needs { native } {
     ensure(!checkbox_parent(base, i), "select-all is derived");
-    set_cell(plus(checkbox_row(base, i), 5), if mixed { 1 } else { 0 })
+    checkbox_configure(base);
+    let slot = plus(checkbox_row(base, i), 4);
+    set_cell(slot, if mixed { cell(slot) | 2 } else { cell(slot) & 13 })
+}
+
+fn checkbox_assign(base: u64, i: u64, checked: bool) -> unit needs { native } {
+    let slot = plus(checkbox_row(base, i), 4);
+    set_cell(slot, (cell(slot) & 12) | (if checked { 1 } else { 0 }))
 }
 
 fn checkbox_set(base: u64, i: u64, checked: bool) -> unit needs { native } {
     ensure(!checkbox_parent(base, i), "select-all is derived");
-    let row = checkbox_row(base, i);
-    set_cell(plus(row, 4), if checked { 1 } else { 0 });
-    set_cell(plus(row, 5), 0)
+    checkbox_configure(base);
+    checkbox_assign(base, i, checked)
 }
 
-// Targeted action preserves keyboard focus. An indeterminate row always
-// resolves to checked. Select-all affects only enabled children.
-fn checkbox_action(base: u64, i: u64, allowed: bool) -> result needs { native } {
+fn checkbox_editable(base: u64, i: u64) -> bool needs { native } {
+    i < checkbox_count(base) && !checkbox_parent(base, i) && !checkbox_is_disabled(base, i)
+}
+
+fn checkbox_fill(base: u64, a: u64, b: u64, checked: bool) -> unit needs { native } {
+    let lo = minimum(a, b);
+    for n in range(plus(distance(a, b), 1)) {
+        let i = plus(lo, n);
+        if checkbox_editable(base, i) { checkbox_assign(base, i, checked) }
+    }
+}
+
+// The group shortcut also works in lists without a visible select-all row.
+fn checkbox_group_toggle(base: u64, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if i >= checkbox_count(base) { err(2) } else {
-            if checkbox_is_disabled(base, i) { err(1) } else {
-                let checked = checkbox_state(base, i) != 1;
-                if checkbox_parent(base, i) {
-                    for j in range(checkbox_count(base)) {
-                        if j != 0 && !checkbox_is_disabled(base, j) { checkbox_set(base, j, checked) }
-                    }
-                } else { checkbox_set(base, i, checked) };
-                ok(i & 511)
+        if checkbox_capture(base) != 512 { err(3) } else {
+            if checkbox_count(base) == 0 { err(2) } else {
+                let bits = checkbox_summary(base);
+                if bits == 0 || (checkbox_parent(base, 0) && checkbox_is_disabled(base, 0)) { err(1) } else {
+                    checkbox_fill(base, 0, minus(checkbox_count(base), 1), bits != 2);
+                    checkbox_reanchor(base, 512);
+                    ok(checkbox_focus(base) & 511)
+                }
             }
         }
     }
 }
 
+fn checkbox_toggle(base: u64, i: u64) -> unit needs { native } {
+    let checked = checkbox_state(base, i) != 1;
+    if checkbox_parent(base, i) {
+        checkbox_fill(base, 0, minus(checkbox_count(base), 1), checked)
+    } else { checkbox_assign(base, i, checked) }
+}
+
+// Targeted action preserves keyboard focus.
+fn checkbox_action(base: u64, i: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if checkbox_capture(base) != 512 { err(3) } else {
+            if i >= checkbox_count(base) { err(2) } else {
+                if checkbox_is_disabled(base, i) { err(1) } else {
+                    checkbox_toggle(base, i);
+                    checkbox_reanchor(base, i);
+                    ok(i & 511)
+                }
+            }
+        }
+    }
+}
+
+// Restore the pre-range values before extending again. Reversing through
+// the anchor can then shrink the range without erasing other selections.
+fn checkbox_range(base: u64, target: u64, allowed: bool) -> result needs { native } {
+    let focus = checkbox_focus(base);
+    let anchor = checkbox_anchor(base);
+    if !allowed { err(1) } else {
+        if checkbox_capture(base) != 512 { err(3) } else {
+            if target >= checkbox_count(base) { err(2) } else {
+                if !checkbox_editable(base, target) { err(1) } else {
+                    let start = if anchor != 512 { anchor } else {
+                        if checkbox_editable(base, focus) { focus } else { target }
+                    };
+                    if anchor == 512 {
+                        checkbox_toggle(base, start);
+                        checkbox_reanchor(base, start)
+                    };
+                    let active = (cell(plus(base, 3)) & 2) != 0;
+                    for i in range(checkbox_count(base)) {
+                        let row = checkbox_row(base, i);
+                        if active {
+                            set_cell(plus(row, 4), cell(plus(row, 5)))
+                        } else { set_cell(plus(row, 5), cell(plus(row, 4))) }
+                    };
+                    set_cell(plus(base, 3), cell(plus(base, 3)) | 2);
+                    checkbox_fill(base, start, target, checkbox_state(base, start) != 0);
+                    set_cell(plus(base, 2), target);
+                    ok(target & 511)
+                }
+            }
+        }
+    }
+}
+
+fn checkbox_extend(base: u64, back: bool) -> result needs { native } {
+    let focus = checkbox_focus(base);
+    let count = checkbox_count(base);
+    let target = fold n in range(count) with found = 512 {
+        let i = if back { minus(minus(count, 1), n) } else { n };
+        let beyond = checkbox_parent(base, focus) || (if back { i < focus } else { i > focus });
+        if found == 512 && beyond && checkbox_editable(base, i) { i } else { found }
+    };
+    if target == 512 && checkbox_editable(base, focus) { ok(focus & 511) } else {
+        checkbox_range(base, target, true)
+    }
+}
+
 fn checkbox_key(base: u64, key: bytes, allowed: bool) -> result needs { native } {
     if !allowed { err(1) } else {
-        if equal(key, "tab") || equal(key, "back") {
-            let i = checkbox_next(base, equal(key, "back"));
-            if i == 512 { err(2) } else {
-                set_cell(plus(base, 2), i);
-                ok(i & 511)
-            }
-        } else {
-            if equal(key, "press") || equal(key, "space") {
-                checkbox_action(base, checkbox_focus(base), true)
+        if checkbox_capture(base) != 512 {
+            if equal(key, "escape") {
+                checkbox_cancel(base);
+                ok(checkbox_focus(base) & 511)
             } else { err(3) }
+        } else {
+            let back = equal(key, "back") || equal(key, "up");
+            let up = equal(key, "shift+up") || equal(key, "ctrl+shift+up");
+            let down = equal(key, "shift+down") || equal(key, "ctrl+shift+down");
+            if back || equal(key, "tab") || equal(key, "down") {
+                let i = checkbox_next(base, back);
+                if i == 512 { err(2) } else {
+                    set_cell(plus(base, 2), i);
+                    ok(i & 511)
+                }
+            } else {
+                if up || down { checkbox_extend(base, up) } else {
+                    if equal(key, "ctrl+a") { checkbox_group_toggle(base, true) } else {
+                        if equal(key, "shift+space") || equal(key, "ctrl+shift+space") {
+                            checkbox_range(base, checkbox_focus(base), true)
+                        } else {
+                            if equal(key, "press") || equal(key, "space") {
+                                checkbox_action(base, checkbox_focus(base), true)
+                            } else { err(3) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -169,7 +321,46 @@ fn checkbox_tap(base: u64, x: u64, y: u64, allowed: bool) -> result needs { nati
     }
 }
 
+// From one hit to the next, fill skipped rows in group order. The value
+// comes from the first press even on a reversal or a repeated sample.
+fn checkbox_pointer(base: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let down = equal(phase, "down");
+    let up = equal(phase, "up");
+    let cancel = equal(phase, "cancel");
+    let start = checkbox_capture(base);
+    if !allowed { err(1) } else {
+        if down != (start == 512) || !(down || up || cancel || equal(phase, "move")) { err(3) } else {
+            let hit = checkbox_hit(base, x, y);
+            if down {
+                if hit == 512 { err(2) } else {
+                    if checkbox_is_disabled(base, hit) { err(1) } else {
+                        for i in range(checkbox_count(base)) {
+                            let row = checkbox_row(base, i);
+                            let focus = if checkbox_focus(base) == i { 16 } else { 0 };
+                            set_cell(plus(row, 6), cell(plus(row, 4)) | focus)
+                        };
+                        set_cell(plus(base, 3), cell(plus(base, 3)) | times(plus(hit, 1), 4));
+                        checkbox_toggle(base, hit);
+                        set_cell(plus(base, 2), hit);
+                        ok(hit & 511)
+                    }
+                }
+            } else {
+                if cancel { checkbox_cancel(base) } else {
+                    if !checkbox_parent(base, start) && hit != 512 {
+                        checkbox_fill(base, checkbox_focus(base), hit, checkbox_state(base, start) == 1);
+                        if checkbox_editable(base, hit) { set_cell(plus(base, 2), hit) }
+                    };
+                    if up { checkbox_reanchor(base, checkbox_focus(base)) }
+                };
+                ok(checkbox_focus(base) & 511)
+            }
+        }
+    }
+}
+
 fn checkbox_paint(base: u64) -> unit needs { native } {
+    let mark = checkbox_anchor(base);
     for i in range(checkbox_count(base)) {
         let row = checkbox_row(base, i);
         let x = cell(row);
@@ -184,6 +375,7 @@ fn checkbox_paint(base: u64) -> unit needs { native } {
         let tone = if disabled { rgb(115, 114, 109) } else { if value == 0 { dim() } else { amber() } };
         panel(x, y, w, h, 10, if focused { amber() } else { body });
         panel(plus(x, 2), plus(y, 2), minus(w, 4), minus(h, 4), 8, body);
+        if i == mark { panel(plus(x, 6), minus(cy, 6), 3, 12, 1, rgb(100, 209, 196)) };
         let left = plus(x, 14);
         panel(left, minus(cy, 11), 22, 22, 5, tone);
         if value == 0 {
@@ -210,7 +402,12 @@ fn checkbox_tree(base: u64, label: bytes) -> unit needs { native, stdout } {
     ensure(checkbox_valid_label(label), "invalid checkbox group label");
     write("{\"role\":\"group\",\"label\":\"");
     write(label);
-    write("\",\"children\":[");
+    write("\",\"painting\":");
+    write(if checkbox_capture(base) == 512 { "false" } else { "true" });
+    write(",\"anchor\":");
+    let anchor = checkbox_anchor(base);
+    if anchor == 512 { write("null") } else { write(anchor) };
+    write(",\"children\":[");
     for i in range(checkbox_count(base)) {
         let row = checkbox_row(base, i);
         if i != 0 { write(",") };

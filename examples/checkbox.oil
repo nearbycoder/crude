@@ -10,7 +10,29 @@ fn checkbox_scene_setup() -> unit needs { native } {
 }
 
 fn checkbox_scene_key(key: bytes, allowed: bool) -> result needs { native } {
-    checkbox_key(41000, key, allowed)
+    let b = 41000;
+    let i = checkbox_focus(b);
+    if !allowed { err(1) } else {
+        if checkbox_capture(b) != 512 { checkbox_key(b, key, true) } else {
+            if equal(key, "u") {
+                for n in range(3) { checkbox_disabled(b, plus(n, 1), false) };
+                ok(checkbox_focus(b) & 511)
+            } else {
+                if equal(key, "l") || equal(key, "m") {
+                    if !checkbox_editable(b, i) { err(1) } else {
+                        if equal(key, "l") { checkbox_disabled(b, i, true) } else {
+                            checkbox_indeterminate(b, i, checkbox_state(b, i) != 2)
+                        };
+                        ok(i & 511)
+                    }
+                } else { checkbox_key(b, key, true) }
+            }
+        }
+    }
+}
+
+fn checkbox_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    checkbox_pointer(41000, phase, x, y, allowed)
 }
 
 fn checkbox_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
@@ -34,36 +56,46 @@ fn checkbox_map() -> unit needs { native } {
         panel(plus(255, times(i, 22)), 77, 3, 234, 0, street);
         panel(243, plus(96, times(i, 22)), 226, 3, 0, street)
     };
-    if checkbox_state(41000, 1) == 1 {
+    // A mixed layer shows a subset of the features on the map.
+    let parks = checkbox_state(41000, 1);
+    if parks != 0 {
         let park = rgb(37, 87, 69);
         panel(259, 100, 61, 39, 5, park);
         panel(281, 122, 39, 39, 5, park);
-        panel(391, 166, 61, 61, 5, park);
-        panel(303, 254, 39, 39, 5, park)
+        if parks == 1 {
+            panel(391, 166, 61, 61, 5, park);
+            panel(303, 254, 39, 39, 5, park)
+        }
     };
     for i in range(236) {
         let bend = minimum(minus(i, 26), 84);
         let bank = minus(plus(295, bend), minimum(minus(i, 158), 38));
         panel(bank, plus(76, i), 16, 1, 0, rgb(42, 75, 99))
     };
-    if checkbox_state(41000, 2) == 1 {
+    let lines = checkbox_state(41000, 2);
+    if lines != 0 {
         let teal = rgb(100, 209, 196);
         panel(262, 152, 56, 7, 3, teal);
         for i in range(95) { circle(plus(315, i), plus(155, i), 3, teal) };
-        panel(406, 246, 46, 7, 3, teal);
+        panel(406, 246, 46, 7, 3, teal)
+    };
+    if lines == 1 {
         panel(259, 253, 44, 7, 3, amber());
         for i in range(59) { circle(plus(300, i), minus(256, i), 3, amber()) };
         panel(355, 131, 7, 67, 0, amber());
         for i in range(28) { circle(plus(358, i), minus(131, i), 3, amber()) };
         panel(385, 101, 68, 7, 3, amber())
     };
-    if checkbox_state(41000, 3) == 1 {
+    let stops = checkbox_state(41000, 3);
+    if stops == 1 {
         checkbox_stop(262, 256, 6);
         checkbox_stop(300, 256, 6);
         checkbox_stop(329, 227, 6);
         checkbox_stop(358, 155, 6);
         checkbox_stop(385, 104, 6);
-        checkbox_stop(449, 104, 6);
+        checkbox_stop(449, 104, 6)
+    };
+    if stops != 0 {
         checkbox_stop(265, 155, 6);
         checkbox_stop(315, 155, 6);
         checkbox_stop(409, 249, 6);
@@ -81,20 +113,33 @@ fn checkbox_scene_paint() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     text(24, 28, "TRANSIT MAP", 3, ivory());
     let count = fold j in range(3) with n = 0 {
-        plus(n, checkbox_state(41000, plus(j, 1)))
+        let i = plus(j, 1);
+        if checkbox_editable(41000, i) && checkbox_state(41000, i) == 1 { plus(n, 1) } else { n }
+    };
+    let total = fold j in range(3) with n = 0 {
+        if checkbox_editable(41000, plus(j, 1)) { plus(n, 1) } else { n }
     };
     letter(328, 32, plus(48, count), 2, amber());
-    text(340, 32, " / 3 LAYERS", 2, dim());
+    text(352, 32, "/", 2, dim());
+    letter(376, 32, plus(48, total), 2, dim());
+    text(400, 32, "LAYERS", 2, dim());
     checkbox_paint(41000);
-    // The base map remains visible and locked during bulk edits.
-    panel(195, 286, 10, 11, 5, dim());
-    panel(197, 288, 6, 7, 3, rgb(27, 28, 30));
-    panel(193, 293, 14, 10, 2, dim());
+    for j in range(4) {
+        let y = plus(142, times(j, 48));
+        if checkbox_is_disabled(41000, plus(j, 1)) {
+            panel(195, y, 10, 11, 5, dim());
+            panel(197, plus(y, 2), 6, 7, 3, rgb(27, 28, 30));
+            panel(193, plus(y, 7), 14, 10, 2, dim())
+        }
+    };
     checkbox_map();
-    text(104, 335, "TAB", 2, amber());
-    text(152, 335, "FOCUS", 2, dim());
-    text(248, 335, "SPACE", 2, amber());
-    text(320, 335, "TOGGLE", 2, dim())
+    if checkbox_capture(41000) != 512 {
+        text(44, 335, "RELEASE TO APPLY", 2, ivory());
+        text(284, 335, "ESC TO CANCEL", 2, amber())
+    } else {
+        text(24, 329, "TAB FOCUS    SPACE TOGGLE    CTRL+A ALL    CTRL+SHIFT+UP/DOWN RANGE", 1, ivory());
+        text(24, 345, "DRAG TO PAINT    M MIXED    L LOCK    U UNLOCK LAYERS", 1, amber())
+    }
 }
 
 fn checkbox_scene_tree() -> unit needs { native, stdout } {

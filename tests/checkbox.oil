@@ -106,9 +106,157 @@ fn checkbox_test_paint() -> unit needs { native } {
     ensure(cell(pixel_index(285, 256)) != amber(), "route remains")
 }
 
+fn checkbox_test_bulk() -> unit needs { native } {
+    let b = 41000;
+    checkbox_scene_setup();
+    checkbox_accept(checkbox_scene_key("tab", true), 1);
+    checkbox_reject(checkbox_scene_key("ctrl+a", false), 1);
+    ensure(checkbox_state(b, 0) == 2, "denied shortcut");
+    checkbox_accept(checkbox_scene_key("ctrl+a", true), 1);
+    ensure(checkbox_state(b, 0) == 1 && checkbox_focus(b) == 1, "select from child");
+    checkbox_accept(checkbox_scene_key("ctrl+a", true), 1);
+    ensure(checkbox_state(b, 0) == 0 && checkbox_state(b, 4) == 1, "clear from child");
+    checkbox_disabled(b, 0, true);
+    checkbox_reject(checkbox_group_toggle(b, true), 1);
+
+    let other = 42000;
+    checkbox_init(other, 3, false);
+    checkbox_reject(checkbox_group_toggle(other, true), 2);
+    checkbox_add(other, "ONE", 0, 0, 150, 40, false, false);
+    checkbox_add(other, "TWO", 0, 40, 150, 40, false, true);
+    checkbox_add(other, "THREE", 0, 80, 150, 40, true, false);
+    checkbox_accept(checkbox_group_toggle(other, true), 0);
+    ensure(checkbox_state(other, 0) == 1 && checkbox_state(other, 1) == 0, "parentless bulk");
+    checkbox_accept(checkbox_key(other, "shift+down", true), 2);
+    ensure(checkbox_state(other, 0) == 0 && checkbox_state(other, 2) == 0 &&
+        checkbox_anchor(other) == 0 && checkbox_focus(b) == 1, "independent parentless range")
+}
+
+fn checkbox_test_range() -> unit needs { native } {
+    let b = 41000;
+    checkbox_scene_setup();
+    checkbox_indeterminate(b, 1, true);
+    checkbox_accept(checkbox_scene_tap(80, 246, true), 3);
+    checkbox_reject(checkbox_range(b, 1, false), 1);
+    checkbox_reject(checkbox_range(b, 4, true), 1);
+    checkbox_reject(checkbox_range(b, 0, true), 1);
+    checkbox_reject(checkbox_range(b, 5, true), 2);
+    ensure(checkbox_focus(b) == 3 && checkbox_state(b, 1) == 2, "rejected range");
+    checkbox_accept(checkbox_scene_key("shift+up", true), 2);
+    checkbox_accept(checkbox_scene_key("ctrl+shift+up", true), 1);
+    checkbox_accept(checkbox_scene_key("shift+up", true), 1);
+    ensure(checkbox_anchor(b) == 3 && checkbox_state(b, 0) == 0, "upward range stops at first child");
+    checkbox_accept(checkbox_scene_key("shift+down", true), 2);
+    ensure(checkbox_state(b, 1) == 2 && checkbox_state(b, 2) == 0, "shrink restores mixed");
+    checkbox_accept(checkbox_scene_key("ctrl+shift+down", true), 3);
+    ensure(checkbox_state(b, 2) == 1 && checkbox_state(b, 3) == 0, "shrink preserves anchor");
+    checkbox_disabled(b, 2, true);
+    checkbox_accept(checkbox_scene_key("up", true), 1);
+    checkbox_accept(checkbox_scene_key("shift+space", true), 1);
+    ensure(checkbox_state(b, 0) == 0 && checkbox_state(b, 2) == 1, "range skips locked row");
+    checkbox_disabled(b, 3, true);
+    ensure(checkbox_anchor(b) == 512, "disabled anchor cleared");
+    checkbox_accept(checkbox_scene_key("shift+space", true), 1);
+    ensure(checkbox_state(b, 1) == 1, "new range with no prior anchor")
+}
+
+fn checkbox_test_drag() -> unit needs { native } {
+    let b = 41000;
+    checkbox_scene_setup();
+    checkbox_reject(checkbox_scene_pointer("down", 80, 150, false), 1);
+    checkbox_reject(checkbox_scene_pointer("down", 80, 292, true), 1);
+    checkbox_reject(checkbox_scene_pointer("down", 80, 173, true), 2);
+    checkbox_reject(checkbox_scene_pointer("up", 80, 150, true), 3);
+    checkbox_accept(checkbox_scene_pointer("down", 80, 246, true), 3);
+    checkbox_reject(checkbox_scene_pointer("down", 80, 150, true), 3);
+    checkbox_reject(checkbox_scene_pointer("move", 80, 150, false), 1);
+    checkbox_reject(checkbox_scene_pointer("cancel", 0, 0, false), 1);
+    checkbox_reject(checkbox_scene_pointer("up", 80, 150, false), 1);
+    checkbox_reject(checkbox_scene_key("ctrl+a", true), 3);
+    checkbox_reject(checkbox_scene_tap(80, 150, true), 3);
+    ensure(checkbox_capture(b) == 3 && checkbox_state(b, 2) == 1, "rejected input during paint");
+    checkbox_accept(checkbox_scene_pointer("move", 80, 150, true), 1);
+    checkbox_accept(checkbox_scene_pointer("move", 80, 198, true), 2);
+    checkbox_accept(checkbox_scene_pointer("move", 80, 198, true), 2);
+    checkbox_accept(checkbox_scene_pointer("up", 800, 500, true), 2);
+    ensure(checkbox_state(b, 0) == 0 && checkbox_anchor(b) == 2 && checkbox_capture(b) == 512,
+        "sparse, repeated and outside samples");
+    checkbox_indeterminate(b, 2, true);
+    checkbox_disabled(b, 2, true);
+    checkbox_accept(checkbox_scene_pointer("down", 80, 150, true), 1);
+    checkbox_accept(checkbox_scene_pointer("up", 80, 246, true), 3);
+    ensure(checkbox_state(b, 0) == 1 && checkbox_state(b, 2) == 2 &&
+        checkbox_state(b, 4) == 1, "release paints through locked mixed row");
+    checkbox_accept(checkbox_scene_pointer("down", 80, 90, true), 0);
+    checkbox_accept(checkbox_scene_pointer("up", 80, 246, true), 0);
+    ensure(checkbox_state(b, 0) == 0 && checkbox_anchor(b) == 512, "parent toggled once")
+}
+
+fn checkbox_test_rollback() -> unit needs { native } {
+    let b = 41000;
+    checkbox_scene_setup();
+    checkbox_accept(checkbox_scene_key("tab", true), 1);
+    checkbox_accept(checkbox_scene_key("m", true), 1);
+    checkbox_accept(checkbox_scene_key("down", true), 2);
+    checkbox_accept(checkbox_scene_key("m", true), 2);
+    checkbox_accept(checkbox_scene_key("down", true), 3);
+    checkbox_accept(checkbox_scene_key("press", true), 3);
+    checkbox_accept(checkbox_scene_pointer("down", 80, 150, true), 1);
+    checkbox_accept(checkbox_scene_pointer("move", 80, 246, true), 3);
+    ensure(checkbox_state(b, 0) == 1 && !checkbox_scene_tick(600), "mixed drag checks");
+    checkbox_scene_paint();
+    ensure(cell(pixel_index(285, 256)) == amber(), "live map");
+    checkbox_accept(checkbox_scene_pointer("cancel", 0, 0, true), 3);
+    ensure(checkbox_state(b, 1) == 2 && checkbox_state(b, 2) == 2 &&
+        checkbox_state(b, 3) == 0 && checkbox_anchor(b) == 3, "cancel restores mixed and anchor");
+    checkbox_scene_paint();
+    ensure(cell(pixel_index(285, 256)) != amber() && cell(pixel_index(285, 110)) == rgb(37, 87, 69) &&
+        cell(pixel_index(405, 185)) != rgb(37, 87, 69), "partial map");
+    checkbox_indeterminate(b, 1, false);
+    checkbox_indeterminate(b, 2, false);
+    ensure(checkbox_state(b, 1) == 0 && checkbox_state(b, 2) == 1, "hidden checks restored");
+    checkbox_accept(checkbox_scene_key("shift+up", true), 2);
+    checkbox_accept(checkbox_scene_pointer("down", 80, 90, true), 0);
+    checkbox_accept(checkbox_scene_key("escape", true), 2);
+    ensure(checkbox_state(b, 0) == 0 && checkbox_focus(b) == 2, "parent rollback");
+    checkbox_accept(checkbox_scene_key("shift+down", true), 3);
+    ensure(checkbox_state(b, 2) == 1, "cancel preserves previous range baseline");
+    checkbox_accept(checkbox_scene_pointer("down", 80, 150, true), 1);
+    checkbox_disabled(b, 1, true);
+    ensure(checkbox_capture(b) == 512 && checkbox_state(b, 1) == 0 &&
+        checkbox_is_disabled(b, 1) && checkbox_focus(b) == 3, "lock cancels drag before changing state");
+    checkbox_reject(checkbox_scene_pointer("up", 80, 246, true), 3)
+}
+
+fn checkbox_test_locks() -> unit needs { native } {
+    let b = 41000;
+    checkbox_scene_setup();
+    checkbox_reject(checkbox_scene_key("m", true), 1);
+    checkbox_accept(checkbox_scene_key("tab", true), 1);
+    checkbox_reject(checkbox_scene_key("m", false), 1);
+    checkbox_reject(checkbox_scene_key("l", false), 1);
+    checkbox_accept(checkbox_scene_key("m", true), 1);
+    checkbox_accept(checkbox_scene_key("l", true), 1);
+    checkbox_reject(checkbox_scene_key("u", false), 1);
+    ensure(checkbox_state(b, 1) == 2 && checkbox_state(b, 0) == 1 && checkbox_focus(b) == 2,
+        "locked mixed excluded");
+    checkbox_accept(checkbox_scene_key("l", true), 2);
+    checkbox_accept(checkbox_scene_key("l", true), 3);
+    checkbox_reject(checkbox_scene_key("ctrl+a", true), 1);
+    checkbox_reject(checkbox_scene_key("m", true), 1);
+    ensure(checkbox_focus(b) == 512 && checkbox_is_disabled(b, 0), "locked all");
+    checkbox_accept(checkbox_scene_key("u", true), 0);
+    ensure(checkbox_state(b, 0) == 2 && checkbox_is_disabled(b, 4), "unlock restores mixed")
+}
+
 fn main() -> unit needs { native } {
     checkbox_scene_setup();
     checkbox_test_single();
     checkbox_test_group();
-    checkbox_test_paint()
+    checkbox_test_paint();
+    checkbox_test_bulk();
+    checkbox_test_range();
+    checkbox_test_drag();
+    checkbox_test_rollback();
+    checkbox_test_locks()
 }
