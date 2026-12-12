@@ -1,0 +1,135 @@
+fn preferences_test_ok(action: result, row: u64) -> unit needs { native } {
+    match action {
+        ok(i) { ensure(i == row && cell(41001) == row, "wrong focus") }
+        err(code) { let failed = fault("rejected preferences action", code); }
+    }
+}
+
+fn preferences_test_error(action: result, expected: u64) -> unit needs { native } {
+    match action {
+        ok(i) { let failed = fault("unexpected preferences action", i); }
+        err(code) { ensure(code == expected, "wrong preferences error") }
+    }
+}
+
+fn preferences_test_paint() -> unit needs { native } {
+    for i in range(32) { set_cell(plus(41100, i), cell(plus(41000, i))) };
+    preferences_scene_paint();
+    ensure(width() == 992 && height() == 736, "physical surface");
+    ensure(cell(pixel_index(991, 735)) == preferences_paper(), "background");
+    for i in range(32) { ensure(cell(plus(41100, i)) == cell(plus(41000, i)), "paint mutated preferences") }
+}
+
+fn preferences_test_layout() -> unit needs { native } {
+    for p in range(5) {
+        for row in range(6) {
+            let high = preferences_high(p, row);
+            let w = preferences_width(row, high);
+            let h = preferences_height(row);
+            for i in range(preferences_count(row, high)) {
+                let x = preferences_x(row, i, high);
+                let y = preferences_y(row, i);
+                let hit = plus(times(row, 10), i);
+                ensure(preferences_hit(p, x, y) == hit, "top left miss");
+                ensure(preferences_hit(p, minus(plus(x, w), 1), minus(plus(y, h), 1)) == hit, "bottom right miss");
+                ensure(preferences_hit(p, plus(x, w), y) != hit && preferences_hit(p, x, plus(y, h)) != hit, "exclusive edge")
+            };
+            if preferences_slider(p, row) {
+                let low = preferences_low(p);
+                for i in range(plus(minus(high, low), 1)) {
+                    let value = plus(i, low);
+                    ensure(preferences_at(p, row, preferences_thumb(p, row, value)) == value, "slider round trip")
+                }
+            }
+        }
+    }
+}
+
+fn preferences_test_drag() -> unit needs { native } {
+    preferences_test_error(preferences_scene_pointer("down", 73, 189, true), 2);
+    preferences_test_ok(preferences_scene_pointer("down", 838, 480, true), 2);
+    ensure(preferences_value(1, 2) == 100, "thumb offset jump");
+    preferences_test_error(preferences_scene_key("5", true), 3);
+    preferences_test_error(preferences_scene_tap(71, 311, true), 3);
+    preferences_test_error(preferences_scene_pointer("up", 0, 0, false), 1);
+    preferences_test_ok(preferences_scene_pointer("move", 721, 0, true), 2);
+    ensure(preferences_value(1, 2) == 65, "thumb offset lost");
+    preferences_test_ok(preferences_scene_pointer("move", 0, 735, true), 2);
+    ensure(preferences_value(1, 2) == 30, "drag clamp");
+    preferences_test_ok(preferences_scene_key("escape", true), 2);
+    ensure(preferences_value(1, 2) == 100 && cell(41004) == 0, "cancel drag");
+    preferences_test_error(preferences_scene_pointer("move", 0, 0, true), 3);
+    preferences_test_ok(preferences_scene_pointer("down", 614, 480, true), 2);
+    preferences_test_ok(preferences_scene_pointer("up", 731, 732, true), 2);
+    ensure(preferences_value(1, 2) == 65 && cell(41004) == 0, "release outside track")
+}
+
+fn main() -> unit needs { native } {
+    preferences_test_layout();
+    for i in range(32) { set_cell(plus(41000, i), 88) };
+    preferences_scene_setup();
+    preferences_init(48968);
+    for i in range(32) { ensure(cell(plus(41000, i)) == cell(plus(48968, i)), "stale state") };
+    preferences_test_error(preferences_scene_tap(115, 129, false), 1);
+    preferences_test_error(preferences_scene_pointer("down", 612, 572, false), 1);
+    preferences_test_error(preferences_scene_key("right", false), 1);
+    preferences_test_error(preferences_scene_key("unknown", true), 3);
+    preferences_test_error(preferences_scene_tap(301, 95, true), 2);
+    for i in range(32) { ensure(cell(plus(41000, i)) == cell(plus(48968, i)), "rejected action mutated model") };
+    preferences_test_paint();
+    let day = cell(pixel_index(991, 735));
+
+    preferences_test_ok(preferences_scene_key("right", true), 1);
+    preferences_test_ok(preferences_scene_tap(664, 480, true), 2);
+    preferences_test_ok(preferences_scene_tap(848, 571, true), 3);
+    preferences_test_ok(preferences_scene_tap(925, 663, true), 4);
+    ensure(preferences_dark(41000) && preferences_value(0, 2) == 1, "dark violet");
+    ensure(preferences_value(0, 3) == 22 && preferences_value(0, 4) == 1, "large bold type");
+    preferences_test_paint();
+    ensure(cell(pixel_index(991, 735)) != day, "theme not applied");
+    preferences_test_ok(preferences_scene_tap(888, 389, true), 1);
+    ensure(!preferences_scene_tick(5999) && !preferences_dark(41000), "auto day");
+    ensure(preferences_scene_tick(6000) && preferences_dark(41000), "auto evening");
+    ensure(!preferences_scene_tick(6001) && preferences_scene_tick(12000), "auto morning");
+
+    preferences_test_ok(preferences_scene_tap(88, 187, true), 0);
+    preferences_test_ok(preferences_scene_key("enter", true), 1);
+    preferences_test_ok(preferences_scene_key("left", true), 1);
+    preferences_test_drag();
+    preferences_test_ok(preferences_scene_tap(925, 662, true), 4);
+    ensure(cell(41000) == 1 && preferences_value(1, 1) == 2 && preferences_value(1, 4) == 0, "dusk without birds");
+    preferences_test_paint();
+    preferences_test_ok(preferences_scene_key("r", true), 5);
+    ensure(preferences_value(1, 1) == 0 && preferences_value(1, 2) == 100 && preferences_value(0, 2) == 1, "reset leaked");
+    preferences_test_ok(preferences_scene_tap(41, 667, true), 5);
+    ensure(preferences_value(1, 1) == 2 && preferences_value(1, 2) == 65 && preferences_value(1, 4) == 0, "undo");
+
+    preferences_test_ok(preferences_scene_key("tab", true), 0);
+    preferences_test_ok(preferences_scene_key("down", true), 0);
+    preferences_test_ok(preferences_scene_tap(646, 390, true), 1);
+    preferences_test_ok(preferences_scene_key("tab", true), 2);
+    preferences_test_ok(preferences_scene_key("home", true), 2);
+    preferences_test_ok(preferences_scene_key("up", true), 2);
+    preferences_test_ok(preferences_scene_tap(923, 570, true), 3);
+    ensure(cell(41000) == 2 && preferences_value(2, 1) == 0 && preferences_value(2, 2) == 17 && preferences_value(2, 3) == 0, "small left dock");
+    preferences_test_paint();
+
+    preferences_test_ok(preferences_scene_key("4", true), 0);
+    preferences_test_ok(preferences_scene_tap(770, 390, true), 1);
+    preferences_test_ok(preferences_scene_tap(614, 477, true), 2);
+    preferences_test_ok(preferences_scene_tap(926, 658, true), 4);
+    preferences_test_ok(preferences_scene_key("back", true), 3);
+    preferences_test_ok(preferences_scene_key("press", true), 3);
+    ensure(preferences_value(3, 1) == 1 && preferences_value(3, 2) == 0, "center square window");
+    ensure(preferences_value(3, 3) == 0 && preferences_value(3, 4) == 0, "minimal window");
+    preferences_test_paint();
+
+    preferences_test_ok(preferences_scene_tap(102, 372, true), 0);
+    preferences_test_ok(preferences_scene_tap(654, 388, true), 1);
+    preferences_test_ok(preferences_scene_tap(925, 570, true), 3);
+    preferences_test_ok(preferences_scene_key("tab", true), 4);
+    preferences_test_ok(preferences_scene_key("space", true), 4);
+    ensure(preferences_value(4, 1) == 0 && preferences_value(4, 3) == 0 && preferences_value(4, 4) == 1, "grouped private alerts");
+    ensure(preferences_value(0, 3) == 22 && preferences_value(1, 2) == 65 && preferences_value(2, 2) == 17, "lost hidden settings");
+    preferences_test_paint()
+}

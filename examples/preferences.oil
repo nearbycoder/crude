@@ -1,0 +1,639 @@
+fn preferences_value(p: u64, row: u64) -> u64 needs { native } { preferences_get(41000, p, row) }
+
+fn preferences_scene_setup() -> unit needs { native } {
+    preferences_init(41000);
+    surface(992, 736, rgb(255, 255, 255))
+}
+
+fn preferences_scene_key(key: bytes, allowed: bool) -> result needs { native } {
+    preferences_key(41000, key, allowed)
+}
+
+fn preferences_scene_tap(x: u64, y: u64, allowed: bool) -> result needs { native } {
+    preferences_pointer(41000, "tap", x, y, allowed)
+}
+
+fn preferences_scene_pointer(phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    preferences_pointer(41000, phase, x, y, allowed)
+}
+
+fn preferences_scene_tick(ms: u64) -> bool needs { native } { preferences_tick(41000, ms) }
+
+fn preferences_tone(light: u64, dark: u64) -> u64 needs { native } {
+    if preferences_dark(41000) { dark } else { light }
+}
+
+fn preferences_paper() -> u64 needs { native } { preferences_tone(16777215, rgb(32, 34, 42)) }
+fn preferences_ink() -> u64 needs { native } { preferences_tone(rgb(28, 33, 47), rgb(246, 247, 253)) }
+fn preferences_muted() -> u64 needs { native } { preferences_tone(rgb(100, 108, 127), rgb(182, 189, 210)) }
+fn preferences_rule() -> u64 needs { native } { preferences_tone(rgb(226, 230, 237), rgb(62, 66, 80)) }
+
+fn preferences_swatch(i: u64) -> u64 needs { native } {
+    if i < 4 {
+        if i == 0 { preferences_tone(rgb(34, 107, 240), rgb(74, 144, 255)) } else {
+            if i == 1 { rgb(138, 82, 231) } else { if i == 2 { rgb(230, 65, 148) } else { rgb(238, 72, 75) } }
+        }
+    } else {
+        if i == 4 { rgb(241, 129, 30) } else { if i == 5 { rgb(31, 171, 100) } else {
+            if i == 6 { rgb(16, 161, 181) } else { rgb(113, 122, 142) }
+        } }
+    }
+}
+
+fn preferences_accent() -> u64 needs { native } { preferences_swatch(preferences_value(0, 2)) }
+
+fn preferences_check(x: u64, y: u64, ink: u64) -> unit needs { native } {
+    hd_line(minus(x, 6), y, minus(x, 2), plus(y, 4), 3, ink);
+    hd_line(minus(x, 2), plus(y, 4), plus(x, 6), minus(y, 5), 3, ink)
+}
+
+// The same five app marks appear in the navigation and on the preview dock.
+fn preferences_icon(i: u64, x: u64, y: u64, size: u64) -> unit needs { native } {
+    let base = if i == 0 { rgb(61, 109, 253) } else {
+        if i == 1 { rgb(15, 177, 150) } else {
+            if i == 2 { rgb(135, 76, 224) } else { if i == 3 { rgb(242, 134, 33) } else { rgb(244, 61, 85) } }
+        }
+    };
+    let white = 16777215;
+    let r = size / 2;
+    let left = minus(x, r);
+    let top = minus(y, r);
+    let a = size / 4;
+    let b = size / 8;
+    let w = plus(1, size / 16);
+    hd_panel(left, top, size, size, plus(a, 1), base);
+    for j in range(size) {
+        for k in range(size) {
+            let px = pixel_index(plus(left, k), plus(top, j));
+            if cell(px) == base {
+                set_cell(px, hd_blend(white, base, if size > 0 { minus(60, times(j, 60) / size) } else { 0 }))
+            }
+        }
+    };
+    let lo = minus(x, a);
+    let hi = plus(x, a);
+    let upper = minus(y, a);
+    let lower = plus(y, a);
+    let span = times(a, 2);
+    if i == 0 {
+        hd_circle(x, y, plus(a, 2), white);
+        hd_circle(minus(x, b), minus(y, b), w, base);
+        hd_circle(plus(x, b), minus(y, b), w, base);
+        hd_circle(minus(x, b), plus(y, b), w, base);
+        hd_circle(plus(x, a), plus(y, a), plus(b, 1), base)
+    };
+    if i == 1 {
+        hd_circle(plus(x, b), minus(y, b), b, rgb(255, 236, 142));
+        hd_line(lo, plus(y, b), minus(x, b), minus(y, 1), w, white);
+        hd_line(minus(x, b), minus(y, 1), plus(x, b), lower, w, white);
+        hd_line(x, plus(y, b), plus(x, b), y, w, white);
+        hd_line(plus(x, b), y, hi, plus(y, b), w, white);
+        hd_line(lo, lower, hi, lower, w, white)
+    };
+    if i == 2 {
+        hd_panel(minus(lo, 2), upper, plus(span, 4), span, b, white);
+        hd_panel(lo, plus(upper, 2), span, minus(span, 4), b / 2, base);
+        hd_line(minus(x, b), minus(lower, b), plus(x, b), minus(lower, b), 2, white)
+    };
+    if i == 3 {
+        hd_panel(minus(lo, 2), upper, span, minus(span, 3), 2, white);
+        hd_panel(minus(x, b), minus(y, b), plus(span, 1), a, 2, base);
+        hd_panel(plus(minus(x, b), 1), y, span, plus(a, 1), 2, white)
+    };
+    if i == 4 {
+        hd_circle(x, lower, w, white);
+        hd_panel(plus(lo, 2), upper, minus(span, 4), plus(a, b), a, white);
+        hd_panel(plus(lo, 2), minus(y, b), minus(span, 4), plus(a, 1), 1, white);
+        hd_line(lo, plus(y, b), hi, plus(y, b), w, white)
+    }
+}
+
+fn preferences_sky(palette: u64, layer: u64) -> u64 {
+    if palette == 0 {
+        if layer == 0 { rgb(149, 169, 248) } else { if layer == 1 { rgb(255, 171, 167) } else {
+            if layer == 2 { rgb(255, 223, 155) } else { if layer == 3 { rgb(188, 114, 163) } else { rgb(28, 36, 96) } }
+        } }
+    } else { if palette == 1 {
+        if layer == 0 { rgb(67, 171, 226) } else { if layer == 1 { rgb(140, 226, 234) } else {
+            if layer == 2 { rgb(255, 249, 194) } else { if layer == 3 { rgb(56, 156, 170) } else { rgb(13, 48, 81) } }
+        } }
+    } else {
+        if layer == 0 { rgb(31, 36, 103) } else { if layer == 1 { rgb(110, 99, 199) } else {
+            if layer == 2 { rgb(255, 149, 167) } else { if layer == 3 { rgb(107, 76, 167) } else { rgb(23, 20, 73) } }
+        } }
+    } }
+}
+
+// Sample a piecewise linear elevation profile at 1/16 pixel precision.
+fn preferences_ridge(x: u64, peaks: bytes) -> u64 {
+    let i = x / 32;
+    let t = x % 32;
+    let a = byte_or(peaks, i, 95);
+    let b = byte_or(peaks, plus(i, 1), 95);
+    let slope = plus(times(a, minus(32, t)), times(b, t)) / 2;
+    let rough = plus(times(distance(x % 19, 9), 5), times(distance(x % 7, 3), 6));
+    plus(slope, rough)
+}
+
+fn preferences_pine(x: u64, y: u64, h: u64, ink: u64) -> unit needs { native } {
+    hd_line(x, minus(y, h), x, y, 2, ink);
+    for i in range(h / 3) {
+        let yy = plus(minus(y, h), times(i, 3));
+        let w = plus(i / 3, times(i, 7) % 3);
+        hd_line(minus(x, w), plus(yy, 2), x, minus(yy, 2), 3, ink);
+        hd_line(plus(x, w), plus(yy, 3), x, minus(yy, 2), 3, ink)
+    }
+}
+
+fn preferences_landscape() -> unit needs { native } {
+    let palette = preferences_value(1, 1);
+    let sky = preferences_sky(palette, 0);
+    let haze = preferences_sky(palette, 1);
+    let gold = preferences_sky(palette, 2);
+    let far = preferences_sky(palette, 3);
+    let near = preferences_sky(palette, 4);
+    let light = preferences_value(1, 3) == 1;
+    let moon = palette == 2;
+    let sun = if moon { rgb(253, 246, 235) } else { rgb(255, 252, 210) };
+    for j in range(236) {
+        let y = plus(96, j);
+        let air = if j < 76 { hd_blend(haze, sky, times(j, 255) / 76) } else {
+            hd_blend(gold, haze, minimum(255, times(minus(j, 76), 4)))
+        };
+        let water = hd_blend(hd_blend(near, sky, 80), haze, minimum(255, times(minus(j, 156), 3)));
+        let streak = times(times(j, j), 73) % 79;
+        for i in range(650) {
+            let dx = distance(i, 142);
+            let dy = distance(j, 66);
+            let d = plus(times(dx, dx), times(dy, dy));
+            let glow = if light { minus(if moon { 68 } else { 133 }, d / 100) } else { 0 };
+            let ripple = plus(streak, times(i, plus(4, streak % 13)) / 120) % 13;
+            let reflection = if light { minus(245, plus(times(dx, 4), times(ripple, 15))) } else { 0 };
+            let ink = if j < 156 {
+                let sky_ink = hd_blend(gold, air, glow);
+                if light && d < 930 {
+                    let cut_x = distance(i, 154);
+                    let cut_y = distance(j, 57);
+                    let cut = plus(times(cut_x, cut_x), times(cut_y, cut_y));
+                    let edge = if moon { minimum(minus(930, d), minus(cut, 650)) } else { minus(930, d) };
+                    hd_blend(sun, sky_ink, minimum(255, times(edge, 5)))
+                } else { sky_ink }
+            } else {
+                hd_blend(sun, hd_blend(haze, water, times(ripple, 2)), reflection)
+            };
+            pixel(plus(300, i), y, ink)
+        }
+    };
+    if moon {
+        for i in range(37) {
+            hd_circle(plus(317, times(i, 193) % 610), plus(107, times(i, 47) % 55), 1, rgb(226, 212, 254))
+        }
+    };
+    for i in range(650) {
+        let x = plus(300, i);
+        for k in range(3) {
+            let profile = if k == 0 { "IRVbhqodYO?MFQbIRPU_OG" } else {
+                if k == 1 { "Z^jipstnkf^XZMSYihf^RU" } else { "Wabkmzy|tsnf^jhodejZLW" }
+            };
+            let ridge = plus(preferences_ridge(i, profile), times(k, 180));
+            let base = plus(156, times(k, 3));
+            let tone = hd_blend(near, far, times(k, 88));
+            for j in range(minus(base, ridge / 16)) {
+                let y = plus(96, plus(ridge / 16, j));
+                let ink = hd_blend(haze, tone, minimum(100, times(j, 2)));
+                let old = cell(pixel_index(x, y));
+                pixel(x, y, if j == 0 { hd_blend(old, ink, times(ridge % 16, 16)) } else { ink })
+            }
+        };
+        let edge = minimum(i, minus(649, i));
+        let shore = if i < 325 { plus(131, edge / 2) } else { plus(150, times(edge, 3) / 8) };
+        let land = plus(shore, plus(distance(i % 35, 17) / 3, distance(i % 9, 4)));
+        for j in range(minus(236, land)) { pixel(x, plus(96, plus(land, j)), near) }
+    };
+    for i in range(19) {
+        let edge = plus(12, times(i, 8));
+        let h = plus(minus(52, times(i, 3)), times(times(i, i), 19) % 29);
+        preferences_pine(plus(300, edge), plus(240, edge / 2), h, near);
+        preferences_pine(minus(949, edge), plus(259, times(edge, 3) / 8), plus(6, h / 2), near)
+    };
+    if preferences_value(1, 4) == 1 {
+        for i in range(4) {
+            let x = plus(516, times(i, 19));
+            let y = plus(125, times(i, 17) % 28);
+            let span = plus(4, times(i, 3) % 5);
+            hd_line(minus(x, span), minus(y, 3), x, y, 2, near);
+            hd_line(x, y, plus(x, span), minus(y, 4), 2, near)
+        }
+    };
+    let dim = times(minus(100, preferences_value(1, 2)), 255) / 100;
+    for j in range(236) {
+        let dy = outside(j, 236, 18);
+        for i in range(650) {
+            let dx = outside(i, 650, 18);
+            let d = plus(times(dx, dx), times(dy, dy));
+            if dim > 0 || d > 289 {
+                let at = pixel_index(plus(300, i), plus(96, j));
+                let color = hd_blend(0, cell(at), dim);
+                set_cell(at, hd_blend(preferences_paper(), color, minimum(255, times(minus(d, 289), 7))))
+            }
+        }
+    }
+}
+
+// Tint existing pixels below a rounded layer to preserve the wallpaper.
+fn preferences_glass(x: u64, y: u64, w: u64, h: u64, r: u64, color: u64, alpha: u64) -> unit needs { native } {
+    for j in range(h) {
+        let dy = outside(j, h, r);
+        for i in range(w) {
+            let dx = outside(i, w, r);
+            let d = plus(times(dx, dx), times(dy, dy));
+            if d <= times(r, r) {
+                let at = pixel_index(plus(x, i), plus(y, j));
+                let edge = minus(times(r, r), d);
+                let weight = if r > 0 { minimum(alpha, times(alpha, edge) / r / 2) } else { alpha };
+                set_cell(at, hd_blend(color, cell(at), weight))
+            }
+        }
+    }
+}
+
+fn preferences_dock() -> unit needs { native } {
+    let side = preferences_value(2, 1);
+    let size = preferences_value(2, 2);
+    let bottom = side == 1;
+    let step = plus(size, 9);
+    let length = plus(times(step, 5), 9);
+    let breadth = plus(size, 20);
+    let x = if bottom { minus(625, length / 2) } else { if side == 0 { 310 } else { minus(940, breadth) } };
+    let y = if bottom { minus(322, breadth) } else { minus(214, length / 2) };
+    let w = if bottom { length } else { breadth };
+    let h = if bottom { breadth } else { length };
+    if preferences_value(2, 3) == 1 {
+        preferences_glass(x, y, w, h, 14, preferences_paper(), 172)
+    };
+    for i in range(5) {
+        let pos = plus(plus(9, size / 2), times(i, step));
+        let center = plus(7, size / 2);
+        let cx = plus(x, if bottom { pos } else { center });
+        let cy = plus(y, if bottom { center } else { pos });
+        preferences_icon(i, cx, cy, size);
+        if preferences_value(2, 4) == 1 && (i == 0 || i == 3) {
+            let dot = if preferences_value(2, 3) == 0 { 16777215 } else { preferences_ink() };
+            if bottom { hd_circle(cx, minus(plus(y, h), 6), 2, dot) } else {
+                hd_circle(minus(plus(x, w), 6), cy, 2, dot)
+            }
+        }
+    }
+}
+
+fn preferences_shadow(x: u64, y: u64, w: u64, h: u64, r: u64) -> unit needs { native } {
+    for j in range(6) {
+        let pad = minus(10, times(j, 2));
+        let extra = times(2, pad);
+        preferences_glass(minus(x, pad), minus(plus(y, 5), pad), plus(w, extra), plus(h, extra),
+            plus(r, pad), rgb(13, 12, 43), plus(4, times(4, j)))
+    }
+}
+
+fn preferences_window() -> unit needs { native } {
+    let x = plus(366, times(preferences_value(3, 1), 118));
+    let r = preferences_value(3, 2);
+    let title = preferences_value(3, 4) != 0;
+    let y = if title { 120 } else { 135 };
+    let h = if title { 135 } else { 105 };
+    if preferences_value(3, 3) != 0 { preferences_shadow(x, y, 282, h, r) };
+    hd_panel(x, y, 282, h, r, preferences_paper());
+    if title {
+        hd_circle(plus(x, 22), 137, 5, rgb(253, 102, 95));
+        hd_circle(plus(x, 39), 137, 5, rgb(251, 185, 57));
+        hd_circle(plus(x, 56), 137, 5, rgb(50, 195, 91));
+        hd_panel(x, 152, 282, 1, 0, preferences_rule())
+    };
+    let top = if title { 162 } else { 146 };
+    let left = plus(x, 21);
+    hd_text(left, top, "Weekend plans", 21, true, preferences_ink());
+    let size = preferences_value(0, 3);
+    let bold = preferences_value(0, 4) == 1;
+    for i in range(2) {
+        let cy = plus(top, plus(41, times(i, 28)));
+        hd_circle(plus(left, 9), cy, 10, if i == 0 { preferences_accent() } else { preferences_muted() });
+        if i == 0 { preferences_check(plus(left, 9), cy, 16777215) } else {
+            hd_circle(plus(left, 9), cy, 8, preferences_paper())
+        };
+        hd_text(plus(left, 30), minus(cy, size / 2), if i == 0 { "Book a cabin" } else { "Pack hiking boots" },
+            size, bold, preferences_ink())
+    }
+}
+
+fn preferences_alerts() -> unit needs { native } {
+    let x = plus(366, times(preferences_value(4, 1), 118));
+    let size = preferences_value(4, 2);
+    let group = preferences_value(4, 4) == 1;
+    let details = preferences_value(4, 3) == 1;
+    if group {
+        hd_panel(plus(x, 14), 179, 254, 58, 14, preferences_rule());
+        hd_panel(plus(x, 7), 171, 268, 58, 14, preferences_muted())
+    };
+    for i in range(if group { 1 } else { 2 }) {
+        let y = if group { 149 } else { plus(113, times(i, 77)) };
+        preferences_shadow(x, y, 282, 70, 14);
+        hd_panel(x, y, 282, 70, 14, preferences_paper());
+        preferences_icon(4, plus(x, 33), plus(y, 35), 36);
+        let left = plus(x, 65);
+        let name = if group { "2 messages" } else { if i == 0 { "Maya Chen" } else { "Luca Rossi" } };
+        let body = if !details { "Content hidden" } else { if i == 0 { "See you at 10!" } else { "Trail map attached" } };
+        hd_text(left, plus(y, 11), name, 19, true, preferences_ink());
+        hd_text(left, plus(y, 34), body, size, false, preferences_muted())
+    }
+}
+
+fn preferences_tip(p: u64, row: u64) -> bytes needs { native } {
+    if p == 0 {
+        if row == 1 {
+            if preferences_value(0, 1) == 2 { "Switches every 6 seconds" } else { "Choose a color mode" }
+        } else { if row == 2 { "For controls and selections" } else {
+            if row == 3 { "Adjust list text in Notes" } else { "Use heavier text in Notes" }
+        } }
+    } else { if p == 1 {
+        if row == 1 { "Choose a time of day" } else { if row == 2 { "Dim the background" } else {
+            if row == 3 { "Include a reflection" } else { "Show a flock over the lake" }
+        } }
+    } else { if p == 2 {
+        if row == 1 { "Choose a screen edge" } else { if row == 2 { "Resize the app icons" } else {
+            if row == 3 { "Add a translucent panel" } else { "Mark open apps" }
+        } }
+    } else { if p == 3 {
+        if row == 1 { "Place the Notes window" } else { if row == 2 { "Round the window corners" } else {
+            if row == 3 { "Add depth behind windows" } else { "Show window controls" }
+        } }
+    } else {
+        if row == 1 { "Place incoming alerts" } else { if row == 2 { "Adjust message text" } else {
+            if row == 3 { "Include message contents" } else { "Stack messages together" }
+        } }
+    } } } }
+}
+
+fn preferences_focus(row: u64, x: u64, y: u64, w: u64, h: u64, r: u64, bg: u64) -> unit needs { native } {
+    if cell(41001) == row && cell(41002) == 1 {
+        hd_panel(minus(x, 4), minus(y, 4), plus(w, 8), plus(h, 8), plus(r, 4), preferences_accent());
+        hd_panel(minus(x, 2), minus(y, 2), plus(w, 4), plus(h, 4), plus(r, 2), bg)
+    }
+}
+
+fn preferences_reset_label() -> bytes needs { native } {
+    if cell(41005) == 0 { "Reset this pane" } else { "Undo reset" }
+}
+
+fn preferences_sidebar(p: u64) -> unit needs { native } {
+    let bg = preferences_tone(rgb(244, 246, 250), rgb(25, 27, 34));
+    hd_panel(0, 0, 258, 736, 0, bg);
+    hd_panel(257, 0, 1, 736, 0, preferences_rule());
+    hd_text(30, 36, "Preferences", 30, true, preferences_ink());
+    for i in range(5) {
+        let y = preferences_y(0, i);
+        if p == i {
+            preferences_focus(0, 16, y, 226, 54, 12, bg);
+            hd_panel(16, y, 226, 54, 12, hd_blend(preferences_accent(), bg, preferences_tone(33, 68)))
+        };
+        preferences_icon(i, 48, plus(y, 27), 36);
+        hd_text(80, plus(y, 16), preferences_pane(i), 21, i == p, preferences_ink())
+    };
+    preferences_focus(5, 16, 642, 226, 54, 12, bg);
+    let ink = preferences_muted();
+    hd_circle(46, 669, 10, ink);
+    hd_circle(46, 669, 8, bg);
+    hd_panel(32, 663, 11, 11, 0, bg);
+    hd_line(36, 658, 36, 665, 2, ink);
+    hd_line(36, 665, 43, 665, 2, ink);
+    hd_text(70, 659, preferences_reset_label(), 19, false, ink)
+}
+
+fn preferences_mode_icon(i: u64, x: u64, y: u64, ink: u64, bg: u64) -> unit needs { native } {
+    if i == 0 {
+        hd_circle(x, y, 5, ink);
+        for j in range(3) {
+            let dx = times(j, 7);
+            let offset = if j == 1 { 10 } else { 7 };
+            hd_circle(plus(minus(x, 7), dx), minus(y, offset), 1, ink);
+            hd_circle(plus(minus(x, 7), dx), plus(y, offset), 1, ink)
+        };
+        hd_circle(minus(x, 10), y, 1, ink);
+        hd_circle(plus(x, 10), y, 1, ink)
+    } else {
+        hd_circle(x, y, 9, ink);
+        if i == 1 { hd_circle(plus(x, 4), minus(y, 4), 8, bg) } else {
+            for j in range(15) {
+                let dx = distance(j, 7);
+                for k in range(8) {
+                    let d = plus(times(dx, dx), times(k, k));
+                    if d <= 49 { pixel(plus(x, k), plus(minus(y, 7), j), hd_blend(bg, ink, minimum(255, times(minus(56, d), 20)))) }
+                }
+            }
+        }
+    }
+}
+
+fn preferences_segments(p: u64, y: u64, value: u64) -> unit needs { native } {
+    let bg = preferences_tone(rgb(237, 240, 246), rgb(19, 21, 27));
+    let face = preferences_tone(16777215, rgb(65, 71, 87));
+    preferences_focus(1, 602, y, 348, 46, 13, preferences_paper());
+    hd_panel(602, y, 348, 46, 13, bg);
+    for i in range(3) {
+        let x = preferences_x(1, i, 2);
+        let selected = value == i;
+        if selected {
+            hd_panel(plus(x, 2), plus(y, 3), 112, 41, 11, hd_blend(0, bg, 24));
+            hd_panel(plus(x, 3), plus(y, 3), 110, 39, 10, face)
+        };
+        let label = preferences_option(p, 1, i);
+        let ink = if selected { preferences_ink() } else { preferences_muted() };
+        let center = plus(x, if p == 0 { 73 } else { 58 });
+        let left = minus(center, hd_measure(label, 19, selected) / 2);
+        if p == 0 { preferences_mode_icon(i, minus(left, 20), plus(y, 23), ink, if selected { face } else { bg }) };
+        hd_text(left, plus(y, 13), label, 19, selected, ink)
+    }
+}
+
+fn preferences_colors(y: u64, value: u64) -> unit needs { native } {
+    preferences_focus(2, 598, y, 352, 46, 14, preferences_paper());
+    for i in range(8) {
+        let x = plus(preferences_x(2, i, 7), 22);
+        let cy = plus(y, 23);
+        let ink = preferences_swatch(i);
+        if i == value {
+            hd_circle(x, cy, 20, ink);
+            hd_circle(x, cy, 17, preferences_paper())
+        };
+        hd_circle(x, cy, 15, ink);
+        if i == value { preferences_check(x, cy, 16777215) }
+    }
+}
+
+fn preferences_units(p: u64) -> bytes {
+    if p == 1 { "%" } else { if p == 0 || p == 4 { "pt" } else { "px" } }
+}
+
+fn preferences_track(p: u64, row: u64, y: u64, value: u64) -> unit needs { native } {
+    let accent = preferences_accent();
+    let cy = plus(y, 23);
+    let thumb = preferences_thumb(p, row, value);
+    preferences_focus(row, 602, y, 258, 46, 13, preferences_paper());
+    hd_panel(614, minus(cy, 3), 234, 6, 3, preferences_rule());
+    if thumb > 614 { hd_panel(614, minus(cy, 3), minus(thumb, 614), 6, 3, accent) };
+    if cell(41004) != 0 { hd_circle(thumb, cy, 18, hd_blend(accent, preferences_paper(), 64)) };
+    hd_circle(thumb, plus(cy, 1), 13, hd_blend(0, preferences_paper(), 42));
+    hd_circle(thumb, cy, 12, accent);
+    hd_circle(thumb, cy, 8, 16777215);
+    let ink = preferences_ink();
+    let unit_name = preferences_units(p);
+    let unit_x = minus(950, hd_measure(unit_name, 19, false));
+    let digits = if value < 10 { "0" } else { if value < 100 { "00" } else { "000" } };
+    let left = minus(minus(unit_x, hd_measure(digits, 19, false)), 4);
+    hd_number(left, plus(y, 13), value, 19, false, ink);
+    hd_text(unit_x, plus(y, 13), unit_name, 19, false, ink)
+}
+
+fn preferences_switch(row: u64, y: u64, on: bool) -> unit needs { native } {
+    preferences_focus(row, 888, y, 62, 46, 15, preferences_paper());
+    let off = preferences_tone(rgb(191, 197, 209), rgb(82, 88, 103));
+    hd_panel(894, plus(y, 7), 56, 32, 16, if on { preferences_accent() } else { off });
+    hd_circle(if on { 934 } else { 910 }, plus(y, 23), 13, 16777215)
+}
+
+fn preferences_scene_paint() -> unit needs { native } {
+    let p = cell(41000);
+    surface(992, 736, preferences_paper());
+    preferences_sidebar(p);
+    hd_text(300, 32, preferences_pane(p), 36, true, preferences_ink());
+    preferences_landscape();
+    if p == 4 { preferences_alerts() } else { if p != 1 { preferences_window() } };
+    preferences_dock();
+    for j in range(4) {
+        let row = plus(j, 1);
+        let y = preferences_y(row, 0);
+        let value = preferences_value(p, row);
+        hd_text(300, minus(y, 2), preferences_label(p, row), 22, true, preferences_ink());
+        hd_text(300, plus(y, 27), preferences_tip(p, row), 18, false, preferences_muted());
+        if j < 3 { hd_panel(300, plus(y, 68), 650, 1, 0, preferences_rule()) };
+        if row == 1 { preferences_segments(p, y, value) } else {
+            if row == 2 && p == 0 { preferences_colors(y, value) } else {
+                if preferences_slider(p, row) { preferences_track(p, row, y, value) } else {
+                    preferences_switch(row, y, value != 0)
+                }
+            }
+        }
+    }
+}
+
+fn preferences_bool(value: bool) -> bytes { if value { "true" } else { "false" } }
+
+fn preferences_bounds(row: u64, i: u64, high: u64, focused: bool) -> unit needs { native, stdout } {
+    write(",\"focused\":");
+    write(preferences_bool(focused && row == cell(41001)));
+    write(",\"bounds\":[");
+    write(preferences_x(row, i, high));
+    write(",");
+    write(preferences_y(row, i));
+    write(",");
+    write(preferences_width(row, high));
+    write(",");
+    write(preferences_height(row));
+    write("]}")
+}
+
+fn preferences_choices(p: u64, row: u64, value: u64, high: u64) -> unit needs { native, stdout } {
+    if row == 0 {
+        write("{\"role\":\"tablist\",\"orientation\":\"vertical\",\"label\":\"Panes")
+    } else {
+        write("{\"role\":\"radiogroup\",\"label\":\"");
+        write(preferences_label(p, row));
+        write("\",\"description\":\"");
+        write(preferences_tip(p, row))
+    };
+    write("\",\"children\":[");
+    for i in range(preferences_count(row, high)) {
+        if i > 0 { write(",") };
+        write(if row == 0 { "{\"role\":\"tab\",\"label\":\"" } else { "{\"role\":\"radio\",\"label\":\"" });
+        write(preferences_option(p, row, i));
+        write(if row == 0 { "\",\"selected\":" } else { "\",\"checked\":" });
+        write(preferences_bool(i == value));
+        preferences_bounds(row, i, high, i == value)
+    };
+    write("]}")
+}
+
+fn preferences_control(p: u64, row: u64) -> unit needs { native, stdout } {
+    let value = preferences_value(p, row);
+    let high = preferences_high(p, row);
+    if preferences_count(row, high) > 1 { preferences_choices(p, row, value, high) } else {
+        let slider = preferences_slider(p, row);
+        write(if slider { "{\"role\":\"slider\",\"label\":\"" } else { "{\"role\":\"switch\",\"label\":\"" });
+        write(preferences_label(p, row));
+        write("\",\"description\":\"");
+        write(preferences_tip(p, row));
+        if slider {
+            write("\",\"unit\":\"");
+            write(preferences_units(p));
+            write("\",\"min\":");
+            write(preferences_low(p));
+            write(",\"max\":");
+            write(high);
+            write(",\"step\":1,\"value\":");
+            write(value);
+            write(",\"dragging\":");
+            write(preferences_bool(cell(41004) != 0))
+        } else {
+            write("\",\"checked\":");
+            write(preferences_bool(value == 1))
+        };
+        preferences_bounds(row, 0, high, true)
+    }
+}
+
+fn preferences_scene_tree() -> unit needs { native, stdout } {
+    let p = cell(41000);
+    write("{\"role\":\"group\",\"label\":\"Preferences\",\"theme\":\"");
+    write(if preferences_dark(41000) { "Dark" } else { "Light" });
+    write("\",\"accent\":\"");
+    write(preferences_color_name(preferences_value(0, 2)));
+    write("\",\"children\":[");
+    preferences_control(p, 0);
+    write(",{\"role\":\"tabpanel\",\"label\":\"");
+    write(preferences_pane(p));
+    write("\",\"bounds\":[258,0,734,736],\"children\":[{\"role\":\"img\",\"label\":\"");
+    write(if p == 4 { "Message alerts" } else { if p == 1 { "Mountain lake" } else { "Weekend plans in Notes" } });
+    write("\",\"bounds\":[300,96,650,236],\"wallpaper\":\"");
+    write(preferences_option(1, 1, preferences_value(1, 1)));
+    write("\",\"dock\":\"");
+    write(preferences_option(2, 1, preferences_value(2, 1)));
+    write("\",\"iconSize\":");
+    write(preferences_value(2, 2));
+    write(",\"brightness\":");
+    write(preferences_value(1, 2));
+    if p == 4 {
+        write(",\"description\":\"");
+        if preferences_value(4, 3) == 0 { write("2 messages. Content hidden.") } else {
+            if preferences_value(4, 4) == 1 { write("2 messages. See you at 10!") } else {
+                write("Maya Chen. See you at 10! Luca Rossi. Trail map attached.")
+            }
+        };
+        write("\"")
+    } else { if p != 1 {
+        write(",\"description\":\"Book a cabin, completed. Pack hiking boots, open.\",\"alignment\":\"");
+        write(preferences_option(3, 1, preferences_value(3, 1)));
+        write("\",\"textSize\":");
+        write(preferences_value(0, 3));
+        write(",\"bold\":");
+        write(preferences_bool(preferences_value(0, 4) == 1))
+    } };
+    write("}");
+    for i in range(4) {
+        write(",");
+        preferences_control(p, plus(i, 1))
+    };
+    write("]},{\"role\":\"button\",\"label\":\"");
+    write(preferences_reset_label());
+    write("\"");
+    preferences_bounds(5, 0, 1, true);
+    print("]}")
+}

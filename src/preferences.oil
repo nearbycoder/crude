@@ -1,0 +1,281 @@
+// A preferences model occupies 32 cells. Rows are the pane selector (0),
+// four settings per pane (1..4) and a reversible pane reset (5).
+// Header: pane, focus, keyboard focus visible, night, captured size+1,
+// undo available. Followed by 20 values and a four-value undo snapshot, then
+// the pointer and thumb coordinates at the start of a drag.
+fn preferences_pane(i: u64) -> bytes {
+    if i == 0 { "Appearance" } else { if i == 1 { "Wallpaper" } else {
+        if i == 2 { "Dock" } else { if i == 3 { "Windows" } else { "Notifications" } }
+    } }
+}
+
+fn preferences_slider(p: u64, row: u64) -> bool {
+    row == if p == 0 { 3 } else { 2 }
+}
+
+fn preferences_label(p: u64, row: u64) -> bytes {
+    if row == 1 {
+        if p == 0 { "Theme" } else { if p == 1 { "Palette" } else {
+            if p == 3 { "Alignment" } else { "Position" }
+        } }
+    } else { if row == 2 && p == 0 { "Accent color" } else {
+        if preferences_slider(p, row) {
+            if p == 0 { "Text size" } else { if p == 1 { "Brightness" } else {
+                if p == 2 { "Icon size" } else { if p == 3 { "Corner radius" } else { "Text size" } }
+            } }
+        } else {
+            if row == 3 {
+                if p == 1 { "Sun and moon" } else { if p == 2 { "Glass backdrop" } else {
+                    if p == 3 { "Drop shadow" } else { "Message previews" }
+                } }
+            } else {
+                if p == 0 { "Bold text" } else { if p == 1 { "Birds" } else {
+                    if p == 2 { "Activity dots" } else { if p == 3 { "Title bar" } else { "Group alerts" } }
+                } }
+            }
+        }
+    } }
+}
+
+fn preferences_color_name(i: u64) -> bytes {
+    if i < 4 {
+        if i == 0 { "Blue" } else { if i == 1 { "Violet" } else { if i == 2 { "Pink" } else { "Red" } } }
+    } else {
+        if i == 4 { "Orange" } else { if i == 5 { "Green" } else { if i == 6 { "Teal" } else { "Graphite" } } }
+    }
+}
+
+fn preferences_option(p: u64, row: u64, i: u64) -> bytes {
+    if row == 0 { preferences_pane(i) } else { if row == 2 { preferences_color_name(i) } else {
+        if p == 0 {
+            if i == 0 { "Light" } else { if i == 1 { "Dark" } else { "Auto" } }
+        } else { if p == 1 {
+            if i == 0 { "Dawn" } else { if i == 1 { "Lagoon" } else { "Dusk" } }
+        } else {
+            if i == 0 { "Left" } else {
+                if i == 1 { if p == 2 { "Bottom" } else { "Center" } } else { "Right" }
+            }
+        } }
+    } }
+}
+
+fn preferences_low(p: u64) -> u64 {
+    if p == 0 || p == 4 { 14 } else { if p == 1 { 30 } else { if p == 2 { 16 } else { 0 } } }
+}
+
+fn preferences_high(p: u64, row: u64) -> u64 {
+    if row == 0 { 4 } else { if row == 1 { 2 } else { if row == 2 && p == 0 { 7 } else {
+        if preferences_slider(p, row) {
+            if p == 1 { 100 } else { if p == 2 { 30 } else { if p == 3 { 24 } else { 22 } } }
+        } else { 1 }
+    } } }
+}
+
+fn preferences_default(p: u64, row: u64) -> u64 {
+    if row == 1 { if p < 2 { 0 } else { if p == 2 { 1 } else { 2 } } } else {
+        if preferences_slider(p, row) {
+            if p == 1 { 100 } else { if p == 2 { 26 } else { if p == 3 { 12 } else { 18 } } }
+        } else { if p == 0 || (p == 4 && row == 4) { 0 } else { 1 } }
+    }
+}
+
+fn preferences_slot(b: u64, p: u64, row: u64) -> u64 {
+    if row == 0 { b } else { plus(plus(b, 5), plus(times(p, 4), row)) }
+}
+
+fn preferences_get(b: u64, p: u64, row: u64) -> u64 needs { native } {
+    cell(preferences_slot(b, p, row))
+}
+
+fn preferences_init(b: u64) -> unit needs { native } {
+    ensure(b >= 41000 && b <= 48968, "preferences storage");
+    for i in range(32) { set_cell(plus(b, i), 0) };
+    set_cell(plus(b, 1), 1);
+    for p in range(5) {
+        for j in range(4) {
+            let row = plus(j, 1);
+            set_cell(preferences_slot(b, p, row), preferences_default(p, row))
+        }
+    }
+}
+
+fn preferences_dark(b: u64) -> bool needs { native } {
+    let mode = preferences_get(b, 0, 1);
+    mode == 1 || (mode == 2 && cell(plus(b, 3)) != 0)
+}
+
+fn preferences_tick(b: u64, ms: u64) -> bool needs { native } {
+    let dark = preferences_dark(b);
+    set_cell(plus(b, 3), (ms / 6000) % 2);
+    dark != preferences_dark(b)
+}
+
+fn preferences_reset(b: u64) -> unit needs { native } {
+    let undo = cell(plus(b, 5));
+    let p = cell(b);
+    for i in range(4) {
+        let row = plus(i, 1);
+        let slot = preferences_slot(b, p, row);
+        let saved = plus(plus(b, 26), i);
+        if undo == 0 {
+            set_cell(saved, cell(slot));
+            set_cell(slot, preferences_default(p, row))
+        } else { set_cell(slot, cell(saved)) }
+    };
+    set_cell(plus(b, 5), undo ^ 1)
+}
+
+fn preferences_change(b: u64, row: u64, value: u64, keyboard: bool) -> result needs { native } {
+    set_cell(plus(b, 1), row);
+    set_cell(plus(b, 2), if keyboard { 1 } else { 0 });
+    if row == 5 { preferences_reset(b) } else {
+        let slot = preferences_slot(b, cell(b), row);
+        if cell(slot) != value { set_cell(plus(b, 5), 0) };
+        set_cell(slot, value)
+    };
+    ok(row & 7)
+}
+
+// Shared layout for rendering, semantics and hit testing.
+fn preferences_x(row: u64, i: u64, high: u64) -> u64 {
+    if row == 0 || row == 5 { 16 } else {
+        if row == 1 { plus(602, times(i, 116)) } else {
+            if high == 7 { plus(598, times(i, 44)) } else { if high == 1 { 888 } else { 602 } }
+        }
+    }
+}
+
+fn preferences_y(row: u64, i: u64) -> u64 {
+    if row == 0 { plus(98, times(62, i)) } else {
+        if row == 5 { 642 } else { plus(275, times(91, row)) }
+    }
+}
+
+fn preferences_width(row: u64, high: u64) -> u64 {
+    if row == 0 || row == 5 { 226 } else {
+        if row == 1 { 116 } else { if high == 7 { 44 } else { if high == 1 { 62 } else { 258 } } }
+    }
+}
+
+fn preferences_height(row: u64) -> u64 { if row == 0 || row == 5 { 54 } else { 46 } }
+
+fn preferences_count(row: u64, high: u64) -> u64 {
+    if row <= 1 || high == 7 { plus(high, 1) } else { 1 }
+}
+
+fn preferences_hit(p: u64, x: u64, y: u64) -> u64 {
+    fold row in range(6) with hit = 99 {
+        let high = preferences_high(p, row);
+        fold i in range(preferences_count(row, high)) with found = hit {
+            let left = preferences_x(row, i, high);
+            let top = preferences_y(row, i);
+            if x >= left && x < plus(left, preferences_width(row, high)) &&
+                y >= top && y < plus(top, preferences_height(row)) {
+                plus(times(10, row), i)
+            } else { found }
+        }
+    }
+}
+
+fn preferences_at(p: u64, row: u64, x: u64) -> u64 {
+    let low = preferences_low(p);
+    let span = minus(preferences_high(p, row), low);
+    plus(low, slider_round(times(minimum(234, minus(x, 614)), span), 234))
+}
+
+fn preferences_thumb(p: u64, row: u64, value: u64) -> u64 {
+    let low = preferences_low(p);
+    plus(614, slider_round(times(234, minus(value, low)), minus(preferences_high(p, row), low)))
+}
+
+fn preferences_pointer(b: u64, phase: bytes, x: u64, y: u64, allowed: bool) -> result needs { native } {
+    let p = cell(b);
+    let capture = plus(b, 4);
+    let tap = equal(phase, "tap");
+    let down = equal(phase, "down");
+    if !allowed { err(1) } else { if cell(capture) != 0 {
+        let cancel = equal(phase, "cancel");
+        let end = equal(phase, "up");
+        if !cancel && !end && !equal(phase, "move") { err(3) } else {
+            let row = cell(plus(b, 1));
+            let adjusted = minus(plus(x, cell(plus(b, 31))), cell(plus(b, 30)));
+            let value = if cancel { minus(cell(capture), 1) } else { preferences_at(p, row, adjusted) };
+            set_cell(preferences_slot(b, p, row), value);
+            if end || cancel {
+                if value != minus(cell(capture), 1) { set_cell(plus(b, 5), 0) };
+                set_cell(capture, 0)
+            };
+            ok(row & 7)
+        }
+    } else {
+        if !tap && !down { err(3) } else {
+            let hit = preferences_hit(p, x, y);
+            let row = hit / 10;
+            let slider = preferences_slider(p, row);
+            if hit == 99 || (down && !slider) { err(2) } else {
+                let old = if slider { preferences_get(b, p, row) } else { 0 };
+                let thumb = if slider { preferences_thumb(p, row, old) } else { 0 };
+                let grabbed = slider && distance(x, thumb) <= 12;
+                let value = if slider { if grabbed { old } else { preferences_at(p, row, x) } } else {
+                    if row <= 1 || (p == 0 && row == 2) { hit % 10 } else {
+                        if row == 5 { 0 } else { preferences_get(b, p, row) ^ 1 }
+                    }
+                };
+                if down {
+                    set_cell(plus(b, 30), x);
+                    set_cell(plus(b, 31), if grabbed { thumb } else { x });
+                    set_cell(capture, plus(1, old));
+                    set_cell(plus(b, 1), row);
+                    set_cell(plus(b, 2), 0);
+                    set_cell(preferences_slot(b, p, row), value);
+                    ok(row & 7)
+                } else { preferences_change(b, row, value, false) }
+            }
+        }
+    } }
+}
+
+fn preferences_adjust(b: u64, row: u64, key: bytes) -> result needs { native } {
+    let p = cell(b);
+    let activate = equal(key, "press") || equal(key, "enter") || equal(key, "space") || equal(key, " ");
+    let slider = preferences_slider(p, row);
+    let prev = equal(key, "left") || equal(key, if slider { "down" } else { "up" });
+    let next = equal(key, "right") || equal(key, if slider { "up" } else { "down" });
+    let home = equal(key, "home");
+    let end = equal(key, "end");
+    if row == 0 && activate {
+        set_cell(plus(b, 1), 1);
+        set_cell(plus(b, 2), 1);
+        ok(1)
+    } else { if row == 5 {
+        if activate { preferences_change(b, row, 0, true) } else { err(3) }
+    } else { if !(prev || next || home || end || activate) { err(3) } else {
+        let value = preferences_get(b, p, row);
+        let high = preferences_high(p, row);
+        let low = if slider { preferences_low(p) } else { 0 };
+        let wrap = !slider && high != 1;
+        let target = if home { low } else { if end { high } else {
+            if prev { if value == low { if wrap { high } else { low } } else { minus(value, 1) } } else {
+                if value == high { if wrap || activate { low } else { high } } else { plus(value, 1) }
+            }
+        } };
+        preferences_change(b, row, target, true)
+    } } }
+}
+
+fn preferences_key(b: u64, key: bytes, allowed: bool) -> result needs { native } {
+    let row = cell(plus(b, 1));
+    let digit = byte_or(key, 0, 0);
+    if !allowed { err(1) } else { if cell(plus(b, 4)) != 0 {
+        if equal(key, "escape") { preferences_pointer(b, "cancel", 0, 0, true) } else { err(3) }
+    } else { if len(key) == 1 && digit >= 49 && digit <= 53 {
+        preferences_change(b, 0, minus(digit, 49), true)
+    } else { if equal(key, "tab") || equal(key, "back") {
+        let target = plus(row, if equal(key, "tab") { 1 } else { 5 }) % 6;
+        set_cell(plus(b, 1), target);
+        set_cell(plus(b, 2), 1);
+        ok(target & 7)
+    } else { if equal(key, "r") { preferences_change(b, 5, 0, true) } else {
+        preferences_adjust(b, row, key)
+    } } } } }
+}
