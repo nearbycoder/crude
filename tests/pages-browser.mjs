@@ -194,6 +194,39 @@ try {
   assert((await state()).children[0].focused)
   await page.click("#exit")
   await page.click(".card[href='#list']")
+  await page.waitForSelector("canvas")
+  // A static demo must deliver a burst of input but paint only once.
+  // Inspecting the tree and waiting another frame must not repaint it.
+  assert.deepEqual(await page.evaluate(async () => {
+    const surface = document.querySelector("#surface")
+    const ctx = surface.querySelector("canvas").getContext("2d")
+    const paint = ctx.putImageData
+    const frame = window.requestAnimationFrame
+    let draws = 0, requests = 0
+    ctx.putImageData = function(...args) { draws++; return paint.apply(this, args) }
+    window.requestAnimationFrame = callback => { requests++; return frame.call(window, callback) }
+    try {
+      for (const key of ["ArrowDown", "Enter", "ArrowUp"])
+        surface.dispatchEvent(new KeyboardEvent("keydown", {key, cancelable: true}))
+      document.querySelector("#inspect").click()
+      await new Promise(resolve => frame(() => frame(resolve)))
+      return [requests, draws]
+    } finally {
+      window.requestAnimationFrame = frame
+      ctx.putImageData = paint
+    }
+  }), [1, 1])
+  assert((await state()).children[1].selected && (await state()).children[0].focused)
+  await page.click("#step")
+  assert((await state()).children[0].selected)
+  await page.click("#step")
+  assert((await state()).children[1].selected)
+  await page.click("#controls")
+  await page.click("#sequence button:first-child")
+  await page.click("#inspect")
+  assert((await state()).children[0].selected)
+  await page.click("#restart")
+  await page.click("#controls")
   await page.click("#keys")
   await page.click("button[aria-label=ArrowDown]")
   await page.click("button[aria-label=Enter]")
@@ -202,6 +235,8 @@ try {
   assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth &&
     document.querySelector("dialog").scrollWidth === document.querySelector("dialog").clientWidth))
   await page.click("#exit")
+  assert.equal(await page.locator("#surface canvas, #sequence button").count(), 0)
+  assert.equal(await page.textContent("#tree"), "")
   // A direct URL must load and expose a usable canvas for every scene.
   for (const info of entries) {
     await page.evaluate(name => { location.hash = name }, info.name)

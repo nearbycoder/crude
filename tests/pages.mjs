@@ -15,6 +15,8 @@ for (const info of entries) {
   assert(info.hidpi && [1, 2].includes(info.pixelRatio), name)
   const bytes = read(dir + "/modules/" + name + ".wasm")
   const module = new WebAssembly.Module(bytes)
+  assert.equal(typeof info.animated, "boolean", name)
+  const rgb = Buffer.alloc(info.width * info.height * 3)
   const sequences = [[], replay, ...info.tours.map(t => t.tokens)]
   tours += info.tours.length
   assert.equal(sequences.length, expected[name].length)
@@ -35,11 +37,31 @@ for (const info of entries) {
       }
       assert(detailed > 100, name + " lacks subpixel detail")
     }
-    const rgb = Buffer.alloc(rgba.length / 4 * 3)
-    for (let a = 0, b = 0; a < rgba.length; a++) if (a % 4 !== 3) rgb[b++] = rgba[a]
+    assert.equal(rgba.length, info.width * info.height * 4)
+    for (let a = 0, b = 0; a < rgba.length; a += 4) {
+      rgb[b++] = rgba[a]
+      rgb[b++] = rgba[a+1]
+      rgb[b++] = rgba[a+2]
+      if (rgba[a+3] !== 255) assert.fail(name + " translucent output at byte " + a)
+    }
     assert.equal(createHash("sha256").update(rgb).digest("hex"), hash, name + " pixels, state " + i)
     assert.deepEqual(model.tree(), tree, name + " tree, state " + i)
     pixels += rgb.length / 3
+    if (i === 0) {
+      assert.equal(model.paint(true).byteLength, rgba.length + (name === "material" ? info.width * 4 : 0))
+      if (!info.animated) {
+        assert.equal(model.call(5, 1000), 0, name + " needs a clock")
+        assert.deepEqual(model.tree(), tree, name + " changed on an idle tick")
+      }
+      if (name === "grapheme") {
+        for (const input of ["a\0b", "a".repeat(129), "é".repeat(65), "a".repeat(126) + "🦀"]) {
+          assert.equal(model.step(["paste", input]), 2)
+          assert.deepEqual(model.tree(), tree)
+        }
+        assert.equal(model.step(["ctrl+a"]), 1)
+        assert.equal(model.step(["paste", "é".repeat(64)]), 1)
+      }
+    }
   }
 }
 console.log("Verified", entries.length, "live Wasm demos,", tours, "walkthroughs,", pixels, "native pixels and all trees")

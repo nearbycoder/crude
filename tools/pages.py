@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a new static Pages directory from checked native and Wasm Oil programs."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -19,7 +20,8 @@ os.chdir(ROOT)
 OIL_HOME = Path(os.environ.get("OIL_HOME", "../oil")).resolve()
 TARGET = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}[platform.machine()]
 OIL = os.environ.get("OIL", OIL_HOME / "bootstrap/seeds" / f"oil-{TARGET}")
-COMMON = [Path("src", name + ".oil") for name in "surface text png ui widgets list slider".split()]
+SURFACE = [Path("src/surface.oil"), Path("src/text.oil")]
+CONTROLS = [Path("src", name + ".oil") for name in "ui widgets list slider".split()]
 STANDALONE = {"list": "down enter up", "slider": "right right right tab pageup tab right tab left",
               "console": "tab press"}
 EXTRA = {"grapheme": ["utf8", "grapheme_data"], "richtext": ["utf8", "grapheme_data", "grapheme"],
@@ -30,11 +32,8 @@ HD = [Path("src/hd_font.oil"), Path("src/hd.oil")]
 
 def drawing(name, work):
     if name in HIGHRES:
-        return [*COMMON, *HD]
-    grid = work / "grid.oil"
-    if not grid.exists():
-        grid.write_bytes(run("tools/density.sh"))
-    return [grid, Path("src/density.oil"), *HD, *COMMON[3:]]
+        return [*SURFACE, *CONTROLS, *HD]
+    return [work / "web-grid.oil", *HD, *CONTROLS]
 
 
 def walkthroughs():
@@ -141,7 +140,7 @@ def pages(out, work):
             shutil.copyfile(path, out / path.name)
     shutil.copyfile("docs/hd-LICENSE.txt", out / "hd-LICENSE.txt")
     stamp_toolchain(out)
-    cover = build(work / "cover", *COMMON, "src/hd_font.oil", "src/hd.oil", "src/material.oil", "site/cover.oil")
+    cover = build(work / "cover", *SURFACE, "src/png.oil", *CONTROLS, *HD, "src/material.oil", "site/cover.oil")
     (out / "frames/cover.png").write_bytes(compress(run(cover))[0])
     tours = walkthroughs()
     registry = build(work / "registry", "tools/registry.oil")
@@ -163,12 +162,20 @@ def pages(out, work):
         raise ValueError("Check full-size designs in the catalog and examples/highres.txt")
     if tours.keys() - expected:
         raise ValueError(f"Unknown walkthroughs {tours.keys() - expected}")
-    items, reference = [], {}
-    for name, category, title, hint in entries:
+    (work / "web-grid.oil").write_bytes(run("tools/density.sh", "--web"))
+    (work / "grid.oil").write_bytes(run("tools/density.sh"))
+    native = [work / "grid.oil", "src/density.oil", *HD, *CONTROLS]
+
+    def build_scene(entry):
+        name, category, title, hint = entry
         files = bundle(name, work)
+        source = files[-1].read_text()
         hooks = "".join(k for k, f in zip("pthwm", ("pointer", "text", "hover", "wheel", "magnify"))
-                        if f"fn {name}_scene_{f}(" in files[-1].read_text())
-        dispatch = work / "dispatch.oil"
+                        if f"fn {name}_scene_{f}(" in source)
+        # Only skip scheduling if the hook is literally a constant false.
+        idle = rf"^fn {name}_scene_tick\([^)]*\) -> bool(?: needs {{ native }})? {{\s*false\s*}}"
+        animated = not re.search(idle, source, re.M)
+        dispatch = work / f"{name}-dispatch.oil"
         code = run(registry, name, "--", hooks)
         if name == "material":
             # The web renderer chooses between resolved RGB and a material mask.
@@ -178,7 +185,7 @@ def pages(out, work):
         run(compiler, "--runtime", *files, dispatch, "site/host.oil", "-o", module)
         if name in STANDALONE:
             extra = ["src/script.oil", "examples/playback.oil"] if name == "slider" else []
-            driver = build(work / name, *drawing(name, work), *extra, f"examples/{name}.oil")
+            driver = build(work / name, *native, *extra, f"examples/{name}.oil")
             args = []
             replay = STANDALONE[name].split()
         else:
@@ -207,12 +214,21 @@ def pages(out, work):
                 (out / f"frames/{name}.png").write_bytes(packed)
             mode = "a11y" if name == "slider" else "tree"
             checks.append([digest, json.loads(run(driver, mode, *args, *steps))])
-        reference[name] = checks
-        items.append(dict(name=name, category=category, title=title, hint=hint, hooks=hooks, replay=replay,
-                          width=w, height=h, hidpi=True, pixelRatio=ratio, revision=revision, tours=tours.get(name, [])))
-    (out / "catalog.json").write_text(json.dumps(items, ensure_ascii=False, indent=1))
+        item = dict(name=name, category=category, title=title, hint=hint, hooks=hooks, replay=replay,
+                    width=w, height=h, hidpi=True, pixelRatio=ratio, revision=revision, tours=tours.get(name, []),
+                    animated=animated)
+        return item, checks
+
+    # Each worker owns its dispatch, module and preview. map preserves catalog order.
+    items, reference = [], {}
+    jobs = int(os.environ.get("CRUDE_BUILD_JOBS", min(4, os.cpu_count() or 1)))
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for item, checks in pool.map(build_scene, entries):
+            items.append(item)
+            reference[item["name"]] = checks
+    (out / "catalog.json").write_text(json.dumps(items, ensure_ascii=False, separators=(",", ":")))
     version_assets(out, "gallery.mjs", ("catalog.json", "runtime.mjs", "renderer.mjs"))
-    version_assets(out, "index.html", ("gallery.mjs", "style.css"))
+    version_assets(out, "index.html", ("gallery.mjs", "style.css", "runtime.mjs", "renderer.mjs", "frames/cover.png"))
     (work / "reference.json").write_text(json.dumps(reference))
     subprocess.run(["node", "tests/pages.mjs", out, work / "reference.json"], check=True)
 

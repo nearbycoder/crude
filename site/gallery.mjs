@@ -12,6 +12,33 @@ let category = initialCategory === "HiDPI" ? "Showcases" :
   categories.includes(initialCategory) ? initialCategory : "All"
 let entries = [], visible = [], current = null, generation = 0
 const modules = new Map()
+const byHash = new Map()
+let copyTimer
+
+// Share an in-flight compilation when navigation returns to the same demo.
+// Compiled code can be reused, but each viewer gets its own Oil workspace.
+async function compile(info) {
+  const response = await fetch(`modules/${info.name}.wasm?v=${info.revision}`)
+  if (!response.ok) throw Error("Unavailable module " + info.name)
+  if (WebAssembly.compileStreaming && response.headers.get("Content-Type")?.split(";")[0] === "application/wasm")
+    return WebAssembly.compileStreaming(response)
+  return WebAssembly.compile(await response.arrayBuffer())
+}
+
+function loadModule(info) {
+  let pending = modules.get(info.name)
+  if (pending) modules.delete(info.name)
+  else {
+    pending = compile(info)
+    pending.catch(() => {
+      if (modules.get(info.name) === pending) modules.delete(info.name)
+    })
+  }
+  modules.set(info.name, pending)
+  if (modules.size > 8) modules.delete(modules.keys().next().value)
+  return pending
+}
+
 const prefersReduced = matchMedia("(prefers-reduced-motion: reduce)")
 
 function remember(name, value) {
@@ -30,8 +57,12 @@ function card(info, i) {
   const link = document.createElement("a")
   link.className = "card"
   link.href = "#" + info.name
-  link.innerHTML = `<img alt="" width="${info.width}" height="${info.height}" loading="${i < 6 ? "eager" : "lazy"}" src="${preview(info)}">
+  link.innerHTML = `<img alt="" decoding="async" width="${info.width}" height="${info.height}" loading="${i < 6 ? "eager" : "lazy"}" src="${preview(info)}">
     <div class="caption"><strong>${info.title}</strong><small>${info.category}</small><svg><use href="#arrow"/></svg></div>`
+  const tags = info.hidpi ? "hidpi high resolution retina 2x" : ""
+  info.search = [info.name, info.category, info.title, info.hint, tags, ...info.tours.map(t => t.title)].join(" ").toLowerCase()
+  info.card = link
+  byHash.set(link.hash, info)
   return link
 }
 
@@ -46,15 +77,17 @@ function selectCategory(label) {
 
 function filter() {
   const query = $("search").value.toLowerCase().trim().split(/\s+/)
-  visible = entries.filter(e => {
-    const tags = e.hidpi ? "hidpi high resolution retina 2x" : ""
-    const haystack = [e.name, e.category, e.title, e.hint, tags, ...e.tours.map(t => t.title)].join(" ").toLowerCase()
+  visible = []
+  for (const e of entries) {
     const matches = category === "Showcases" ? e.pixelRatio === 1 : category === "All" || category === e.category
-    return matches && query.every(term => haystack.includes(term))
-  })
-  const matched = new Set(visible)
-  for (const [i, link] of Array.from($("cards").children).entries()) link.hidden = !matched.has(entries[i])
-  for (const el of $("filters").children) el.setAttribute("aria-pressed", el.dataset.category === category)
+    const show = matches && query.every(term => e.search.includes(term))
+    if (show) visible.push(e)
+    if (e.card.hidden === show) e.card.hidden = !show
+  }
+  for (const el of $("filters").children) {
+    const pressed = String(el.dataset.category === category)
+    if (el.getAttribute("aria-pressed") !== pressed) el.setAttribute("aria-pressed", pressed)
+  }
   $("empty").hidden = visible.length > 0
   $("status").textContent = visible.length + (visible.length === 1 ? " demo" : " demos")
 }
@@ -69,8 +102,14 @@ function stop() {
   if (!current) return
   clearInterval(current.timer)
   cancelAnimationFrame(current.frame)
-  current.view?.close()
   current.abort.abort()
+  current.view?.close()
+  // Sequence button callbacks otherwise retain the closed Wasm instance.
+  $("sequence").replaceChildren()
+  surface.replaceChildren()
+  $("tree").textContent = ""
+  clearTimeout(copyTimer)
+  $("share").textContent = "Copy link"
   current = null
 }
 
@@ -102,13 +141,21 @@ function chord(event, info) {
 function attach(session) {
   const {info, module} = session
   let sequence = session.sequence
-  let model, cursor, time, last, held, start, paused
+  let model, cursor, time, last, held, start, paused, highlighted
+  let dirty = false
   function listen(name, handler) {
     surface.addEventListener(name, handler, {signal: session.abort.signal})
   }
+  function updateTree() {
+    const tree = $("tree")
+    if (tree.hidden) return
+    const text = JSON.stringify(model.tree(), null, 2)
+    if (tree.textContent !== text) tree.textContent = text
+  }
   function draw() {
+    dirty = false
     session.view.draw(model)
-    if (!$("tree").hidden) $("tree").textContent = JSON.stringify(model.tree(), null, 2)
+    updateTree()
   }
   function playLabel(playing) {
     $("replay").querySelector("span").textContent = playing ? "Stop" : "Replay"
@@ -122,10 +169,9 @@ function attach(session) {
   }
   function refresh() {
     $("position").textContent = cursor + " / " + sequence.length
-    Array.from($("sequence").children).forEach((button, i) => {
-      if (i === cursor - 1) button.setAttribute("aria-current", "step")
-      else button.removeAttribute("aria-current")
-    })
+    highlighted?.removeAttribute("aria-current")
+    highlighted = $("sequence").children[cursor - 1]
+    highlighted?.setAttribute("aria-current", "step")
     draw()
   }
   function startOver() {
@@ -136,8 +182,11 @@ function attach(session) {
   }
   function jump(to) {
     if (held !== null) cancel()
+    // An untouched replay prefix is already the right starting state.
+    // Live input, a backwards seek or a fresh sequence requires a reset.
+    const reset = !paused || !to || to < cursor
     pause()
-    startOver()
+    if (reset) startOver()
     while (cursor < to) advance()
     refresh()
   }
@@ -168,17 +217,36 @@ function attach(session) {
     }
     paused = false
     const status = model.call(...args)
-    if (status === 1) draw()
+    // Apply every input synchronously. A burst of moves, wheel deltas
+    // or typed characters needs only one paint at the next display frame.
+    if (status === 1) dirty = true
+    schedule()
     return status === 1
   }
+  function schedule() {
+    if (session.frame == null && !document.hidden && (dirty || (!paused && info.animated)))
+      session.frame = requestAnimationFrame(tick)
+  }
   function tick(now) {
-    if (!paused && !document.hidden && now - last >= 32) {
+    session.frame = null
+    if (document.hidden) return
+    if (!paused && info.animated && now - last >= 32) {
       time += Math.min(Math.round(now - last), 100)
       last = now
-      if (model.call(5, time) === 1) draw()
+      if (model.call(5, time) === 1) dirty = true
     }
-    session.frame = requestAnimationFrame(tick)
+    if (dirty) draw()
+    schedule()
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      cancelAnimationFrame(session.frame)
+      session.frame = null
+    } else {
+      last = performance.now()
+      schedule()
+    }
+  }, {signal: session.abort.signal})
   function cancel() {
     if (held === null) return
     const id = held
@@ -223,9 +291,9 @@ function attach(session) {
     } else interact(4,x,y)
   })
   listen("pointermove", event => {
-    const [x,y] = coordinates(event, info)
-    if (held === event.pointerId) interact(6,x,y,"move")
-    else if (held === null && info.hooks.includes("h") && !session.timer) interact(7,x,y,"",1)
+    if (held === event.pointerId) interact(6, ...coordinates(event, info), "move")
+    else if (held === null && info.hooks.includes("h") && !session.timer)
+      interact(7, ...coordinates(event, info), "", 1)
   })
   listen("pointerleave", () => {
     if (held === null && info.hooks.includes("h") && !session.timer) interact(7,0,0)
@@ -257,7 +325,7 @@ function attach(session) {
   startOver()
   paused = prefersReduced.matches
   refresh()
-  session.frame = requestAnimationFrame(tick)
+  schedule()
   function send(key) {
     if (held === null) interact(3, 0, 0, key)
   }
@@ -280,7 +348,7 @@ function attach(session) {
       setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     })
   }
-  Object.assign(session, {draw, jump, step, replay, send, choose, save})
+  Object.assign(session, {draw, updateTree, jump, step, replay, send, choose, save})
 }
 
 function inspect(enabled) {
@@ -288,7 +356,7 @@ function inspect(enabled) {
   $("tree").hidden = !enabled
   $("inspect").setAttribute("aria-pressed", enabled)
   $("controls").setAttribute("aria-pressed", !enabled)
-  if (enabled) current?.draw?.()
+  if (enabled) current?.updateTree?.()
 }
 
 async function render(session, choice) {
@@ -300,6 +368,7 @@ async function render(session, choice) {
   session.view?.close()
   session.view = view
   surface.replaceChildren(view.canvas)
+  surface.setAttribute("aria-busy", "false")
   const fallback = choice !== "auto" && view.name !== choice
   const kind = view.name === "software" ? "CPU rendering" :
     session.info.name === "material" ? "GPU material shading" : "GPU presentation"
@@ -335,6 +404,7 @@ async function openDemo(info) {
   stop()
   const session = current = {info, sequence: steps(info.replay), abort: new AbortController()}
   $("error").hidden = true
+  surface.setAttribute("aria-busy", "true")
   $("keys").setAttribute("aria-expanded", "false")
   $("pad").hidden = true
   $("typing").value = ""
@@ -367,16 +437,13 @@ async function openDemo(info) {
   surface.focus({preventScroll:true})
   document.title = info.title + " · Crude"
   try {
-    if (!modules.has(info.name)) {
-      const response = await fetch(`modules/${info.name}.wasm?v=${info.revision}`)
-      if (!response.ok) throw Error("Unavailable module " + info.name)
-      modules.set(info.name, await WebAssembly.compile(await response.arrayBuffer()))
-    }
+    const module = await loadModule(info)
     if (current !== session) return
-    session.module = modules.get(info.name)
+    session.module = module
     await render(session, $("backend").value)
   } catch (error) {
     if (current === session) {
+      surface.setAttribute("aria-busy", "false")
       $("active").textContent = "Preview only"
       fail("Could not start the live demo. Reload the page to try again.", error)
     }
@@ -384,7 +451,7 @@ async function openDemo(info) {
 }
 
 function route() {
-  const info = entries.find(item => "#" + item.name === location.hash)
+  const info = byHash.get(location.hash)
   if (info) openDemo(info)
   else {
     stop()
@@ -441,11 +508,15 @@ $("backend").onchange = event => {
   render(current, event.target.value).catch(e => fail("Renderer unavailable", e))
 }
 $("share").onclick = async () => {
+  const session = current
+  const url = location.href
   try {
-    await navigator.clipboard.writeText(location.href)
+    await navigator.clipboard.writeText(url)
+    if (session !== current) return
     $("share").textContent = "Copied"
-    setTimeout(() => { $("share").textContent = "Copy link" }, 1800)
-  } catch { prompt("Link to this demo", location.href) }
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => { $("share").textContent = "Copy link" }, 1800)
+  } catch { if (session === current) prompt("Link to this demo", url) }
 }
 $("search").oninput = filter
 $("clear").onclick = () => { $("search").value = ""; selectCategory("All"); $("search").focus() }
@@ -455,7 +526,9 @@ window.addEventListener("keydown", event => {
 })
 window.addEventListener("hashchange", route)
 try {
-  entries = await (await fetch("./catalog.json")).json()
+  const response = await fetch("./catalog.json")
+  if (!response.ok) throw Error("Catalog unavailable")
+  entries = await response.json()
   for (const entry of entries) entry.tours ??= []
   $("count").textContent = entries.length
   for (const label of categories) {

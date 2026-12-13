@@ -14,6 +14,19 @@ fn web_string() -> bytes needs { native } {
     bytes_from_cells(38000, n)
 }
 
+// Static phases bypass bytes_from_cells for every captured pointer move.
+// Zero retains the original string input for callers of the host ABI.
+fn web_phase() -> bytes needs { native } {
+    let phase = cell(64);
+    if phase == 1 { "down" } else {
+        if phase == 2 { "move" } else {
+            if phase == 3 { "up" } else {
+                if phase == 4 { "cancel" } else { web_string() }
+            }
+        }
+    }
+}
+
 fn main() -> unit needs { native, stdout } {
     let op = cell(60);
     let x = cell(61);
@@ -25,7 +38,7 @@ fn main() -> unit needs { native, stdout } {
     if op == 3 { web_accept(gallery_key(0, web_string(), true)) };
     if op == 4 { web_accept(gallery_tap(0, x, y, true)) };
     if op == 5 { if gallery_tick(0, x) { set_cell(69, 1) } };
-    if op == 6 { web_accept(gallery_scene_pointer(0, web_string(), x, y, true)) };
+    if op == 6 { web_accept(gallery_scene_pointer(0, web_phase(), x, y, true)) };
     if op == 7 { if gallery_scene_hover(0, x, y, cell(64) != 0) { set_cell(69, 1) } };
     if op == 8 { web_accept(gallery_scene_text(0, web_string(), true)) };
     if op == 9 { web_accept(gallery_scene_wheel(0, x, y, cell(64), cell(65), cell(66), true)) };
