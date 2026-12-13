@@ -1,8 +1,8 @@
 # Keeping Crude in sync with Oil
 
-Crude supports [Oil v0.3.0](https://github.com/nearbycoder/oil/tree/v0.3.0).
-The [release notes](https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md#install-or-pin)
-list the seed hashes. Crude's [lock](../oil.lock) holds the full commit ID
+Crude uses the [Oil 0.3 development branch](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/releases/v0.3.1-dev.md).
+Its Linux seeds differ from the [v0.3.0 release](https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md#install-or-pin).
+Crude's [lock](../oil.lock) holds the full commit ID
 of the tested toolchain. The native gallery, main tests and Pages builder
 extract that commit's Linux seeds, compiler, fixed-point library and Wasm
 compiler from Git. Uncommitted edits in Oil do not affect a locked build.
@@ -45,6 +45,31 @@ seed="$build/toolchain/bootstrap/seeds/oil-$host"
 cmp "$seed" "$build/oil"
 ```
 
+## Desktop project driver
+
+[Build the desktop starter](../README.md#start-a-desktop-project) with
+`tools/build-driver.sh NEW_OUTPUT`. The helper reads the Oil Git repository
+at `OIL_HOME` or `../oil`, exports the inputs from the lock and checks the
+seed hashes before building. The resulting Linux executable includes the
+counter and three Crude modules. It works offline with the host CPU.
+Keep the generated `vendor/LICENSE` with copies.
+
+Use a local `DISPLAY=:N`. If the display requires a cookie, follow the
+[window setup](../README.md#linux-window) and supply it on standard
+input to `odriver run PROJECT --checked -- --cookie`. The preview works
+without X11. Development mode restarts the app and resets the count
+after passing tests. Stop the watcher before changing dependencies.
+Review a candidate from `odriver lock PROJECT` before replacing the
+lock after source edits. See the [driver guide](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/odriver/README.md)
+for restart behavior and limits.
+
+Run `tests/driver.sh` to regenerate the starter, check the license and
+lock, run the tests and compare its preview with a build using the Crude
+sources in this checkout. The watcher must reject a failed test and
+render a changed color after the next passing edit without changing
+the lockfile. On x64, set `QEMU_AARCH64` to repeat the
+source rendering on Linux ARM64.
+
 ## Run an individual test
 
 The component guides use `./oil` and `out/toolchain` from the first build.
@@ -62,7 +87,8 @@ With no overrides, `tools/build-gallery.sh`, `tools/build-hd.sh`,
 For these native commands, setting `OIL_HOME` selects a **source directory**
 and setting `OIL` selects a compiler. Unset `OIL`, `OIL_ARM64` and
 `OIL_HOME` to restore the defaults. For `tools/pages.sh`,
-`tools/check-oil.sh` and `tools/oil-snapshot.sh`, `OIL_HOME` always
+`tools/check-oil.sh`, `tools/build-driver.sh`, `tests/driver.sh` and
+`tools/oil-snapshot.sh`, `OIL_HOME` always
 selects a **Git repository**.
 
 ## Check a candidate
@@ -96,7 +122,8 @@ directories. It needs the [Pages build tools](pages.md#build-and-check)
 and `sha256sum`.
 
 1. Verify the seed checksums and rebuild both Linux compilers from the
-   candidate's own source. Require identical binaries.
+   candidate's own source. Require identical binaries. Run the desktop
+   starter check when available. A lock update cannot remove the starter.
 2. Build Crude with each revision. Compare native and Wasm pixel hashes and
    accessibility trees at setup, after replay and after each walkthrough.
    Run the candidate Wasm again against the locked native results. This
@@ -126,7 +153,7 @@ git diff -- oil.lock
 
 This runs the checks before writing the lock. It requires a descendant
 of the current pin and skips revisions that leave the compiler, seeds,
-fixed library and Wasm target unchanged. It leaves commits and
+fixed library, desktop driver inputs and Wasm target unchanged. It leaves commits and
 [publication](pages.md#publish) to the maintainer. When a comparison
 fails, keep the last tested revision and investigate the first failing
 scene or generated test. The [offline tests](../tests/oil.sh) simulate

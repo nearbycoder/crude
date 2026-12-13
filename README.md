@@ -15,11 +15,12 @@ run in a [native Linux window](#linux-window) and in the browser.
 
 ## Build
 
-Crude targets [Oil 0.3.0](https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md).
-The [lock](oil.lock) records the exact compiler revision used by the native
-gallery, tests and [published demos](https://nearbycoder.github.io/crude/oil.lock).
+Crude targets the [Oil 0.3 series](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/releases/v0.3.1-dev.md).
+The [lock](oil.lock) records the exact development revision used by the native
+gallery and tests. The [deployed gallery](https://nearbycoder.github.io/crude/oil.lock)
+reports its own Oil revision.
 The build needs Linux x64 or ARM64, Bash, Git, tar, `sha256sum` and `cmp`.
-Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/README.md#verification-and-provenance)
+Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/README.md#verification-and-provenance)
 before running a prebuilt compiler.
 
 Clone both repositories side by side. The snapshot helper reads the locked
@@ -52,6 +53,33 @@ and binaries. For an [existing install](docs/oil.md#update-an-existing-installat
 refresh the local compiler when the lock changes. The gallery and test
 scripts prepare their own snapshots by default. See the
 [Oil guide](docs/oil.md) for individual test commands and upgrade checks.
+
+## Start a desktop project
+
+Generate a small counter with two tests, a lockfile and its own Crude
+drawing, text and X11 sources. Run these commands from the Crude root
+with the Oil clone beside it. Building the driver also needs Python 3.
+
+```bash
+work=$(mktemp -d)
+tools/build-driver.sh "$work/odriver"
+"$work/odriver" new "$work/counter" --template desktop
+"$work/odriver" test "$work/counter" --checked
+"$work/odriver" run "$work/counter" --checked -- --preview > "$work/counter.ppm"
+```
+
+The preview is a 360 × 228 image and works without a display. On a
+local 24-bit X11 or Xwayland display, run the command below and edit
+`src/main.oil` in the new project. A successful build and test run
+restarts the window. Press Space or click to advance the counter.
+Use Ctrl-C in the terminal to stop watching.
+
+```bash
+"$work/odriver" dev "$work/counter" --checked
+```
+
+Read the [desktop driver notes](docs/oil.md#desktop-project-driver)
+for display requirements, file locks and the rendering check.
 
 ## Component gallery
 

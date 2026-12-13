@@ -32,7 +32,7 @@ git init -q "$OIL_HOME"
 )
 git init -q "$d/crude"
 mkdir "$d/crude/tools"
-cp tools/{check-oil,oil-snapshot}.sh "$d/crude/tools/"
+cp tools/{check-oil,oil-snapshot,driver-inputs}.sh "$d/crude/tools/"
 cd "$d/crude"
 git -C "$OIL_HOME" rev-parse HEAD~2 > oil.lock
 fixture_commit locked
@@ -53,6 +53,18 @@ reject_update() {
     cmp before oil.lock
 }
 reject_update HEAD~3 'outside its history'
+reject_update HEAD 'oil-linux-x64: FAILED'
+# The updater must notice a driver-only change, even with identical seeds.
+# The damaged seed in both revisions stops the check before execution.
+(
+    cd "$OIL_HOME"
+    git restore bootstrap/oil.oil
+    mkdir -p bootstrap/tools/odriver
+    echo driver > bootstrap/tools/odriver/main.oil
+    fixture_commit driver
+)
+git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
+fixture_commit newer
 reject_update HEAD 'oil-linux-x64: FAILED'
 echo edited > oil.lock
 reject_update HEAD 'local changes'

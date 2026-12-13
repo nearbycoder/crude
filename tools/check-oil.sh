@@ -21,8 +21,9 @@ if $update; then
     git diff --quiet HEAD -- oil.lock || { echo "oil.lock has local changes" >&2; exit 1; }
     git -C "$repo" merge-base --is-ancestor "$pin" "$candidate" ||
         { echo "Refusing to move oil.lock outside its history" >&2; exit 1; }
+    source tools/driver-inputs.sh
     if git -C "$repo" diff --quiet "$pin" "$candidate" -- \
-        bootstrap/{SHA256SUMS,oil.oil,seeds,lib/fixed,targets/wasm}; then
+        "${driver_inputs[@]}" bootstrap/{lib/fixed,targets/wasm}; then
         echo "Oil inputs unchanged. Keeping $pin"
         exit 0
     fi
@@ -38,6 +39,15 @@ for target in linux-x64 linux-arm64; do
     cmp "$seed/oil-$target" "$work/$target"
 done
 echo "Reproduced both Oil seeds"
+starter=bootstrap/tools/odriver/templates/desktop.oil
+if git -C "$repo" cat-file -e "$candidate:$starter" 2>/dev/null; then
+    tests/driver.sh "$candidate"
+elif $update && git -C "$repo" cat-file -e "$pin:$starter" 2>/dev/null; then
+    echo "Candidate removed the locked desktop starter" >&2
+    exit 1
+else
+    echo "Desktop starter skipped for an older Oil revision"
+fi
 if [[ $candidate != "$pin" ]]; then
     tools/oil-snapshot.sh "$work/baseline" "$pin"
     OIL_HOME="$work/baseline" python3 tools/pages.py "$work/previous" --reference-out "$work/reference.json"

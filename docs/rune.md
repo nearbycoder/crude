@@ -121,11 +121,11 @@ observable check before it can be counted as working.
 | Headless tooling | Unify the scene and Playback scripts. Exercise overlapping gestures, full element tracing, video and multi-window selection. Extend semantic identity beyond the current tree-order fallback. |
 | Motion, graphics and media | Compare complete frames directly against Rune. Extend spring-driven transitions and compositing. Add video and native GPU rendering. |
 | Text and accessibility | Extend grapheme editing to shaped text, bidirectional runs, IME and system clipboard input. Inspect native accessibility actions. |
-| Components and tooling | Extend custom content slots, form adapters, multi-pane shells, rich editing and language services. Add project scaffolding and live reload. |
+| Components and tooling | Extend custom content slots, form adapters, multi-pane shells, rich editing and language services. Extend the [desktop starter](../README.md#start-a-desktop-project) to preserve state across restarts. |
 
 ## Freestanding Oil dependencies
 
-Crude builds against [Oil 0.3.0](https://github.com/nearbycoder/oil/tree/v0.3.0).
+Crude builds against the [locked Oil 0.3 compiler](../oil.lock).
 [The lock and upgrade checks](oil.md) keep the Linux seeds, libraries
 and WebAssembly compiler together. The Pages builder compiles a separate
 Wasm module for each example. The native build produces one Linux executable
