@@ -87,9 +87,19 @@ function shading(wgsl) {
   }`
 }
 
-function webgl(canvas, lost) {
+function webgl(canvas, lost, material) {
   const gl = canvas.getContext("webgl2", {alpha: false, antialias: false})
   if (!gl) throw Error("WebGL 2 unavailable")
+  try {
+    return glView(gl, canvas, lost, material)
+  } catch (error) {
+    gl.getExtension("WEBGL_lose_context")?.loseContext()
+    throw error
+  }
+}
+
+function glView(gl, canvas, lost, material) {
+  const rows = canvas.height + Number(material)
   const program = gl.createProgram()
   function attach(type, code) {
     const shader = gl.createShader(type)
@@ -108,32 +118,31 @@ function webgl(canvas, lost) {
     precision highp float;
     precision highp int;
     uniform highp usampler2D src;
-    uniform uvec3 params;
     out vec4 color;
-    ${shading(false)}
+    ${material ? "uniform uvec3 params;" + shading(false) : ""}
     void main() {
-      int h = textureSize(src, 0).y - 1;
+      int h = textureSize(src, 0).y - ${Number(material)};
       ivec2 p = ivec2(gl_FragCoord.xy);
       uvec4 pixel = texelFetch(src, ivec2(p.x, h - p.y - 1), 0);
-      if (pixel.a != 255u) pixel = texelFetch(src, ivec2(int(shade(pixel,params)), h), 0);
+      ${material ? "if (pixel.a != 255u) pixel = texelFetch(src, ivec2(int(shade(pixel,params)), h), 0);" : ""}
       color = vec4(pixel) / 255.;
     }`)
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
   gl.useProgram(program)
   gl.disable(gl.DITHER)
-  const params = gl.getUniformLocation(program, "params")
+  const params = material && gl.getUniformLocation(program, "params")
   const texture = gl.createTexture()
   gl.bindTexture(gl.TEXTURE_2D, texture)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8UI, canvas.width, canvas.height + 1)
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8UI, canvas.width, rows)
   canvas.addEventListener("webglcontextlost", lost)
   return {
     draw(model) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, canvas.width, canvas.height + 1,
-        gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, new Uint8Array(model.paint(true).buffer))
-      gl.uniform3ui(params, ...model.parameters())
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, canvas.width, rows,
+        gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, model.paint(true))
+      if (material) gl.uniform3uiv(params, model.parameters(), 0, 3)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     },
     close() {
@@ -145,7 +154,7 @@ function webgl(canvas, lost) {
   }
 }
 
-async function webgpu(canvas, lost) {
+async function webgpu(canvas, lost, material) {
   const adapter = await navigator.gpu?.requestAdapter()
   if (!adapter) throw Error("WebGPU unavailable")
   const device = await adapter.requestDevice()
@@ -155,35 +164,34 @@ async function webgpu(canvas, lost) {
   try {
     const format = navigator.gpu.getPreferredCanvasFormat()
     ctx.configure({device, format, alphaMode: "opaque"})
-    const size = [canvas.width, canvas.height + 1]
+    const size = [canvas.width, canvas.height + Number(material)]
     const tex = device.createTexture({size, format: "rgba8uint",
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST})
-    const uniform = device.createBuffer({size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST})
+    const uniform = material && device.createBuffer({size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST})
     const module = device.createShaderModule({code: `
       @group(0) @binding(0) var src: texture_2d<u32>;
-      @group(0) @binding(1) var<uniform> params: vec4u;
-      ${shading(true)}
+      ${material ? "@group(0) @binding(1) var<uniform> params: vec4u;" + shading(true) : ""}
       @vertex fn vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
         let corner = vec2f(f32((id << 1u) & 2u), f32(id & 2u));
         return vec4f(corner * 2.0 - 1.0, 0., 1.);
       }
       @fragment fn fragment(@builtin(position) p: vec4f) -> @location(0) vec4f {
         var pixel = textureLoad(src, vec2u(p.xy), 0);
-        if (pixel.a != 255u) {
+        ${material ? `if (pixel.a != 255u) {
           let slot = shade(pixel, params.xyz);
           pixel = textureLoad(src, vec2u(slot, textureDimensions(src).y - 1u), 0);
-        }
+        }` : ""}
         return vec4f(pixel) / 255.;
       }`})
     const pipeline = await device.createRenderPipelineAsync({layout: "auto",
       vertex: {module, entryPoint: "vertex"}, fragment: {module, entryPoint: "fragment", targets: [{format}]}})
-    const bindings = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
-      {binding: 0, resource: tex.createView()}, {binding: 1, resource: {buffer: uniform}}
-    ]})
+    const entries = [{binding: 0, resource: tex.createView()}]
+    if (material) entries.push({binding: 1, resource: {buffer: uniform}})
+    const bindings = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries})
     return {
       draw(model) {
         device.queue.writeTexture({texture: tex}, model.paint(true), {bytesPerRow: canvas.width * 4}, size)
-        device.queue.writeBuffer(uniform, 0, new Uint32Array([...model.parameters(), 0]))
+        if (material) device.queue.writeBuffer(uniform, 0, model.parameters())
         const encoder = device.createCommandEncoder()
         const pass = encoder.beginRenderPass({colorAttachments: [{view: ctx.getCurrentTexture().createView(),
           loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 1]}]})
@@ -197,6 +205,7 @@ async function webgpu(canvas, lost) {
     }
   } catch (error) {
     closed = true
+    ctx?.unconfigure()
     device.destroy()
     throw error
   }
@@ -204,9 +213,15 @@ async function webgpu(canvas, lost) {
 
 function software(canvas) {
   const ctx = canvas.getContext("2d", {alpha: false})
+  let frame
   return {
-    draw(model) { ctx.putImageData(new ImageData(model.paint(), canvas.width, canvas.height), 0, 0) },
-    close() {}
+    draw(model) {
+      const pixels = model.paint()
+      // Replays replace the Wasm instance and its backing image.
+      if (frame?.data !== pixels) frame = new ImageData(pixels, canvas.width, canvas.height)
+      ctx.putImageData(frame, 0, 0)
+    },
+    close() { frame = null }
   }
 }
 
@@ -219,7 +234,7 @@ export async function renderer(preference, info, lost) {
     canvas.height = info.height
     canvas.setAttribute("aria-label", info.title)
     try {
-      return {canvas, name, ...await choices[name](canvas, lost)}
+      return {canvas, name, ...await choices[name](canvas, lost, info.name === "material")}
     } catch (err) {
       if (name === "software") throw err
       if (preference !== "auto") console.warn(err)

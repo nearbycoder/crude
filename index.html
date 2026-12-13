@@ -8,8 +8,10 @@
 <title>Crude · Component gallery</title>
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css?v=78b3591f947d">
-<link rel="preload" href="./frames/cover.png" as="image">
-<script type="module" src="./gallery.mjs?v=c765711f5110"></script>
+<link rel="preload" href="./frames/cover.png?v=d35ff570c3fd" as="image">
+<link rel="modulepreload" href="./runtime.mjs?v=8bad02e3e251">
+<link rel="modulepreload" href="./renderer.mjs?v=17343bca08d8">
+<script type="module" src="./gallery.mjs?v=007ad2b331ff"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -32,7 +34,7 @@
 </nav></header>
 <main class="wrap">
   <section class="hero" aria-labelledby="title">
-    <a class="lookout" href="#material" aria-label="Open the liquid metal demo"><img alt="" src="frames/cover.png" width="1600" height="560"></a>
+    <a class="lookout" href="#material" aria-label="Open the liquid metal demo"><img alt="" src="./frames/cover.png?v=d35ff570c3fd" fetchpriority="high" width="1600" height="560"></a>
     <div class="intro">
       <h1 id="title">Component gallery<span>.</span></h1>
       <p><span id="count"></span> high-resolution demos built in <a href="https://github.com/nearbycoder/oil">Oil</a> and running in your browser.</p>
@@ -67,7 +69,7 @@
           <button id="step">Step <svg><use href="#right"/></svg></button>
           <button id="restart" class="icon" aria-label="Reset demo" title="Reset demo"><svg><use href="#reset"/></svg></button>
           <button id="keys" aria-expanded="false" aria-controls="pad">Keys</button>
-          <span id="position"></span>
+          <span id="position" role="status"></span>
         </div>
         <div id="pad" hidden>
           <div id="key-buttons"></div>

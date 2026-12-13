@@ -3,20 +3,37 @@ const encoder = new TextEncoder()
 const decoder = new TextDecoder("utf-8", {fatal: true})
 export const fixed = n => 1e12 + Math.round(n * 1e6)
 
+const lengths = new Map([["tap",3], ["at",2], ["paste",2], ["grab",3], ["move",3],
+  ["release",3], ["wheel",5], ["ctrl+wheel",5], ["magnify",4]])
+const phases = new Map([["down",1], ["move",2], ["up",3], ["cancel",4]])
+
 export function steps(tokens) {
   const result = []
   for (let i = 0; i < tokens.length;) {
-    const n = {tap: 3, at: 2, paste: 2, grab: 3, move: 3, release: 3,
-      wheel: 5, "ctrl+wheel": 5, magnify: 4}[tokens[i]] || 1
+    const n = lengths.get(tokens[i]) || 1
     result.push(tokens.slice(i, i + n))
     i += n
   }
   return result
 }
 
+// Oil stores 0xRRGGBB. A little-endian RGBA view needs 0xAABBGGRR.
+function swapRB(p) {
+  return (p & 255) << 16 | (p & 0xff00) | (p >>> 16 & 255)
+}
+
 export function scene(module, info) {
-  const output = []
-  const {exports: api} = new WebAssembly.Instance(module, {oil: {emit_byte: b => output.push(b)}})
+  const input = new Uint8Array(128)
+  let output = new Uint8Array(4096), used = 0
+  function emit_byte(b) {
+    if (used === output.length) {
+      const next = new Uint8Array(used * 2)
+      next.set(output)
+      output = next
+    }
+    output[used++] = b
+  }
+  const {exports: api} = new WebAssembly.Instance(module, {oil: {emit_byte}})
   const cells = new BigUint64Array(api.memory.buffer, 131072, 4194304)
   const {width, height, pixelRatio} = info
   // Full-size designs use one u64 cell per pixel. The 2x surface uses
@@ -25,19 +42,30 @@ export function scene(module, info) {
   const offset = 131072 + (pixelRatio === 2 ? 4194304 : 65536) * 8
   const pixels = new Uint32Array(api.memory.buffer, offset, width * height * stride)
   const material = info.name === "material"
-  const rgba = new Uint8ClampedArray(width * (height + 1) * 4)
-  const image = rgba.subarray(0, width * height * 4)
+  const count = width * height
+  const words = new Uint32Array(count + (material ? width : 0))
+  const image = new Uint8ClampedArray(words.buffer, 0, count * 4)
+  const texture = new Uint8Array(words.buffer)
+  const params = new Uint32Array(4)
   function call(op, x = 0, y = 0, text = "", a = 0, b = 0, c = 0) {
-    const bytes = encoder.encode(text)
-    if (bytes.length > 128 || bytes.includes(0)) return 2
+    // Pointer traffic must not consume the immutable string arena.
+    let length = 0
+    if (op === 6 && phases.has(text)) {
+      a = phases.get(text)
+    } else if (text) {
+      if (text.length > input.length || text.includes("\0")) return 2
+      const {read, written} = encoder.encodeInto(text, input)
+      if (read !== text.length) return 2
+      length = written
+      for (let i = 0; i < length; i++) cells[38000 + i] = BigInt(input[i])
+    }
     cells[60] = BigInt(op)
     cells[61] = BigInt(x)
     cells[62] = BigInt(y)
-    cells[63] = BigInt(bytes.length)
+    cells[63] = BigInt(length)
     cells[64] = BigInt(a)
     cells[65] = BigInt(b)
     cells[66] = BigInt(c)
-    for (let i = 0; i < bytes.length; i++) cells[38000 + i] = BigInt(bytes[i])
     api.main()
     return Number(cells[69])
   }
@@ -56,33 +84,37 @@ export function scene(module, info) {
   return {
     call,
     parameters() {
-      return material ? [Number(cells[41004]) >> 3, Number(cells[41001]), Number(cells[41000])] : [0, 0, 0]
+      if (material) {
+        params[0] = Number(cells[41004]) >> 3
+        params[1] = Number(cells[41001])
+        params[2] = Number(cells[41000])
+      }
+      return params
     },
     paint(gpu = false) {
-      call(1, 0, 0, "", +gpu)
-      for (let i = 0, j = 0; i < pixels.length; i += stride) {
-        const pixel = pixels[i]
-        rgba[j++] = pixel >>> 16 & 255
-        rgba[j++] = pixel >>> 8 & 255
-        rgba[j++] = pixel & 255
-        rgba[j++] = (pixel >>> 24) || 255
-      }
-      if (material && gpu) {
+      const mask = material && gpu
+      call(1, 0, 0, "", +mask)
+      // Keep the normal frame loop free of per-pixel mask decisions.
+      if (mask) {
+        for (let i = 0, j = 0; i < pixels.length; i += stride) {
+          const p = pixels[i]
+          words[j++] = ((p & 0xff000000) || 0xff000000) | swapRB(p)
+        }
         // One extra texture row contains the native light ramp.
-        for (let i = 0, j = image.length; i < 256; i++) {
-          const rgb = Number(cells[41100 + i])
-          rgba[j++] = rgb >>> 16
-          rgba[j++] = rgb >>> 8 & 255
-          rgba[j++] = rgb & 255
-          rgba[j++] = 255
+        for (let i = 0; i < 256; i++) {
+          words[count + i] = 0xff000000 | swapRB(Number(cells[41100 + i]))
+        }
+      } else {
+        for (let i = 0, j = 0; i < pixels.length; i += stride) {
+          words[j++] = 0xff000000 | swapRB(pixels[i])
         }
       }
-      return gpu ? rgba : image
+      return gpu ? texture : image
     },
     tree() {
-      output.length = 0
+      used = 0
       call(2)
-      return JSON.parse(decoder.decode(Uint8Array.from(output)))
+      return JSON.parse(decoder.decode(output.subarray(0, used)))
     },
     endCapture() {
       if (grab) release("cancel")
