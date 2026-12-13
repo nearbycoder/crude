@@ -1,11 +1,21 @@
 // Run the same inputs through native Oil and the actual browser modules.
 import {readFileSync as read} from "node:fs"
+import {execFileSync} from "node:child_process"
 import {createHash} from "node:crypto"
 import assert from "node:assert/strict"
 import {pathToFileURL} from "node:url"
 const [, , dir, reference] = process.argv
-assert.ok(read(dir + "/index.html", "utf8").includes('href="./daybook/"'))
+const html = read(dir + "/index.html", "utf8")
+assert.ok(html.includes('href="./daybook/"'))
 assert.ok(read(dir + "/daybook/index.html", "utf8").includes("Daybook"))
+const guide = read(dir + "/llms.txt", "utf8")
+const commands = guide.match(/^```bash\n([\s\S]+?)^```$/m)[1]
+execFileSync("bash", ["-n"], {input: commands})
+const escaped = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+assert.ok(html.includes('<template id="agent-context">' + escaped(guide) + '</template>'))
+assert.ok(html.includes('<code id="setup-commands">' + escaped(commands) + '</code>'))
+assert.ok(html.includes('href="./llms.txt"'))
+assert.ok(html.includes('href="#quickstart"'))
 const {scene, steps} = await import(pathToFileURL(dir + "/runtime.mjs"))
 const expected = JSON.parse(read(reference))
 const entries = JSON.parse(read(dir + "/catalog.json"))

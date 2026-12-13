@@ -51,6 +51,39 @@ document.documentElement.classList.toggle("light", remember("mode") === "light")
 $("appearance").onclick = () => remember("mode", document.documentElement.classList.toggle("light") ? "light" : "dark")
 $("backend").value = Object.hasOwn(modes, remember("renderer")) ? remember("renderer") : "auto"
 
+function setupCopy(id, text, message) {
+  const button = $(id)
+  const label = button.querySelector("span")
+  const caption = label.textContent
+  let timer
+  button.hidden = false
+  button.onclick = async () => {
+    clearTimeout(timer)
+    label.textContent = caption
+    $("copy-status").textContent = ""
+    $("manual-copy").hidden = true
+    try {
+      await navigator.clipboard.writeText(text)
+      label.textContent = "Copied"
+      $("copy-status").textContent = message
+      timer = setTimeout(() => { label.textContent = caption }, 2000)
+    } catch {
+      const field = $("copy-text")
+      field.value = text
+      $("manual-copy").hidden = false
+      field.focus()
+      field.select()
+      $("close-copy").onclick = () => {
+        $("manual-copy").hidden = true
+        button.focus()
+      }
+    }
+  }
+}
+for (const id of ["copy-agent", "copy-guide"])
+  setupCopy(id, $("agent-context").content.textContent, "Crude and Oil setup copied. Paste it into your coding agent.")
+setupCopy("copy-commands", $("setup-commands").textContent, "Bash commands copied.")
+
 const preview = info => `frames/${info.name}.png?v=${info.revision}`
 
 function card(info, i) {
@@ -521,7 +554,7 @@ $("share").onclick = async () => {
 $("search").oninput = filter
 $("clear").onclick = () => { $("search").value = ""; selectCategory("All"); $("search").focus() }
 window.addEventListener("keydown", event => {
-  if (dialog.open || event.ctrlKey || event.metaKey || document.activeElement === $("search")) return
+  if (dialog.open || event.ctrlKey || event.metaKey || document.activeElement.matches("input, textarea")) return
   if (event.key === "/") { event.preventDefault(); $("search").focus() }
 })
 window.addEventListener("hashchange", route)

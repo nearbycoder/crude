@@ -11,6 +11,15 @@ run in a [native Linux window](#linux-window) and in the browser.
 [Code editor](https://nearbycoder.github.io/crude/#codeedit) ·
 [Docking workspace](https://nearbycoder.github.io/crude/#dock)
 
+**[Quick start](https://nearbycoder.github.io/crude/#quickstart)** ·
+[Guide for coding agents](https://nearbycoder.github.io/crude/llms.txt)
+
+Choose **Copy for agent** on the homepage and paste the guide into your
+coding agent with a description of the UI you want. The same
+[instructions](llms.txt) include a Bash setup for Linux x64 and ARM64.
+It rebuilds the locked Oil compiler, checks the settings console’s JSON
+and renders a high-resolution PNG without a display.
+
 [![Crude music player with an illustrated sunset, playback controls and a six-song queue](examples/library.png)](https://nearbycoder.github.io/crude/#library)
 
 ## Build an interactive app
@@ -194,7 +203,7 @@ focus or selection. The caller matches success and error results.
 The control panel is in [examples/console.oil](examples/console.oil).
 
 Run `tests/verify.sh` for geometry, denied actions, focus and input tests.
-The suite uses Bash and Python 3 with its standard library. Install `jq` for
+The suite uses Bash, Python 3 with its standard library and Node.js. Install `jq` for
 additional JSON checks. The library and examples run entirely in Oil.
 It checks the tree and PNG against checked-in outputs and compares equivalent
 keyboard and pointer actions. Set `OIL` to override the compiler path.

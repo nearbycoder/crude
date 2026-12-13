@@ -14,7 +14,7 @@ git -C "$repo" cat-file -e "$pin^{commit}" || {
     exit 1
 }
 mkdir "$dest"
-git -C "$repo" archive "$pin" bootstrap/{SHA256SUMS,oil.oil,seeds,lib/fixed,targets/wasm} |
+git -C "$repo" archive "$pin" bootstrap/{README.md,SHA256SUMS,oil.oil,seeds,lib/fixed,targets/wasm} |
     tar -xf - -C "$dest"
 (cd "$dest/bootstrap" && sha256sum --check --quiet SHA256SUMS)
 printf '%s\n' "$pin" > "$dest/oil.lock"

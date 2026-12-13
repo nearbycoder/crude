@@ -18,6 +18,7 @@ git init -q "$OIL_HOME"
     echo original > README
     fixture_commit initial
     mkdir -p bootstrap/{seeds,lib/fixed,targets/wasm}
+    echo '# Freestanding Oil 1.2.3-test' > bootstrap/README.md
     touch bootstrap/{oil.oil,lib/fixed/fixed.oil,targets/wasm/source.oil}
     echo arm64 > bootstrap/seeds/oil-linux-arm64
     echo x64 > bootstrap/seeds/oil-linux-x64
@@ -29,6 +30,7 @@ git init -q "$OIL_HOME"
     echo damaged > bootstrap/seeds/oil-linux-x64
     fixture_commit broken
     echo dirty > bootstrap/oil.oil
+    echo dirty > bootstrap/README.md
 )
 git init -q "$d/crude"
 mkdir "$d/crude/tools"
@@ -37,6 +39,7 @@ cd "$d/crude"
 git -C "$OIL_HOME" rev-parse HEAD~2 > oil.lock
 fixture_commit locked
 tools/oil-snapshot.sh snapshot
+grep -Fxq '# Freestanding Oil 1.2.3-test' snapshot/bootstrap/README.md
 test ! -s snapshot/bootstrap/oil.oil
 cmp snapshot/oil.lock oil.lock
 tools/check-oil.sh --update refs/tags/v0.2.0 > log

@@ -46,10 +46,41 @@ nav a:hover, .links a:hover, footer a:hover { opacity: .72 }
 .lookout::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #161520, #16152099 12%, #16152000 38%) }
 .lookout:focus-visible { outline-offset: -4px }
 .intro { padding: 0 4%; pointer-events: none }
+#title { scroll-margin-top: 170px }
 h1 { font-size: clamp(39px,4.25vw,62px); line-height: 1.08; letter-spacing: -.059em; font-weight: 650 }
 h1 span { color: var(--accent) }
-.intro p { margin-top: 14px; color: #d0cadc; font-size: clamp(15px,1.25vw,18px); letter-spacing: -.02em }
+.intro p { margin-top: 9px; color: #d0cadc; font-size: clamp(15px,1.25vw,18px); letter-spacing: -.02em }
 .intro a { pointer-events: auto; color: #fff; text-decoration: underline; text-underline-offset: 3px }
+.start-actions { display: flex; gap: 10px; margin-top: 18px; font-size: 14px }
+.start-actions a, .start-actions button {
+  pointer-events: auto; display: flex; align-items: center; gap: 7px; justify-content: center;
+  padding: 0 15px; min-height: 40px; font-weight: 600; border-radius: 8px; text-decoration: none;
+}
+.start-actions a { background: #262432; border: 1px solid #484653 }
+.start-actions a:hover { background: #393746 }
+#copy-agent, #copy-agent:hover { background: var(--accent); color: var(--on); min-width: 153px }
+#copy-agent:hover { filter: brightness(1.08) }
+#quickstart:not(:target) { display: none }
+#quickstart, #manual-copy {
+  display: grid; align-items: start; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; margin-top: 18px; scroll-margin-top: 18px;
+}
+#quickstart { position: relative; grid-template-columns: 2fr 3fr; gap: 4%; padding: 32px 64px 32px 32px }
+.close-start { position: absolute; right: 12px; top: 12px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px }
+.close-start:hover { background: var(--hover) }
+.instructions { font-size: 15px; line-height: 1.55; color: var(--muted); min-width: 0; overflow-wrap: anywhere }
+.instructions h2 { font-size: 25px; line-height: 1.2; color: var(--ink); letter-spacing: -.04em }
+.instructions h3 { font-size: 16px; margin: 20px 0 0; color: var(--ink) }
+.instructions p { margin: 8px 0 12px }
+.instructions a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
+.guide-actions { display: flex; align-items: center; gap: 14px; color: var(--ink); font-size: 14px }
+.guide-actions button { border: 1px solid var(--line); min-width: 128px; min-height: 38px }
+.recipe { min-width: 0; background: var(--inset); border: 1px solid var(--line); border-radius: 10px }
+.recipe-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 9px 10px 9px 18px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px }
+#copy-commands { padding: 8px 10px; color: var(--ink); min-width: 150px }
+.recipe pre, #copy-text { font: 13px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px 18px }
+#manual-copy { grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 16px }
+#copy-text { grid-column: 1 / -1; width: 100%; color: var(--ink); background: var(--inset); border: 1px solid var(--line); border-radius: 8px }
 .tools { justify-content: space-between; gap: 16px; margin: 32px 0 24px }
 #filters { flex-wrap: wrap; gap: 6px }
 #filters button { padding: 0 16px; height: 38px; font-size: 14px; color: var(--muted); white-space: nowrap }
@@ -118,7 +149,7 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
   #filters button { padding: 0 10px }
   .caption { gap: 8px; padding: 14px }
   #cards { gap: 16px }
-  .intro p { max-width: 355px }
+  #quickstart { padding: 24px 54px 24px 24px; gap: 3% }
   .lookout { width: 53% }
 }
 @media (max-width:850px) {
@@ -127,7 +158,9 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
   .search { width: 100% }
   .hero { height: 178px }
   h1 { font-size: 34px }
-  .intro p { max-width: 275px }
+  .start-actions { margin-top: 13px }
+  #quickstart { grid-template-columns: minmax(0,1fr); gap: 20px; padding: 22px }
+  .instructions h2 { margin-right: 30px }
   .workspace { grid-template-columns: minmax(0,1fr) 278px }
   dialog.hd .workspace { grid-template-columns: minmax(0,1fr) }
   dialog.hd aside { border-left: 0 }
@@ -137,11 +170,18 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
   nav { height: 60px; gap: 15px; font-size: 13px }
   nav .brand { font-size: 21px; gap: 5px }
   .brand img { width: 30px }
-  .hero { margin-top: 18px; height: 244px; align-items: flex-start }
-  .intro { padding: 22px 20px }
-  .intro p { max-width: 300px; margin-top: 8px; font-size: 14px }
-  .lookout { width: 100%; top: 78px }
-  .lookout::after { background: linear-gradient(#161520, #16152000 54%) }
+  .hero { margin-top: 18px; height: 294px; align-items: flex-start }
+  .intro { padding: 20px 5% }
+  .intro p { margin-top: 7px; font-size: 14px }
+  .start-actions { font-size: 13px; gap: 8px }
+  .start-actions a, .start-actions button { padding: 0 10px; gap: 5px }
+  #copy-agent { min-width: 135px }
+  .lookout { width: 100%; top: 128px }
+  .lookout::after { background: linear-gradient(#161520, #16152000 45%) }
+  #quickstart { padding: 18px 14px 14px; font-size: 14px }
+  .instructions h2 { font-size: 22px }
+  .recipe-bar { padding: 6px 4px 6px 12px }
+  .recipe pre { font-size: 12px; padding: 12px }
   h1 { font-size: clamp(26px, 7.4vw, 35px) }
   #filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 2px; padding: 3px 0 }
   #filters button { height: 34px; font-size: 13px; padding: 0 12px }
@@ -156,7 +196,7 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
   .stage { gap: 14px }
   #tree { height: 238px }
   .caption small { display: none }
-  footer.wrap { font-size: 12px }
+  footer.wrap { font-size: 12px; flex-wrap: wrap; gap: 12px }
 }
 @media (max-width:535px) {
   #cards { grid-template-columns: minmax(0,1fr); gap: 20px }
@@ -184,7 +224,9 @@ select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); backgrou
 @media (max-width:355px) {
   #position { display:none }
   .caption small { display:none }
-  .lookout { top: 102px }
+  .start-actions a svg { display: none }
+  #copy-commands { min-width: 0; padding-inline: 6px }
+  #copy-commands svg { display: none }
   nav { gap: 10px }
 }
 @media (pointer:coarse) {

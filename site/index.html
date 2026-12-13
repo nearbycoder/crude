@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<meta name="description" content="Try Crude UI components, layouts, graphics and animations in your browser. Run Oil demos, replay inputs and explore accessibility trees.">
+<meta name="description" content="Try Crude UI demos, set up the Oil toolchain and copy a tested getting-started guide for your coding agent.">
 <title>Crude · Component gallery</title>
+<link rel="alternate" type="text/plain" title="Crude setup for coding agents" href="./llms.txt">
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
 <link rel="preload" href="./frames/cover.png" as="image">
@@ -16,6 +17,8 @@
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
+  <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
   <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
   <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
@@ -37,9 +40,44 @@
     <a class="lookout" href="#material" aria-label="Open the liquid metal demo"><img alt="" src="./frames/cover.png" fetchpriority="high" width="1600" height="560"></a>
     <div class="intro">
       <h1 id="title">Component gallery<span>.</span></h1>
-      <p><span id="count"></span> demos built in <a href="https://github.com/nearbycoder/oil">Oil</a>. <a href="./daybook/">Try the Daybook notebook</a>.</p>
+      <p><span id="count"></span> UI demos built in <a href="https://github.com/nearbycoder/oil">Oil</a>. <a href="./daybook/">Try Daybook</a>.</p>
+      <div class="start-actions">
+        <button id="copy-agent" hidden title="Copy Crude and Oil setup instructions for your coding agent"><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy for agent</span></button>
+        <a href="#quickstart"><svg aria-hidden="true"><use href="#terminal"/></svg>Quick start</a>
+      </div>
     </div>
   </section>
+  <section id="quickstart" aria-labelledby="setup-title" tabindex="-1">
+    <div class="instructions">
+      <h2 id="setup-title">Start with Crude</h2>
+      <p>Paste the setup guide into your coding agent, then add a request like “Build a settings panel with a mute switch. Test it with the keyboard and show me the result.”</p>
+      <div class="guide-actions">
+        <button id="copy-guide" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy guide</span></button>
+        <a href="./llms.txt">Read llms.txt</a>
+      </div>
+      <h3>Running it yourself?</h3>
+      <p>Start in an empty folder on Linux x64 or ARM64. Use Bash with Git, tar, sha256sum, cmp and sed. Read about <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/main/bootstrap/README.md#verification-and-provenance">Oil’s compiler seeds</a> before running them.</p>
+      <p>The commands clone both projects, rebuild the compiler pinned in <code>oil.lock</code> and run the settings console without a display.</p>
+      <h3>Check the result</h3>
+      <p>Look for <strong>HIGH CONTRAST</strong> marked as checked in the JSON. Open <code>crude/out/console.png</code> to see it, then edit <a href="https://github.com/nearbycoder/crude/blob/main/examples/console.oil">the console source</a>.</p>
+      <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md">Using an existing checkout?</a>
+    </div>
+    <div class="recipe">
+      <div class="recipe-bar">
+        <span>Bash · <span id="setup-oil">Oil</span></span>
+        <button id="copy-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
+      </div>
+      <pre tabindex="0" aria-label="Linux setup commands"><code id="setup-commands"><!-- setup-commands --></code></pre>
+    </div>
+    <a class="close-start" href="#title" aria-label="Close quick start"><svg><use href="#close"/></svg></a>
+  </section>
+  <template id="agent-context"><!-- agent-context --></template>
+  <div id="copy-status" role="status" class="sr"></div>
+  <div id="manual-copy" hidden>
+    <label for="copy-text">Clipboard unavailable. Copy the selected text manually.</label>
+    <button class="icon" id="close-copy" aria-label="Close manual copy"><svg><use href="#close"/></svg></button>
+    <textarea id="copy-text" readonly rows="6" spellcheck="false"></textarea>
+  </div>
   <section class="tools" aria-label="Filter examples">
     <div id="filters" role="group" aria-label="Category"></div>
     <label class="search"><svg><use href="#search-icon"/></svg>
@@ -52,7 +90,7 @@
   <div id="empty" hidden><h2>No matching demos</h2><button id="clear">Clear filters</button></div>
   <noscript>Enable JavaScript to run the WebAssembly demos or visit the <a href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">example index</a>.</noscript>
 </main>
-<footer class="wrap"><span>Crude · <!-- oil-build -->Open source UI in Oil<!-- /oil-build --> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
+<footer class="wrap"><span>Crude · <!-- oil-build -->Open source UI in Oil<!-- /oil-build --> · <a href="./llms.txt">llms.txt</a> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
 <dialog aria-labelledby="demo-title">
   <article>
     <div class="bar">

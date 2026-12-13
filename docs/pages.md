@@ -6,6 +6,22 @@ The page downloads a module when you open its card. Search with **/**,
 filter by category, or share a direct link such as
 [the material lab](https://nearbycoder.github.io/crude/#material).
 
+## Start with an agent
+
+**Copy for agent** copies the [plain-text guide](https://nearbycoder.github.io/crude/llms.txt)
+to your clipboard. Paste it into a coding agent and describe the UI you want.
+For example, ask it to build a settings panel with a mute switch and compare
+the JSON after a tap and after keyboard activation.
+
+The [quick start](https://nearbycoder.github.io/crude/#quickstart) also
+offers **Copy commands** for a fresh Linux x64 or ARM64 setup. Run the
+block in Bash from an empty directory. It creates sibling clones, verifies
+the locked compiler and writes `crude/out/console.png`. If the browser
+blocks clipboard access, copy the selected text manually. The guide and
+commands are readable with JavaScript disabled.
+
+## Explore examples
+
 For an application that uses the browser's own text input and keyboard
 controls, open [Daybook](https://nearbycoder.github.io/crude/daybook/).
 It is a separate, self-contained [notebook](../examples/daybook/) built
@@ -64,6 +80,13 @@ from the commit in [oil.lock](../oil.lock). Set `OIL_HOME` to the Oil
 Git repository if it is outside `../oil`. The gallery footer shows the
 first eight characters of that commit. Follow the link for the
 [full published revision](https://nearbycoder.github.io/crude/oil.lock).
+
+Edit [llms.txt](../llms.txt) to update the agent guide. Its Bash block
+supplies the homepage commands. A locked build adds the exact Oil revision,
+reads the version from the same snapshot and pins the Oil documentation
+links. A local build with an unverified compiler omits the version and
+revision. The page embeds its copy of the guide so copying needs no
+network request.
 
 ```sh
 tools/pages.sh

@@ -60,13 +60,14 @@ try {
   const errors = []
   page.on("pageerror", error => errors.push(error.message))
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()) })
-  await page.route("**/*", async route => {
+  const serve = async route => {
     const url = route.request().url()
     if (!url.startsWith(origin)) return route.abort()
     const file = url.slice(origin.length).split("?")[0] || "index.html"
     assert(!file.includes(".."))
     return route.fulfill({path: path.join(root, file), contentType: file.endsWith(".mjs") ? "text/javascript" : undefined})
-  })
+  }
+  await page.route("**/*", serve)
   await page.goto(origin)
   await page.waitForSelector(".card")
   assert.equal(await page.locator(".card").count(), entries.length)
@@ -74,14 +75,61 @@ try {
     if (error.code !== "ENOENT") throw error
   })
   const build = page.locator("#oil-build")
+  const guide = await readFile(path.join(root, "llms.txt"), "utf8")
   if (lock === undefined) {
     assert.equal(await build.count(), 0)
+    assert(!guide.includes("This gallery used Oil"))
+    assert.equal(await page.textContent("#setup-oil"), "Oil")
   } else {
     const revision = lock.trim()
     assert.match(revision, /^[a-f0-9]{40}$/)
     assert.equal(await build.innerText(), "Oil " + revision.slice(0, 8))
     assert.equal(await build.getAttribute("href"), "./oil.lock?v=" + revision)
+    const label = await page.textContent("#setup-oil")
+    assert(guide.includes("This gallery used " + label + " at " + revision))
+    assert(guide.includes(await page.getAttribute("#seed-guide", "href")))
+    assert(guide.includes("/oil/blob/" + revision + "/llms.txt"))
   }
+  // Keep the host clipboard untouched. Compare a real click's entire payload,
+  // including shell redirects and line endings, against the static guide.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: {writeText: async text => { window.copied = text }}
+  }))
+  await page.click("#copy-agent")
+  assert.equal(await page.evaluate(() => window.copied), guide)
+  assert.equal(await page.innerText("#copy-agent"), "Copied")
+  await page.click('a[href="#quickstart"]')
+  await page.waitForSelector("#quickstart")
+  assert.equal(await page.getAttribute("#quickstart a[href='./llms.txt']", "href"), "./llms.txt")
+  const commands = await page.textContent("#setup-commands")
+  assert(guide.includes("```bash\n" + commands + "```"))
+  await page.click("#copy-commands")
+  assert.equal(await page.evaluate(() => window.copied), commands)
+  await page.setViewportSize({width: 320, height: 720})
+  assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth))
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException("Denied", "NotAllowedError") }
+  })
+  await page.click("#copy-guide")
+  const fallback = page.locator("#copy-text")
+  await fallback.waitFor()
+  assert.equal(await fallback.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), guide)
+  await page.click("#close-copy")
+  assert(await page.locator("#copy-guide").evaluate(el => el === document.activeElement))
+  await page.click(".close-start")
+  assert(await page.locator("#quickstart").isHidden())
+  await page.evaluate(() => { delete navigator.clipboard })
+  await page.setViewportSize({width: 1366, height: 900})
+  const plain = await browser.newPage({javaScriptEnabled: false})
+  await plain.route("**/*", serve)
+  await plain.goto(origin + "#quickstart")
+  assert(await plain.locator("#setup-commands").isVisible())
+  assert.equal(await plain.textContent("#setup-commands"), commands)
+  assert(await plain.locator("#copy-agent").isHidden())
+  await plain.click("#quickstart a[href='./llms.txt']")
+  assert.equal(await plain.textContent("body"), guide)
+  await plain.close()
+  console.log("Verified the agent guide, Bash commands, manual clipboard fallback and script-free quick start")
   const frames = await page.evaluate(checkBackends)
   console.log("Matched", frames, "canvas, WebGL 2 and WebGPU frames against native-equivalent Oil")
   await page.keyboard.press("/")

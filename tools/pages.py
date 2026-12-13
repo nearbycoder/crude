@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from html import escape
 import json
 import os
 from pathlib import Path
@@ -111,22 +112,46 @@ def version_assets(out, page, assets):
     (out / page).write_text(source)
 
 
-def stamp_toolchain(out):
+def stamp_toolchain(out, html, guide):
     # Only a snapshot built with its own seed can identify the compiler.
     # A source checkout or an override may contain unpublished changes.
     lock = OIL_HOME / "oil.lock"
     seed = OIL_HOME / "bootstrap/seeds" / f"oil-{TARGET}"
     if not lock.is_file() or Path(OIL).resolve() != seed.resolve():
-        return
+        return html, guide
     revision = lock.read_text().strip()
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("Invalid Oil snapshot revision")
     shutil.copyfile(lock, out / "oil.lock")
-    index = out / "index.html"
     label = f'<a id="oil-build" href="./oil.lock?v={revision}">Oil {revision[:8]}</a>'
-    html, count = re.subn("<!-- oil-build -->.*?<!-- /oil-build -->", label, index.read_text())
+    html, count = re.subn("<!-- oil-build -->.*?<!-- /oil-build -->", label, html)
     if count != 1:
         raise ValueError("Expected one Oil build label")
+    # Use the same Git snapshot as the binaries, even during a candidate check.
+    readme = OIL_HOME / "bootstrap/README.md"
+    title = readme.read_text().partition("\n")[0] if readme.is_file() else ""
+    version = re.fullmatch(r"# Freestanding Oil ([0-9][0-9A-Za-z.+-]*)", title)
+    oil = f"Oil {version[1]}" if version else f"Oil {revision[:8]}"
+    html = html.replace('<span id="setup-oil">Oil</span>', f'<span id="setup-oil">{oil}</span>')
+    note = f"This gallery used {oil} at {revision}.\nUse the oil.lock in your Crude checkout if it differs.\n"
+    guide = guide.replace("\n## First run", f"\n{note}\n## First run", 1)
+    base = "https://github.com/nearbycoder/oil/blob/"
+    return tuple(text.replace(base + "main/", base + revision + "/") for text in (html, guide))
+
+
+def write_onboarding(out):
+    index = out / "index.html"
+    html, guide = stamp_toolchain(out, index.read_text(), Path("llms.txt").read_text())
+    blocks = re.findall(r"^```bash\n(.+?)^```$", guide, re.M | re.S)
+    if len(blocks) != 1:
+        raise ValueError("Expected one Bash setup block in llms.txt")
+    # Embed both clipboard payloads to keep the click synchronous on mobile.
+    for name, text in (("setup-commands", blocks[0]), ("agent-context", guide)):
+        marker = f"<!-- {name} -->"
+        if html.count(marker) != 1:
+            raise ValueError(f"Expected one {marker} in the homepage")
+        html = html.replace(marker, escape(text, quote=False))
+    (out / "llms.txt").write_text(guide)
     index.write_text(html)
 
 
@@ -139,7 +164,7 @@ def pages(out, work):
         for path in Path("site").glob(ext):
             shutil.copyfile(path, out / path.name)
     shutil.copyfile("docs/hd-LICENSE.txt", out / "hd-LICENSE.txt")
-    stamp_toolchain(out)
+    write_onboarding(out)
     daybook = work / "daybook"
     subprocess.run(["tools/build-daybook.sh", daybook], check=True, timeout=60,
                    env={**os.environ, "OIL_HOME": str(OIL_HOME), "OIL": str(OIL)})
