@@ -15,11 +15,11 @@ run in a [native Linux window](#linux-window) and in the browser.
 
 ## Build
 
-Crude targets [Oil 0.2.0](https://github.com/nearbycoder/oil/blob/v0.2.0/docs/releases/v0.2.0.md).
+Crude targets [Oil 0.3.0](https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md).
 The [lock](oil.lock) records the exact compiler revision used by the native
 gallery, tests and [published demos](https://nearbycoder.github.io/crude/oil.lock).
 The build needs Linux x64 or ARM64, Bash, Git, tar, `sha256sum` and `cmp`.
-Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.2.0/bootstrap/README.md#verification-and-provenance)
+Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/README.md#verification-and-provenance)
 before running a prebuilt compiler.
 
 Clone both repositories side by side. The snapshot helper reads the locked

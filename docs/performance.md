@@ -2,7 +2,7 @@
 
 Crude checks output before comparing speed. Each timing below is a median
 of 40 runs per version on one Linux x64 machine (Ryzen AI Max+ 395).
-Both programs used [Oil v0.2.0](oil.md) and ran on the same logical CPU,
+Both programs used [Oil v0.2.0](https://github.com/nearbycoder/oil/tree/v0.2.0) and ran on the same logical CPU,
 alternating which ran first. The baseline was
 [Crude 860a1c6](https://github.com/nearbycoder/crude/commit/860a1c642f2572e2612486e943a921f7d059d0f7).
 Other workloads were running, so small differences can be noise.
