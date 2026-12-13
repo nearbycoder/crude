@@ -24,10 +24,11 @@ and renders a high-resolution PNG without a display.
 
 ## Build an interactive app
 
-- [Relay](https://github.com/nearbycoder/oil/tree/6e6d045141b87f1b72b0916e65396f159c8bb750/bootstrap/examples/relay)
+- [Relay](https://github.com/nearbycoder/oil/tree/v0.4.0/bootstrap/examples/relay)
   connects a Crude desktop board and a browser to one local Oil service.
   Drag a card or add a comment. Both clients receive saved changes over
-  WebSockets. The [desktop loop](https://github.com/nearbycoder/oil/blob/6e6d045141b87f1b72b0916e65396f159c8bb750/bootstrap/examples/relay/desktop/sync.oil)
+  WebSockets. [Download both clients and the server](https://nearbycoder.github.io/oil/#relay)
+  for Linux x64 or ARM64. The [desktop loop](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/examples/relay/desktop/sync.oil)
   uses [x_wait_input](src/x11_wait.oil) to wake on either display input
   or a new board revision.
 - [Hot reload](tools/reload/) keeps a Linux window open as you change a
@@ -43,12 +44,12 @@ and renders a high-resolution PNG without a display.
 
 ## Build
 
-Crude targets the [Oil 0.3 series](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/docs/releases/v0.3.1-dev.md).
-The [lock](oil.lock) records the exact development revision used by the native
+Crude uses the [experimental Oil 0.4.0 release](https://github.com/nearbycoder/oil/blob/v0.4.0/docs/releases/v0.4.0.md).
+The [lock](oil.lock) records the exact compiler revision used by the native
 gallery and tests. The [deployed gallery](https://nearbycoder.github.io/crude/oil.lock)
 reports its own Oil revision.
 The build needs Linux x64 or ARM64, Bash, Git, tar, `sha256sum` and `cmp`.
-Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/README.md#verification-and-provenance)
+Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/README.md#verification-and-provenance)
 before running a prebuilt compiler.
 
 Clone both repositories side by side. The snapshot helper reads the locked

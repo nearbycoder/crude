@@ -75,7 +75,7 @@ the recorded clock even when stepping through an animated example.
 
 Start with the [Linux build prerequisites](../README.md#build) and add
 Python 3 and Node.js. The builder extracts the Linux seed, fixed-point
-library and [Oil 0.3 Wasm compiler](https://github.com/nearbycoder/oil/tree/v0.3.0/bootstrap/targets/wasm)
+library and [Oil 0.4.0 Wasm compiler](https://github.com/nearbycoder/oil/tree/v0.4.0/bootstrap/targets/wasm)
 from the commit in [oil.lock](../oil.lock). Set `OIL_HOME` to the Oil
 Git repository if it is outside `../oil`. The gallery footer shows the
 first eight characters of that commit. Follow the link for the

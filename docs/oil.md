@@ -1,7 +1,6 @@
 # Keeping Crude in sync with Oil
 
-Crude uses the [Oil 0.3 development branch](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/docs/releases/v0.3.1-dev.md).
-Its Linux seeds differ from the [v0.3.0 release](https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md#install-or-pin).
+Crude uses the [experimental Oil 0.4.0 release](https://github.com/nearbycoder/oil/blob/v0.4.0/docs/releases/v0.4.0.md).
 Crude's [lock](../oil.lock) holds the full commit ID
 of the tested toolchain. The native gallery, main tests and Pages builder
 extract that commit's Linux seeds, compiler, fixed-point library and Wasm
@@ -15,14 +14,14 @@ commit is sufficient. Fetch the published branch and release tag if
 either is missing. These commands leave the Oil working tree alone.
 
 ```sh
-git -C ../oil fetch origin main tag v0.3.0
-git -C ../oil cat-file -t refs/tags/v0.3.0
-git -C ../oil rev-parse 'refs/tags/v0.3.0^{commit}'
+git -C ../oil fetch origin main tag v0.4.0
+git -C ../oil cat-file -t refs/tags/v0.4.0
+git -C ../oil rev-parse 'refs/tags/v0.4.0^{commit}'
 git -C ../oil cat-file -e "$(cat oil.lock)^{commit}"
 ```
 
-The tag type is `tag`. Oil v0.3.0 resolves to
-[`a65b0962`](https://github.com/nearbycoder/oil/commit/a65b0962eb2ca961985f5a9b1c867e6a75eaea31).
+The tag type is `tag`. Oil v0.4.0 resolves to
+[`a15497e6`](https://github.com/nearbycoder/oil/commit/a15497e62a596ec8f9421b6c8d6f4c73f26507cd).
 Crude tests commits from Oil's public `main`, so the lock can be newer
 than the release. Build from the commit in `oil.lock`. The last command
 succeeds silently when it is available. Set `OIL_HOME` to the absolute
@@ -60,7 +59,7 @@ input to `odriver run PROJECT --checked -- --cookie`. The preview works
 without X11. Development mode restarts the app and resets the count
 after passing tests. Stop the watcher before changing dependencies.
 Review a candidate from `odriver lock PROJECT` before replacing the
-lock after source edits. See the [driver guide](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/tools/odriver/README.md)
+lock after source edits. See the [driver guide](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/tools/odriver/README.md)
 for restart behavior and limits.
 
 Run `tests/driver.sh` to regenerate the starter, check the license and
@@ -94,14 +93,14 @@ selects a **Git repository**.
 ## Check a candidate
 
 Start from a trusted Oil clone with both revisions available. To verify
-the 0.3.0 release, compare both IDs with the published Git references.
+the 0.4.0 release, compare both IDs with the published Git references.
 The line ending in `^{}` names the commit the tag points to. Use the full commit
 ID for both the check and the update.
 
 ```sh
-git ls-remote https://github.com/nearbycoder/oil.git refs/tags/v0.3.0 'refs/tags/v0.3.0^{}'
-git -C ../oil rev-parse --verify refs/tags/v0.3.0
-revision=$(git -C ../oil rev-parse --verify 'refs/tags/v0.3.0^{commit}')
+git ls-remote https://github.com/nearbycoder/oil.git refs/tags/v0.4.0 'refs/tags/v0.4.0^{}'
+git -C ../oil rev-parse --verify refs/tags/v0.4.0
+revision=$(git -C ../oil rev-parse --verify 'refs/tags/v0.4.0^{commit}')
 printf '%s\n' "$revision"
 tools/check-oil.sh "$revision"
 ```
@@ -143,7 +142,7 @@ and `sha256sum`.
 
 The checker reports skipped suites. Review Oil changes before using its
 seeds. Checksums and self-builds establish consistency. See [Oil's
-provenance notes](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/README.md#verification-and-provenance)
+provenance notes](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/README.md#verification-and-provenance)
 for independent verification.
 
 ## Advance the lock
@@ -170,17 +169,18 @@ when Crude has local edits. It runs separately from the repository.
 
 ## Shared language limits
 
-The [native compiler](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/README.md#implementation-boundaries)
+The [native compiler](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/README.md#implementation-boundaries)
 accepts up to 4 MiB of combined source and 1,048,576 token slots. The
-[Wasm compiler in runtime mode](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration)
+[Wasm compiler in runtime mode](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration)
 accepts 256 KiB and 1,024 functions per module. Include dependencies
 when checking a new example. The gallery builds one Wasm module per
 demo and one combined native executable.
 
 Linux and Wasm preserve all 64 bits of a numeric `result` payload between
-Oil functions. A local `result` uses two slots, one for the tag and one for
-the payload. Both compilers allow 64 slots per function. Wasm counts the
-peak number of slots of each type separately, including temporaries.
+Oil functions. A local `result<u64, u64>` uses two slots, one for the tag
+and one for the payload. Wider payloads occupy more slots. Both compilers
+allow 64 slots per function. Wasm counts the peak number of slots of
+each type separately, including temporaries.
 Split large fixtures into functions to release slots between phases, as
 in the [keyed view tests](../tests/keyed_reference.py).
 
@@ -188,5 +188,5 @@ The [gallery host](../site/host.oil) handles results inside Oil and
 writes a status code to cell 69 for JavaScript. If you export a function
 that passes a `result` directly to JavaScript, the default Wasm interface
 packs the tag and a 63-bit payload into one word. Use
-[`--wide-results`](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/targets/wasm/README.md#result-abi)
+[`--wide-results`](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/targets/wasm/README.md#result-abi)
 to pass the tag and full payload separately.

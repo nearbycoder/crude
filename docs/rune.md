@@ -125,7 +125,7 @@ observable check before it can be counted as working.
 
 ## Freestanding Oil dependencies
 
-Crude builds against the [locked Oil 0.3 compiler](../oil.lock).
+Crude builds against the [locked Oil 0.4.0 compiler](../oil.lock).
 [The lock and upgrade checks](oil.md) keep the Linux seeds, libraries
 and WebAssembly compiler together. The Pages builder compiles a separate
 Wasm module for each example. The native build produces one Linux executable
@@ -133,14 +133,14 @@ for the complete gallery.
 
 | Crude feature | Oil support |
 |---|---|
-| Sliders and pointer input | Guarded division and remainder handle runtime steps. The [fixed-point library](https://github.com/nearbycoder/oil/tree/v0.3.0/bootstrap/lib/fixed) represents signed positions in millionths. |
-| Desktop host | [Local streams and time](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/README.md#local-streams-and-time) support X11 events and a nonblocking inspector connection. Crude reserves 13,000 bytes per setup or key map reply. |
-| Scripts and files | [Byte I/O](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/README.md#byte-io) provides immutable input snapshots, binary image reads and exclusive file output. Stdout capture lets the inspector return trees and save PNGs separately. |
-| Rendering | The [packed pixel arena](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/README.md#packed-pixels) holds up to 16,777,216 samples separately from the model. Crude uses it for frame strips and 2× drawing. |
-| Browser | The [Wasm runtime](https://github.com/nearbycoder/oil/blob/v0.3.0/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration) checks dynamic cell access and supports repeated calls into a scene with persistent state. |
+| Sliders and pointer input | Guarded division and remainder handle runtime steps. The [fixed-point library](https://github.com/nearbycoder/oil/tree/v0.4.0/bootstrap/lib/fixed) represents signed positions in millionths. |
+| Desktop host | [Local streams and time](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/README.md#local-streams-and-time) support X11 events and a nonblocking inspector connection. Crude reserves 13,000 bytes per setup or key map reply. |
+| Scripts and files | [Byte I/O](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/README.md#byte-io) provides immutable input snapshots, binary image reads and exclusive file output. Stdout capture lets the inspector return trees and save PNGs separately. |
+| Rendering | The [packed pixel arena](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/README.md#packed-pixels) holds up to 16,777,216 samples separately from the model. Crude uses it for frame strips and 2× drawing. |
+| Browser | The [Wasm runtime](https://github.com/nearbycoder/oil/blob/v0.4.0/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration) checks dynamic cell access and supports repeated calls into a scene with persistent state. |
 
 Crude's native host targets Linux x64 and ARM64. The browser uses the
 same Oil models and painters through WebAssembly. The [Oil platform
-matrix](https://github.com/nearbycoder/oil/blob/v0.3.0/docs/platform-bootstrap.md)
+matrix](https://github.com/nearbycoder/oil/blob/v0.4.0/docs/platform-bootstrap.md)
 describes compiler targets. Crude still needs native hosts for other
 operating systems.
