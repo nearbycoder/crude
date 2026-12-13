@@ -4,18 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<meta name="description" content="Try Crude UI components, layouts, graphics and animations in your browser. Run Oil demos, replay inputs and explore accessibility trees.">
+<meta name="description" content="Try Crude UI demos, set up the Oil toolchain and copy a tested getting-started guide for your coding agent.">
 <title>Crude · Component gallery</title>
+<link rel="alternate" type="text/plain" title="Crude setup for coding agents" href="./llms.txt">
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./style.css?v=78b3591f947d">
+<link rel="stylesheet" href="./style.css?v=9988e221af8e">
 <link rel="preload" href="./frames/cover.png?v=d35ff570c3fd" as="image">
 <link rel="modulepreload" href="./runtime.mjs?v=8bad02e3e251">
 <link rel="modulepreload" href="./renderer.mjs?v=17343bca08d8">
-<script type="module" src="./gallery.mjs?v=007ad2b331ff"></script>
+<script type="module" src="./gallery.mjs?v=6d738f3cfcd3"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
+  <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
   <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
   <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
@@ -37,9 +40,187 @@
     <a class="lookout" href="#material" aria-label="Open the liquid metal demo"><img alt="" src="./frames/cover.png?v=d35ff570c3fd" fetchpriority="high" width="1600" height="560"></a>
     <div class="intro">
       <h1 id="title">Component gallery<span>.</span></h1>
-      <p><span id="count"></span> high-resolution demos built in <a href="https://github.com/nearbycoder/oil">Oil</a> and running in your browser.</p>
+      <p><span id="count"></span> UI demos built in <a href="https://github.com/nearbycoder/oil">Oil</a>. <a href="./daybook/">Try Daybook</a>.</p>
+      <div class="start-actions">
+        <button id="copy-agent" hidden title="Copy Crude and Oil setup instructions for your coding agent"><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy for agent</span></button>
+        <a href="#quickstart"><svg aria-hidden="true"><use href="#terminal"/></svg>Quick start</a>
+      </div>
     </div>
   </section>
+  <section id="quickstart" aria-labelledby="setup-title" tabindex="-1">
+    <div class="instructions">
+      <h2 id="setup-title">Start with Crude</h2>
+      <p>Paste the setup guide into your coding agent, then add a request like “Build a settings panel with a mute switch. Test it with the keyboard and show me the result.”</p>
+      <div class="guide-actions">
+        <button id="copy-guide" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy guide</span></button>
+        <a href="./llms.txt">Read llms.txt</a>
+      </div>
+      <h3>Running it yourself?</h3>
+      <p>Start in an empty folder on Linux x64 or ARM64. Use Bash with Git, tar, sha256sum, cmp and sed. Read about <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/README.md#verification-and-provenance">Oil’s compiler seeds</a> before running them.</p>
+      <p>The commands clone both projects, rebuild the compiler pinned in <code>oil.lock</code> and run the settings console without a display.</p>
+      <h3>Check the result</h3>
+      <p>Look for <strong>HIGH CONTRAST</strong> marked as checked in the JSON. Open <code>crude/out/console.png</code> to see it, then edit <a href="https://github.com/nearbycoder/crude/blob/main/examples/console.oil">the console source</a>.</p>
+      <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md">Using an existing checkout?</a>
+    </div>
+    <div class="recipe">
+      <div class="recipe-bar">
+        <span>Bash · <span id="setup-oil">Oil 0.3.1-dev</span></span>
+        <button id="copy-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
+      </div>
+      <pre tabindex="0" aria-label="Linux setup commands"><code id="setup-commands">(
+  set -euo pipefail
+  unset OIL OIL_ARM64 OIL_HOME
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) host=linux-x64 ;;
+    Linux-aarch64) host=linux-arm64 ;;
+    *) echo "Use Linux x64 or ARM64" &gt;&amp;2; exit 1 ;;
+  esac
+  git clone https://github.com/nearbycoder/oil.git
+  git clone https://github.com/nearbycoder/crude.git
+  cd crude
+  mkdir -p out
+  tools/oil-snapshot.sh out/toolchain
+  export OIL_HOME="$PWD/out/toolchain" OIL="$PWD/out/oil"
+  seed="$OIL_HOME/bootstrap/seeds/oil-$host"
+  "$seed" build "$OIL_HOME/bootstrap/oil.oil" -o "$OIL"
+  cmp "$seed" "$OIL"
+  tools/build-hd.sh console out/console
+  out/console tree | cmp - tests/default.json
+  out/console tree tab press
+  out/console png tab press &gt; out/console.png
+)
+</code></pre>
+    </div>
+    <a class="close-start" href="#title" aria-label="Close quick start"><svg><use href="#close"/></svg></a>
+  </section>
+  <template id="agent-context"># Crude UI starter for coding agents
+
+Help me build a UI in Crude, a framework written in Oil. Set up the locked
+toolchain, run the settings console and verify the result before changing
+the UI. If I described an app, use the closest example as a starting point.
+Otherwise show me the preview and ask what I want to build.
+
+Crude uses the same model for keyboard and pointer input, JSON accessibility
+trees and pixel output. The headless workflow needs no display, GPU, system
+fonts or external runtime. Try a demo at https://nearbycoder.github.io/crude/
+and use its Source, Guide and UI tree controls to explore it.
+
+This gallery used Oil 0.3.1-dev at 701c1436c4a81f7e058194b5eb88374fedf6e185.
+Use the oil.lock in your Crude checkout if it differs.
+
+## First run
+
+Use Linux x64 or ARM64 with Bash, Git, tar, sha256sum, cmp, sed and standard
+Unix tools. Read the seed provenance before running a prebuilt compiler.
+https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/README.md#verification-and-provenance
+
+Run this block in Bash from an empty parent directory. It creates sibling
+oil/ and crude/ clones. The subshell leaves your current directory unchanged.
+
+```bash
+(
+  set -euo pipefail
+  unset OIL OIL_ARM64 OIL_HOME
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) host=linux-x64 ;;
+    Linux-aarch64) host=linux-arm64 ;;
+    *) echo "Use Linux x64 or ARM64" &gt;&amp;2; exit 1 ;;
+  esac
+  git clone https://github.com/nearbycoder/oil.git
+  git clone https://github.com/nearbycoder/crude.git
+  cd crude
+  mkdir -p out
+  tools/oil-snapshot.sh out/toolchain
+  export OIL_HOME="$PWD/out/toolchain" OIL="$PWD/out/oil"
+  seed="$OIL_HOME/bootstrap/seeds/oil-$host"
+  "$seed" build "$OIL_HOME/bootstrap/oil.oil" -o "$OIL"
+  cmp "$seed" "$OIL"
+  tools/build-hd.sh console out/console
+  out/console tree | cmp - tests/default.json
+  out/console tree tab press
+  out/console png tab press &gt; out/console.png
+)
+```
+
+Both comparisons are silent on success. HIGH CONTRAST should be focused
+and checked in the printed JSON. Open crude/out/console.png (1488 x 960).
+Report the Oil commit, checks run and path to the image.
+
+## Working in an existing checkout
+
+- Keep existing work. Skip the clones and run from the Crude root. Use
+  fresh paths for the snapshot and executables. Oil refuses to replace
+  an existing binary. Use a fresh directory for redirected images too.
+- Crude's oil.lock selects the exact compiler, libraries and Wasm target.
+  tools/oil-snapshot.sh reads committed Git objects from ../oil and checks
+  seed hashes. If the commit is missing, run git -C ../oil fetch origin main.
+  For a different clone set OIL_HOME to its absolute path just for the
+  snapshot command. No checkout or global install is needed.
+- After the first run, cd crude. Use out/oil for direct compiler calls.
+  For the native build helpers unset OIL, OIL_HOME and OIL_ARM64 to use
+  the lock automatically. Rebuild the snapshot and compiler if it changes.
+
+## Start an app
+
+Choose the target the user asked for. Run these from the Crude root with
+Python 3 installed and the Oil clone alongside Crude.
+
+For a desktop app, generate a new sibling project with its own tests and
+Crude sources. Pick unused paths. The preview works without a display.
+
+```sh
+tools/build-driver.sh out/odriver
+out/odriver new ../counter --template desktop
+out/odriver test ../counter --checked
+out/odriver run ../counter --checked -- --preview &gt; out/counter.ppm
+```
+
+Edit ../counter/src/main.oil. With a local X11 display, use
+`out/odriver dev ../counter --checked` to test and restart after edits.
+
+For a browser app with native HTML controls, study examples/daybook/.
+Run `tools/build-daybook.sh out/daybook` and open out/daybook/index.html
+directly. Oil owns the model and actions. The browser hosts the DOM.
+
+## Make and verify a change
+
+- Start with examples/console.oil. setup creates the controls, input_event
+  dispatches actions and paint draws them. Keep application logic in Oil.
+  Use src/ui.oil for state and actions and src/widgets.oil for drawing.
+  Pass all dependencies to Oil together. For structured diagnostics try
+  `out/oil check --json src/{surface,text,png,ui,widgets}.oil examples/console.oil`.
+- Rebuild with `tools/build-hd.sh console out/edited` after edits. Each
+  CLI invocation starts fresh. Compare `out/edited tree tab press` with
+  `out/edited tree tap 350 240` for the original layout. Use the same
+  events with png to capture the state. Tree coordinates stay logical at 2x.
+- For a gallery scene, read examples/NAME.oil, src/NAME.oil, docs/NAME.md
+  and tests/NAME.replay. Build with `tools/build-gallery.sh out/gallery`.
+  Try `out/gallery tree calendar right` and
+  `out/gallery png2x calendar right &gt; out/calendar.png`.
+- For a persistent session use
+  `out/gallery --inspect-socket stdin --scene semantics &lt; examples/inspect.jsonl`.
+  The JSON-RPC sample raises Volume from 25 to 30. Use the current revision
+  for each action. Test permission denial and keyboard and pointer behavior.
+- Run focused checks first. The native suite uses `tests/verify.sh` and
+  needs Python 3 and Node.js. Build the static gallery with `tools/pages.sh`.
+  Browser automation also needs Playwright and Chromium.
+
+## Guides
+
+- [Crude build and desktop counter](https://github.com/nearbycoder/crude#build)
+- [Oil setup and updates](https://github.com/nearbycoder/crude/blob/main/docs/oil.md)
+- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/llms.txt)
+- [Gallery scenes and input](https://github.com/nearbycoder/crude/blob/main/docs/gallery.md)
+- [Agent inspector](https://github.com/nearbycoder/crude/blob/main/docs/inspect.md)
+- [Browser controls with Oil and HTML](https://github.com/nearbycoder/crude/blob/main/docs/dom.md)
+- [Live desktop editing](https://github.com/nearbycoder/crude/tree/main/tools/reload)
+</template>
+  <div id="copy-status" role="status" class="sr"></div>
+  <div id="manual-copy" hidden>
+    <label for="copy-text">Clipboard unavailable. Copy the selected text manually.</label>
+    <button class="icon" id="close-copy" aria-label="Close manual copy"><svg><use href="#close"/></svg></button>
+    <textarea id="copy-text" readonly rows="6" spellcheck="false"></textarea>
+  </div>
   <section class="tools" aria-label="Filter examples">
     <div id="filters" role="group" aria-label="Category"></div>
     <label class="search"><svg><use href="#search-icon"/></svg>
@@ -52,7 +233,7 @@
   <div id="empty" hidden><h2>No matching demos</h2><button id="clear">Clear filters</button></div>
   <noscript>Enable JavaScript to run the WebAssembly demos or visit the <a href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">example index</a>.</noscript>
 </main>
-<footer class="wrap"><span>Crude · <a id="oil-build" href="./oil.lock?v=701c1436c4a81f7e058194b5eb88374fedf6e185">Oil 701c1436</a> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
+<footer class="wrap"><span>Crude · <a id="oil-build" href="./oil.lock?v=701c1436c4a81f7e058194b5eb88374fedf6e185">Oil 701c1436</a> · <a href="./llms.txt">llms.txt</a> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
 <dialog aria-labelledby="demo-title">
   <article>
     <div class="bar">

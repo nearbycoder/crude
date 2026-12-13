@@ -1,0 +1,121 @@
+# Crude UI starter for coding agents
+
+Help me build a UI in Crude, a framework written in Oil. Set up the locked
+toolchain, run the settings console and verify the result before changing
+the UI. If I described an app, use the closest example as a starting point.
+Otherwise show me the preview and ask what I want to build.
+
+Crude uses the same model for keyboard and pointer input, JSON accessibility
+trees and pixel output. The headless workflow needs no display, GPU, system
+fonts or external runtime. Try a demo at https://nearbycoder.github.io/crude/
+and use its Source, Guide and UI tree controls to explore it.
+
+This gallery used Oil 0.3.1-dev at 701c1436c4a81f7e058194b5eb88374fedf6e185.
+Use the oil.lock in your Crude checkout if it differs.
+
+## First run
+
+Use Linux x64 or ARM64 with Bash, Git, tar, sha256sum, cmp, sed and standard
+Unix tools. Read the seed provenance before running a prebuilt compiler.
+https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/README.md#verification-and-provenance
+
+Run this block in Bash from an empty parent directory. It creates sibling
+oil/ and crude/ clones. The subshell leaves your current directory unchanged.
+
+```bash
+(
+  set -euo pipefail
+  unset OIL OIL_ARM64 OIL_HOME
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) host=linux-x64 ;;
+    Linux-aarch64) host=linux-arm64 ;;
+    *) echo "Use Linux x64 or ARM64" >&2; exit 1 ;;
+  esac
+  git clone https://github.com/nearbycoder/oil.git
+  git clone https://github.com/nearbycoder/crude.git
+  cd crude
+  mkdir -p out
+  tools/oil-snapshot.sh out/toolchain
+  export OIL_HOME="$PWD/out/toolchain" OIL="$PWD/out/oil"
+  seed="$OIL_HOME/bootstrap/seeds/oil-$host"
+  "$seed" build "$OIL_HOME/bootstrap/oil.oil" -o "$OIL"
+  cmp "$seed" "$OIL"
+  tools/build-hd.sh console out/console
+  out/console tree | cmp - tests/default.json
+  out/console tree tab press
+  out/console png tab press > out/console.png
+)
+```
+
+Both comparisons are silent on success. HIGH CONTRAST should be focused
+and checked in the printed JSON. Open crude/out/console.png (1488 x 960).
+Report the Oil commit, checks run and path to the image.
+
+## Working in an existing checkout
+
+- Keep existing work. Skip the clones and run from the Crude root. Use
+  fresh paths for the snapshot and executables. Oil refuses to replace
+  an existing binary. Use a fresh directory for redirected images too.
+- Crude's oil.lock selects the exact compiler, libraries and Wasm target.
+  tools/oil-snapshot.sh reads committed Git objects from ../oil and checks
+  seed hashes. If the commit is missing, run git -C ../oil fetch origin main.
+  For a different clone set OIL_HOME to its absolute path just for the
+  snapshot command. No checkout or global install is needed.
+- After the first run, cd crude. Use out/oil for direct compiler calls.
+  For the native build helpers unset OIL, OIL_HOME and OIL_ARM64 to use
+  the lock automatically. Rebuild the snapshot and compiler if it changes.
+
+## Start an app
+
+Choose the target the user asked for. Run these from the Crude root with
+Python 3 installed and the Oil clone alongside Crude.
+
+For a desktop app, generate a new sibling project with its own tests and
+Crude sources. Pick unused paths. The preview works without a display.
+
+```sh
+tools/build-driver.sh out/odriver
+out/odriver new ../counter --template desktop
+out/odriver test ../counter --checked
+out/odriver run ../counter --checked -- --preview > out/counter.ppm
+```
+
+Edit ../counter/src/main.oil. With a local X11 display, use
+`out/odriver dev ../counter --checked` to test and restart after edits.
+
+For a browser app with native HTML controls, study examples/daybook/.
+Run `tools/build-daybook.sh out/daybook` and open out/daybook/index.html
+directly. Oil owns the model and actions. The browser hosts the DOM.
+
+## Make and verify a change
+
+- Start with examples/console.oil. setup creates the controls, input_event
+  dispatches actions and paint draws them. Keep application logic in Oil.
+  Use src/ui.oil for state and actions and src/widgets.oil for drawing.
+  Pass all dependencies to Oil together. For structured diagnostics try
+  `out/oil check --json src/{surface,text,png,ui,widgets}.oil examples/console.oil`.
+- Rebuild with `tools/build-hd.sh console out/edited` after edits. Each
+  CLI invocation starts fresh. Compare `out/edited tree tab press` with
+  `out/edited tree tap 350 240` for the original layout. Use the same
+  events with png to capture the state. Tree coordinates stay logical at 2x.
+- For a gallery scene, read examples/NAME.oil, src/NAME.oil, docs/NAME.md
+  and tests/NAME.replay. Build with `tools/build-gallery.sh out/gallery`.
+  Try `out/gallery tree calendar right` and
+  `out/gallery png2x calendar right > out/calendar.png`.
+- For a persistent session use
+  `out/gallery --inspect-socket stdin --scene semantics < examples/inspect.jsonl`.
+  The JSON-RPC sample raises Volume from 25 to 30. Use the current revision
+  for each action. Test permission denial and keyboard and pointer behavior.
+- Run focused checks first. The native suite uses `tests/verify.sh` and
+  needs Python 3 and Node.js. Build the static gallery with `tools/pages.sh`.
+  Browser automation also needs Playwright and Chromium.
+
+## Guides
+
+- [Crude build and desktop counter](https://github.com/nearbycoder/crude#build)
+- [Oil setup and updates](https://github.com/nearbycoder/crude/blob/main/docs/oil.md)
+- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/llms.txt)
+- [Gallery scenes and input](https://github.com/nearbycoder/crude/blob/main/docs/gallery.md)
+- [Agent inspector](https://github.com/nearbycoder/crude/blob/main/docs/inspect.md)
+- [Browser controls with Oil and HTML](https://github.com/nearbycoder/crude/blob/main/docs/dom.md)
+- [Live desktop editing](https://github.com/nearbycoder/crude/tree/main/tools/reload)
