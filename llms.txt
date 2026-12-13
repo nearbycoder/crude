@@ -10,14 +10,14 @@ trees and pixel output. The headless workflow needs no display, GPU, system
 fonts or external runtime. Try a demo at https://nearbycoder.github.io/crude/
 and use its Source, Guide and UI tree controls to explore it.
 
-This gallery used Oil 0.3.1-dev at 701c1436c4a81f7e058194b5eb88374fedf6e185.
+This gallery used Oil 0.4.0 at a15497e62a596ec8f9421b6c8d6f4c73f26507cd.
 Use the oil.lock in your Crude checkout if it differs.
 
 ## First run
 
 Use Linux x64 or ARM64 with Bash, Git, tar, sha256sum, cmp, sed and standard
 Unix tools. Read the seed provenance before running a prebuilt compiler.
-https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/README.md#verification-and-provenance
+https://github.com/nearbycoder/oil/blob/a15497e62a596ec8f9421b6c8d6f4c73f26507cd/bootstrap/README.md#verification-and-provenance
 
 Run this block in Bash from an empty parent directory. It creates sibling
 oil/ and crude/ clones. The subshell leaves your current directory unchanged.
@@ -114,7 +114,7 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
 
 - [Crude build and desktop counter](https://github.com/nearbycoder/crude#build)
 - [Oil setup and updates](https://github.com/nearbycoder/crude/blob/main/docs/oil.md)
-- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/llms.txt)
+- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/a15497e62a596ec8f9421b6c8d6f4c73f26507cd/llms.txt)
 - [Gallery scenes and input](https://github.com/nearbycoder/crude/blob/main/docs/gallery.md)
 - [Agent inspector](https://github.com/nearbycoder/crude/blob/main/docs/inspect.md)
 - [Browser controls with Oil and HTML](https://github.com/nearbycoder/crude/blob/main/docs/dom.md)
