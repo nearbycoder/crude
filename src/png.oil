@@ -35,10 +35,12 @@ fn crc_table() -> unit needs { native } {
     }
 }
 
+fn png_crc(crc: u64, x: u64) -> u64 needs { native } {
+    (crc / 256) ^ cell(plus(64000, (x ^ crc) & 255))
+}
+
 fn chunk_byte(x: u64) -> unit needs { native, stdout } {
-    let crc = cell(20);
-    let index = (x ^ crc) & 255;
-    set_cell(20, (crc / 256) ^ cell(plus(64000, index)));
+    set_cell(20, png_crc(cell(20), x));
     send(x)
 }
 
@@ -102,14 +104,34 @@ fn png_row(w: u64, last: bool) -> unit needs { native, stdout } {
     sample(0)
 }
 
+// write_cells takes the low byte of each cell. Keep all three channels
+// together, including when the next triple would straddle a flush.
+fn rgb_bytes(at: u64, value: u64) -> unit needs { native } {
+    let r = put_cell(at, value / 65536);
+    let g = put_cell(plus(at, 1), value / 256);
+    let b = put_cell(plus(at, 2), value);
+}
+
 fn png_pixel(value: u64) -> unit needs { native, stdout } {
-    sample(value / 65536);
-    sample(value / 256);
-    sample(value)
+    let r = (value / 65536) & 255;
+    let g = (value / 256) & 255;
+    let b = value & 255;
+    // sample(0) reduces both Adler sums at each row boundary. Even a
+    // 65533-byte scanline keeps the second sum below 2^40.
+    let ar = plus(cell(21), r);
+    let ag = plus(ar, g);
+    let ab = plus(ag, b);
+    let first = put_cell(21, ab);
+    let second = put_cell(22, plus(cell(22), plus(ar, plus(ag, ab))));
+    let crc = put_cell(20, png_crc(png_crc(png_crc(cell(20), r), g), b));
+    if cell(23) >= 4093 { flush() };
+    let n = cell(23);
+    rgb_bytes(plus(32768, n), value);
+    let count = put_cell(23, plus(n, 3));
 }
 
 fn png_end() -> unit needs { native, stdout } {
-    field32(plus(times(cell(22), 65536), cell(21)));
+    field32(plus(times(cell(22) % 65521, 65536), cell(21) % 65521));
     checksum();
     chunk(0, "IEND");
     checksum();
@@ -117,12 +139,13 @@ fn png_end() -> unit needs { native, stdout } {
 }
 
 fn png() -> unit needs { native, stdout } {
-    png_header(width(), height());
-    for y in range(height()) {
-        png_row(width(), plus(y, 1) == height());
-        for x in range(width()) {
-            png_pixel(cell(pixel_index(x, y)))
-        }
+    let w = width();
+    let h = height();
+    png_header(w, h);
+    for y in range(h) {
+        png_row(w, plus(y, 1) == h);
+        let row = plus(65536, times(w, y));
+        for x in range(w) { png_pixel(cell(plus(row, x))) }
     };
     png_end()
 }
@@ -130,11 +153,13 @@ fn png() -> unit needs { native, stdout } {
 // Headerless top-to-bottom RGB24 for native surface comparisons.
 fn raw_rgb() -> unit needs { native, stdout } {
     ensure(width() != 0 && height() != 0, "missing surface");
-    for i in range(times(width(), height())) {
-        let color = cell(plus(65536, i));
-        send(color / 65536);
-        send(color / 256);
-        send(color)
-    };
-    flush()
+    if cell(23) != 0 { flush() };
+    let total = times(width(), height());
+    for block in range(plus(total, 1364) / 1365) {
+        let start = times(block, 1365);
+        let count = minimum(1365, minus(total, start));
+        let row = plus(65536, start);
+        for i in range(count) { rgb_bytes(plus(32768, times(3, i)), cell(plus(row, i))) };
+        let sent = write_cells(32768, times(count, 3));
+    }
 }

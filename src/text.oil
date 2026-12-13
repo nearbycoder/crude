@@ -358,13 +358,15 @@ fn letter(x: u64, y: u64, ch: u64, scale: u64, color: u64) -> unit needs { nativ
         ch
     };
     let data = glyph(upper);
+    let rows = if scale > 0 { minimum(7, plus(minus(height(), y), minus(scale, 1)) / scale) } else { 0 };
     for col in range(5) {
         let k = times(col, 2);
         let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
-        let rest = fold row in range(7) with bits = mask {
+        let px = plus(x, times(scale, col));
+        let rest = fold row in range(if px < width() && mask != 0 { rows } else { 0 }) with bits = mask {
             if (bits & 1) != 0 {
-                let px = plus(x, times(scale, col));
-                panel(px, plus(y, times(scale, row)), scale, scale, 0, color)
+                if scale == 1 { pixel(px, plus(y, row), color) }
+                else { panel(px, plus(y, times(scale, row)), scale, scale, 0, color) }
             };
             bits / 2
         };
@@ -372,7 +374,15 @@ fn letter(x: u64, y: u64, ch: u64, scale: u64, color: u64) -> unit needs { nativ
 }
 
 fn text(x: u64, y: u64, s: bytes, scale: u64, color: u64) -> unit needs { native } {
-    for i in range(len(s)) {
-        letter(plus(x, times(i, times(scale, 6))), y, byte_or(s, i, 32), scale, color)
+    if len(s) > 0 {
+        ensure(scale > 0 && scale <= 16, "invalid text scale");
+        let pitch = times(scale, 6);
+        let space = if y < height() { minus(width(), x) } else { 0 };
+        if pitch > 0 {
+            let visible = plus(space, minus(pitch, 1)) / pitch;
+            for i in range(minimum(len(s), visible)) {
+                letter(plus(x, times(i, pitch)), y, byte_or(s, i, 32), scale, color)
+            }
+        }
     }
 }

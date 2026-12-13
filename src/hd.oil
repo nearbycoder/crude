@@ -32,8 +32,9 @@ fn hd_glyph(c: u64, bold: bool) -> bytes {
 }
 
 fn hd_measure(s: bytes, size: u64, bold: bool) -> u64 {
+    let em = minimum(size, 80);
     let advance = fold i in range(len(s)) with pos = 500 {
-        plus(pos, times(minimum(size, 80), hd_pair(hd_glyph(byte_or(s, i, 32), bold), 0)))
+        plus(pos, times(em, hd_pair(hd_glyph(byte_or(s, i, 32), bold), 0)))
     };
     advance / 1000
 }
@@ -48,11 +49,12 @@ fn hd_edge(x: u64, y: u64, x2: u64, y2: u64) -> unit needs { native } {
     let dy = minus(y2, y);
     if dy > 0 {
         let first = plus(y, 7) / 16;
+        let start = hd_row(first);
         for i in range(minus(plus(y2, 7) / 16, first)) {
             let scan = plus(first, i);
             let t = minus(plus(times(scan, 16), 8), y);
             let hit = plus(plus(times(minus(dy, t), x), times(t, x2)), dy / 2) / dy;
-            let row = hd_row(scan);
+            let row = plus(start, times(i, 24));
             let count = cell(row);
             ensure(count < 23, "too many glyph edges");
             let tail = fold j in range(count) with value = hit {
@@ -86,7 +88,7 @@ fn hd_path(s: bytes, size: u64, sub: u64) -> unit needs { native } {
 }
 
 // Horizontal coverage in 64ths of a pixel, accumulated across four scans.
-fn hd_cover(row: u64) -> unit needs { native } {
+fn hd_cover_at(row: u64, columns: u64) -> unit needs { native } {
     for i in range(cell(row) / 2) {
         let addr = plus(plus(row, 1), times(i, 2));
         let a = cell(addr);
@@ -95,25 +97,35 @@ fn hd_cover(row: u64) -> unit needs { native } {
             let col = plus(a / 64, j);
             let x = times(col, 64);
             let n = minus(minimum(64, minus(b, x)), minus(a, x));
-            let p = hd_column(col);
-            set_cell(p, plus(cell(p), n))
+            let p = plus(columns, col);
+            let stored = put_cell(p, plus(cell(p), n));
         }
     }
 }
 
+fn hd_cover(row: u64) -> unit needs { native } {
+    hd_cover_at(row, hd_column(0))
+}
+
 fn hd_scan(s: bytes, size: u64, em: u64, sub: u64, span: u64) -> unit needs { native } {
-    for i in range(times(span, 4)) { set_cell(hd_row(i), 0) };
+    let start = hd_row(0);
+    for i in range(times(span, 4)) { let cleared = put_cell(plus(start, times(i, 24)), 0); };
     hd_outline(s, size, em, sub)
 }
 
 fn hd_coverage(j: u64, span: u64) -> bool needs { native } {
-    let row = times(j, 4);
-    let count = fold k in range(4) with total = 0 { plus(total, cell(hd_row(plus(row, k)))) };
-    if count != 0 {
-        for i in range(span) { set_cell(hd_column(i), 0) };
-        for k in range(4) { hd_cover(hd_row(plus(row, k))) }
-    };
-    count != 0
+    let start = hd_row(times(j, 4));
+    if cell(start) == 0 && cell(plus(start, 24)) == 0 && cell(plus(start, 48)) == 0 && cell(plus(start, 72)) == 0 {
+        false
+    } else {
+        let columns = hd_column(0);
+        for i in range(span) { let cleared = put_cell(plus(columns, i), 0); };
+        for k in range(4) {
+            let row = plus(start, times(k, 24));
+            if cell(row) != 0 { hd_cover_at(row, columns) }
+        };
+        true
+    }
 }
 
 fn hd_draw(x: u64, y: u64, s: bytes, size: u64, sub: u64, ink: u64) -> unit needs { native } {
@@ -122,10 +134,12 @@ fn hd_draw(x: u64, y: u64, s: bytes, size: u64, sub: u64, ink: u64) -> unit need
     let top = plus(times(size, 200), 500) / 1000;
     if len(s) > 2 && x < plus(width(), left) && y < plus(height(), top) {
         hd_scan(s, size, size, sub, span);
-        for j in range(span) {
+        let columns = hd_column(0);
+        let cols = minimum(span, minus(plus(width(), left), x));
+        for j in range(minimum(span, minus(plus(height(), top), y))) {
             if plus(y, j) >= top && hd_coverage(j, span) {
-                for i in range(span) {
-                    let alpha = cell(hd_column(i));
+                for i in range(cols) {
+                    let alpha = cell(plus(columns, i));
                     if alpha != 0 && plus(x, i) >= left {
                         hd_over(minus(plus(x, i), left), minus(plus(y, j), top), ink, alpha)
                     }
@@ -168,7 +182,8 @@ fn hd_alpha(d2: u64, r: u64) -> u64 {
     let middle = hd_square(r);
     let band = times(r, 16);
     if band > 0 {
-        let delta = minimum(128, times(distance(d2, middle), 128) / band);
+        let gap = distance(d2, middle);
+        let delta = if gap >= band { 128 } else { times(gap, 128) / band };
         if d2 > middle { minus(128, delta) } else { plus(128, delta) }
     } else { 0 }
 }
@@ -182,8 +197,9 @@ fn hd_panel(x: u64, y: u64, w: u64, h: u64, r: u64, ink: u64) -> unit needs { na
         let side = if dy == 0 { 0 } else { radius };
         let limit = minimum(cols, minus(w, side));
         for i in range(minus(limit, side)) { set_cell(plus(row, plus(side, i)), ink) };
+        let yy = hd_square(minus(times(16, dy), 8));
         for k in range(minimum(cols, side)) {
-            let d2 = plus(hd_square(minus(times(16, minus(side, k)), 8)), hd_square(minus(times(16, dy), 8)));
+            let d2 = plus(hd_square(minus(times(16, minus(side, k)), 8)), yy);
             let a = hd_alpha(d2, times(16, radius));
             hd_over(plus(x, k), plus(y, j), ink, a);
             hd_over(plus(x, minus(w, plus(k, 1))), plus(y, j), ink, a)
@@ -221,18 +237,19 @@ fn hd_stroke(ax: u64, ay: u64, bx: u64, by: u64, w: u64, ink: u64, flip: bool) -
     let dy = distance(ay, by);
     let length = plus(hd_square(dx), hd_square(dy));
     let span = plus(times(2, w), 1);
+    let across = if flip { width() } else { height() };
     let limit = minimum(end, plus(plus(minimum(ax, bx), dx), w));
     for i in range(minus(limit, left)) {
         let x = plus(left, i);
         let t = minimum(dx, if ax < bx { minus(x, ax) } else { minus(ax, x) });
         let y0 = minus(hd_between(ay, by, t, dx), w);
-        for j in range(span) {
+        let px = times(x, 16);
+        let u = times(dx, distance(x, ax));
+        let a = (x >= ax) == (bx >= ax);
+        for j in range(minimum(span, minus(across, y0))) {
             let y = plus(y0, j);
-            let px = times(x, 16);
             let py = times(y, 16);
-            let u = times(dx, distance(x, ax));
             let v = times(dy, distance(y, ay));
-            let a = (x >= ax) == (bx >= ax);
             let b = (y >= ay) == (by >= ay);
             let dot = if a { if b { plus(u, v) } else { minus(u, v) } } else { if b { minus(v, u) } else { 0 } };
             let k = minimum(length, dot);

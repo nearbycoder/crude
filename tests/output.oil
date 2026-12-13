@@ -1,0 +1,40 @@
+// Deliberately cross RGB triple, PNG chunk and output buffer boundaries.
+fn output_fixture(w: u64, h: u64) -> unit needs { native, stdout } {
+    surface(w, h, 0);
+    for i in range(times(w, h)) {
+        set_cell(plus(65536, i), rgb(i, plus(i, 85), plus(i, 170)))
+    };
+    raw_rgb();
+    png()
+}
+
+fn main() -> unit needs { native, stdout } {
+    output_fixture(1, 1);
+    for i in range(5) { output_fixture(plus(1363, i), 3) };
+    output_fixture(2048, 7);
+    png_header(21844, 2);
+    for row in range(2) {
+        png_row(21844, row == 1);
+        for col in range(21844) { png_pixel(16777215) }
+    };
+    png_end();
+    // Compare the span filler to the circle equation at every clip.
+    for r in range(9) {
+        for w in range(17) {
+            surface(12, 10, 0);
+            set_cell(pixel_index(0, 10), 77);
+            panel(3, 2, w, 13, r, 255);
+            let radius = minimum(r, minimum(w, 13) / 2);
+            for j in range(10) {
+                for i in range(12) {
+                    let dx = outside(minus(i, 3), w, radius);
+                    let dy = outside(minus(j, 2), 13, radius);
+                    let hit = i >= 3 && j >= 2 && i < plus(3, w) &&
+                        plus(times(dx, dx), times(dy, dy)) <= times(radius, radius);
+                    ensure(cell(pixel_index(i, j)) == if hit { 255 } else { 0 }, "clipped panel")
+                }
+            };
+            ensure(cell(pixel_index(0, 10)) == 77, "panel overrun")
+        }
+    }
+}

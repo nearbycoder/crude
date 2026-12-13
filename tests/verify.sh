@@ -12,6 +12,12 @@ trap 'rm -rf "$d"' EXIT
 source tools/oil-env.sh "$d" "$host"
 oil=$OIL
 tests/oil.sh
+"$oil" build src/surface.oil src/png.oil tests/output.oil -o "$d/output" --target "$host"
+python3 tests/output.py "$d/output"
+if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
+    "$oil" build src/surface.oil src/png.oil tests/output.oil -o "$d/output-arm" --target linux-arm64
+    python3 tests/output.py "$QEMU_AARCH64" "$d/output-arm"
+fi
 
 reject() {
     local status=0

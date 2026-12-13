@@ -77,7 +77,7 @@ fn surface(w: u64, h: u64, background: u64) -> unit needs { native } {
     set_cell(0, w);
     set_cell(1, h);
     for i in range(times(w, h)) {
-        set_cell(plus(65536, i), background)
+        let stored = put_cell(plus(65536, i), background);
     }
 }
 
@@ -87,13 +87,22 @@ fn outside(part: u64, extent: u64, r: u64) -> u64 {
 
 fn panel(x: u64, y: u64, w: u64, h: u64, r: u64, color: u64) -> unit needs { native } {
     let radius = minimum(r, minimum(w, h) / 2);
+    let cols = minimum(w, minus(width(), x));
+    let rr = times(radius, radius);
     for j in range(minimum(h, minus(height(), y))) {
+        // The two corners have the same inset. Clip the span only after
+        // finding it so a truncated right edge keeps its original shape.
         let dy = outside(j, h, radius);
-        for i in range(minimum(w, minus(width(), x))) {
-            let dx = outside(i, w, radius);
-            if plus(times(dx, dx), times(dy, dy)) <= times(radius, radius) {
-                pixel(plus(x, i), plus(y, j), color)
+        let inset = if dy == 0 { 0 } else {
+            let yy = times(dy, dy);
+            fold k in range(minimum(radius, cols)) with left = 0 {
+                let dx = minus(radius, k);
+                if plus(times(dx, dx), yy) > rr { plus(left, 1) } else { left }
             }
+        };
+        let row = pixel_index(plus(x, inset), plus(y, j));
+        for i in range(minus(minimum(cols, minus(w, inset)), inset)) {
+            let stored = put_cell(plus(row, i), color);
         }
     }
 }

@@ -32,10 +32,11 @@ fn raster_write(base: u64, offset: u64, ink: u64) -> unit needs { native } {
 fn dense_block(p: u64, ink: u64) -> unit needs { native } {
     let stride = cell(126);
     let second = plus(p, stride);
-    dense_put(p, ink);
-    dense_put(plus(p, 1), ink);
-    dense_put(second, ink);
-    dense_put(plus(second, 1), ink)
+    let color = ink & 16777215;
+    let a = pixel_store(p, color);
+    let b = pixel_store(plus(p, 1), color);
+    let c = pixel_store(second, color);
+    let d = pixel_store(plus(second, 1), color);
 }
 
 // Direct RGB writes (bitmap samples, compositing and custom shaders) are
@@ -58,7 +59,8 @@ fn surface(w: u64, h: u64, background: u64) -> unit needs { native } {
         grid_set_cell(126, times(2, w));
         ensure(plus(65536, count) <= hd_scratch(), "surface overlaps HD glyph storage");
         grid_set_cell(127, plus(65536, count));
-        for i in range(times(4, count)) { dense_put(i, background) }
+        let color = background & 16777215;
+        for i in range(times(4, count)) { let stored = pixel_store(i, color); }
     }
 }
 
@@ -112,13 +114,16 @@ fn circle(cx: u64, cy: u64, r: u64, color: u64) -> unit needs { native } {
         let diameter = plus(times(2, r), 1);
         let cols = minus(minimum(cell(126), times(2, plus(plus(cx, r), 1))), left);
         let rows = minus(minimum(times(2, height()), times(2, plus(plus(cy, r), 1))), top);
+        let center_x = plus(times(32, cx), 16);
+        let center_y = plus(times(32, cy), 16);
+        let radius = times(16, diameter);
         for j in range(rows) {
             let y = plus(top, j);
-            let dy = distance(plus(times(16, y), 8), plus(times(32, cy), 16));
+            let dy2 = hd_square(distance(plus(times(16, y), 8), center_y));
             for i in range(cols) {
                 let x = plus(left, i);
-                let dx = distance(plus(times(16, x), 8), plus(times(32, cx), 16));
-                dense_over(x, y, color, hd_alpha(plus(hd_square(dx), hd_square(dy)), times(16, diameter)))
+                let dx = distance(plus(times(16, x), 8), center_x);
+                dense_over(x, y, color, hd_alpha(plus(hd_square(dx), dy2), radius))
             }
         }
     }
@@ -133,11 +138,13 @@ fn dense_glyph(x: u64, y: u64, s: bytes, size: u64, em: u64, sub: u64,
     let top = plus(times(size, 200), 500) / 1000;
     if len(s) > 2 && x < plus(cell(126), left) && y < plus(times(height(), 2), top) {
         hd_scan(s, size, em, sub, span);
-        for j in range(span) {
+        let columns = hd_column(0);
+        let cols = minimum(span, minus(plus(cell(126), left), x));
+        for j in range(minimum(span, minus(plus(times(height(), 2), top), y))) {
             if plus(y, j) >= top && hd_coverage(j, span) {
                 let origin = plus(x, if italic { minus(size, j) / 6 } else { 0 });
-                for i in range(span) {
-                    let alpha = cell(hd_column(i));
+                for i in range(cols) {
+                    let alpha = cell(plus(columns, i));
                     if alpha != 0 && plus(origin, i) >= left {
                         dense_over(minus(plus(origin, i), left), minus(plus(y, j), top), ink, alpha)
                     }
@@ -190,6 +197,7 @@ fn text(x: u64, y: u64, label: bytes, scale: u64, ink: u64) -> unit needs { nati
     }
 }
 
+// Native output starts here. tools/density.sh omits this tail for the browser.
 fn png() -> unit needs { native, stdout } {
     if !dense() { grid_png() } else {
         let w = cell(126);
@@ -197,7 +205,8 @@ fn png() -> unit needs { native, stdout } {
         png_header(w, h);
         for y in range(h) {
             png_row(w, plus(y, 1) == h);
-            for x in range(w) { png_pixel(pixel_load(plus(times(y, w), x))) }
+            let row = times(y, w);
+            for x in range(w) { png_pixel(pixel_load(plus(row, x))) }
         };
         png_end()
     }
@@ -205,12 +214,13 @@ fn png() -> unit needs { native, stdout } {
 
 fn raw_rgb() -> unit needs { native, stdout } {
     if !dense() { grid_raw_rgb() } else {
-        for i in range(times(cell(126), times(2, height()))) {
-            let color = pixel_load(i);
-            send(color / 65536);
-            send(color / 256);
-            send(color)
-        };
-        flush()
+        if cell(23) != 0 { flush() };
+        let total = times(cell(126), times(2, height()));
+        for block in range(plus(total, 1364) / 1365) {
+            let start = times(block, 1365);
+            let count = minimum(1365, minus(total, start));
+            for i in range(count) { rgb_bytes(plus(32768, times(3, i)), pixel_load(plus(start, i))) };
+            let sent = write_cells(32768, times(count, 3));
+        }
     }
 }
