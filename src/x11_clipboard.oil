@@ -1,0 +1,352 @@
+// Optional desktop adapter for x11.oil and x11_text.oil. Call x_desktop_init
+// once after x_connect, before x_window_limits. In the event loop consume
+// one x_desktop_packet per wake. No synchronous waits for another client.
+// Cells 63901..63949 hold the adapter, 64256..65279 hold two UTF-8 snapshots.
+// The PNG encoder's CRC table at 64000..64255 remains available.
+const X_CLIPBOARD: u64 = 63901;
+const X_UTF8: u64 = 63902;
+const X_TARGETS: u64 = 63903;
+const X_TIMESTAMP: u64 = 63904;
+const X_CONVERSION: u64 = 63905;
+const X_MIME_UTF8: u64 = 63906;
+const X_SEMANTICS: u64 = 63907;
+const X_TITLE: u64 = 63908;
+const X_EVENT_TIME: u64 = 63909;
+const X_COPY_TIME: u64 = 63910;
+const X_COPY_BYTES: u64 = 63911;
+const X_LATIN_BYTES: u64 = 63912;
+const X_PASTE_TIME: u64 = 63913;
+const X_PASTE_TARGET: u64 = 63914;
+const X_PASTE_PHASE: u64 = 63915;
+const X_PASTE_BYTES: u64 = 63916;
+const X_CHECK_OWNER: u64 = 63917;
+const X_OWNED: u64 = 63918;
+const X_REMAP: u64 = 63919;
+const X_REPLY: u64 = 63920;
+const X_COPY_START: u64 = 514048;
+const X_PASTE_START: u64 = 518144;
+const X_CLIP_LIMIT: u64 = 4096;
+
+fn x_paste_start() -> u64 { X_PASTE_START }
+fn x_paste_size() -> u64 needs { native } { cell(X_PASTE_BYTES) }
+fn x_paste_pending() -> bool needs { native } { cell(X_PASTE_PHASE) != 0 }
+fn x_clipboard_owned() -> bool needs { native } { cell(X_OWNED) == 1 }
+
+private fn x_map_request() -> unit needs { native, local } {
+    x_begin(101, 0, 8);
+    x_put(4, cell(46));
+    x_put(5, plus(minus(cell(47), cell(46)), 1));
+    x_send()
+}
+
+private fn x_map_reply(size: u64) -> unit needs { native, local } {
+    let count = plus(minus(cell(47), cell(46)), 1);
+    let stride = times(x_byte(1), 4);
+    ensure(stride > 0 && size == times(count, stride), "invalid X11 keyboard reply");
+    x_transfer(size, false);
+    for i in range(count) {
+        let key = plus(cell(46), i);
+        let row = times(i, stride);
+        let a = x_word(row);
+        let b = if stride >= 8 { x_word(plus(row, 4)) } else { 0 };
+        // XKB commonly repeats levels 1/2 in columns 3/4 and projects
+        // the rest of the first group starting at column 5.
+        let col = if stride >= 20 && x_word(plus(row, 16)) != 0 { 16 } else { 8 };
+        let c = if stride > col { x_word(plus(row, col)) } else { 0 };
+        let d = if stride > plus(col, 4) { x_word(plus(row, plus(col, 4))) } else { 0 };
+        set_cell(plus(63000, key), a);
+        set_cell(plus(63256, key), b);
+        set_cell(plus(X_LEVELS, key), c | times(d, 4294967296))
+    };
+    x_text_reset()
+}
+
+fn x_desktop_init() -> unit needs { native, local } {
+    for i in range(360) { set_cell(plus(63640, i), 0) };
+    set_cell(X_CLIPBOARD, x_atom("CLIPBOARD"));
+    set_cell(X_UTF8, x_atom("UTF8_STRING"));
+    set_cell(X_TARGETS, x_atom("TARGETS"));
+    set_cell(X_TIMESTAMP, x_atom("TIMESTAMP"));
+    set_cell(X_CONVERSION, x_atom("_CRUDE_PASTE"));
+    set_cell(X_MIME_UTF8, x_atom("text/plain;charset=utf-8"));
+    set_cell(X_SEMANTICS, x_atom("_CRUDE_SEMANTICS"));
+    set_cell(X_TITLE, x_atom("_NET_WM_NAME"));
+    ensure(cell(46) >= 8 && cell(47) >= cell(46), "invalid X11 keycode range");
+    x_map_request();
+    x_map_reply(x_reply())
+}
+
+private fn x_delete_conversion() -> unit needs { native, local } {
+    x_begin(19, 0, 12);
+    x_put32(4, cell(42));
+    x_put32(8, cell(X_CONVERSION));
+    x_send()
+}
+
+// Exactly one reply-producing request can be outstanding. A queued keymap
+// update or clipboard read can therefore never consume another reply.
+private fn x_next_request() -> unit needs { native, local } {
+    if cell(X_REPLY) == 0 {
+        if cell(X_PASTE_PHASE) == 2 {
+            set_cell(X_PASTE_PHASE, 3);
+            set_cell(X_REPLY, 1);
+            x_begin(20, 1, 24);
+            x_put32(4, cell(42));
+            x_put32(8, cell(X_CONVERSION));
+            x_put32(20, X_CLIP_LIMIT / 4);
+            x_send()
+        } else {
+            if cell(X_CHECK_OWNER) != 0 {
+                set_cell(X_CHECK_OWNER, 0);
+                set_cell(X_REPLY, 2);
+                x_begin(23, 0, 8);
+                x_put32(4, cell(X_CLIPBOARD));
+                x_send()
+            } else {
+                if cell(X_REMAP) != 0 {
+                    set_cell(X_REMAP, 0);
+                    set_cell(X_REPLY, 3);
+                    x_map_request()
+                }
+            }
+        }
+    }
+}
+
+// UTF-8 was validated by the caller. A lead beyond C3 cannot fit STRING.
+private fn x_latin_count(start: u64, size: u64) -> u64 needs { native } {
+    fold i in range(size) with count = 0 {
+        let c = packed_get(plus(start, i));
+        if c > 195 { plus(X_CLIP_LIMIT, 1) } else {
+            if (c & 192) == 128 { count } else { plus(count, 1) }
+        }
+    }
+}
+
+// True means a complete immutable snapshot was queued. Ownership itself is
+// confirmed asynchronously by GetSelectionOwner and can later be lost.
+fn x_clipboard_copy(start: u64, size: u64) -> bool needs { native, local } {
+    if size > X_CLIP_LIMIT || !x_text_valid(start, size, false) { false } else {
+        let copied = packed_copy(X_COPY_START, start, size);
+        set_cell(X_COPY_BYTES, size);
+        set_cell(X_LATIN_BYTES, x_latin_count(X_COPY_START, size));
+        set_cell(X_COPY_TIME, cell(X_EVENT_TIME));
+        set_cell(X_OWNED, 0);
+        x_begin(22, 0, 16);
+        x_put32(4, cell(42));
+        x_put32(8, cell(X_CLIPBOARD));
+        x_put32(12, cell(X_COPY_TIME));
+        x_send();
+        set_cell(X_CHECK_OWNER, 1);
+        x_next_request();
+        true
+    }
+}
+
+private fn x_convert(target: u64) -> unit needs { native, local } {
+    set_cell(X_PASTE_TARGET, target);
+    set_cell(X_PASTE_PHASE, 1);
+    x_delete_conversion();
+    x_begin(24, 0, 24);
+    x_put32(4, cell(42));
+    x_put32(8, cell(X_CLIPBOARD));
+    x_put32(12, target);
+    x_put32(16, cell(X_CONVERSION));
+    x_put32(20, cell(X_PASTE_TIME));
+    x_send()
+}
+
+fn x_clipboard_paste() -> bool needs { native, local } {
+    // A nonresponding owner must not permanently disable paste. Real
+    // keyboard and button events carry a wrapping millisecond timestamp.
+    let elapsed = wrap_sub(cell(X_EVENT_TIME), cell(X_PASTE_TIME)) & 4294967295;
+    if cell(X_PASTE_PHASE) == 1 && elapsed >= 5000 && elapsed < 2147483648 {
+        set_cell(X_PASTE_PHASE, 0)
+    };
+    if x_paste_pending() { false } else {
+        set_cell(X_PASTE_TIME, cell(X_EVENT_TIME));
+        set_cell(X_PASTE_BYTES, 0);
+        x_convert(cell(X_UTF8));
+        true
+    }
+}
+
+private fn x_clip_targets(requestor: u64, property: u64) -> unit needs { native, local } {
+    let latin = cell(X_LATIN_BYTES) <= X_CLIP_LIMIT;
+    x_property(property, 4, 32, if latin { 5 } else { 4 });
+    x_put32(4, requestor);
+    x_put32(24, cell(X_TARGETS));
+    x_put32(28, cell(X_TIMESTAMP));
+    x_put32(32, cell(X_UTF8));
+    x_put32(36, cell(X_MIME_UTF8));
+    if latin { x_put32(40, 31) };
+    x_send()
+}
+
+private fn x_clip_data(requestor: u64, target: u64, property: u64) -> unit needs { native, local } {
+    let size = cell(X_COPY_BYTES);
+    let count = if target == 31 { cell(X_LATIN_BYTES) } else { size };
+    x_property(property, target, 8, count);
+    x_put32(4, requestor);
+    if target == 31 {
+        let tail = fold i in range(count) with at = 0 {
+            let scalar = x_text_scalar(plus(X_COPY_START, at), minus(size, at));
+            x_put(plus(24, i), scalar);
+            plus(at, x_text_width(scalar))
+        };
+    } else {
+        for i in range(size) { x_put(plus(24, i), packed_get(plus(X_COPY_START, i))) }
+    };
+    for i in range(minus(x_pad(count), count)) { x_put(plus(24, plus(count, i)), 0) };
+    x_send()
+}
+
+private fn x_provide(requestor: u64, target: u64, property: u64) -> bool needs { native, local } {
+    if target == cell(X_TARGETS) { x_clip_targets(requestor, property); true } else {
+        if target == cell(X_TIMESTAMP) {
+            x_property(property, 19, 32, 1);
+            x_put32(4, requestor);
+            x_put32(24, cell(X_COPY_TIME));
+            x_send();
+            true
+        } else {
+            if target == cell(X_UTF8) || target == cell(X_MIME_UTF8) ||
+                (target == 31 && cell(X_LATIN_BYTES) <= X_CLIP_LIMIT) {
+                x_clip_data(requestor, target, property);
+                true
+            } else { false }
+        }
+    }
+}
+
+private fn x_selection_request() -> unit needs { native, local } {
+    let time = x_word(4);
+    let requestor = x_word(12);
+    let target = x_word(20);
+    let property = if x_word(24) == 0 { target } else { x_word(24) };
+    let current = time == 0 || cell(X_COPY_TIME) == 0 || (wrap_sub(time, cell(X_COPY_TIME)) & 4294967295) < 2147483648;
+    let converted = current && x_provide(requestor, target, property);
+    x_begin(25, 0, 44);
+    x_put32(4, requestor);
+    x_put(12, 31);
+    x_put32(16, time);
+    x_put32(20, requestor);
+    x_put32(24, cell(X_CLIPBOARD));
+    x_put32(28, target);
+    if converted { x_put32(32, property) };
+    x_send()
+}
+
+// Event 256 carries a validated paste at x_paste_start(). Event 257 means
+// conversion failed. A refusal may fall back once to ISO-8859-1 STRING.
+private fn x_paste_finish(n: u64) -> u64 needs { native } {
+    set_cell(X_PASTE_PHASE, 0);
+    if n <= X_CLIP_LIMIT && x_text_valid(X_PASTE_START, n, false) {
+        set_cell(X_PASTE_BYTES, n);
+        256
+    } else {
+        set_cell(X_PASTE_BYTES, 0);
+        257
+    }
+}
+
+private fn x_selection_notify() -> u64 needs { native, local } {
+    if cell(X_PASTE_PHASE) != 1 || x_word(8) != cell(42) || x_word(12) != cell(X_CLIPBOARD) ||
+        x_word(16) != cell(X_PASTE_TARGET) || (cell(X_PASTE_TIME) != 0 && x_word(4) != cell(X_PASTE_TIME)) {
+        0
+    } else {
+        let property = x_word(20);
+        if property == cell(X_CONVERSION) {
+            set_cell(X_PASTE_PHASE, 2);
+            x_next_request();
+            0
+        } else {
+            if property == 0 && cell(X_PASTE_TARGET) == cell(X_UTF8) { x_convert(31); 0 } else {
+                x_paste_finish(plus(X_CLIP_LIMIT, 1))
+            }
+        }
+    }
+}
+
+private fn x_paste_read(n: u64) -> u64 needs { native } {
+    if cell(X_PASTE_TARGET) == 31 {
+        fold i in range(n) with size = 0 {
+            let written = x_text_encode(plus(X_PASTE_START, size), minus(X_CLIP_LIMIT, size), x_byte(i));
+            if written == 0 { plus(X_CLIP_LIMIT, 1) } else { plus(size, written) }
+        }
+    } else {
+        for i in range(n) {
+            let stored = packed_set(plus(X_PASTE_START, i), x_byte(i));
+        };
+        n
+    }
+}
+
+private fn x_paste_reply(size: u64) -> u64 needs { native, local } {
+    let n = x_word(16);
+    let valid = x_byte(1) == 8 && x_word(8) == cell(X_PASTE_TARGET) &&
+        x_word(12) == 0 && n <= X_CLIP_LIMIT && x_pad(n) == size;
+    x_transfer(size, false);
+    if valid { x_paste_finish(x_paste_read(n)) } else {
+        // A partial property is not removed by GetProperty(delete=true).
+        x_delete_conversion();
+        x_paste_finish(plus(X_CLIP_LIMIT, 1))
+    }
+}
+
+private fn x_desktop_reply() -> u64 needs { native, local } {
+    let reply = cell(X_REPLY);
+    set_cell(X_REPLY, 0);
+    let size = times(x_word(4), 4);
+    let event = if reply == 1 { x_paste_reply(size) } else {
+        if reply == 2 {
+            ensure(size == 0, "invalid GetSelectionOwner reply");
+            if cell(X_CHECK_OWNER) == 0 { set_cell(X_OWNED, if x_word(8) == cell(42) { 1 } else { 0 }) }
+        } else {
+            ensure(reply == 3, "unexpected X11 desktop reply");
+            x_map_reply(size)
+        };
+        0
+    };
+    x_next_request();
+    event
+}
+
+private fn x_selection_event(kind: u64) -> u64 needs { native, local } {
+    if kind == 29 && x_byte(0) == 29 && x_word(8) == cell(42) && x_word(12) == cell(X_CLIPBOARD) {
+        set_cell(X_OWNED, 0)
+    };
+    if kind == 30 && x_byte(0) == 30 && x_word(8) == cell(42) && x_word(16) == cell(X_CLIPBOARD) {
+        x_selection_request()
+    };
+    if kind == 31 { x_selection_notify() } else { 0 }
+}
+
+private fn x_desktop_error() -> u64 needs { native } {
+    let operation = x_byte(10);
+    let error = x_byte(1);
+    // Requestors can vanish between SelectionRequest and the reply.
+    if (operation == 18 || operation == 25) && (error == 3 || error == 5) && x_word(4) != cell(42) {
+        0
+    } else { fault("X11 desktop protocol error", error) }
+}
+
+fn x_desktop_packet() -> u64 needs { native, local } {
+    x_transfer(32, false);
+    let kind = x_byte(0) & 127;
+    if kind == 0 { x_desktop_error() } else {
+        if kind == 1 { x_desktop_reply() } else {
+            if kind >= 29 && kind <= 31 { x_selection_event(kind) } else {
+                if kind == 34 && x_byte(4) == 1 {
+                    set_cell(X_REMAP, 1);
+                    x_next_request();
+                    0
+                } else {
+                    if kind == 2 || kind == 4 || kind == 5 { set_cell(X_EVENT_TIME, x_word(4)) };
+                    if kind == 10 { x_text_reset() };
+                    kind
+                }
+            }
+        }
+    }
+}

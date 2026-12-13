@@ -1,0 +1,358 @@
+// UTF-8 text on the core X11 keyboard. Reserve cells 63640..63900.
+// All public byte addresses are packed offsets. No arena allocations.
+const X_LEVELS: u64 = 63640;
+const X_COMPOSE: u64 = 63896;
+const X_FIRST: u64 = 63897;
+const X_HEX_DIGITS: u64 = 63898;
+const X_TEXT: u64 = 63899;
+
+fn x_text_start() -> u64 { times(X_TEXT, 8) }
+fn x_text_pending() -> bool needs { native } { cell(X_COMPOSE) != 0 }
+fn x_text_hex() -> bool needs { native } { cell(X_COMPOSE) == 3 }
+fn x_text_digits() -> u64 needs { native } { cell(X_HEX_DIGITS) }
+fn x_text_code() -> u64 needs { native } { cell(X_FIRST) }
+
+fn x_text_reset() -> unit needs { native } {
+    set_cell(X_COMPOSE, 0);
+    set_cell(X_FIRST, 0);
+    set_cell(X_HEX_DIGITS, 0)
+}
+
+fn x_text_span(start: u64, size: u64) -> bool {
+    start <= 33554432 && size <= minus(33554432, start)
+}
+
+fn x_text_width(code: u64) -> u64 {
+    if code == 0 || code > 1114111 || (code >= 55296 && code <= 57343) { 0 } else {
+        if code < 128 { 1 } else { if code < 2048 { 2 } else { if code < 65536 { 3 } else { 4 } } }
+    }
+}
+
+// Return zero for a NUL, continuation byte, invalid scalar or incomplete tail.
+fn x_text_scalar(start: u64, size: u64) -> u64 needs { native } {
+    if size == 0 || !x_text_span(start, size) { 0 } else {
+        let lead = packed_get(start);
+        if lead < 128 { lead } else {
+            let n = if lead < 224 { 2 } else { if lead < 240 { 3 } else { 4 } };
+            if lead < 194 || lead > 244 || size < n { 0 } else {
+                let mask = if n == 2 { 31 } else { if n == 3 { 15 } else { 7 } };
+                let code = fold i in range(minus(n, 1)) with scalar = lead & mask {
+                    let part = packed_get(plus(start, plus(i, 1)));
+                    if (part & 192) == 128 { times(scalar, 64) | (part & 63) } else { 1114112 }
+                };
+                if x_text_width(code) == n { code } else { 0 }
+            }
+        }
+    }
+}
+
+private fn x_printable(code: u64) -> bool {
+    code >= 32 && (code < 127 || code >= 160) && code != 8232 && code != 8233 && x_text_width(code) != 0
+}
+
+fn x_text_valid(start: u64, size: u64, single_line: bool) -> bool needs { native } {
+    if !x_text_span(start, size) { false } else {
+        let end = fold i in range(size) with at = 0 {
+            if i != at { at } else {
+                let code = x_text_scalar(plus(start, i), minus(size, i));
+                if single_line && !x_printable(code) { at } else { plus(at, x_text_width(code)) }
+            }
+        };
+        end == size
+    }
+}
+
+// A single-line field changes only if the complete edit fits and is valid.
+fn x_text_append(start: u64, size: u64, capacity: u64, source: u64, count: u64) -> result needs { native } {
+    if size > capacity || count > minus(capacity, size) || !x_text_span(start, capacity) || !x_text_span(source, count) {
+        err(1)
+    } else {
+        if !x_text_valid(start, size, true) || !x_text_valid(source, count, true) { err(2) } else {
+            let copied = packed_copy(plus(start, size), source, count);
+            ok(plus(size, count) & 67108863)
+        }
+    }
+}
+
+// The caller keeps a valid UTF-8 prefix. Remove a whole scalar, even at
+// the first or last byte of the workspace. An invalid tail stays untouched.
+fn x_text_backspace(start: u64, size: u64) -> u64 needs { native } {
+    if size == 0 || !x_text_span(start, size) { size } else {
+        let at = fold i in range(minimum(4, size)) with pos = size {
+            let candidate = minus(size, plus(i, 1));
+            if pos == size && (packed_get(plus(start, candidate)) & 192) != 128 { candidate } else { pos }
+        };
+        let scalar = x_text_scalar(plus(start, at), minus(size, at));
+        if plus(at, x_text_width(scalar)) == size { at } else { size }
+    }
+}
+
+fn x_text_encode(start: u64, capacity: u64, code: u64) -> u64 needs { native } {
+    let n = x_text_width(code);
+    if n == 0 || n > capacity || !x_text_span(start, capacity) { 0 } else {
+        let head = fold i in range(minus(n, 1)) with left = code {
+            let stored = packed_set(plus(start, minus(n, plus(i, 1))), 128 | (left & 63));
+            left / 64
+        };
+        let prefix = if n == 1 { 0 } else { if n == 2 { 192 } else { if n == 3 { 224 } else { 240 } } };
+        let stored = packed_set(start, prefix | head);
+        n
+    }
+}
+
+private fn x_digit(data: bytes, at: u64) -> u64 {
+    let c = byte_or(data, at, 48);
+    minus(c, if c > 92 { 49 } else { 48 })
+}
+
+private fn x_triple(data: bytes, at: u64) -> u64 {
+    times(x_digit(data, at), 4096) | times(x_digit(data, plus(at, 1)), 64) | x_digit(data, plus(at, 2))
+}
+
+private fn x_pair_lookup(row: bytes, key: u64) -> u64 {
+    fold i in range(len(row) / 6) with found = 0 {
+        let at = times(i, 6);
+        if found == 0 && x_triple(row, at) == key { x_triple(row, plus(at, 3)) } else { found }
+    }
+}
+
+// Latin-1, direct Unicode, older X11 script ranges and printable keypad.
+fn x_key_scalar(symbol: u64) -> u64 {
+    let code = if symbol <= 255 { symbol } else {
+        if symbol >= 16777472 && symbol <= 17891327 { minus(symbol, 16777216) } else {
+            if symbol >= 65450 && symbol <= 65465 { minus(symbol, 65408) } else {
+                if symbol == 65408 { 32 } else {
+                    if symbol == 65469 { 61 } else { x_pair_lookup(x_legacy_row(symbol / 256), symbol) }
+                }
+            }
+        }
+    };
+    if x_printable(code) { code } else { 0 }
+}
+
+private fn x_letter(code: u64) -> bool {
+    (code >= 97 && code <= 122) || (code >= 224 && code <= 255 && code != 247) ||
+        (code >= 256 && code < 384) || (code >= 940 && code <= 974) || (code >= 1072 && code <= 1119)
+}
+
+// The desktop adapter caches extra key levels in one cell per keycode.
+// Choose the first group's third/fourth levels on the usual Mod5 layout.
+fn x_text_symbol(key: u64, state: u64) -> u64 needs { native } {
+    let extra = cell(plus(X_LEVELS, key & 255));
+    let level = (state & 128) != 0;
+    let plain = if level { extra & 4294967295 } else { cell(plus(63000, key & 255)) };
+    let shifted = if level { extra / 4294967296 } else { cell(plus(63256, key & 255)) };
+    let lock = (state & 2) != 0 && x_letter(x_key_scalar(plain));
+    let shift = ((state & 1) != 0) != lock;
+    if shift && shifted != 0 { shifted } else {
+        if shift && plain >= 97 && plain <= 122 { minus(plain, 32) } else { plain }
+    }
+}
+
+private fn x_emit_scalar(code: u64) -> u64 needs { native } {
+    if x_printable(code) { x_text_encode(x_text_start(), 8, code) } else { 0 }
+}
+
+private fn x_emit_pair(a: u64, b: u64) -> u64 needs { native } {
+    let n = x_emit_scalar(a);
+    plus(n, x_text_encode(plus(x_text_start(), n), minus(8, n), b))
+}
+
+private fn x_dead_mark(index: u64) -> u64 {
+    if index < 5 { plus(768, index) } else {
+        if index < 8 { plus(769, index) } else {
+            if index < 11 { plus(770, index) } else { plus(796, index) }
+        }
+    }
+}
+
+private fn x_spacing_mark(index: u64) -> u64 {
+    if index < 4 { byte_or("`'^~", index, 0) } else {
+        if index == 4 { 175 } else {
+            if index < 7 { plus(723, index) } else {
+                if index == 7 { 168 } else {
+                    if index == 8 { 176 } else {
+                        if index == 9 { 733 } else {
+                            if index == 10 { 711 } else { if index == 11 { 184 } else { 731 } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn x_accent(index: u64, code: u64) -> u64 needs { native } {
+    let scalar = x_pair_lookup(x_composition_row(index), code);
+    if code == 32 { x_emit_scalar(x_spacing_mark(index)) } else {
+        if scalar != 0 { x_emit_scalar(scalar) } else { x_emit_pair(code, x_dead_mark(index)) }
+    }
+}
+
+private fn x_compose_pair(a: u64, b: u64) -> u64 needs { native } {
+    let marks = "`'^~-u.\"o=v,;";
+    let index = fold i in range(13) with match_at = 13 {
+        if a == byte_or(marks, i, 0) { i } else { match_at }
+    };
+    let accent = if index < 13 { x_pair_lookup(x_composition_row(index), b) } else { 0 };
+    let pairs = "aeAEoeOEss/o/O<<>>coor<3-><-";
+    let special = fold j in range(len(pairs) / 2) with code = 0 {
+        let at = times(j, 2);
+        if a == byte_or(pairs, at, 0) && b == byte_or(pairs, plus(at, 1), 0) {
+            if j < 4 {
+                if j < 2 { if j == 0 { 230 } else { 198 } } else { if j == 2 { 339 } else { 338 } }
+            } else {
+                if j < 7 { if j == 4 { 223 } else { if j == 5 { 248 } else { 216 } } } else {
+                    if j < 9 { if j == 7 { 171 } else { 187 } } else {
+                        if j < 11 { if j == 9 { 169 } else { 174 } } else {
+                            if j == 11 { 9829 } else { if j == 12 { 8594 } else { 8592 } }
+                        }
+                    }
+                }
+            }
+        } else { code }
+    };
+    if special != 0 { x_emit_scalar(special) } else {
+        if accent != 0 { x_emit_scalar(accent) } else { x_emit_pair(a, b) }
+    }
+}
+
+private fn x_hex_input(symbol: u64) -> u64 needs { native } {
+    if symbol == 65293 || symbol == 65421 || symbol == 32 {
+        let code = cell(X_FIRST);
+        x_text_reset();
+        x_emit_scalar(code)
+    } else {
+        let c = symbol | 32;
+        let digit = if c >= 48 && c <= 57 { minus(c, 48) } else {
+            if c >= 97 && c <= 102 { minus(c, 87) } else { 16 }
+        };
+        if digit < 16 && cell(X_HEX_DIGITS) < 6 {
+            set_cell(X_FIRST, plus(times(cell(X_FIRST), 16), digit));
+            set_cell(X_HEX_DIGITS, plus(cell(X_HEX_DIGITS), 1))
+        } else { x_text_reset() };
+        0
+    }
+}
+
+private fn x_text_commit(code: u64) -> u64 needs { native } {
+    let mode = cell(X_COMPOSE);
+    let first = cell(X_FIRST);
+    if mode == 1 && code != 0 {
+        set_cell(X_FIRST, code);
+        set_cell(X_COMPOSE, 2);
+        0
+    } else {
+        x_text_reset();
+        if code == 0 { 0 } else {
+            if mode >= 65104 && mode <= 65116 { x_accent(minus(mode, 65104), code) } else {
+                if mode == 2 { x_compose_pair(first, code) } else { x_emit_scalar(code) }
+            }
+        }
+    }
+}
+
+// One KeyPress at a time. Preserve a pending accent through physical Shift.
+// Escape, BackSpace, shortcuts and focus changes cancel any composition.
+fn x_text_feed(symbol: u64, state: u64) -> u64 needs { native } {
+    let modifiers = state & 77;
+    if (symbol >= 65505 && symbol <= 65518) || symbol == 65027 || symbol == 65407 { 0 } else {
+        if modifiers == 5 && (symbol == 117 || symbol == 85) {
+            x_text_reset();
+            set_cell(X_COMPOSE, 3);
+            0
+        } else {
+            if symbol == 65307 || symbol == 65288 {
+                x_text_reset();
+                0
+            } else {
+                if x_text_hex() { x_hex_input(symbol) } else {
+                    if (modifiers & 76) != 0 { x_text_reset(); 0 } else {
+                        if symbol == 65312 || (symbol >= 65104 && symbol <= 65116) {
+                            let repeated = symbol != 65312 && cell(X_COMPOSE) == symbol;
+                            x_text_reset();
+                            if repeated { x_emit_scalar(x_spacing_mark(minus(symbol, 65104))) } else {
+                                set_cell(X_COMPOSE, if symbol == 65312 { 1 } else { symbol });
+                                0
+                            }
+                        } else { x_text_commit(x_key_scalar(symbol)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn x_text_input() -> u64 needs { native } {
+    let state = x_short(28);
+    let key = x_byte(1);
+    let symbol = if x_text_hex() { cell(plus(63000, key)) } else { x_text_symbol(key, state) };
+    x_text_feed(symbol, state)
+}
+
+// Tables generated by tests/x11_keys.py. Each pair is two base-64 triples.
+private fn x_legacy_row(group: u64) -> bytes {
+    if group == 9 { "0WP2G60WQ2FB0WR2@90WS2@<0WT2@=0WU2@:0WX2@T0WY2@;0WZ2DH0W[2D@0W]2D<0W^2DD0W_2Dm0W`2>k0Wa2>l0Wb2D00Wc2>m0Wd2>n0We2DL0Wf2DT0Wg2De0Wh2D]0Wi2D2" } else {
+        if group < 9 { if group == 5 { "0F]0H<0Fl0HK0Fp0HO0G10HQ0G20HR0G30HS0G40HT0G50HU0G60HV0G70HW0G80HX0G90HY0G:0HZ0G;0H[0G<0H]0G=0H^0G>0H_0G?0H`0G@0Ha0GA0Hb0GB0Hc0GC0Hd0GD0He0GE0Hf0GF0Hg0GG0Hh0GH0Hi0GI0Hj0GJ0Hk0GP0I00GQ0I10GR0I20GS0I30GT0I40GU0I50GV0I60GW0I70GX0I80GY0I90GZ0I:0G[0I;0G]0I<0G^0I=0G_0I>0G`0I?0Ga0I@0Gb0IA0Gc0IB" } else {
+                if group < 5 { if group == 3 { "0>R04i0>S05F0>U04X0>V04l0>Z04B0>[04R0>]05V0>d05G0>f04Y0>g04m0>k04C0>l04S0>m05W0>n05:0>p05;0?00400?704_0?<04F0??04Z0?A0550?B05<0?C04g0?I05c0?M05X0?N05Z0?P0410?W04`0?]04G0?`04[0?b0560?c05=0?d04h0?j05d0?n05Y0?o05[" } else {
+                        if group < 3 { if group == 2 { "0:Q04V0:V04T0:Y04a0:[04N0:]04e0:b04W0:g04U0:j04b0:l04O0:m04f0;504:0;60480;E04P0;H04L0;M05]0;N05L0;U04;0;V0490;f04Q0;i04M0;n05^0;o05M" } else {
+                                if group < 2 { if group == 1 { "06Q04406R0;H06S05106U04n06V05J06Y05P06Z05N06[05T06]05j06_05n06`05l06b04506c0;K06d05206f04o06g05K06h0;706j05Q06k05O06l05U06m05k06n0;M06o05o06p05m07005D07304207504j07604607804<07:04H07<04J07?04>07@04@07A05307B05707E05@07H05H07I05_07K05a07N05R07P05E07S04307U04k07V04707X04=07Z04I07]04K07`04?07a04A07b05407c05807f05A07i05I07j05`07l05b07o05S07p0;I" } else {
+                                        if group < 1 { "" } else { "" }
+                                    } } else { "" }
+                            } } else { if group == 4 { "0Ao20o0BQ3020BR30<0BS30=0BT3010BU33l0BV33c0BW32Q0BX32S0BY32U0BZ32W0B[32Y0B]33S0B^33U0B_33W0B`3330Ba33m0Bb32R0Bc32T0Bd32V0Be32X0Bf32Z0Bg32[0Bh32^0Bi32`0Bj32b0Bk32d0Bl32f0Bm32h0Bn32j0Bo32l0Bp32n0C032p0C13310C23340C33360C43380C533:0C633;0C733<0C833=0C933>0C:33?0C;33B0C<33E0C=33H0C>33K0C?33N0C@33O0CA33P0CB33Q0CC33R0CD33T0CE33V0CF33X0CG33Y0CH33Z0CI33[0CJ33]0CK33^0CL33`0CM33d0CN32K0CO32L" } else {
+                                if group < 4 { "" } else { "" }
+                            } }
+                    } } else { if group == 7 { "0NQ0>60NR0>80NS0>90NT0>:0NU0>Z0NW0><0NX0>>0NY0>[0N[0>?0N_0>50N`20E0Nb0>]0Nc0>^0Nd0>_0Ne0>`0Nf0?:0Ng0>@0Nh0?<0Ni0?=0Nj0?;0Nk0>a0Nl0?>0O10>A0O20>B0O30>C0O40>D0O50>E0O60>F0O70>G0O80>H0O90>I0O:0>J0O;0>K0O<0>L0O=0>M0O>0>N0O?0>O0O@0>P0OA0>Q0OB0>S0OD0>T0OE0>U0OF0>V0OG0>W0OH0>X0OI0>Y0OQ0>b0OR0>c0OS0>d0OT0>e0OU0>f0OV0>g0OW0>h0OX0>i0OY0>j0OZ0>k0O[0>l0O]0>m0O^0>n0O_0>o0O`0>p0Oa0?00Ob0?10Oc0?30Od0?20Oe0?40Of0?50Og0?60Oh0?70Oi0?80Oj0?9" } else {
+                        if group < 7 { if group == 6 { "0JQ0AB0JR0AC0JS0AA0JT0AD0JU0AE0JV0AF0JW0AG0JX0AH0JY0AI0JZ0AJ0J[0AK0J]0AL0J^0BA0J_0AN0J`0AO0Ja24F0Jb0@20Jc0@30Jd0@10Je0@40Jf0@50Jg0@60Jh0@70Ji0@80Jj0@90Jk0@:0Jl0@;0Jm0@<0Jn0B@0Jo0@>0Jp0@?0K00A>0K10@a0K20@b0K30A60K40@e0K50@f0K60A40K70@d0K80A50K90@i0K:0@j0K;0@k0K<0@l0K=0@m0K>0@n0K?0@o0K@0@p0KA0A?0KB0A00KC0A10KD0A20KE0A30KF0@g0KG0@c0KH0A<0KI0A;0KJ0@h0KK0A80KL0A=0KM0A90KN0A70KO0A:0KP0@_0KQ0@@0KR0@A0KS0@V0KT0@D0KU0@E0KV0@T0KW0@C0KX0@U0KY0@H0KZ0@I0K[0@J0K]0@K0K^0@L0K_0@M0K`0@N0Ka0@O0Kb0@`0Kc0@P0Kd0@Q0Ke0@R0Kf0@S0Kg0@F0Kh0@B0Ki0@]0Kj0@[0Kk0@G0Kl0@X0Km0@^0Kn0@Y0Ko0@W0Kp0@Z" } else {
+                                if group < 6 { "" } else { "" }
+                            } } else { if group == 8 { "0RQ2>h0RR2D<0RS2D00RT2<P0RU2<Q0RV2D20RW2>Q0RX2>S0RY2>T0RZ2>V0R[2>K0R]2>M0R^2>N0R_2>P0R`2>X0Ra2>]0Rm29T0Rn29P0Ro29U0Rp28[0S028e0S128M0S228N0S52870S828m0S92930S=27D0S>27B0S?29Q0SF28J0SJ2:20SK2:30SL28Y0SM28Z0SN28W0SO28X0S`2820Sg06B0Sl26@0Sm26A0Sn26B0So26C" } else {
+                                if group < 8 { "" } else { "" }
+                            } }
+                    } }
+            } } else { if group == 13 { "0gQ0i10gR0i20gS0i30gT0i40gU0i50gV0i60gW0i70gX0i80gY0i90gZ0i:0g[0i;0g]0i<0g^0i=0g_0i>0g`0i?0ga0i@0gb0iA0gc0iB0gd0iC0ge0iD0gf0iE0gg0iF0gh0iG0gi0iH0gj0iI0gk0iJ0gl0iK0gm0iL0gn0iM0go0iN0gp0iO0h00iP0h10iQ0h20iR0h30iS0h40iT0h50iU0h60iV0h70iW0h80iX0h90iY0h:0iZ0h;0i[0h<0i]0h=0i^0h>0i_0h?0i`0h@0ia0hA0ib0hB0ic0hC0id0hD0ie0hE0if0hF0ig0hG0ih0hH0ii0hI0ij0hJ0ik0hN0io0hO0ip0hP0j00hQ0j10hR0j20hS0j30hT0j40hU0j50hV0j60hW0j70hX0j80hY0j90hZ0j:0h[0j;0h]0j<0h^0j=0ha0j@0hb0jA0hc0jB0hd0jC0he0jD0hf0jE0hg0jF0hh0jG0hi0jH0hj0jI" } else {
+                if group < 13 { if group == 11 { "0_S00m0_V00o0_X28X0_Y28W0`002`0`22:T0`328Y0`42<:0`601O0`:28H0`<2>E0`>2:U0`?2G;0`C2<80`F28Z0`H2:30`J2:20`L2:S0`m2:R" } else {
+                        if group < 11 { if group == 10 { "0ZQ2030ZR2020ZS2040ZT2050ZU2070ZV2080ZW2090ZX20:0ZY20D0ZZ20C0Z]2@S0Z_20V0Z`20U0Za25C0Zb25D0Zc25E0Zd25F0Ze25G0Zf25H0Zg25I0Zh25J0Zi2450Zl20B0Zm2OX0Zn00_0Zo2OY0[325K0[425L0[525M0[625N0[924R0[:2HC0[<2G10[=2Fh0[>2G;0[?2F`0[@20H0[A20I0[B20L0[C20M0[D24N0[E20a0[F20c0[G20d0[I2LM0[K2F]0[L2G00[M2Fg0[N2G?0[O2F_0[P2GV0[Q2F[0[R2F^0[S2Fd0[T2Fn0[U2H60[V20R0[W2FZ0[X2Fc0[Y2Fm0[Z2HL0[[2HN0[]2IS0[^2IV0[_2IU0[a2LP0[b20P0[c20Q0[d2LC0[e2LG0[f2I`0[g2I^0[h2I20[i2I00[j2H>0[k2<E0[l24G0[m20i0[n20J0[o20N" } else {
+                                if group < 10 { "" } else { "" }
+                            } } else { if group == 12 { "0dO20G0dP0G@0dQ0GA0dR0GB0dS0GC0dT0GD0dU0GE0dV0GF0dW0GG0dX0GH0dY0GI0dZ0GJ0d[0GK0d]0GL0d^0GM0d_0GN0d`0GO0da0GP0db0GQ0dc0GR0dd0GS0de0GT0df0GU0dg0GV0dh0GW0di0GX0dj0GY0dk0GZ" } else {
+                                if group < 12 { "" } else { "" }
+                            } }
+                    } } else { if group == 19 { "1>m05B1>n05C1>o05i" } else {
+                        if group < 19 { if group == 14 { "0kQ34b0kR34c0kS34d0kT34e0kU34f0kV34g0kW34h0kX34i0kY34j0kZ34k0k[34l0k]34m0k^34n0k_34o0k`34p0ka3500kb3510kc3520kd3530ke3540kf3550kg3560kh3570ki3580kj3590kk35:0kl35;0km35<0kn35=0ko35>0kp35?0l035@0l135A0l235B0l335C0l435D0l535E0l635F0l735G0l835H0l935I0l:35J0l;35K0l<35L0l=35M0l>35N0l?35O0l@35P0lA35Q0lB35R0lC35S0lD16X0lE16Y0lF16Z0lG16[0lH16]0lI16^0lJ16_0lK16`0lL16a0lM16b0lN16c0lO16d0lP16e0lQ16f0lR16g0lS16h0lT16i0lU16j0lV16k0lW16l0lX16m0lY16n0lZ16o0l[16p0l]1700l^1710l_1720l`35^0la35b0lb35i0lc35p0ld3610le3640lf3660lg36=0lh36>0li17[0lj17a0lk17j0lp22Y" } else {
+                                if group < 14 { "" } else { "" }
+                            } } else { if group == 32 { "22]22]" } else {
+                                if group < 32 { "" } else { "" }
+                            } }
+                    } }
+            } }
+    }
+}
+
+private fn x_composition_row(group: u64) -> bytes {
+    if group == 6 { "01108V0121i201304:0141i:01504F0161iN01704P0181iR01904a01=1j001>1j401?08_01@1jF01B1jH01C1jP01D1jZ01G1k601H1k:01I1k>01J05l01Q08W01R1i301S04;01T1i;01U04G01V1iO01W04Q01X1iS01^1j101_1j501`08`01a1jG01c1jI01d1jQ01e1j[01h1k701i1k;01j1k?01k05m05J1jT05K1jU05P1jV05Q1jW05p1kK" } else {
+        if group < 6 { if group == 3 { "0110330151km01904X01>03A01?03E01E05X01F1jm01I1li01Q03S01U1kn01Y04Y01_03b01`03f01f05Y01g1jn01j1lj0321kZ03:1l403D1lF03R1k[03Z1l503e1lG0421ke0431kf06P1lP06Q1lQ06`1l_06a1l`" } else {
+                if group < 3 { if group == 1 { "01103101304601503901707e01903=01;1ia01<04j01=1io01>05301?03C01@1jD01B05D01C05J01E03J01G1k201I03M01J05j01Q03Q01S04701U03Y01W07f01Y03^01[1ib01]04k01^1ip01_05401`03d01a1jE01c05E01d05K01f03k01h1k301j03n01k05k02X0>50321kT03507k03607m0371i803:1ko03?1i_03D1l@03E1j<03H07o03L07G03R1kU03U07l03V07n03W1i903Z1kp03`1i`03e1lA03f1j=03i07p03m07H0421k_0431k`04B1iF04C1iG05<1jB05=1jC05X1ji05Y1jj06P1lJ06Q1lK06`1lX06a1lY0>A0>60>E0>80>G0>90>I0>:0>O0><0>U0>>0>Y0>?0>b0>]0>f0>^0>h0>_0>j0>`0>p0?<0?50?=0?90?>0?:0>@0?;0>a0?B0?C0@C0@30@J0@<0@d0AC0@k0AL" } else {
+                        if group < 1 { if group == 0 { "01103001503801903<01>07i01?03B01E03I01G1k001I1lc01Q03P01U03X01Y03]01_07j01`03c01f03j01h1k101j1ld02X1p^0321kV03:1l003D1lB03L07K03R1kW03Z1l103e1lC03m07L0421ka0431kb04B1iD04C1iE05<1j@05=1jA06P1lL06Q1lM06`1lZ06a1l[0>A1ok0>E1p80>G1p:0>I1pJ0>O1pi0>U1pZ0>Y1pk0>b1na0>f1nc0>h1ne0>j1ng0>p1ni0?51nk0?91nm0?:1pB0?;1pR0@E0@00@H0@=0@f0A@0@i0AM" } else {
+                                if group < 0 { "" } else { "" }
+                            } } else { if group == 2 { "01103201304801503:01704L01804T01903>01:04e01?03D01C05L01E03K01G05e01I05g01J1k@01Q03R01S04901U03Z01W04M01X04U01Y03_01Z04f01`03e01d05M01f03l01h05f01j05h01k1kA" } else {
+                                if group < 2 { "" } else { "" }
+                            } }
+                    } } else { if group == 5 { "01104201504D01704N01904]01?05>01E05]01Q04301U04E01W04O01Y04^01`05?01f05^08X1iL08Y1iM0>A1oi0>I1pH0>U1pX0>b1oa0>j1p@0?51pP0@@0C@0@E0CF0@F0C10@H0@I0@S0@>0@a0CA0@f0CG0@g0C20@i0@j0A30AN" } else {
+                        if group < 5 { if group == 4 { "01104001504B0171iP01904Z01?05<01E05Z01I08c01Q04101U04C01W1iQ01Y04[01`05=01f05[01j08d03407N03607R03E08]03F08Z03L07E03T07O03V07S03f08^03g08[03m07F07Z07]07[07^08V07P08W07Q08_08a08`08b0>A1oj0>I1pI0>U1pY0>b1ob0>j1pA0?51pQ0@H0CR0@S0C_0@i0CS0A30C`" } else {
+                                if group < 4 { "" } else { "" }
+                            } } else { "" }
+                    } }
+            } } else { if group == 10 { "01107=01304<01404>01504J01707V01808N01907?01;07X01<04n01>05701?07A01B05H01C05P01D05T01E07C01J05n01Q07>01S04=01T04?01U04K01W07W01X08O01Y07@01Z07a01[07Y01]04o01_05801`07B01c05I01d05Q01e05U01f07D01k05o03L07I03m07J06h07_0:B07`" } else {
+                if group < 10 { if group == 8 { "01103501E05_01Q03U01f05`01h1kH01j1kI" } else {
+                        if group < 8 { if group == 7 { "01103401503;0181iV01903?01?03F01E03L01G1k401H1k<01I05i01Q03T01U03[01X1iW01Y03`01`03g01e1kG01f03m01h1k501i1k=01j03p03E1j>03f1j?05Z1jk05[1jl0>I0>Z0>U0>[0>j0?:0?50?;0?B0?D0@60@70@@0CB0@E0@10@F0CL0@G0CN0@H0CT0@N0CV0@S0Ca0@W0Ce0@[0Ci0@^0C]0@a0CC0@f0AA0@g0CM0@h0CO0@i0CU0@o0CW0A30Cb0A70Cf0A;0Cj0A=0C^0AF0AG" } else {
+                                if group < 7 { "" } else { "" }
+                            } } else { if group == 9 { "01?05@01E05a01`05A01f05b0@S0Cc0A30Cd" } else {
+                                if group < 9 { "" } else { "" }
+                            } }
+                    } } else { if group == 12 { "01104401504H01904_01?07Z01E05c01Q04501U04I01Y04`01`07[01f05d05<07]05=07^" } else {
+                        if group < 12 { if group == 11 { "0130370141i@01508X01704R0181iX01;04g01<04l01>05501B05F01C05N01D05R01S03W01T1iA01U08Y01W04S01X1iY01[04h01]04m01_05601c05G01d05O01e05S0461i80471i904D1iL04E1iM" } else {
+                                if group < 11 { "" } else { "" }
+                            } } else { "" }
+                    } }
+            } }
+    }
+}

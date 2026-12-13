@@ -1,0 +1,191 @@
+// Publish the public, keyboard-operable controls as one UTF-8 JSON property.
+// Between begin and publish this builder owns the X packet. It uses cells
+// 63970..63989 and 65280..65535, never the string arena.
+const X_ACCESS_POS: u64 = 63970;
+const X_ACCESS_COUNT: u64 = 63971;
+const X_ACCESS_FOCUS: u64 = 63972;
+const X_ACCESS_FIELDS: u64 = 63973;
+const X_ACCESS_TITLE: u64 = 63974;
+const X_ACCESS_IDS: u64 = 65280;
+const X_ACCESS_DIGITS: u64 = 65408;
+const X_ACCESS_NAME: u64 = 523520;
+const X_ACCESS_STRING: u64 = 523776;
+
+// Draw the ring inside the logical box. A two-pixel stroke stays visible
+// when a desktop window is reduced to half its natural dimensions.
+fn x_focus_ring(x: u64, y: u64, w: u64, h: u64, ink: u64) -> unit needs { native } {
+    let stroke = minimum(2, minimum(w, h));
+    panel(x, y, w, stroke, 0, ink);
+    panel(x, plus(y, minus(h, stroke)), w, stroke, 0, ink);
+    panel(x, y, stroke, h, 0, ink);
+    panel(plus(x, minus(w, stroke)), y, stroke, h, 0, ink)
+}
+
+private fn x_access_fail() -> unit needs { native } { set_cell(X_ACCESS_POS, 13001) }
+
+private fn x_access_byte(c: u64) -> unit needs { native } {
+    let at = cell(X_ACCESS_POS);
+    if at < 13000 { x_put(at, c); set_cell(X_ACCESS_POS, plus(at, 1)) } else { x_access_fail() }
+}
+
+private fn x_access_literal(s: bytes) -> unit needs { native } {
+    for i in range(len(s)) { x_access_byte(byte_or(s, i, 0)) }
+}
+
+private fn x_access_number(n: u64) -> unit needs { native } {
+    let digits = fold i in range(20) with left = n {
+        set_cell(plus(X_ACCESS_DIGITS, i), left);
+        left / 10
+    };
+    for k in range(20) {
+        let value = cell(plus(X_ACCESS_DIGITS, minus(19, k)));
+        if value > 0 || k == 19 { x_access_byte(plus(48, value % 10)) }
+    }
+}
+
+private fn x_access_quote(start: u64, n: u64) -> unit needs { native } {
+    if n > 12976 || !x_text_valid(start, n, false) { x_access_fail() } else {
+        let digits = "0123456789abcdef";
+        x_access_byte(34);
+        for i in range(n) {
+            let c = packed_get(plus(start, i));
+            if c < 32 {
+                x_access_literal("\\u00");
+                x_access_byte(byte_or(digits, c / 16, 48));
+                x_access_byte(byte_or(digits, c % 16, 48))
+            } else {
+                if c == 34 || c == 92 { x_access_byte(92) };
+                x_access_byte(c)
+            }
+        };
+        x_access_byte(34)
+    }
+}
+
+private fn x_access_string(s: bytes) -> unit needs { native } {
+    let n = len(s);
+    if n > 512 { x_access_fail() } else {
+        for i in range(n) {
+            let saved = packed_set(plus(X_ACCESS_STRING, i), byte_or(s, i, 0));
+        };
+        x_access_quote(X_ACCESS_STRING, n)
+    }
+}
+
+fn x_access_begin(title: bytes, focused_id: u64) -> unit needs { native } {
+    x_property(cell(X_SEMANTICS), cell(X_UTF8), 8, 0);
+    set_cell(X_ACCESS_POS, 24);
+    set_cell(X_ACCESS_COUNT, 0);
+    set_cell(X_ACCESS_FIELDS, 0);
+    set_cell(X_ACCESS_FOCUS, focused_id);
+    let size = len(title);
+    if size == 0 || size > 255 { x_access_fail() } else {
+        set_cell(X_ACCESS_TITLE, size);
+        for i in range(size) {
+            let saved = packed_set(plus(X_ACCESS_NAME, i), byte_or(title, i, 0));
+        };
+        x_access_literal("{\"version\":1,\"title\":");
+        x_access_quote(X_ACCESS_NAME, size);
+        x_access_literal(",\"focus\":");
+        x_access_number(focused_id);
+        x_access_literal(",\"width\":");
+        x_access_number(x_view_width());
+        x_access_literal(",\"height\":");
+        x_access_number(x_view_height());
+        x_access_literal(",\"controls\":[")
+    }
+}
+
+// state bits: 1 disabled, 2 selected, 4 checked. Disabled controls and
+// passive labels remain discoverable without entering the Tab order.
+fn x_access_control(id: u64, role: bytes, label: bytes, keys: bytes, state: u64) -> unit needs { native } {
+    let n = cell(X_ACCESS_COUNT);
+    let duplicate = fold i in range(n) with found = false {
+        found || (cell(plus(X_ACCESS_IDS, i)) & 4294967295) == id
+    };
+    if id == 0 || id > 4294967295 || n >= 128 || duplicate || len(role) == 0 ||
+        len(label) == 0 || state > 7 { x_access_fail() } else {
+        let skip = (state & 1) != 0 || equal(role, "label");
+        set_cell(plus(X_ACCESS_IDS, n), if skip { id | 4294967296 } else { id });
+        set_cell(X_ACCESS_COUNT, plus(n, 1));
+        set_cell(X_ACCESS_FIELDS, 0);
+        if n > 0 { x_access_literal("},") };
+        x_access_literal("{\"id\":");
+        x_access_number(id);
+        x_access_literal(",\"role\":");
+        x_access_string(role);
+        x_access_literal(",\"label\":");
+        x_access_string(label);
+        x_access_literal(",\"keys\":");
+        x_access_string(keys);
+        x_access_literal(",\"disabled\":");
+        x_access_literal(if (state & 1) != 0 { "true" } else { "false" });
+        x_access_literal(",\"selected\":");
+        x_access_literal(if (state & 2) != 0 { "true" } else { "false" });
+        x_access_literal(",\"checked\":");
+        x_access_literal(if (state & 4) != 0 { "true" } else { "false" });
+        if id == cell(X_ACCESS_FOCUS) && !skip { set_cell(X_ACCESS_FOCUS, 0) }
+    }
+}
+
+fn x_access_bounds(x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    if cell(X_ACCESS_COUNT) == 0 || (cell(X_ACCESS_FIELDS) & 1) != 0 { x_access_fail() } else {
+        set_cell(X_ACCESS_FIELDS, cell(X_ACCESS_FIELDS) | 1);
+        let left = x_view_column(x);
+        let top = x_view_row(y);
+        x_access_literal(",\"bounds\":[");
+        x_access_number(left);
+        x_access_byte(44);
+        x_access_number(top);
+        x_access_byte(44);
+        x_access_number(minus(x_view_column(plus(x, w)), left));
+        x_access_byte(44);
+        x_access_number(minus(x_view_row(plus(y, h)), top));
+        x_access_byte(93)
+    }
+}
+
+fn x_access_value(start: u64, n: u64) -> unit needs { native } {
+    if cell(X_ACCESS_COUNT) == 0 || (cell(X_ACCESS_FIELDS) & 2) != 0 { x_access_fail() } else {
+        set_cell(X_ACCESS_FIELDS, cell(X_ACCESS_FIELDS) | 2);
+        x_access_literal(",\"value\":");
+        x_access_quote(start, n)
+    }
+}
+
+// Wrap through the most recently built controls, skipping disabled entries.
+// An absent current ID starts at the first or last eligible control.
+fn x_access_tab(current: u64, back: bool) -> u64 needs { native } {
+    let n = cell(X_ACCESS_COUNT);
+    if n > 0 {
+        let start = fold i in range(n) with index = (if back { 0 } else { minus(n, 1) }) {
+            if (cell(plus(X_ACCESS_IDS, i)) & 4294967295) == current { i } else { index }
+        };
+        fold i in range(n) with next = 0 {
+            let delta = if back { minus(n, plus(i, 1)) } else { plus(i, 1) };
+            let id = cell(plus(X_ACCESS_IDS, plus(start, delta) % n));
+            if next == 0 && id <= 4294967295 { id } else { next }
+        }
+    } else { 0 }
+}
+
+// Validation precedes both ChangeProperty requests. Never expose a partial
+// document if a label is malformed, the focus is stale or the packet is full.
+fn x_access_publish() -> bool needs { native, local } {
+    if cell(X_ACCESS_COUNT) > 0 { x_access_byte(125) };
+    x_access_literal("]}");
+    let end = cell(X_ACCESS_POS);
+    if end < 24 || end > 13000 || cell(X_ACCESS_FOCUS) != 0 { false } else {
+        for i in range(minus(x_pad(end), end)) { x_put(plus(end, i), 0) };
+        x_put16(2, x_pad(end) / 4);
+        x_put32(20, minus(end, 24));
+        x_send();
+        let n = cell(X_ACCESS_TITLE);
+        x_property(cell(X_TITLE), cell(X_UTF8), 8, n);
+        for i in range(n) { x_put(plus(24, i), packed_get(plus(X_ACCESS_NAME, i))) };
+        for i in range(minus(x_pad(n), n)) { x_put(plus(24, plus(n, i)), 0) };
+        x_send();
+        x_access_fail();
+        true
+    }
+}

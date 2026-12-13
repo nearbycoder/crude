@@ -1,0 +1,208 @@
+// A small, runnable single-line scratchpad. The field deliberately publishes
+// its value to inspection clients on the same display. Use public text only.
+const PAD: u64 = 8192; // packed byte offset
+const PAD_SIZE: u64 = 200;
+const PAD_FOCUS: u64 = 201;
+const PAD_WAIT: u64 = 202;
+const PAD_STATUS: u64 = 203;
+
+private fn pad_title(id: u64) -> bytes {
+    if id == 2 { "Copy" } else { if id == 3 { "Paste" } else { "Clear" } }
+}
+
+private fn pad_key(id: u64) -> bytes {
+    if id == 2 { "Ctrl+C" } else { if id == 3 { "Ctrl+V" } else { "Ctrl+L" } }
+}
+
+private fn pad_left(id: u64) -> u64 { plus(24, times(minus(id, 2), 148)) }
+
+private fn pad_disabled(id: u64) -> bool needs { native } {
+    (id == 2 || id == 4) && cell(PAD_SIZE) == 0
+}
+
+private fn pad_status() -> bytes needs { native } {
+    if x_text_hex() { "Enter a Unicode number, then press Space" } else {
+        if x_text_pending() { "Composing  /  Esc cancels" } else {
+            if cell(PAD_WAIT) != 0 { "Waiting for the clipboard..." } else {
+                if cell(PAD_STATUS) == 1 { "Copied" } else {
+                    if cell(PAD_STATUS) == 2 { "Paste refused" } else {
+                        if cell(PAD_STATUS) == 3 { "Single line only, up to 4096 UTF-8 bytes" } else {
+                            "Tab to move   /   Ctrl+Shift+U for Unicode   /   Ctrl+Q to close"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn pad_controls() -> unit needs { native, local } {
+    x_access_begin("Crude Scratchpad", cell(PAD_FOCUS));
+    x_access_control(1, "textbox", "Scratchpad", "Ctrl+Shift+U", 0);
+    x_access_bounds(24, 68, 432, 54);
+    x_access_value(PAD, cell(PAD_SIZE));
+    for i in range(3) {
+        let id = plus(2, i);
+        x_access_control(id, "button", pad_title(id), pad_key(id), if pad_disabled(id) { 1 } else { 0 });
+        x_access_bounds(pad_left(id), 138, 136, 52)
+    };
+    x_access_control(5, "label", pad_status(), "", 0);
+    x_access_bounds(24, 208, 432, 20);
+    ensure(x_access_publish(), "invalid scratchpad controls")
+}
+
+private fn pad_glyph(at: u64) -> bytes needs { native } {
+    x_text_glyph(x_text_scalar(plus(PAD, at), minus(cell(PAD_SIZE), at)), false)
+}
+
+// Draw the visible suffix without splitting a UTF-8 scalar or allocating
+// fresh strings as the user types.
+private fn pad_line() -> unit needs { native } {
+    let ink = rgb(26, 45, 58);
+    let size = cell(PAD_SIZE);
+    let start = fold i in range(minimum(100, size)) with packed = 0 {
+        let end = minus(size, packed & 65535);
+        let at = x_text_backspace(PAD, end);
+        let span = plus(packed / 65536, times(21, hd_pair(pad_glyph(at), 0)));
+        if end == 0 || span > 396000 { packed } else { times(span, 65536) | minus(size, at) }
+    };
+    let first = minus(size, start & 65535);
+    let tail = fold i in range(minus(size, first)) with offset = 0 {
+        let at = plus(first, i);
+        let c = packed_get(plus(PAD, at));
+        if (c & 192) == 128 { offset } else {
+            let glyph = pad_glyph(at);
+            hd_draw(plus(40, offset / 1000), 84, glyph, 21, offset % 1000, ink);
+            plus(offset, times(21, hd_pair(glyph, 0)))
+        }
+    };
+    if size == 0 { hd_text(44, 86, "Type or paste a line", 17, false, rgb(111, 124, 133)) };
+    if cell(PAD_FOCUS) == 1 { panel(plus(40, tail / 1000), 82, 2, 26, 0, ink) }
+}
+
+private fn pad_paint() -> unit needs { native } {
+    let ink = rgb(26, 45, 58);
+    let accent = rgb(0, 101, 88);
+    surface(480, 248, rgb(239, 244, 243));
+    hd_text(24, 22, "Scratchpad", 25, true, ink);
+    hd_text(395, 28, "UTF-8", 15, true, accent);
+    panel(24, 68, 432, 54, 0, rgb(255, 255, 255));
+    if cell(PAD_FOCUS) == 1 { x_focus_ring(24, 68, 432, 54, accent) };
+    pad_line();
+    for i in range(3) {
+        let id = plus(2, i);
+        let x = pad_left(id);
+        let color = if pad_disabled(id) { rgb(104, 118, 120) } else { ink };
+        panel(x, 138, 136, 52, 0, if pad_disabled(id) { rgb(231, 235, 234) } else { rgb(211, 228, 224) });
+        hd_text(plus(x, 12), 156, pad_title(id), 16, true, color);
+        hd_text(plus(x, 80), 158, pad_key(id), 13, false, color);
+        if cell(PAD_FOCUS) == id { x_focus_ring(x, 138, 136, 52, accent) }
+    };
+    hd_text(24, 210, pad_status(), 14, false, ink)
+}
+
+private fn pad_insert(start: u64, n: u64) -> unit needs { native } {
+    set_cell(PAD_WAIT, 0);
+    set_cell(PAD_FOCUS, 1);
+    match x_text_append(PAD, cell(PAD_SIZE), 4096, start, n) {
+        ok(size) { set_cell(PAD_SIZE, size); set_cell(PAD_STATUS, 0) }
+        err(code) { set_cell(PAD_STATUS, 3) }
+    }
+}
+
+private fn pad_action(id: u64) -> unit needs { native, local } {
+    if !pad_disabled(id) {
+        x_text_reset();
+        set_cell(PAD_FOCUS, 1);
+        set_cell(PAD_STATUS, 0);
+        if id == 2 && x_clipboard_copy(PAD, cell(PAD_SIZE)) { set_cell(PAD_STATUS, 1) };
+        if id == 3 && x_clipboard_paste() { set_cell(PAD_WAIT, 1) };
+        if id == 4 { set_cell(PAD_SIZE, 0); set_cell(PAD_WAIT, 0) }
+    }
+}
+
+private fn pad_input() -> unit needs { native } {
+    let n = x_text_input();
+    if n != 0 { pad_insert(x_text_start(), n) }
+}
+
+private fn pad_keypress() -> unit needs { native, local } {
+    let key = cell(plus(63000, x_byte(1)));
+    let state = x_short(28) & 77;
+    let focus = cell(PAD_FOCUS);
+    if focus == 1 && (x_text_pending() || (state == 5 && key == 117)) { pad_input() } else {
+        if key == 65289 {
+            set_cell(PAD_FOCUS, x_access_tab(focus, (state & 1) != 0))
+        } else {
+            if state == 4 {
+                if key == 99 { pad_action(2) };
+                if key == 118 { pad_action(3) };
+                if key == 108 { pad_action(4) }
+            } else {
+                if focus == 1 {
+                    if key == 65288 {
+                        set_cell(PAD_WAIT, 0);
+                        set_cell(PAD_SIZE, x_text_backspace(PAD, cell(PAD_SIZE)));
+                        set_cell(PAD_STATUS, 0)
+                    } else { pad_input() }
+                } else {
+                    if key == 32 || key == 65293 || key == 65421 { pad_action(focus) }
+                }
+            }
+        }
+    }
+}
+
+private fn pad_click(x: u64, y: u64) -> unit needs { native, local } {
+    if x >= 24 && x < 456 && y >= 68 && y < 122 { pad_action(1) };
+    if x >= 24 && x < 456 && y >= 138 && y < 190 && minus(x, 24) % 148 < 136 {
+        pad_action(plus(2, minus(x, 24) / 148))
+    }
+}
+
+private fn pad_dispatch(event: u64) -> bool needs { native, local } {
+    if event == 12 && x_short(16) == 0 { x_view_expose() };
+    if event == 2 { pad_keypress() };
+    if event == 4 && x_byte(1) == 1 { pad_click(x_view_x(), x_view_y()) };
+    if (event == 256 || event == 257) && cell(PAD_WAIT) != 0 {
+        set_cell(PAD_WAIT, 0);
+        if event == 256 { pad_insert(x_paste_start(), x_paste_size()) } else { set_cell(PAD_STATUS, 2) }
+    };
+    event == 2 || event == 4 || event == 10 || event == 256 || event == 257 || (event == 22 && x_view_configure())
+}
+
+private fn pad_window(path: bytes, cookie: bool) -> unit needs { native, local, stdin } {
+    x_connect(path, cookie);
+    x_desktop_init();
+    x_window_limits("Crude Scratchpad", 240, 124, 1920, 992);
+    x_view_present();
+    pad_controls();
+    while true {
+        let event = x_desktop_packet();
+        if x_closed(event) || (event == 2 && (x_short(28) & 4) != 0 && cell(plus(63000, x_byte(1))) == 113) { break };
+        if pad_dispatch(event) {
+            pad_paint();
+            x_view_present();
+            pad_controls()
+        }
+    };
+    x_close()
+}
+
+fn main() -> unit needs { args, native, local, stdin, stdout } {
+    ensure(argc() == 1 || (argc() == 2 && equal(arg(1), "--cookie")),
+        "usage: scratchpad SOCKET [--cookie] | --preview | --rgb");
+    set_cell(PAD_FOCUS, 1);
+    let preview = equal(arg(0), "--preview");
+    if preview {
+        let sample = "Café    Αθήνα    Київ";
+        for i in range(len(sample)) {
+            let stored = packed_set(plus(PAD, i), byte_or(sample, i, 0));
+        };
+        set_cell(PAD_SIZE, len(sample))
+    };
+    pad_paint();
+    if preview { png() } else {
+        if equal(arg(0), "--rgb") { raw_rgb() } else { pad_window(arg(0), argc() == 2) }
+    }
+}

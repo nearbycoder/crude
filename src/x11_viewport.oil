@@ -1,0 +1,159 @@
+// Present a fixed logical scene in a resizable X11 window. The server keeps
+// one fitted pixmap. The margins use the window's background pixel. Reserve
+// cells 63950..63953, initialized to zero before the first presentation.
+const X_WINDOW_W: u64 = 63950;
+const X_WINDOW_H: u64 = 63951;
+const X_FIT_W: u64 = 63952;
+const X_FIT_H: u64 = 63953;
+
+fn x_view_width() -> u64 needs { native } {
+    if cell(X_WINDOW_W) == 0 { x_physical(width()) } else { cell(X_WINDOW_W) }
+}
+
+fn x_view_height() -> u64 needs { native } {
+    if cell(X_WINDOW_H) == 0 { x_physical(height()) } else { cell(X_WINDOW_H) }
+}
+
+fn x_view_frame_width() -> u64 needs { native } {
+    if cell(X_FIT_W) == 0 { x_physical(width()) } else { cell(X_FIT_W) }
+}
+
+fn x_view_frame_height() -> u64 needs { native } {
+    if cell(X_FIT_H) == 0 { x_physical(height()) } else { cell(X_FIT_H) }
+}
+
+fn x_view_left() -> u64 needs { native } { minus(x_view_width(), x_view_frame_width()) / 2 }
+fn x_view_top() -> u64 needs { native } { minus(x_view_height(), x_view_frame_height()) / 2 }
+
+private fn x_fit_axis(limit: u64, other: u64, logical: u64, cross: u64) -> u64 {
+    if cross > 0 {
+        let extent = minimum(limit, times(other, logical) / cross);
+        if extent == 0 { 1 } else { extent }
+    } else { 1 }
+}
+
+// Clients can test fitting and hit-testing without a display. A real
+// ConfigureNotify goes through x_view_configure to update the server too.
+fn x_view_fit(w: u64, h: u64) -> bool needs { native } {
+    if w == 0 || h == 0 || w > 65535 || h > 65535 || (w == x_view_width() && h == x_view_height()) {
+        false
+    } else {
+        let bounded_w = minimum(w, 4096);
+        let bounded_h = minimum(h, 4096);
+        set_cell(X_WINDOW_W, w);
+        set_cell(X_WINDOW_H, h);
+        set_cell(X_FIT_W, x_fit_axis(bounded_w, bounded_h, width(), height()));
+        set_cell(X_FIT_H, x_fit_axis(bounded_h, bounded_w, height(), width()));
+        true
+    }
+}
+
+// Signed negative coordinates occur during pointer grabs. Outside the
+// fitted scene return the logical extent, never a false hit on an edge.
+private fn x_view_axis(raw: u64, first: u64, extent: u64, logical: u64) -> u64 {
+    if raw >= 32768 || raw < first || raw >= plus(first, extent) { logical } else {
+        if extent > 0 { times(minus(raw, first), logical) / extent } else { logical }
+    }
+}
+
+fn x_view_x() -> u64 needs { native } {
+    x_view_axis(x_short(24), x_view_left(), x_view_frame_width(), width())
+}
+
+fn x_view_y() -> u64 needs { native } {
+    x_view_axis(x_short(26), x_view_top(), x_view_frame_height(), height())
+}
+
+fn x_view_inside() -> bool needs { native } { x_view_x() < width() && x_view_y() < height() }
+
+// The first physical pixel mapping to a given logical edge. This is the
+// inverse of the floor division used by x_view_x and x_view_y.
+private fn x_view_edge(pos: u64, first: u64, extent: u64, logical: u64) -> u64 {
+    if logical > 0 {
+        plus(first, plus(times(minimum(pos, logical), extent), minus(logical, 1)) / logical)
+    } else { first }
+}
+
+fn x_view_column(x: u64) -> u64 needs { native } {
+    x_view_edge(x, x_view_left(), x_view_frame_width(), width())
+}
+
+fn x_view_row(y: u64) -> u64 needs { native } {
+    x_view_edge(y, x_view_top(), x_view_frame_height(), height())
+}
+
+fn x_view_configure() -> bool needs { native, local } {
+    if (x_byte(0) & 127) != 22 || x_word(8) != cell(42) { false } else {
+        let old_w = x_view_frame_width();
+        let old_h = x_view_frame_height();
+        if !x_view_fit(x_short(20), x_short(22)) { false } else {
+            if old_w != x_view_frame_width() || old_h != x_view_frame_height() {
+                x_begin(54, 0, 8);
+                x_put32(4, cell(44));
+                x_send();
+                x_begin(53, 24, 16);
+                x_put32(4, cell(44));
+                x_put32(8, cell(42));
+                x_put16(12, x_view_frame_width());
+                x_put16(14, x_view_frame_height());
+                x_send()
+            };
+            // ClearArea with zero width and height clears through the edges.
+            x_begin(61, 0, 16);
+            x_put32(4, cell(42));
+            x_send();
+            true
+        }
+    }
+}
+
+fn x_view_expose() -> unit needs { native, local } {
+    x_begin(62, 0, 28);
+    x_put32(4, cell(44));
+    x_put32(8, cell(42));
+    x_put32(12, cell(43));
+    x_put16(20, x_view_left());
+    x_put16(22, x_view_top());
+    x_put16(24, x_view_frame_width());
+    x_put16(26, x_view_frame_height());
+    x_send()
+}
+
+fn x_view_present() -> unit needs { native, local } {
+    let w = x_view_frame_width();
+    let h = x_view_frame_height();
+    let stride = x_physical(width());
+    let rows = x_physical(height());
+    if w == stride && h == rows && x_view_left() == 0 && x_view_top() == 0 {
+        x_present()
+    } else {
+        if w > 0 {
+            for y in range(h) {
+                let row = if h > 0 { times(stride, times(y, rows) / h) } else { 0 };
+                for tile in range(plus(w, 1017) / 1018) {
+                    let x = times(tile, 1018);
+                    let count = minimum(1018, minus(w, x));
+                    x_begin(72, 2, plus(24, times(count, 4)));
+                    x_put32(4, cell(44));
+                    x_put32(8, cell(43));
+                    x_put16(12, count);
+                    x_put16(14, 1);
+                    x_put16(16, x);
+                    x_put16(18, y);
+                    x_put(21, 24);
+                    for j in range(count) {
+                        let col = times(plus(x, j), stride) / w;
+                        let color = raster_read(65536, plus(row, col));
+                        let at = plus(50024, times(4, j));
+                        set_cell(at, color);
+                        set_cell(plus(at, 1), color / 256);
+                        set_cell(plus(at, 2), color / 65536);
+                        set_cell(plus(at, 3), 0)
+                    };
+                    x_send()
+                }
+            };
+            x_view_expose()
+        }
+    }
+}

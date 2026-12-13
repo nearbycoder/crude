@@ -1,0 +1,123 @@
+// Run without a display. A failed edit must preserve the destination.
+private fn put_byte(at: u64, b: u64) -> unit needs { native } {
+    let stored = packed_set(at, b);
+}
+
+private fn malformed(a: u64, b: u64, c: u64, d: u64, n: u64) -> unit needs { native, local } {
+    put_byte(8000, a);
+    put_byte(8001, b);
+    put_byte(8002, c);
+    put_byte(8003, d);
+    ensure(x_text_scalar(8000, n) == 0 && !x_text_valid(8000, n, false), "accepted malformed scalar");
+    ensure(!x_clipboard_copy(8000, n), "copied malformed input");
+    put_byte(8100, 42);
+    ensure(!x_applied(x_text_append(8100, 0, 4, 8000, n)) && packed_get(8100) == 42, "partial append")
+}
+
+private fn packed_text() -> unit needs { native, local } {
+    malformed(0, 0, 0, 0, 1);
+    malformed(128, 0, 0, 0, 1);
+    malformed(192, 175, 0, 0, 2);
+    malformed(224, 128, 128, 0, 3);
+    malformed(237, 160, 128, 0, 3);
+    malformed(240, 128, 128, 128, 4);
+    malformed(244, 144, 128, 128, 4);
+    malformed(240, 159, 140, 0, 3);
+    malformed(225, 32, 190, 0, 3);
+    ensure(!x_clipboard_copy(8000, 4097), "copied oversize input");
+    ensure(!x_text_valid(33554432, 1, true) && x_text_valid(33554432, 0, true), "invalid packed bounds");
+    ensure(x_text_scalar(18446744073709551615, 4) == 0, "wrapped packed offset");
+    for i in range(1114112) {
+        let n = x_text_encode(8031, 4, i);
+        let invalid = i == 0 || (i >= 55296 && i <= 57343);
+        ensure((invalid && n == 0) || (n > 0 && x_text_scalar(8031, n) == i), "UTF-8 round trip")
+    };
+    ensure(x_text_encode(33554428, 4, 1114111) == 4 && x_text_backspace(33554428, 4) == 0, "last scalar");
+    ensure(x_text_encode(33554429, 4, 65) == 0, "partial encoder write");
+    ensure(x_text_encode(8000, 8, 233) == 2 && x_text_encode(8002, 6, 127760) == 4, "edit source");
+    ensure(x_applied(x_text_append(8100, 0, 6, 8000, 6)), "complete append");
+    ensure(x_text_backspace(8100, 6) == 2 && x_text_backspace(8100, 2) == 0, "scalar erase");
+    ensure(x_text_backspace(8100, 5) == 5, "truncated tail erased");
+    put_byte(8106, 42);
+    ensure(!x_applied(x_text_append(8100, 6, 7, 8000, 2)) && packed_get(8106) == 42, "overfilled edit");
+    ensure(x_applied(x_text_append(8100, 6, 6, 8000, 0)), "empty append");
+    put_byte(8000, 10);
+    ensure(x_text_valid(8000, 1, false) && !x_applied(x_text_append(8100, 6, 8, 8000, 1)), "newline in field");
+    ensure(packed_get(8106) == 42, "failed insert changed bytes")
+}
+
+private fn key_input() -> unit needs { native } {
+    ensure(x_key_scalar(233) == 233 && x_key_scalar(16777216 + 38634) == 38634, "Unicode keysym");
+    ensure(x_key_scalar(2027) == 955 && x_key_scalar(1745) == 1103 && x_key_scalar(8364) == 8364, "legacy keysym");
+    ensure(x_key_scalar(65457) == 49 && x_key_scalar(65455) == 47, "keypad");
+    ensure(x_key_scalar(16777216 + 55296) == 0 && x_key_scalar(17891328) == 0, "non-scalar keysym");
+    set_cell(63008, 97);
+    set_cell(63264, 65);
+    set_cell(plus(X_LEVELS, 8), 8364 | times(233, 4294967296));
+    ensure(x_text_symbol(8, 0) == 97 && x_text_symbol(8, 2) == 65 && x_text_symbol(8, 3) == 97, "Caps Lock");
+    ensure(x_text_symbol(8, 128) == 8364 && x_text_symbol(8, 129) == 233, "level three");
+    ensure(x_text_feed(97, 4) == 0 && x_text_feed(97, 8) == 0 && x_text_feed(97, 64) == 0, "shortcut inserted");
+    ensure(x_text_feed(65105, 0) == 0 && x_text_pending(), "dead accent");
+    ensure(x_text_feed(65505, 0) == 0 && x_text_pending(), "modifier cancelled accent");
+    ensure(x_text_feed(69, 1) == 2 && x_text_scalar(x_text_start(), 2) == 201, "shifted acute");
+    ensure(x_text_feed(65105, 0) == 0 && x_text_feed(113, 0) == 3, "combining accent");
+    ensure(x_text_scalar(plus(x_text_start(), 1), 2) == 769, "missing combining mark");
+    ensure(x_text_feed(65312, 0) == 0 && x_text_feed(60, 0) == 0 && x_text_feed(51, 0) == 3, "compose pair");
+    ensure(x_text_scalar(x_text_start(), 3) == 9829, "wrong compose result");
+    ensure(x_text_feed(65312, 0) == 0 && x_text_feed(65288, 0) == 0 && !x_text_pending(), "cancel compose");
+    ensure(x_text_feed(117, 5) == 0 && x_text_hex(), "Unicode mode");
+    for i in range(4) { ensure(x_text_feed(byte_or("d800", i, 0), 0) == 0, "early commit") };
+    ensure(x_text_code() == 55296 && x_text_digits() == 4, "hex preedit");
+    ensure(x_text_feed(32, 0) == 0 && !x_text_pending(), "committed a surrogate");
+    ensure(x_text_feed(85, 5) == 0 && x_text_feed(65307, 0) == 0 && !x_text_pending(), "cancel hex")
+}
+
+private fn viewport() -> unit needs { native } {
+    surface(120, 76, 0);
+    set_cell(50, 2);
+    ensure(x_view_width() == 240 && x_view_height() == 152, "initial density");
+    ensure(!x_view_fit(0, 1) && !x_view_fit(240, 152), "unnecessary resize");
+    ensure(x_view_fit(603, 381) && x_view_frame_width() == 601 && x_view_left() == 1, "odd fit");
+    x_put16(24, 0);
+    x_put16(26, 65530);
+    ensure(x_view_x() == width() && x_view_y() == height() && !x_view_inside(), "margin or negative hit");
+    x_put16(24, 601);
+    x_put16(26, 380);
+    ensure(x_view_x() == 119 && x_view_y() == 75 && x_view_inside(), "last fitted pixel");
+    for i in range(width()) {
+        x_put16(24, x_view_column(i));
+        ensure(x_view_x() == i, "inverse control bound")
+    };
+    ensure(x_view_fit(6144, 6144) && x_view_frame_width() == 4096, "huge resize");
+    ensure(x_view_fit(1, 1) && x_view_frame_height() == 1, "tiny resize")
+}
+
+private fn controls() -> unit needs { native, local } {
+    x_access_begin("Test", 2);
+    x_access_control(1, "label", "Heading", "", 0);
+    x_access_control(2, "button", "Disabled", "D", 1);
+    x_access_control(3, "button", "First", "F", 0);
+    x_access_control(4, "button", "Last", "L", 0);
+    ensure(x_access_tab(4, false) == 3 && x_access_tab(3, true) == 4, "focus wrap");
+    ensure(x_access_tab(0, false) == 3 && x_access_tab(0, true) == 4, "initial focus");
+    ensure(!x_access_publish(), "disabled focus");
+    x_access_begin("Test", 0);
+    x_access_control(1, "button", "Repeat", "R", 0);
+    x_access_control(1, "button", "Repeat", "R", 0);
+    ensure(!x_access_publish(), "duplicate ID");
+    x_access_begin("Test", 0);
+    for j in range(128) { x_access_control(plus(j, 1), "button", "Long repeated name", "Ctrl+A", 0) };
+    ensure(!x_access_publish(), "oversize document")
+}
+
+fn main() -> unit needs { native, local } {
+    let remaining = bytes_remaining();
+    ensure(X_COPY_START >= times(64256, 8), "clipboard overlaps PNG CRC");
+    ensure(plus(X_COPY_START, X_CLIP_LIMIT) <= X_PASTE_START, "overlapping clipboard spans");
+    ensure(plus(X_PASTE_START, X_CLIP_LIMIT) <= times(X_ACCESS_IDS, 8), "paste overlaps controls");
+    packed_text();
+    key_input();
+    viewport();
+    controls();
+    ensure(bytes_remaining() == remaining, "desktop leaked string arena")
+}
