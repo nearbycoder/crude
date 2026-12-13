@@ -298,12 +298,12 @@ to run the window checks on both targets.
 
 ## Performance notes
 
-The original renderer issued one syscall per byte. Packing writes in
-4096-byte chunks reduced median file output from 614.62 ms to 66.72 ms
-on one Linux x64 machine. The test alternated two executables for nine
-measured runs each after a warmup. Every PNG matched the fixture.
-These timings include process startup, drawing and encoding. They are
-not a display frame rate.
+Crude batches RGB output, fills rounded panels by scanline and draws only
+visible glyph samples. In 40 alternating runs on one Linux x64 host, median
+992 × 736 spreadsheet PNG export fell from 68.19 ms to 22.04 ms. This
+includes startup, drawing, encoding and file output. See the
+[performance guide](docs/performance.md) for native and Wasm results,
+reproduction commands and byte-for-byte checks.
 
 ## Scope
 

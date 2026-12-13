@@ -40,7 +40,14 @@ pixels per logical unit in `pixelRatio`. Pointer input goes through the
 canvas bounds and that ratio. Tree bounds and replays stay in logical units.
 The browser keeps input text local and runs independently of the X11
 inspector. Each Wasm instance has an 8 MiB byte snapshot
-arena. Reset the demo to release its state.
+arena. Pointer phases use static Oil strings so a long drag leaves this
+space available for text input. Reset the demo to release its state.
+
+The viewer keeps up to eight compiled modules. Opening a demo gives it a
+fresh instance. Each input updates its model immediately, and inputs in the
+same display frame share a paint. The builder marks literal no-op clock
+hooks in the catalog so static demos can sleep between events. Replays use
+the recorded clock even when stepping through an animated example.
 
 ## Build and check
 
@@ -56,8 +63,13 @@ first eight characters of that commit. Follow the link for the
 tools/pages.sh
 ```
 
-The command prints the new static directory under `out/`. It reads the
-pinned compiler sources and seeds from Git without changing Oil. Use
+The command prints the new static directory under `out/`. By default it
+builds up to four demos at a time and writes the catalog in manifest order.
+Set `CRUDE_BUILD_JOBS=1` for a serial build on a memory-constrained host.
+The [performance guide](performance.md) explains how to compare two builds.
+
+The builder reads the pinned compiler sources and seeds from Git without
+changing Oil. Use
 [the upgrade check](oil.md) to compare a candidate with the current pin.
 For a one-off build from a working tree, set `OIL_HOME` to that tree and
 run `python3 tools/pages.py out/my-build` with a new destination.
