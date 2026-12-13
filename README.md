@@ -15,9 +15,12 @@ run in a [native Linux window](#linux-window) and in the browser.
 
 ## Build an interactive app
 
-- [Relay](https://github.com/nearbycoder/oil/tree/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/examples/relay)
+- [Relay](https://github.com/nearbycoder/oil/tree/6e6d045141b87f1b72b0916e65396f159c8bb750/bootstrap/examples/relay)
   connects a Crude desktop board and a browser to one local Oil service.
-  Drag a card, add a comment and watch the other client update.
+  Drag a card or add a comment. Both clients receive saved changes over
+  WebSockets. The [desktop loop](https://github.com/nearbycoder/oil/blob/6e6d045141b87f1b72b0916e65396f159c8bb750/bootstrap/examples/relay/desktop/sync.oil)
+  uses [x_wait_input](src/x11_wait.oil) to wake on either display input
+  or a new board revision.
 - [Hot reload](tools/reload/) keeps a Linux window open as you change a
   keyed Oil view. The Studio example restores focus and controls after
   successful builds and keeps the last working app after a failed edit.
