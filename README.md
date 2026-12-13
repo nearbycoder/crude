@@ -330,6 +330,16 @@ Tab and Shift+Tab change focus. Drag with the primary button. Escape or
 loss of focus cancels a drag. Press Q or close the window to print the
 final control tree and exit.
 
+For an event loop that also listens to a service, add
+[src/x11_wait.oil](src/x11_wait.oil) after `src/x11.oil` and reserve cells
+63512–63517. After `x_connect`, call `x_wait_input(stream, timeout_ms)`
+with an Oil stream handle, or zero to watch just the display. The timeout
+is 0–60000 ms. On success, zero means timeout. Bit 0 means call
+`x_packet()`, bit 1 means read the stream, and both can be set. A closed
+peer also wakes the loop. Handle EOF or an error on the next read.
+Waiting itself consumes no input. Keep reads bounded so the window
+continues to respond while a large message arrives.
+
 Run `tests/window.sh` with Xvfb installed, or set `XVFB` to its binary
 path when running `tests/verify.sh`. The test creates a private display
 and cookie, sends events to its own window and compares pixels read

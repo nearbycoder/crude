@@ -1,4 +1,29 @@
-fn main() -> unit needs { args, native, local, stdin, stdout } {
+// Before mapping the window there are no unsolicited display events.
+// Queue a GetInputFocus reply to make simultaneous readiness deterministic.
+private fn wait_test() -> unit needs { native, local, network } {
+    let listener = x_result(loopback_listen(0));
+    let stream = x_result(loopback_try_connect(x_result(loopback_port(listener))));
+    ensure(x_result(local_wait(listener, 2000)) == 1, "missing test connection");
+    let peer = x_result(local_try_accept(listener));
+    ensure(x_result(x_wait_input(peer, 1)) == 0, "expected idle streams");
+    set_cell(63518, 42);
+    ensure(x_result(local_write(stream, 63518, 1)) == 1, "test write");
+    ensure(x_result(x_wait_input(peer, 2000)) == 2, "stream wake");
+    ensure(x_result(x_wait_input(0, 0)) == 0, "stale stream wake");
+    x_begin(43, 0, 4);
+    x_send();
+    ensure(x_result(x_wait_input(0, 2000)) == 1, "display wake");
+    ensure(x_result(x_wait_input(peer, 0)) == 3, "simultaneous wake");
+    ensure(x_reply() == 0, "missing display reply");
+    ensure(x_result(local_read(peer, 63519, 1)) == 1 && cell(63519) == 42, "missing stream input");
+    let closed = x_result(local_close(stream));
+    ensure(x_result(x_wait_input(peer, 2000)) == 2, "stream close wake");
+    ensure(x_result(local_read(peer, 63519, 1)) == 0, "expected EOF");
+    let done = x_result(local_close(peer));
+    let stopped = x_result(local_close(listener));
+}
+
+fn main() -> unit needs { args, native, local, stdin, stdout, network } {
     if equal(arg(1), "wide") {
         surface(2048, 5, 0);
         column(0, 0, 2048, 0);
@@ -13,6 +38,7 @@ fn main() -> unit needs { args, native, local, stdin, stdout } {
         paint()
     };
     x_connect(arg(0), true);
+    if equal(arg(1), "initial") { wait_test() };
     x_window("Crude test", 1, 1);
     if equal(arg(1), "resize") {
         test_key(65363);

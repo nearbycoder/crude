@@ -70,7 +70,7 @@ check_window() {
     local target=$1
     shift
     "$oil" build "${window[@]}" examples/window.oil -o "$d/app-$target" --target "$target"
-    "$oil" build "${window[@]}" tests/display.oil tests/x11.oil -o "$d/check-$target" --target "$target"
+    "$oil" build "${window[@]}" src/x11_wait.oil tests/display.oil tests/x11.oil -o "$d/check-$target" --target "$target"
     local status=0
     timeout 5 "$@" "$d/app-$target" "$socket" --cookie < /dev/null >"$d/empty" 2>"$d/error" || status=$?
     [[ $status == 2 && ! -s $d/empty ]]

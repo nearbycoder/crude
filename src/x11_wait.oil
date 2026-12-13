@@ -1,0 +1,15 @@
+// Optional event-loop adapter for x11.oil. Reserve cells 63512..63517.
+// Return bit 0 for the display and bit 1 for an optional second stream.
+// Hangup and error also wake the caller so the next read can report EOF
+// or the stream error. Neither the X packet nor the other input is consumed.
+fn x_wait_input(stream: u64, timeout_ms: u64) -> result needs { native, local } {
+    set_cell(63512, cell(40));
+    set_cell(63513, 1);
+    set_cell(63515, stream);
+    set_cell(63516, 1);
+    let count = if stream == 0 { 1 } else { 2 };
+    let ready = try local_poll(63512, count, timeout_ms);
+    let display = if cell(63514) == 0 { 0 } else { 1 };
+    let extra = if stream != 0 && cell(63517) != 0 { 2 } else { 0 };
+    ok(display | extra)
+}
