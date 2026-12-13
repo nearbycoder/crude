@@ -1,0 +1,191 @@
+// Independent read-only client for one explicitly chosen Crude window.
+// Link surface.oil, utf8.oil, json.oil and x11.oil. It has its own process
+// and X connection. No application pixels or keyboard events are requested.
+const X_READ_PROPERTY: u64 = 300;
+const X_READ_UTF8: u64 = 301;
+const X_READ_BUSY: u64 = 302;
+const X_READ_DIRTY: u64 = 303;
+const X_READ_ITEM: u64 = 304;
+const X_READ_SIZE: u64 = 305;
+const X_READ_LAST: u64 = 306;
+const X_READ_FOCUS: u64 = 307;
+const X_READ_JSON: u64 = 70000;
+const X_READ_LINE: u64 = 120000;
+const X_READ_PREV: u64 = 133000;
+
+private fn x_read_uint(token: u64) -> u64 needs { native } {
+    if json_kind(token) != 48 || json_size(token) > 10 { 4294967296 } else {
+        fold i in range(json_size(token)) with value = 0 {
+            let c = cell(plus(json_raw(token), i));
+            if json_digit(c) && value <= 4294967295 {
+                minimum(4294967296, plus(times(value, 10), minus(c, 48)))
+            } else { 4294967296 }
+        }
+    }
+}
+
+private fn x_read_byte(c: u64) -> unit needs { native } {
+    let size = cell(X_READ_SIZE);
+    if size < 13000 { set_cell(plus(X_READ_LINE, size), c) };
+    set_cell(X_READ_SIZE, plus(size, 1))
+}
+
+private fn x_read_words(s: bytes) -> unit needs { native } {
+    for i in range(len(s)) { x_read_byte(byte_or(s, i, 32)) }
+}
+
+// Treat every string on the display as data. Never pass terminal escapes,
+// additional lines, or Unicode direction overrides through to the listener.
+private fn x_read_text(token: u64) -> unit needs { native } {
+    let start = json_start(token);
+    let size = json_size(token);
+    let end = fold i in range(size) with next = 0 {
+        if i != next { next } else {
+            match utf8_decode(start, size, i) {
+                err(code) { set_cell(X_READ_SIZE, 13001); next }
+                ok(c) {
+                    let n = utf8_width(c);
+                    if c < 32 || (c >= 127 && c <= 159) || (c >= 8232 && c <= 8238) ||
+                        (c >= 8294 && c <= 8297) {
+                        x_read_byte(32)
+                    } else {
+                        for j in range(n) { x_read_byte(cell(plus(start, plus(i, j)))) }
+                    };
+                    plus(next, n)
+                }
+            }
+        }
+    };
+}
+
+// Repaints, pointer motion and resize can all publish the same focused
+// control. Keep the last public line and suppress byte-for-byte repeats.
+private fn x_read_emit(id: u64) -> unit needs { native, stdout } {
+    x_read_byte(10);
+    let size = cell(X_READ_SIZE);
+    if size <= 13000 {
+        let same = fold i in range(size) with equal_line = (id == cell(X_READ_FOCUS) && size == cell(X_READ_LAST)) {
+            equal_line && cell(plus(X_READ_LINE, i)) == cell(plus(X_READ_PREV, i))
+        };
+        if !same {
+            for j in range(plus(size, 4095) / 4096) {
+                let offset = times(4096, j);
+                let sent = write_cells(plus(X_READ_LINE, offset), minimum(4096, minus(size, offset)));
+            };
+            let copied = packed_copy(times(X_READ_PREV, 8), times(X_READ_LINE, 8), times(size, 8));
+            set_cell(X_READ_LAST, size);
+            set_cell(X_READ_FOCUS, id)
+        }
+    }
+}
+
+private fn x_read_boolean(token: u64) -> bool needs { native } {
+    json_kind(token) == 116 || json_kind(token) == 102
+}
+
+private fn x_read_control(item: u64, id: u64, values: bool) -> unit needs { native, stdout } {
+    let label = json_field(item, "label");
+    let role = json_field(item, "role");
+    let keys = json_field(item, "keys");
+    let selected = json_field(item, "selected");
+    let checked = json_field(item, "checked");
+    let value = json_field(item, "value");
+    if json_kind(label) == 34 && json_size(label) > 0 && json_kind(role) == 34 && json_size(role) > 0 &&
+        json_kind(keys) == 34 && json_kind(json_field(item, "disabled")) == 102 &&
+        x_read_boolean(selected) && x_read_boolean(checked) && (value == 0 || json_kind(value) == 34) {
+        x_read_text(label);
+        x_read_words(", ");
+        x_read_text(role);
+        if json_kind(selected) == 116 { x_read_words(", selected") };
+        if json_kind(checked) == 116 { x_read_words(", checked") } else {
+            if json_is(role, "checkbox") || json_is(role, "switch") || json_is(role, "radio") {
+                x_read_words(", unchecked")
+            }
+        };
+        if json_size(keys) != 0 { x_read_words(", "); x_read_text(keys) };
+        if values && value != 0 {
+            if json_size(value) == 0 { x_read_words(", blank") } else {
+                x_read_words(", ");
+                x_read_text(value)
+            }
+        };
+        x_read_emit(id)
+    }
+}
+
+private fn x_read_tree(root: u64, values: bool) -> unit needs { native, stdout } {
+    let focus = x_read_uint(json_field(root, "focus"));
+    let rows = json_field(root, "controls");
+    if x_read_uint(json_field(root, "version")) == 1 && json_kind(rows) == 91 && focus <= 4294967295 {
+        set_cell(X_READ_SIZE, 0);
+        if focus == 0 {
+            if cell(X_READ_FOCUS) != 0 { x_read_words("No control focused"); x_read_emit(0) }
+        } else {
+            set_cell(X_READ_ITEM, 0);
+            let end = fold i in range(128) with current = json_child(rows) {
+                if current >= json_next(rows) { current } else {
+                    if x_read_uint(json_field(current, "id")) == focus {
+                        set_cell(X_READ_ITEM, if cell(X_READ_ITEM) == 0 { current } else { 1 })
+                    };
+                    json_next(current)
+                }
+            };
+            if end == json_next(rows) && cell(X_READ_ITEM) > 1 {
+                x_read_control(cell(X_READ_ITEM), focus, values)
+            }
+        }
+    }
+}
+
+private fn x_read_reply(values: bool) -> unit needs { native, local, stdout } {
+    let size = times(x_word(4), 4);
+    let n = x_word(16);
+    let valid = x_byte(1) == 8 && x_word(8) == cell(X_READ_UTF8) &&
+        x_word(12) == 0 && n <= 12976 && x_pad(n) == size;
+    x_transfer(size, false);
+    if valid {
+        match json_parse(50000, n, X_READ_JSON, 4096) {
+            ok(root) { x_read_tree(root, values) }
+            err(code) {}
+        }
+    };
+    set_cell(X_READ_BUSY, 0)
+}
+
+private fn x_read_request(window: u64) -> unit needs { native, local } {
+    x_begin(20, 0, 24);
+    x_put32(4, window);
+    x_put32(8, cell(X_READ_PROPERTY));
+    x_put32(12, cell(X_READ_UTF8));
+    x_put32(20, 3244);
+    x_send();
+    set_cell(X_READ_DIRTY, 0);
+    set_cell(X_READ_BUSY, 1)
+}
+
+// Subscribe before querying. Coalesce repeated PropertyNotify events while
+// a read is in flight. Never follow other windows or poll an idle display.
+fn x_reader_watch(window: u64, values: bool) -> unit needs { native, local, stdout } {
+    ensure(window > 0 && window <= 4294967295, "invalid X11 window ID");
+    set_cell(X_READ_PROPERTY, x_atom("_CRUDE_SEMANTICS"));
+    set_cell(X_READ_UTF8, x_atom("UTF8_STRING"));
+    set_cell(X_READ_LAST, 0);
+    set_cell(X_READ_FOCUS, 0);
+    x_begin(2, 0, 16);
+    x_put32(4, window);
+    x_put32(8, 2048);
+    x_put32(12, 4194304 | 131072);
+    x_send();
+    x_read_request(window);
+    while true {
+        x_transfer(32, false);
+        let kind = x_byte(0);
+        if kind == 0 { let error = fault("X11 reader error", x_byte(1)); };
+        if kind == 17 && x_word(8) == window { break };
+        if kind == 28 && x_word(4) == window && x_word(8) == cell(X_READ_PROPERTY) {
+            set_cell(X_READ_DIRTY, 1)
+        };
+        if kind == 1 { x_read_reply(values) };
+        if cell(X_READ_DIRTY) != 0 && cell(X_READ_BUSY) == 0 { x_read_request(window) }
+    }
+}

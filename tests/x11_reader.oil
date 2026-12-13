@@ -1,0 +1,28 @@
+// Read just the window chosen on the command line. Values require opt-in.
+private fn window_id(s: bytes) -> u64 needs { native } {
+    let hex = byte_or(s, 0, 0) == 48 && (byte_or(s, 1, 0) | 32) == 120;
+    let first = if hex { 2 } else { 0 };
+    let radix = if hex { 16 } else { 10 };
+    ensure(len(s) > first && len(s) <= 10, "expected decimal or hexadecimal window ID");
+    fold i in range(minus(len(s), first)) with value = 0 {
+        let c = byte_or(s, plus(first, i), 0);
+        let lower = c | 32;
+        let digit = if json_digit(c) { minus(c, 48) } else {
+            if lower >= 97 && lower <= 102 { minus(lower, 87) } else { 16 }
+        };
+        ensure(digit < radix, "invalid window ID digit");
+        plus(times(value, radix), digit)
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, local, stdout } {
+    let cookie = argc() >= 3 && equal(arg(2), "--cookie");
+    let after = if cookie { 3 } else { 2 };
+    let values = argc() == plus(after, 1) && equal(arg(after), "--values");
+    ensure(argc() == after || values, "usage: reader SOCKET WINDOW_ID [--cookie] [--values]");
+    let id = window_id(arg(1));
+    ensure(id > 0 && id <= 4294967295, "invalid X11 window ID");
+    x_connect(arg(0), cookie);
+    x_reader_watch(id, values);
+    x_close()
+}
