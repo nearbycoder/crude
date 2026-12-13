@@ -13,14 +13,26 @@ run in a [native Linux window](#linux-window) and in the browser.
 
 [![Crude music player with an illustrated sunset, playback controls and a six-song queue](examples/library.png)](https://nearbycoder.github.io/crude/#library)
 
+## Build an interactive app
+
+- [Relay](https://github.com/nearbycoder/oil/tree/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/examples/relay)
+  connects a Crude desktop board and a browser to one local Oil service.
+  Drag a card, add a comment and watch the other client update.
+- [Hot reload](tools/reload/) keeps a Linux window open as you change a
+  keyed Oil view. The Studio example restores focus and controls after
+  successful builds and keeps the last working app after a failed edit.
+- [Browser controls](docs/dom.md) pair an Oil model compiled to WebAssembly
+  with native HTML controls. Try Trailbook on a narrow screen, edit a
+  text field with the keyboard and copy the summary to the clipboard.
+
 ## Build
 
-Crude targets the [Oil 0.3 series](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/releases/v0.3.1-dev.md).
+Crude targets the [Oil 0.3 series](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/docs/releases/v0.3.1-dev.md).
 The [lock](oil.lock) records the exact development revision used by the native
 gallery and tests. The [deployed gallery](https://nearbycoder.github.io/crude/oil.lock)
 reports its own Oil revision.
 The build needs Linux x64 or ARM64, Bash, Git, tar, `sha256sum` and `cmp`.
-Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/README.md#verification-and-provenance)
+Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/README.md#verification-and-provenance)
 before running a prebuilt compiler.
 
 Clone both repositories side by side. The snapshot helper reads the locked

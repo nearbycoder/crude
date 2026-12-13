@@ -1,6 +1,6 @@
 # Keeping Crude in sync with Oil
 
-Crude uses the [Oil 0.3 development branch](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/releases/v0.3.1-dev.md).
+Crude uses the [Oil 0.3 development branch](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/docs/releases/v0.3.1-dev.md).
 Its Linux seeds differ from the [v0.3.0 release](https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md#install-or-pin).
 Crude's [lock](../oil.lock) holds the full commit ID
 of the tested toolchain. The native gallery, main tests and Pages builder
@@ -60,7 +60,7 @@ input to `odriver run PROJECT --checked -- --cookie`. The preview works
 without X11. Development mode restarts the app and resets the count
 after passing tests. Stop the watcher before changing dependencies.
 Review a candidate from `odriver lock PROJECT` before replacing the
-lock after source edits. See the [driver guide](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/odriver/README.md)
+lock after source edits. See the [driver guide](https://github.com/nearbycoder/oil/blob/701c1436c4a81f7e058194b5eb88374fedf6e185/bootstrap/tools/odriver/README.md)
 for restart behavior and limits.
 
 Run `tests/driver.sh` to regenerate the starter, check the license and
@@ -129,8 +129,10 @@ and `sha256sum`.
    Run the candidate Wasm again against the locked native results. This
    catches changes shared by both new backends. The same Crude sources
    supply both sides of the comparison.
-3. Run [the native suite](../tests/verify.sh) and the optional comparisons
-   selected below. Any failure stops the update.
+3. Run [the native suite](../tests/verify.sh),
+   [browser control parity](../tests/dom.sh) and the
+   [hot reload checks](../tools/reload/verify.sh). Include the optional
+   comparisons selected below. Any failure stops the update.
 
 | Environment | Additional coverage |
 |---|---|

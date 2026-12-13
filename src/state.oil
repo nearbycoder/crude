@@ -96,13 +96,13 @@ fn state_apply(base: u64, size: u64, list: bool) -> result needs { native } {
                     } else {
                         let checked = cell(plus(at, 65));
                         if list {
-                            if checked == 1 { let selected = choose_option(i, true); }
+                            if checked == 1 { let _discard_selected = choose_option(i, true); }
                         } else {
-                            if checked != prop(i, 4) { let changed = flip(i, true); }
+                            if checked != prop(i, 4) { let _discard_changed = flip(i, true); }
                         }
                     };
                     if focused < count && at == plus(base, state_cells(focused)) && prop(i, 91) == 0 {
-                        let restored = focus(i, true);
+                        let _discard_restored = focus(i, true);
                     };
                     plus(total, 1)
                 }

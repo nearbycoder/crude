@@ -68,6 +68,8 @@ if [[ $host == linux-x64 && -z ${QEMU_AARCH64:-} ]]; then
 fi
 if [[ -z ${XVFB:-} ]]; then echo "Window tests skipped. Set XVFB to enable them."; fi
 tests/verify.sh
+tests/dom.sh
+tools/reload/verify.sh
 if [[ -n ${RUNE:-} ]]; then
     tests/rune.sh "$RUNE"
 else

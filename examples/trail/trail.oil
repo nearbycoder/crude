@@ -1,0 +1,32 @@
+// Use the existing Crude semantics constructors alongside two text fields.
+// The group starts at 8192 and finishes before the text at 12000.
+fn dom_setup(base: u64, generation: u64) -> unit needs { native } {
+    semantics_init(base, 10, generation);
+    dom_text(base, 1, "trail", "Trail name", 12000, 100, "Twin Pines Loop", false, false);
+    semantics_control(base, 2, "walk", "option", "Walk", 0, false);
+    semantics_control(base, 3, "hike", "option", "Hike", 1, false);
+    semantics_control(base, 4, "ride", "option", "Ride", 0, false);
+    semantics_slider(base, 5, "distance", "Distance (km)", 1, 40, 1, 8, false);
+    semantics_control(base, 6, "return", "checkbox", "Out and back", 0, false);
+    semantics_control(base, 7, "notes", "switch", "Include field notes", 1, false);
+    dom_text(base, 8, "message", "Field notes", 12200, 768,
+        "Follow the ridge past the lookout. The best view of the lake is just beyond the pines.", true, false);
+    semantics_control(base, 9, "reset", "button", "Reset", 0, false);
+    semantics_control(base, 10, "copy", "button", "Copy summary", 0, false)
+}
+
+fn dom_changed(base: u64, id: u64, action: bytes) -> unit needs { native } {
+    if equal(action, "click") {
+        if id == 7 { semantics_disabled(base, 8, semantics_value(base, 7) == 0) };
+        if id == 9 {
+            let focused = semantics_focus(base) == id;
+            dom_setup(base, plus(cell(plus(base, 2)), 1));
+            if focused {
+                match semantics_action(base, "reset", "focus", 0, true) {
+                    ok(target) {}
+                    err(code) { let failed = fault("reset focus", code); }
+                }
+            }
+        }
+    }
+}

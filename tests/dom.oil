@@ -1,0 +1,84 @@
+fn expect_dom(event: result, expected: u64) -> unit needs { native } {
+    match event {
+        ok(id) { ensure(expected == 0, "unexpected acceptance") }
+        err(code) { ensure(code == expected && expected != 0, "wrong rejection") }
+    }
+}
+
+// Sending a malformed or stale request must preserve the group and every
+// byte of both drafts. The source is deliberately outside the group.
+fn dom_rejections(base: u64) -> unit needs { native } {
+    for i in range(5000) { set_cell(plus(20000, i), cell(plus(base, i))) };
+    set_cell(2048, 195);
+    expect_dom(dom_dispatch(base, 1, 1, "edit", 1, 2048, true), 4);
+    set_cell(2048, 10);
+    expect_dom(dom_dispatch(base, 1, 1, "edit", 1, 2048, true), 4);
+    set_cell(2048, 0);
+    expect_dom(dom_dispatch(base, 1, 8, "edit", 1, 2048, true), 4);
+    set_cell(2048, 65);
+    expect_dom(dom_dispatch(base, 1, 1, "edit", 101, 2048, true), 4);
+    expect_dom(dom_dispatch(base, 1, 1, "edit", 1, 4194304, true), 4);
+    expect_dom(dom_dispatch(base, 1, 1, "edit", 1, 12001, true), 4);
+    expect_dom(dom_dispatch(base, 1, 1, "edit", 1, 2048, false), 1);
+    expect_dom(dom_dispatch(base, 1, 20, "edit", 1, 2048, true), 2);
+    expect_dom(dom_dispatch(base, 1, 1, "click", 0, 2048, true), 3);
+    expect_dom(dom_dispatch(base, 1, 5, "edit", 1, 2048, true), 3);
+    expect_dom(dom_dispatch(base, 1, 5, "blur", 0, 2048, true), 3);
+    expect_dom(dom_dispatch(base, 2, 1, "edit", 1, 2048, true), 5);
+    for i in range(5000) {
+        ensure(cell(plus(20000, i)) == cell(plus(base, i)), "rejection changed the form")
+    }
+}
+
+fn dom_step(base: u64, id: u64, action: bytes, value: u64) -> unit needs { native, stdout } {
+    match dom_dispatch(base, cell(plus(base, 2)), id, action, value, 2048, true) {
+        ok(target) {
+            ensure(target == id, "unexpected target");
+            dom_changed(base, id, action);
+            dom_dump(base)
+        }
+        err(code) { let failed = fault("event rejected", code); }
+    }
+}
+
+fn dom_input(base: u64, id: u64, value: bytes) -> unit needs { native, stdout } {
+    for i in range(len(value)) { set_cell(plus(2048, i), byte_or(value, i, 0)) };
+    dom_step(base, id, "edit", len(value))
+}
+
+fn invalid_dom(base: u64, example: bytes) -> unit needs { native } {
+    semantics_init(base, 2, 1);
+    dom_text(base, 1, "first", "First", 12000, 64, "", false, false);
+    let at = if equal(example, "overlap") { 12064 } else {
+        if equal(example, "group") { base } else {
+            if equal(example, "host") { 2048 } else { 12065 }
+        }
+    };
+    let size = if equal(example, "capacity") { 4097 } else { 64 };
+    let value = if equal(example, "newline") { "a\nb" } else { "ok" };
+    dom_text(base, 2, "second", "Second", at, size, value, false, false)
+}
+
+fn main() -> unit needs { native, stdout, args } {
+    let base = 8192;
+    if argc() != 0 { invalid_dom(base, arg(0)) };
+    dom_setup(base, 1);
+    dom_rejections(base);
+    let available = bytes_remaining();
+    dom_dump(base);
+    dom_step(base, 1, "focus", 0);
+    dom_input(base, 1, "Ridge \"A\" 🌲");
+    dom_step(base, 1, "blur", 0);
+    dom_step(base, 4, "click", 0);
+    dom_step(base, 5, "set-value", 82);
+    dom_step(base, 6, "click", 0);
+    dom_input(base, 8, "é\n雪\\pine");
+    dom_step(base, 7, "click", 0);
+    expect_dom(dom_dispatch(base, 1, 8, "edit", 0, 2048, true), 1);
+    dom_step(base, 7, "click", 0);
+    dom_input(base, 8, "");
+    dom_step(base, 9, "focus", 0);
+    dom_step(base, 9, "click", 0);
+    expect_dom(dom_dispatch(base, 1, 1, "edit", 0, 2048, true), 5);
+    ensure(available == bytes_remaining(), "form consumed immutable byte snapshots")
+}

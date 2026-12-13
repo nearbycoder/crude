@@ -1,0 +1,111 @@
+// Native HTML controls for a Crude semantics group. Roles 6 and 7 are
+// single-line and multiline text. For these rows the value is an address
+// of length-prefixed UTF-8 cells and the next cell holds the capacity.
+fn dom_limit() -> u64 { 4096 }
+
+private fn dom_disjoint(a: u64, n: u64, b: u64, m: u64) -> bool {
+    n == 0 || m == 0 || plus(a, n) <= b || plus(b, m) <= a
+}
+
+private fn dom_valid(source: u64, size: u64, multiline: bool) -> bool needs { native } {
+    match utf8_validate(source, size) {
+        ok(n) {
+            fold i in range(size) with valid = true {
+                let b = cell(plus(source, i));
+                valid && (b >= 32 || (multiline && (b == 10 || b == 9)))
+            }
+        }
+        err(at) { false }
+    }
+}
+
+fn dom_text(base: u64, id: u64, key: bytes, name: bytes, at: u64, capacity: u64,
+            initial: bytes, multiline: bool, disabled: bool) -> unit needs { native } {
+    let n = plus(capacity, 1);
+    ensure(capacity > 0 && capacity <= dom_limit() && utf8_span(at, n), "invalid text storage");
+    ensure(dom_disjoint(base, semantics_words(cell(base)), at, n), "text overlaps semantics group");
+    ensure(dom_disjoint(60, 10, at, n) && dom_disjoint(2048, dom_limit(), at, n), "text overlaps host input");
+    for i in range(cell(plus(base, 1))) {
+        let other = semantics_row(base, i);
+        if cell(plus(other, 1)) >= 6 {
+            ensure(dom_disjoint(cell(plus(other, 3)), plus(cell(plus(other, 4)), 1), at, n), "text fields overlap")
+        }
+    };
+    let row = semantics_append(base, id, key, if multiline { 7 } else { 6 }, name, at, disabled);
+    set_cell(plus(row, 4), capacity);
+    semantics_store(at, initial, capacity);
+    ensure(dom_valid(plus(at, 1), len(initial), multiline), "invalid initial text")
+}
+
+// The browser owns selection, undo and composition. It sends one complete
+// UTF-8 draft after each edit. Validate everything before the first write.
+fn dom_dispatch(base: u64, generation: u64, id: u64, action: bytes, value: u64,
+                source: u64, allowed: bool) -> result needs { native } {
+    let row = try semantics_target(base, generation, id, allowed);
+    let kind = cell(plus(row, 1));
+    if equal(action, "blur") {
+        if semantics_focus(base) != id || value != 0 { err(3) } else {
+            set_cell(plus(base, 3), 0);
+            ok(id)
+        }
+    } else {
+        if kind < 6 || equal(action, "focus") {
+            semantics_dispatch(base, generation, id, action, value, allowed)
+        } else {
+            let at = cell(plus(row, 3));
+            let capacity = cell(plus(row, 4));
+            if !equal(action, "edit") { err(3) } else {
+                if value > capacity || !dom_disjoint(at, plus(capacity, 1), source, value) ||
+                    !dom_valid(source, value, kind == 7) { err(4) } else {
+                    for i in range(value) { set_cell(plus(at, plus(i, 1)), cell(plus(source, i))) };
+                    set_cell(at, value);
+                    ok(id)
+                }
+            }
+        }
+    }
+}
+
+// Same control tree as semantics_dump for the original roles. The DOM
+// performs layout in CSS pixels, so bounds are intentionally omitted.
+fn dom_dump(base: u64) -> unit needs { native, stdout } {
+    write("{\"role\":\"group\",\"generation\":");
+    write(cell(plus(base, 2)));
+    write(",\"children\":[");
+    for i in range(cell(plus(base, 1))) {
+        let row = semantics_row(base, i);
+        let kind = cell(plus(row, 1));
+        if i != 0 { write(",") };
+        write("{\"id\":");
+        write(cell(row));
+        write(",\"key\":");
+        semantics_string(plus(row, 12));
+        write(",\"name\":");
+        semantics_string(plus(row, 76));
+        write(",\"role\":\"");
+        write(if kind >= 6 { "textbox" } else { semantics_inspection_role(kind) });
+        write("\"");
+        semantics_state(row, cell(row) == semantics_focus(base));
+        if kind >= 6 {
+            if cell(plus(row, 2)) == 0 { write(",\"actions\":[\"focus\",\"edit\"]") };
+            write(",\"multiline\":");
+            write(if kind == 7 { "true" } else { "false" });
+            write(",\"maxBytes\":");
+            write(cell(plus(row, 4)));
+            write(",\"value\":");
+            semantics_string(cell(plus(row, 3)))
+        } else {
+            semantics_actions(row);
+            if kind == 5 {
+                write(",\"range\":");
+                semantics_numbers(plus(row, 3), cell(plus(row, 268)) != 0);
+                if cell(plus(row, 204)) != 0 {
+                    write(",\"value\":");
+                    semantics_string(plus(row, 204))
+                }
+            }
+        };
+        write("}")
+    };
+    print("]}")
+}

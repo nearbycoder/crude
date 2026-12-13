@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trailbook · Crude controls</title>
+<link rel="stylesheet" href="./dom.css">
+<link rel="stylesheet" href="./trail.css">
+<main>
+  <header>
+    <h1><svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+      <circle cx="16" cy="16" r="15" fill="#be4724"/>
+      <path d="M6 22 16 5 26 22 16 17Z" fill="#fffaf0"/>
+    </svg> Trailbook</h1>
+    <span>Crude / Oil</span>
+  </header>
+  <div class="workspace">
+    <section aria-label="Live preview">
+      <div class="postcard">
+        <svg class="art" viewBox="0 0 600 350" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <path id="fir" d="M0 0-13 40-7 38-22 73-13 70-30 107-20 103-40 145-5 136-5 167H5V136L40 145 20 103 30 107 13 70 22 73 7 38 13 40Z"/>
+          </defs>
+          <path fill="#f5d697" d="M0 0H600V350H0Z"/>
+          <circle fill="#ee6736" cx="400" cy="112" r="72"/>
+          <path fill="#fbeac3" d="M57 57h73l24 8h70l19 8H53l-27-7h44Zm345 40h80l26-7h58l-25 11h-84l-8 4h-70Z"/>
+          <path fill="#d69965" d="M0 127 105 89 166 115 223 68 297 136 325 118 402 158 504 87 600 155V260H0Z"/>
+          <path fill="#fff0ca" d="M166 115 223 68 263 105 227 90 238 107 211 90Zm305-5 33-23 31 22-28-10 4 8-11-7Z"/>
+          <path fill="#6f927e" d="M0 105 90 124 171 171 242 138 347 194 391 192 535 128 600 105V248H0Z"/>
+          <path fill="#316c62" d="M0 110 62 129 201 206 300 228 384 212 465 206 600 130V260H0Z"/>
+          <path fill="#80bbb0" d="M0 228H600V350H0Z"/>
+          <path fill="#f5d697" d="M305 230h141l-48 5h-68Zm-62 12h120l20 4H270Zm43 14h138l-57 6h-41Zm-66 17h91l12 3h-68Zm106 15h104l-64 6Z"/>
+          <g fill="#214e46">
+            <path d="M0 180 103 196 179 223 261 237 230 242H0Zm600-10-93 25-52 29-97 10 31 8h211Z"/>
+            <use href="#fir" transform="translate(166 153) scale(.5)"/>
+            <use href="#fir" transform="translate(189 183) scale(.32)"/>
+            <use href="#fir" transform="translate(480 154) scale(.5)"/>
+            <use href="#fir" transform="translate(453 177) scale(.36)"/>
+          </g>
+          <g fill="#123933">
+            <path d="M0 215 138 263 270 327 361 312 499 270 600 220V350H0Z"/>
+            <use href="#fir" transform="translate(22 25) scale(1.55)"/>
+            <use href="#fir" transform="translate(95 76) scale(1.3)"/>
+            <use href="#fir" transform="translate(151 213) scale(.65)"/>
+            <use href="#fir" transform="translate(497 175) scale(.83)"/>
+            <use href="#fir" transform="translate(569 73) scale(1.42)"/>
+          </g>
+        </svg>
+        <article>
+          <p class="facts"></p>
+          <h2 dir="auto"></h2>
+          <p class="message" dir="auto"></p>
+        </article>
+      </div>
+    </section>
+    <form aria-label="Edit trail card">
+      <p role="status">Loading trail controls…</p>
+    </form>
+  </div>
+</main>
+<script type="module" src="./trail.mjs"></script>
+</html>

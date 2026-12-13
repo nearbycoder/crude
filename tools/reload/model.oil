@@ -1,0 +1,92 @@
+// The worker gets one complete snapshot on stdin. Only model words and
+// keyed state cross a revision boundary. Handles and byte pointers can't.
+fn dev_get(index: u64) -> u64 needs { native } {
+    ensure(index < 32, "model index out of bounds");
+    cell(plus(40968, index))
+}
+
+fn dev_set(index: u64, value: u64) -> unit needs { native } {
+    ensure(index < 32, "model index out of bounds");
+    set_cell(plus(40968, index), value)
+}
+
+private fn dev_bytes(count: u64) -> u64 {
+    times(8, plus(33, state_cells(count)))
+}
+
+private fn dev_read() -> unit needs { native, stdin } {
+    // Include one extra byte to distinguish exact capacity from overflow.
+    let limit = plus(dev_bytes(115), 1);
+    set_cell(48998, 0);
+    set_cell(48999, 1);
+    while cell(48999) != 0 {
+        let n = cell(48998);
+        match packed_read(plus(times(40967, 8), n), minus(limit, n)) {
+            ok(m) {
+                ensure(plus(n, m) < limit, "oversized snapshot");
+                set_cell(48998, plus(n, m));
+                set_cell(48999, m)
+            }
+            err(code) { let ignored = fault("snapshot read failed", code); }
+        }
+    };
+    let count = cell(41001);
+    ensure(count <= 115 && cell(48998) == dev_bytes(count), "invalid snapshot size");
+    ensure(cell(40967) == dev_schema() && cell(41000) == state_version(), "incompatible snapshot")
+}
+
+// Default input for a keyed column. Apps can extend this in dev_event.
+fn dev_column_event(key: bytes, x: u64, y: u64) -> result needs { native } {
+    if equal(key, "tap") {
+        let i = hit(x, y);
+        if i < cell(4) && prop(i, 86) == 0 { activate(i, true) } else { slider_tap(x, y, true) }
+    } else {
+        if equal(key, "press") { handle(key, true) } else { slider_key(key, true) }
+    }
+}
+
+fn main() -> unit needs { args, native, stdin, stdout } {
+    let fresh = equal(arg(0), "start");
+    if !fresh { dev_read() };
+    dev_setup(fresh);
+    for i in range(cell(4)) { ensure(prop(i, 96) != 0, "every control needs a key") };
+    if !fresh {
+        match state_restore(41000, 8000) {
+            ok(matched) {
+                ensure(matched > 0 || cell(41001) == 0, "no compatible control keys")
+            }
+            err(code) { let ignored = fault("restore failed", code); }
+        }
+    };
+    if argc() > 1 {
+        ensure(argc() == 2 || argc() == 4, "expected a key or a pointer event");
+        if equal(arg(1), "tap") { ensure(argc() == 4, "expected tap X Y") };
+        let x = if argc() == 4 { coordinate(arg(2)) } else { 0 };
+        let y = if argc() == 4 { coordinate(arg(3)) } else { 0 };
+        match dev_event(arg(1), x, y) {
+            ok(index) { }
+            err(code) { let ignored = fault("input rejected", code); }
+        }
+    };
+    dev_paint();
+    // Clear old keys and padding before the next serialization.
+    for i in range(8000) { set_cell(plus(41000, i), 0) };
+    set_cell(40967, dev_schema());
+    match state_save(41000, 8000) {
+        ok(count) {
+            let size = dev_bytes(count);
+            write(width());
+            write(" ");
+            write(height());
+            write(" ");
+            print(size);
+            dump_tree();
+            match packed_write(times(40967, 8), size) {
+                ok(n) { ensure(n == size, "short snapshot write") }
+                err(code) { let ignored = fault("snapshot write failed", code); }
+            };
+            raw_rgb()
+        }
+        err(code) { let ignored = fault("snapshot failed", code); }
+    }
+}

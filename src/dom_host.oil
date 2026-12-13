@@ -1,0 +1,22 @@
+// Oil --runtime entry point. Cells 60..64 hold the request and 69 the
+// error (zero on success). Cells 2048..6143 hold the staged UTF-8 draft.
+fn main() -> unit needs { native, stdout } {
+    let op = cell(60);
+    let base = 8192;
+    set_cell(69, 0);
+    if op == 0 {
+        dom_setup(base, 1)
+    } else {
+        if op == 1 {
+            dom_dump(base)
+        } else {
+            let action = if op <= 6 { semantics_action_name(minus(op, 2)) } else {
+                if op == 7 { "edit" } else { if op == 8 { "blur" } else { "" } }
+            };
+            match dom_dispatch(base, cell(61), cell(62), action, cell(63), 2048, cell(64) != 0) {
+                ok(id) { dom_changed(base, id, action) }
+                err(code) { set_cell(69, code) }
+            }
+        }
+    }
+}

@@ -1,0 +1,32 @@
+// Try changing the colors, title, label or order of the keyed rows.
+fn dev_schema() -> u64 { 1 }
+
+fn dev_setup(fresh: bool) -> unit needs { native } {
+    if fresh { dev_set(0, 0) };
+    surface(496, 368, rgb(12, 13, 15));
+    column(24, 78, 448, 12);
+    slider("VOLUME", 0, 100, 5, 25);
+    control_key(0, "volume");
+    toggle("MONITOR", false);
+    control_key(1, "monitor");
+    slider("BALANCE", 0, 100, 5, 50);
+    control_key(2, "balance")
+}
+
+fn dev_event(key: bytes, x: u64, y: u64) -> result needs { native } {
+    let index = try dev_column_event(key, x, y);
+    if !equal(key, "tab") && !equal(key, "back") {
+        dev_set(0, plus(dev_get(0), 1))
+    };
+    ok(index)
+}
+
+fn dev_paint() -> unit needs { native } {
+    text(26, 30, "STUDIO", 3, ivory());
+    text(326, 35, "ACTIONS", 1, dim());
+    let left = number_right(470, 31, dev_get(0), 2, amber());
+    switches();
+    paint_sliders();
+    text(26, 340, "TAB / FOCUS    ARROWS / ADJUST    SPACE / TOGGLE", 1, dim());
+    text(420, 340, "Q / QUIT", 1, amber())
+}

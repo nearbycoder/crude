@@ -1,0 +1,47 @@
+body {
+  background: #f8f6ef;
+  color: #123933;
+  font: 1rem/1.4 system-ui, sans-serif;
+  margin: 0;
+}
+main { width: min(67rem, 90%); margin: auto; padding-bottom: 2rem; }
+header, h1 { display: flex; align-items: center; gap: .6rem; }
+header {
+  justify-content: space-between;
+  padding: 1.6rem 0;
+  margin-bottom: 2rem;
+  border-bottom: 1px solid #c4ccc2;
+}
+h1 { font: bold 2rem/1 Georgia, serif; letter-spacing: -.04em; margin: 0; }
+header span, .facts {
+  font: bold .8rem/1.5 ui-monospace, monospace;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.workspace { display: grid; gap: 7%; grid-template-columns: 43% 50%; align-items: start; }
+section { grid-area: 1 / 2; min-width: 0; position: sticky; top: 2rem; }
+.postcard {
+  color: #fff6d9;
+  background: #123933;
+  border-radius: 1rem;
+  overflow: hidden;
+  box-shadow: 0 12px 28px #1239331a;
+}
+.art { width: 100%; display: block; margin-bottom: -1px; }
+article { padding: .8rem clamp(1.3rem, 3.2vw, 2.4rem) 2.4rem; overflow-wrap: anywhere; }
+.facts { color: #eed18c; margin: 0; }
+h2 { font: bold clamp(2rem, 4vw, 3.5rem)/1.06 Georgia, serif; margin: .65rem 0 0; letter-spacing: -.03em; }
+.message { font-size: 1.05rem; line-height: 1.55; margin: 1.2rem 0 0; white-space: pre-wrap; }
+form { --crude-accent: #135c47; --crude-border: #86968c; }
+.crude-controls .crude-check-box { margin-top: -.8rem; }
+.crude-controls .crude-switch { border-top: 1px solid #c4ccc2; padding-top: .9rem; }
+@media (max-width: 51rem) {
+  main { max-width: 32rem; }
+  header { margin-bottom: 1rem; padding: 1rem 0; }
+  h1 { font-size: 1.6rem; }
+  .workspace { display: block; }
+  section { position: static; margin-bottom: 1.5rem; }
+  article { padding: 1rem 1.3rem 1.3rem; }
+  .art { height: 8rem; }
+  .message { font-size: 1rem; margin-top: .6rem; }
+}

@@ -1,0 +1,59 @@
+// This host and its X11 resources live across all worker replacements.
+// Request one reply for each event or idle tick. Byte 0 keeps the
+// previous pixmap. Byte 1 precedes an RGB24 frame.
+private fn dev_present() -> unit needs { native, local, stdin } {
+    let count = times(width(), height());
+    let start = times(8, plus(65536, count));
+    let size = times(3, count);
+    set_cell(30, 0);
+    while cell(30) < size {
+        let n = cell(30);
+        let m = x_result(packed_read(plus(start, n), minus(size, n)));
+        ensure(m > 0, "incomplete reload frame");
+        set_cell(30, plus(n, m))
+    };
+    for i in range(count) {
+        let at = plus(start, times(3, i));
+        set_cell(plus(65536, i), rgb(packed_get(at), packed_get(plus(at, 1)), packed_get(plus(at, 2))))
+    };
+    x_present()
+}
+
+private fn dev_request() -> bool needs { native, local, stdout } {
+    if x_result(local_wait(cell(40), 60)) == 0 {
+        print("");
+        true
+    } else {
+        if !x_next() { false } else {
+            let event = x_byte(0) & 127;
+            if event == 12 && x_short(16) == 0 { x_expose() };
+            if event == 2 {
+                print(x_key())
+            } else {
+                if event == 4 && x_byte(1) == 1 {
+                    write("tap ");
+                    write(x_coordinate(24));
+                    write(" ");
+                    print(x_coordinate(26))
+                } else { print("") }
+            };
+            true
+        }
+    }
+}
+
+fn main() -> unit needs { native, local, stdin, stdout, args } {
+    let w = coordinate(arg(1));
+    let h = coordinate(arg(2));
+    ensure(w <= 1280 && h <= 960, "reload window too large");
+    surface(w, h, 0);
+    x_connect(arg(0), argc() == 4);
+    x_window_limits("Crude / Reload", w, h, w, h);
+    dev_present();
+    while dev_request() {
+        let command = read_byte();
+        if command == 256 { process_exit(0) };
+        if command == 1 { dev_present() }
+    };
+    x_close()
+}
