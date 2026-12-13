@@ -1,0 +1,81 @@
+// Drive the exact same document entry point as the browser. Each frame
+// includes both the controls and the portable notebook, independently.
+private fn request(op: u64, id: u64, value: u64) -> unit needs { native, stdout } {
+    set_cell(60, op);
+    set_cell(61, cell(LIBRARY + 2));
+    set_cell(62, id);
+    set_cell(63, value);
+    set_cell(64, 1);
+    document_step();
+    ensure(cell(69) == 0, "Daybook rejected an event")
+}
+
+private fn frame() -> unit needs { native, stdout } {
+    write("[");
+    request(1, 0, 0);
+    write(",");
+    request(6, 0, 3);
+    request(1, 0, 0);
+    write("]")
+}
+
+private fn click(id: u64, value: u64) -> unit needs { native, stdout } {
+    request(2, id, value);
+    write(",");
+    frame()
+}
+
+private fn stage(text: bytes) -> unit needs { native } {
+    for i in range(len(text)) { set_cell(plus(2048, i), byte_or(text, i, 0)) }
+}
+
+private fn edit(id: u64, text: bytes) -> unit needs { native, stdout } {
+    stage(text);
+    request(7, id, len(text));
+    write(",");
+    frame()
+}
+
+fn main() -> unit needs { native, stdout } {
+    request(0, 0, 0);
+    request(2, 0, 20240301);
+    let available = bytes_remaining();
+    write("[");
+    frame();
+    click(START_EMPTY, 0);
+    click(KEEP, 0);
+    edit(FIND, "JUNE");
+    click(OPEN_ENTRY, 5);
+    click(CLEAR_QUERY, 0);
+    click(SORT, 0);
+    click(PROJECT_VIEW, 1);
+    click(NEW_ENTRY, 0);
+    edit(100, "Field \"A\" 雪 🌲");
+    edit(106, "## Café\n\n- é\n- 雪\\pine\nA\tB");
+    click(103, 0);
+    click(105, 0);
+    click(SAVE_EDIT, 0);
+    click(COMPLETE, 0);
+    click(EDIT_ENTRY, 0);
+    edit(101, "Ridge");
+    click(SAVE_EDIT, 0);
+    click(PIN_ENTRY, 0);
+    click(MOVE_ENTRY, 0);
+    click(HISTORY_STEP, 0);
+    click(HISTORY_STEP, 0);
+    click(ARCHIVE_VIEW, 0);
+    click(OPEN_ENTRY, 1);
+    click(DELETE_ENTRY, 0);
+    click(HISTORY_STEP, 0);
+    let empty = "{\"format\":\"crude.daybook.v1\",\"entries\":[]}";
+    request(6, 0, 0);
+    stage(empty);
+    request(7, 0, len(empty));
+    request(6, 0, 2);
+    write(",");
+    frame();
+    click(REPLACE, 0);
+    click(HISTORY_STEP, 0);
+    print("]");
+    ensure(available == bytes_remaining(), "Daybook consumed immutable snapshots")
+}

@@ -6,6 +6,12 @@ The page downloads a module when you open its card. Search with **/**,
 filter by category, or share a direct link such as
 [the material lab](https://nearbycoder.github.io/crude/#material).
 
+For an application that uses the browser's own text input and keyboard
+controls, open [Daybook](https://nearbycoder.github.io/crude/daybook/).
+It is a separate, self-contained [notebook](../examples/daybook/) built
+with the same pinned Oil toolchain. Its entries stay in the browser.
+Export a backup before switching browsers, origins or devices.
+
 - Click or tap inside a demo and use the keys described in its guide.
   F1 moves focus to the replay controls. Escape cancels a drag or closes
   the viewer. Use **Keys** to send Escape to the example itself, type on

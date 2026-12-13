@@ -1,0 +1,302 @@
+// Library actions use one Crude semantics group. Entry and project
+// buttons carry an extra row number, checked against the visible index.
+// The modal editor has its own group, mounted with mountControls.
+const FIND: u64 = 1;
+const SORT: u64 = 6;
+const NEW_ENTRY: u64 = 7;
+const EDIT_ENTRY: u64 = 8;
+const PIN_ENTRY: u64 = 9;
+const MOVE_ENTRY: u64 = 10;
+const COMPLETE: u64 = 11;
+const DELETE_ENTRY: u64 = 12;
+const HISTORY_STEP: u64 = 13;
+const CLEAR_QUERY: u64 = 14;
+const REPLACE: u64 = 15;
+const KEEP: u64 = 16;
+const OPEN_ENTRY: u64 = 17;
+const BACK: u64 = 19;
+const IMPORT_FILE: u64 = 20;
+const EXPORT_FILE: u64 = 21;
+const START_EMPTY: u64 = 22;
+const CANCEL_EDIT: u64 = 107;
+const SAVE_EDIT: u64 = 108;
+
+fn day_scope_name(id: u64) -> bytes {
+    if id == ALL_VIEW { "All entries" } else {
+        if id == PIN_VIEW { "Pinned" } else { if id == TASK_VIEW { "Open tasks" } else { "Archive" } }
+    }
+}
+
+private fn button(base: u64, id: u64, key: bytes, name: bytes) -> unit needs { native } {
+    semantics_control(base, id, key, "button", name, 0, false)
+}
+
+fn document_setup() -> unit needs { native } {
+    for i in range(15) { set_cell(plus(TODAY, i), 0) };
+    set_cell(BOOK, DATA);
+    set_cell(PREVIOUS, HISTORY);
+    set_cell(SCOPE, ALL_VIEW);
+    semantics_init(EDITOR, 9, 1);
+    semantics_init(LIBRARY, 22, 1);
+    dom_text(LIBRARY, FIND, "search", "Search entries", QUERY, QUERY_LIMIT, "", false, false);
+    button(LIBRARY, ALL_VIEW, "all", day_scope_name(ALL_VIEW));
+    button(LIBRARY, PIN_VIEW, "pinned", day_scope_name(PIN_VIEW));
+    button(LIBRARY, TASK_VIEW, "tasks", day_scope_name(TASK_VIEW));
+    button(LIBRARY, ARCHIVE_VIEW, "archive", day_scope_name(ARCHIVE_VIEW));
+    button(LIBRARY, SORT, "sort", "Recent");
+    button(LIBRARY, NEW_ENTRY, "new", "New entry");
+    button(LIBRARY, EDIT_ENTRY, "edit", "Edit");
+    button(LIBRARY, PIN_ENTRY, "pin", "Pin entry");
+    button(LIBRARY, MOVE_ENTRY, "move", "Archive entry");
+    button(LIBRARY, COMPLETE, "complete", "Mark complete");
+    button(LIBRARY, DELETE_ENTRY, "delete", "Delete entry");
+    button(LIBRARY, HISTORY_STEP, "undo", "Undo");
+    button(LIBRARY, CLEAR_QUERY, "clear", "Clear search");
+    button(LIBRARY, REPLACE, "replace", "Replace notebook");
+    button(LIBRARY, KEEP, "keep", "Cancel");
+    button(LIBRARY, OPEN_ENTRY, "open", "Open entry");
+    button(LIBRARY, PROJECT_VIEW, "project", "Show project");
+    button(LIBRARY, BACK, "back", "Back to entries");
+    button(LIBRARY, IMPORT_FILE, "import", "Import");
+    button(LIBRARY, EXPORT_FILE, "export", "Export");
+    button(LIBRARY, START_EMPTY, "fresh", "Clear examples")
+}
+
+private fn refresh() -> unit needs { native } {
+    day_index();
+    let row = day_entry(cell(SELECTED));
+    let empty = cell(SELECTED) == 0;
+    let archived = !empty && cell(plus(row, ARCHIVED)) == 1;
+    semantics_disabled(LIBRARY, NEW_ENTRY, cell(cell(BOOK)) >= DAY_LIMIT);
+    semantics_disabled(LIBRARY, EDIT_ENTRY, empty || archived);
+    semantics_disabled(LIBRARY, PIN_ENTRY, empty || archived);
+    semantics_disabled(LIBRARY, MOVE_ENTRY, empty);
+    semantics_disabled(LIBRARY, COMPLETE, empty || archived || cell(row) != TASK);
+    semantics_disabled(LIBRARY, DELETE_ENTRY, !archived);
+    semantics_disabled(LIBRARY, HISTORY_STEP, cell(UNDO) == 0);
+    semantics_disabled(LIBRARY, CLEAR_QUERY, cell(QUERY) == 0);
+    semantics_disabled(LIBRARY, OPEN_ENTRY, empty);
+    semantics_disabled(LIBRARY, PROJECT_VIEW, cell(PROJECTS) == 0);
+    semantics_disabled(LIBRARY, REPLACE, cell(MODE) < 3);
+    semantics_disabled(LIBRARY, KEEP, cell(MODE) < 3);
+    semantics_label(LIBRARY, SORT, if cell(BY_TITLE) == 0 { "Recent" } else { "Title" });
+    semantics_label(LIBRARY, HISTORY_STEP, if cell(UNDO) == 2 { "Redo" } else { "Undo" });
+    semantics_label(LIBRARY, PIN_ENTRY, if cell(plus(row, PIN)) == 1 { "Unpin entry" } else { "Pin entry" });
+    semantics_label(LIBRARY, MOVE_ENTRY, if archived { "Restore entry" } else { "Archive entry" });
+    semantics_label(LIBRARY, COMPLETE, if cell(plus(row, DONE)) == 1 { "Reopen task" } else { "Mark complete" });
+    semantics_label(LIBRARY, REPLACE, if cell(MODE) == 4 { "Clear examples" } else { "Replace notebook" });
+    // Expire row numbers whenever a different list or editor can be seen.
+    set_cell(LIBRARY + 2, plus(cell(LIBRARY + 2) % 4294967295, 1))
+}
+
+fn document_clock(date: u64) -> unit needs { native } {
+    let first = cell(TODAY) == 0;
+    if day_valid(date) { set_cell(TODAY, date) } else {
+        if first { set_cell(TODAY, 19700101) }
+    };
+    if first { day_examples(); refresh() }
+}
+
+private fn publish(message: u64, focus: u64) -> unit needs { native } {
+    set_cell(MESSAGE, message);
+    set_cell(FOCUS, focus);
+    set_cell(REVISION, plus(cell(REVISION), 1));
+    semantics_disabled(LIBRARY, START_EMPTY, true)
+}
+
+private fn checkpoint() -> unit needs { native } {
+    let bank = cell(BOOK);
+    day_copy(cell(PREVIOUS), bank, plus(1, times(cell(bank), ROW_SIZE)));
+    set_cell(SAVED_SELECTION, cell(SELECTED));
+    set_cell(UNDO, 1)
+}
+
+private fn reveal() -> unit needs { native } {
+    set_cell(QUERY, 0);
+    if cell(SELECTED) != 0 {
+        let row = day_entry(cell(SELECTED));
+        if !day_in_view(row, cell(SCOPE)) {
+            set_cell(SCOPE, if cell(plus(row, ARCHIVED)) == 1 { ARCHIVE_VIEW } else { ALL_VIEW })
+        }
+    }
+}
+
+private fn history_step() -> unit needs { native } {
+    let bank = cell(BOOK);
+    let selected = cell(SELECTED);
+    set_cell(BOOK, cell(PREVIOUS));
+    set_cell(PREVIOUS, bank);
+    set_cell(SELECTED, cell(SAVED_SELECTION));
+    set_cell(SAVED_SELECTION, selected);
+    reveal();
+    publish(if cell(UNDO) == 1 { 7 } else { 8 }, HISTORY_STEP);
+    set_cell(UNDO, minus(3, cell(UNDO)))
+}
+
+private fn replace_book() -> unit needs { native } {
+    day_copy(cell(BOOK), INCOMING, plus(1, times(cell(INCOMING), ROW_SIZE)));
+    set_cell(SCOPE, ALL_VIEW);
+    set_cell(SELECTED, 0);
+    set_cell(QUERY, 0);
+    set_cell(BY_TITLE, 0);
+    set_cell(MODE, 0)
+}
+
+fn document_read(start: u64, size: u64, restore: bool) -> result needs { native } {
+    if cell(MODE) != 0 || (restore && cell(REVISION) != 0) { err(1) } else {
+        let n = try day_parse(start, size);
+        set_cell(MESSAGE, 0);
+        if restore {
+            replace_book();
+            semantics_disabled(LIBRARY, START_EMPTY, true);
+            set_cell(FOCUS, 0)
+        } else {
+            set_cell(MODE, 3);
+            set_cell(FOCUS, KEEP)
+        };
+        refresh();
+        ok(n)
+    }
+}
+
+private fn editor_validity() -> unit needs { native } {
+    semantics_disabled(EDITOR, 105, semantics_value(EDITOR, 103) == 0);
+    semantics_disabled(EDITOR, SAVE_EDIT, day_blank(DRAFT + TITLE))
+}
+
+private fn start_edit(create: bool) -> unit needs { native } {
+    let generation = plus(cell(LIBRARY + 2) % 4294967295, 1);
+    let current = day_entry(cell(SELECTED));
+    let kind = if create { if cell(SCOPE) == TASK_VIEW { TASK } else { NOTE } } else { cell(current) };
+    set_cell(MODE, if create { 1 } else { 2 });
+    set_cell(DIRTY, 0);
+    set_cell(FOCUS, 100);
+    semantics_init(EDITOR, 9, generation);
+    dom_text(EDITOR, 100, "title", "Title", DRAFT + TITLE, TITLE_LIMIT, "", false, false);
+    dom_text(EDITOR, 101, "folder", "Project", DRAFT + PROJECT, PROJECT_LIMIT, "", false, false);
+    for i in range(3) {
+        let name = day_type(plus(i, 1));
+        semantics_control(EDITOR, plus(102, i), name, "option", name,
+            if kind == plus(i, 1) { 1 } else { 0 }, false)
+    };
+    semantics_control(EDITOR, 105, "done", "checkbox", "Completed",
+        if create { 0 } else { cell(plus(current, DONE)) }, false);
+    dom_text(EDITOR, 106, "body", "Notes", DRAFT + BODY, BODY_LIMIT, "", true, false);
+    button(EDITOR, CANCEL_EDIT, "cancel", "Cancel");
+    button(EDITOR, SAVE_EDIT, "save", if create { "Create entry" } else { "Save changes" });
+    if create {
+        set_cell(DRAFT + PIN, if cell(SCOPE) == PIN_VIEW { 1 } else { 0 });
+        set_cell(DRAFT + ARCHIVED, 0);
+        if cell(SCOPE) == PROJECT_VIEW { day_text(DRAFT + PROJECT, FOLDER) }
+    } else { day_copy(DRAFT, current, ROW_SIZE) };
+    editor_validity()
+}
+
+private fn save_edit() -> unit needs { native } {
+    let create = cell(MODE) == 1;
+    let kind = fold i in range(3) with chosen = NOTE {
+        if semantics_value(EDITOR, plus(102, i)) == 1 { plus(i, 1) } else { chosen }
+    };
+    checkpoint();
+    set_cell(DRAFT, kind);
+    set_cell(DRAFT + DONE, if kind == TASK { semantics_value(EDITOR, 105) } else { 0 });
+    set_cell(DRAFT + UPDATED, cell(TODAY));
+    if day_blank(DRAFT + PROJECT) { set_cell(DRAFT + PROJECT, 0) };
+    let prior = if create { cell(cell(BOOK)) } else { minus(cell(SELECTED), 1) };
+    day_copy(day_entry(2), day_entry(1), times(prior, ROW_SIZE));
+    day_copy(day_entry(1), DRAFT, ROW_SIZE);
+    if create { set_cell(cell(BOOK), plus(prior, 1)) };
+    set_cell(SELECTED, 1);
+    reveal();
+    publish(if create { 1 } else { 2 }, EDIT_ENTRY)
+}
+
+private fn edit_action(id: u64) -> unit needs { native } {
+    if id == SAVE_EDIT || id == CANCEL_EDIT {
+        if id == SAVE_EDIT { save_edit() } else {
+            set_cell(FOCUS, if cell(MODE) == 1 { NEW_ENTRY } else { EDIT_ENTRY })
+        };
+        set_cell(MODE, 0);
+        set_cell(DIRTY, 0);
+        refresh()
+    } else {
+        set_cell(DIRTY, 1);
+        editor_validity()
+    }
+}
+
+private fn entry_action(id: u64) -> unit needs { native } {
+    let row = day_entry(cell(SELECTED));
+    checkpoint();
+    if id == DELETE_ENTRY {
+        let n = cell(cell(BOOK));
+        day_copy(row, plus(row, ROW_SIZE), times(minus(n, cell(SELECTED)), ROW_SIZE));
+        set_cell(cell(BOOK), minus(n, 1));
+        set_cell(SELECTED, 0);
+        publish(6, OPEN_ENTRY)
+    } else {
+        let field = if id == PIN_ENTRY { PIN } else { if id == MOVE_ENTRY { ARCHIVED } else { DONE } };
+        let at = plus(row, field);
+        set_cell(at, minus(1, cell(at)));
+        if id == PIN_ENTRY { publish(if cell(at) == 1 { 3 } else { 4 }, PIN_ENTRY) };
+        if id == MOVE_ENTRY { publish(if cell(at) == 1 { 5 } else { 9 }, OPEN_ENTRY) };
+        if id == COMPLETE {
+            publish(if cell(at) == 1 { 10 } else { 11 }, COMPLETE);
+            set_cell(plus(row, UPDATED), cell(TODAY));
+            day_copy(DRAFT, row, ROW_SIZE);
+            day_copy(day_entry(2), day_entry(1), times(minus(cell(SELECTED), 1), ROW_SIZE));
+            day_copy(day_entry(1), DRAFT, ROW_SIZE);
+            set_cell(SELECTED, 1)
+        };
+        if !day_in_view(day_entry(cell(SELECTED)), cell(SCOPE)) { set_cell(FOCUS, OPEN_ENTRY) }
+    }
+}
+
+private fn library_action(id: u64, value: u64) -> unit needs { native } {
+    set_cell(MESSAGE, 0);
+    set_cell(FOCUS, 0);
+    if (id >= ALL_VIEW && id <= ARCHIVE_VIEW) || id == PROJECT_VIEW {
+        if id == PROJECT_VIEW { day_text(FOLDER, plus(day_entry(value), PROJECT)) };
+        set_cell(SCOPE, id);
+        set_cell(QUERY, 0);
+        set_cell(SELECTED, 0);
+        set_cell(FOCUS, OPEN_ENTRY)
+    };
+    if id == SORT { set_cell(BY_TITLE, minus(1, cell(BY_TITLE))) };
+    if id == NEW_ENTRY || id == EDIT_ENTRY { start_edit(id == NEW_ENTRY) };
+    if id >= PIN_ENTRY && id <= DELETE_ENTRY { entry_action(id) };
+    if id == HISTORY_STEP { history_step() };
+    if id == CLEAR_QUERY { set_cell(QUERY, 0); set_cell(FOCUS, FIND) };
+    if id == OPEN_ENTRY { set_cell(SELECTED, value); set_cell(FOCUS, EDIT_ENTRY) };
+    if id == BACK { set_cell(FOCUS, OPEN_ENTRY) };
+    if id == START_EMPTY { set_cell(MODE, 4); set_cell(INCOMING, 0); set_cell(FOCUS, KEEP) };
+    if id == REPLACE {
+        checkpoint();
+        publish(if cell(MODE) == 4 { 13 } else { 12 }, OPEN_ENTRY);
+        replace_book()
+    };
+    if id == KEEP {
+        set_cell(FOCUS, if cell(MODE) == 4 { START_EMPTY } else { IMPORT_FILE });
+        set_cell(MODE, 0)
+    };
+    refresh()
+}
+
+fn document_send(generation: u64, id: u64, action: bytes, value: u64, source: u64) -> result needs { native } {
+    let editing = cell(MODE) == 1 || cell(MODE) == 2;
+    let group = if editing { EDITOR } else { LIBRARY };
+    let list_click = equal(action, "click") && (id == OPEN_ENTRY || id == PROJECT_VIEW);
+    if generation != cell(plus(group, 2)) { err(5) } else {
+        if cell(MODE) >= 3 && id != KEEP && id != REPLACE { err(1) } else {
+            if list_click && ((id == OPEN_ENTRY && !day_has(VISIBLE, cell(MATCHES), value)) ||
+                (id == PROJECT_VIEW && !day_has(FOLDERS, cell(PROJECTS), value))) { err(2) } else {
+                let accepted = try dom_dispatch(group, generation, id, action,
+                    if list_click { 0 } else { value }, source, true);
+                if equal(action, "click") || equal(action, "edit") {
+                    if editing { edit_action(id) } else { library_action(id, value) }
+                };
+                ok(accepted)
+            }
+        }
+    }
+}

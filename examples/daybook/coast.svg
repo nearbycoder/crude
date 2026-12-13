@@ -1,0 +1,30 @@
+<svg viewBox="0 0 280 208" class="coast" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <pattern id="sea-hatching" width="73" height="14" patternUnits="userSpaceOnUse">
+      <path stroke="currentColor" stroke-width="1.1" d="M0 1h32m6 0h15m13 0h7M12 5h18m18 0h13M0 10h6m4 0h6m4 0h22m8 0h23"/>
+    </pattern>
+    <pattern id="cliff-hatching" width="6" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(36)">
+      <path d="M0 0v12M3 3v7" stroke="currentColor" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <circle fill="#e6884a" cx="168" cy="87" r="47"/>
+  <g fill="none" stroke-linecap="round">
+    <path stroke="var(--rail)" stroke-width="2" d="M118 72h45m8 0h6m11 21h32m-35 4h42m-130 5h67m-10 7h76"/>
+    <path stroke="currentColor" stroke-width="1.7" d="M55 52q9-1 13 5 2-8 11-10m11-18q8 2 9 6 5-6 11-4m93-12q6 0 9 4 2-4 8-5m8 48q8-2 13 4 1-7 9-11"/>
+    <path stroke="currentColor" stroke-width=".8" d="M45 79h35m-16-4h33m13-3h47m45 17h45m-52 4h72M5 21h38m-12-4h35"/>
+  </g>
+  <path fill="var(--rail)" d="M0 115h280v93H0Z"/>
+  <path fill="url(#sea-hatching)" d="M0 115h280v93H0Z" opacity=".48"/>
+  <path fill="currentColor" d="M-2 117v-13l19-1 18-7 15 4 5 4 28 5 15 8Zm291-4-14-11-14 1-15 6-17-2-10 5-25 5h95Z" opacity=".6"/>
+  <path fill="var(--rail)" stroke="currentColor" stroke-width="2" d="m95 127 8-65h15l7 65Zm-17-6v-16l11-9 10 9v18Z"/>
+  <path fill="currentColor" d="m74 106 14-13 13 9-1 8-12-11-10 9Zm26-23 21-6 1 9-23 6Zm-3 24 26-7 1 9-28 7Zm7-45h14l1 6-16 4Zm-4-2h21v4h-21Zm3-12 7-6 8 6Zm7-12h1v7h-1Zm-1 36h3v5h-3Zm0 21h3v6h-3Zm-23 13h5v7h-5Zm22 8h5v8h-5Z"/>
+  <path stroke="currentColor" fill="none" stroke-width="1.5" d="M104 60V49h13v11m-17-1v-4h21v4m-16-10h11m-6 0v6"/>
+  <path fill="var(--rail)" stroke="currentColor" stroke-width="2" d="M-3 109 25 122l41-7 28 2 14 4 23-4 10 8 4 10 18 4 8 11 17 4 3 7-36 7-39-6-51 11-68-3Z"/>
+  <path fill="url(#cliff-hatching)" d="M4 122 55 131l43-13-14 32 31-22 15-10 8 23 19 0 22 17-182 12Z"/>
+  <path fill="currentColor" d="m-1 98 15 7 7 9 17 6 21-7 29 3-28 6-3 7 18 4 6 4 26-16-10 19 23-13-7 17 22-2 7 11 20-4-1 7 29 5-32 2-14 3-52-4-21 14-71 7ZM0 183l36-2 27-7 18-4 40 3 19-4 21 6-59 1-33 11-69 4Zm0 15 87-8 29-6 16 3 38-3-24 8-39 2-24 7-83 5Zm69 10 50-8 42-1 42-10 13 1 40-7 24 4v21Z"/>
+  <g fill="none" stroke="var(--rail)" stroke-width="2.2">
+    <path d="m-3 123 19-1 14 6m-22 7 24-2 6 4-30 6m-4 7 44-6 10-7m-44 25 42-10 14 1 11-6m-63 20 24-4m56-6 13-9m-42 20 19-9m54-21 7 0m-7 65 36-3 34-6m4 0 39-7m-46 18 34-6"/>
+  </g>
+  <path fill="currentColor" d="m198 141 34-4-5 6-20 2Zm18-6V95l-15 42Zm3-1v-27l10 26Zm-13 16 18-1-4 3h-11Zm8 6h6l-3 4Z"/>
+  <path fill="var(--rail)" d="m214 134-10 1 10-25Zm6-4 1-10 5 11Z"/>
+</svg>

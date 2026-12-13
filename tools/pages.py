@@ -140,6 +140,11 @@ def pages(out, work):
             shutil.copyfile(path, out / path.name)
     shutil.copyfile("docs/hd-LICENSE.txt", out / "hd-LICENSE.txt")
     stamp_toolchain(out)
+    daybook = work / "daybook"
+    subprocess.run(["tools/build-daybook.sh", daybook], check=True, timeout=60,
+                   env={**os.environ, "OIL_HOME": str(OIL_HOME), "OIL": str(OIL)})
+    (out / "daybook").mkdir()
+    shutil.copyfile(daybook / "index.html", out / "daybook/index.html")
     cover = build(work / "cover", *SURFACE, "src/png.oil", *CONTROLS, *HD, "src/material.oil", "site/cover.oil")
     (out / "frames/cover.png").write_bytes(compress(run(cover))[0])
     tours = walkthroughs()

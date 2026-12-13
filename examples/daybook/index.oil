@@ -1,0 +1,127 @@
+// Bytewise search and ordering with ASCII case folding. Project identity
+// is exact, so importing a notebook never silently merges two projects.
+const ALL_VIEW: u64 = 2;
+const PIN_VIEW: u64 = 3;
+const TASK_VIEW: u64 = 4;
+const ARCHIVE_VIEW: u64 = 5;
+const PROJECT_VIEW: u64 = 18;
+const QUERY_LIMIT: u64 = 96;
+const PREFIX: u64 = 26000;
+const CURSOR: u64 = 26100;
+
+private fn lower(ch: u64) -> u64 {
+    if ch >= 65 && ch <= 90 { plus(ch, 32) } else { ch }
+}
+
+fn day_equal(a: u64, b: u64) -> bool needs { native } {
+    if cell(a) != cell(b) { false } else {
+        fold i in range(cell(a)) with same = true {
+            same && cell(plus(a, plus(i, 1))) == cell(plus(b, plus(i, 1)))
+        }
+    }
+}
+
+private fn before(a: u64, b: u64) -> bool needs { native } {
+    let order = fold i in range(minimum(cell(a), cell(b))) with first = 0 {
+        let left = lower(cell(plus(a, plus(i, 1))));
+        let right = lower(cell(plus(b, plus(i, 1))));
+        if first != 0 || left == right { first } else { if left < right { 1 } else { 2 } }
+    };
+    order == 1 || (order == 0 && cell(a) < cell(b))
+}
+
+private fn advance(ch: u64) -> unit needs { native } {
+    while cell(CURSOR) != 0 && lower(cell(plus(QUERY + 1, cell(CURSOR)))) != ch {
+        set_cell(CURSOR, cell(plus(PREFIX, cell(CURSOR))))
+    };
+    if lower(cell(plus(QUERY + 1, cell(CURSOR)))) == ch { set_cell(CURSOR, plus(cell(CURSOR), 1)) }
+}
+
+// Prefix lengths keep repeated runs of the same character linear, even
+// when searching all 128 entries with a long, nearly matching query.
+private fn prepare_query() -> unit needs { native } {
+    set_cell(CURSOR, 0);
+    set_cell(PREFIX + 1, 0);
+    for i in range(minus(cell(QUERY), 1)) {
+        advance(lower(cell(plus(QUERY + 2, i))));
+        set_cell(plus(PREFIX + 2, i), cell(CURSOR))
+    }
+}
+
+private fn contains(at: u64) -> bool needs { native } {
+    set_cell(CURSOR, 0);
+    for i in range(cell(at)) {
+        advance(lower(cell(plus(at, plus(i, 1)))));
+        if cell(CURSOR) == cell(QUERY) { break }
+    };
+    cell(CURSOR) == cell(QUERY)
+}
+
+fn day_in_view(row: u64, scope: u64) -> bool needs { native } {
+    if scope == ARCHIVE_VIEW { cell(plus(row, ARCHIVED)) == 1 } else {
+        cell(plus(row, ARCHIVED)) == 0 &&
+            (scope == ALL_VIEW || (scope == PIN_VIEW && cell(plus(row, PIN)) == 1) ||
+             (scope == TASK_VIEW && cell(row) == TASK && cell(plus(row, DONE)) == 0) ||
+             (scope == PROJECT_VIEW && day_equal(plus(row, PROJECT), FOLDER)))
+    }
+}
+
+private fn append_sorted(list: u64, n: u64, number: u64, key: u64) -> unit needs { native } {
+    let text = plus(day_entry(number), key);
+    let pos = fold i in range(n) with index = n {
+        let other = day_entry(cell(plus(list, i)));
+        if index == n && before(text, plus(other, key)) { i } else { index }
+    };
+    let dest = plus(list, pos);
+    day_copy(plus(dest, 1), dest, minus(n, pos));
+    set_cell(dest, number)
+}
+
+fn day_has(list: u64, n: u64, number: u64) -> bool needs { native } {
+    fold i in range(n) with found = false { found || cell(plus(list, i)) == number }
+}
+
+fn day_project_count(at: u64) -> u64 needs { native } {
+    fold i in range(cell(cell(BOOK))) with count = 0 {
+        let row = day_entry(plus(i, 1));
+        if cell(plus(row, ARCHIVED)) == 0 && day_equal(plus(row, PROJECT), at) { plus(count, 1) } else { count }
+    }
+}
+
+fn day_index() -> unit needs { native } {
+    prepare_query();
+    if cell(SCOPE) == PROJECT_VIEW && day_project_count(FOLDER) == 0 { set_cell(SCOPE, ALL_VIEW) };
+    for i in range(4) { set_cell(plus(COUNTS, i), 0) };
+    set_cell(MATCHES, 0);
+    set_cell(PROJECTS, 0);
+    for i in range(cell(cell(BOOK))) {
+        let number = plus(i, 1);
+        let row = day_entry(number);
+        for k in range(4) {
+            if day_in_view(row, plus(ALL_VIEW, k)) {
+                let at = plus(COUNTS, k);
+                set_cell(at, plus(cell(at), 1))
+            }
+        };
+        let folder = plus(row, PROJECT);
+        if cell(folder) > 0 && cell(plus(row, ARCHIVED)) == 0 {
+            let seen = fold j in range(cell(PROJECTS)) with found = false {
+                found || day_equal(folder, plus(day_entry(cell(plus(FOLDERS, j))), PROJECT))
+            };
+            if !seen {
+                append_sorted(FOLDERS, cell(PROJECTS), number, PROJECT);
+                set_cell(PROJECTS, plus(cell(PROJECTS), 1))
+            }
+        };
+        if day_in_view(row, cell(SCOPE)) && (cell(QUERY) == 0 || contains(plus(row, TITLE)) ||
+            contains(folder) || contains(plus(row, BODY))) {
+            if cell(BY_TITLE) == 1 { append_sorted(VISIBLE, cell(MATCHES), number, TITLE) } else {
+                set_cell(plus(VISIBLE, cell(MATCHES)), number)
+            };
+            set_cell(MATCHES, plus(cell(MATCHES), 1))
+        }
+    };
+    if !day_has(VISIBLE, cell(MATCHES), cell(SELECTED)) {
+        set_cell(SELECTED, if cell(MATCHES) > 0 { cell(VISIBLE) } else { 0 })
+    }
+}

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f6f1">
+  <meta name="description" content="A local project notebook for notes, tasks and decisions. Built with Oil and Crude.">
+  <title>Daybook · Project notebook</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23254b9b' rx='6'/%3E%3Cpath fill='white' d='M6 7Q12 7 15 10V25Q12 22 6 22ZM26 7Q20 7 17 10V25Q20 22 26 22Z'/%3E%3C/svg%3E">
+  <style>/* DAYBOOK_STYLES */</style>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
+    <symbol id="i-all" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="m16 2 6 6-4 1-4 5 .5 4.5-9-9L10 10l5-4Z"/><path d="m10 14-7.5 7.5"/></symbol>
+    <symbol id="i-task" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="5" rx="1.5"/><path d="M4 9v10q0 1 1 1h14q1 0 1-1V9m-11 4h6"/></symbol>
+    <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 14v5q0 1 1 1h14q1 0 1-1v-5M12 15V3m-5 5 5-5 5 5"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h14q1 0 1 1v11l-6 6H5q-1 0-1-1V4q0-1 1-1Zm15 12h-6v6M8 8h8m-8 4h5"/></symbol>
+    <symbol id="i-decision" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12ZM8.5 12l2.5 2.5L16 9"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h6"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1Zm10-10 5 5"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6m-6-6h13q5 0 5 5v3"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M4 15v5h16v-5M12 15V3M7 8l5-5 5 5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M4 12h16M11 5l-7 7 7 7"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  </svg>
+
+  <p id="loading" role="status">Opening Daybook…</p>
+  <noscript>Enable JavaScript and WebAssembly to open the notebook.</noscript>
+  <div id="app" data-pane="list" hidden>
+    <header class="masthead">
+      <button class="square" id="browse" type="button" aria-label="Browse notebook"
+        aria-haspopup="dialog" data-icon="menu"></button>
+      <h1>
+        <svg viewBox="0 0 42 40" width="42" height="40" aria-hidden="true">
+          <path fill="currentColor" d="M1 8q11-1 20 5 9-6 20-5v25q-10-1-20 4-10-5-20-4Z"/>
+          <path fill="var(--paper)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"
+            d="M21 10Q14 4 5 4v25q9 0 16 5 7-5 16-5V4q-9 0-16 6v24"/>
+          <path fill="#db652d" d="M26 6q3-1 6-1v18l-3-2-3 4Z"/>
+        </svg>
+        Daybook
+      </h1>
+      <span id="storage">Saved locally</span>
+      <div class="tools">
+        <button type="button" data-action="undo" data-icon="undo"></button>
+        <div id="file-tools">
+          <button type="button" data-action="import" data-icon="import"></button>
+          <button type="button" data-action="export" data-icon="export"></button>
+        </div>
+        <button type="button" class="primary" data-action="new" data-icon="add"></button>
+      </div>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </header>
+    <div id="warning" role="alert" hidden></div>
+    <div id="capacity" role="status" hidden></div>
+
+    <div class="workspace">
+      <aside id="rail">
+        <nav id="library" aria-label="Notebook">
+          <div id="mobile-tools"></div>
+          <div class="groups">
+            <h2>Library</h2>
+            <div id="views">
+              <button type="button" data-action="all" data-icon="all"></button>
+              <button type="button" data-action="pinned" data-icon="pin"></button>
+              <button type="button" data-action="tasks" data-icon="task"></button>
+              <button type="button" data-action="archive" data-icon="archive"></button>
+            </div>
+            <div id="project-group">
+              <h2>Projects</h2>
+              <div id="projects"></div>
+            </div>
+          </div>
+          <div class="imprint">
+            <!-- DAYBOOK_ART -->
+            <button type="button" data-action="fresh" data-hide></button>
+          </div>
+        </nav>
+      </aside>
+
+      <main>
+        <section id="entries" aria-labelledby="list-title">
+          <div class="list-tools">
+            <div class="section-heading">
+              <h2 id="list-title" tabindex="-1" dir="auto"></h2>
+              <button type="button" data-action="sort" data-icon="sort"></button>
+            </div>
+            <div class="searchbox" role="search">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <input type="search" id="query" aria-label="Search entries" placeholder="Search entries"
+                aria-keyshortcuts="/" autocomplete="off" spellcheck="false">
+              <kbd aria-hidden="true">/</kbd>
+              <button class="square" type="button" data-action="clear" data-icon="close" data-hide></button>
+            </div>
+            <p class="sr-only" id="matches" aria-live="polite" aria-atomic="true"></p>
+          </div>
+          <ul id="items" aria-label="Entries"></ul>
+          <p id="empty"></p>
+        </section>
+
+        <section id="reader" aria-label="Entry details">
+          <div id="reading">
+            <div class="reader-tools">
+              <button class="square" type="button" data-action="back" data-icon="back"></button>
+              <span class="project" id="current-project" dir="auto"></span>
+              <div class="actions">
+                <button class="square" type="button" data-action="pin" data-icon="pin" data-hide></button>
+                <button class="square" type="button" data-action="move" data-icon="archive"></button>
+                <button class="outlined" type="button" data-action="edit" data-icon="edit" data-hide></button>
+                <button class="danger" type="button" data-action="delete" data-icon="delete" data-hide></button>
+              </div>
+            </div>
+            <article aria-labelledby="entry-title">
+              <div class="metadata">
+                <span class="type" id="kind"></span>
+                <span id="updated"></span>
+              </div>
+              <h2 id="entry-title" tabindex="-1" dir="auto"></h2>
+              <button class="outlined" type="button" data-action="complete" data-icon="task" data-hide></button>
+              <div id="body" dir="auto"></div>
+              <p id="words"></p>
+            </article>
+          </div>
+          <div id="no-selection" aria-hidden="true">
+            <svg class="icon"><use href="#i-all"/></svg>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="drawer" aria-label="Browse notebook">
+      <button class="square" type="button" id="close-drawer" data-icon="close" aria-label="Close navigation"></button>
+    </dialog>
+    <dialog id="editor" aria-labelledby="editor-title">
+      <h2 id="editor-title"></h2>
+      <form aria-labelledby="editor-title" autocomplete="off"></form>
+      <datalist id="suggestions"></datalist>
+    </dialog>
+    <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button type="button" data-action="keep" class="outlined" autofocus></button>
+        <button type="button" data-action="replace" class="primary"></button>
+      </div>
+    </dialog>
+    <div role="status" id="status" aria-atomic="true"></div>
+  </div>
+  <script type="module">/* DAYBOOK_SCRIPTS */</script>
+</body>
+</html>

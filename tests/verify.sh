@@ -146,6 +146,7 @@ tests/gallery.sh
 tests/semantics.sh
 tests/grapheme.sh
 tests/forms.sh
+tests/daybook.sh
 python3 tests/transition.py --pointer
 python3 tests/adaptive.py
 tests/virtuallist.sh
@@ -153,4 +154,6 @@ python3 tests/image.py
 python3 tests/pixeldiff.py
 if [[ -n ${XVFB:-} ]]; then
     tests/window.sh
+    tests/x11-desktop.sh
+    tests/x11-reader.sh
 fi

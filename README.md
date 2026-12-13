@@ -27,6 +27,10 @@ run in a [native Linux window](#linux-window) and in the browser.
 - [Browser controls](docs/dom.md) pair an Oil model compiled to WebAssembly
   with native HTML controls. Try Trailbook on a narrow screen, edit a
   text field with the keyboard and copy the summary to the clipboard.
+- [Daybook](https://nearbycoder.github.io/crude/daybook/) is a
+  [local notebook](examples/daybook/) with keyboard navigation, search
+  and saved entries. The same Oil model runs in the native test and the
+  browser. The page works offline after you save it.
 
 ## Build
 

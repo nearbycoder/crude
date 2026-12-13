@@ -1,0 +1,2 @@
+// One Crude DOM or document request per call from the Wasm host.
+fn main() -> unit needs { native, stdout } { document_step() }

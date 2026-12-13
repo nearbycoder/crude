@@ -1,0 +1,137 @@
+// Crude's JSON reader checks UTF-8, escapes and duplicate keys. Validate
+// every entry in the staging bank before publishing any imported data.
+fn day_space_only(start: u64, n: u64) -> bool needs { native } {
+    fold i in range(n) with blank = true {
+        let ch = cell(plus(start, i));
+        if !blank || utf8_continuation(ch) { blank } else {
+            match utf8_decode(start, n, i) {
+                ok(c) {
+                    c == 9 || c == 32 || c == 160 || c == 5760 || (c >= 8192 && c <= 8203) ||
+                        c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288 || c == 65279
+                }
+                err(code) { false }
+            }
+        }
+    }
+}
+
+fn day_blank(at: u64) -> bool needs { native } {
+    day_space_only(plus(at, 1), cell(at))
+}
+
+private fn read_text(token: u64, dest: u64, limit: u64, multiline: bool) -> bool needs { native } {
+    if json_kind(token) != 34 || json_size(token) > limit { false } else {
+        let n = json_size(token);
+        set_cell(dest, n);
+        fold i in range(n) with valid = true {
+            let b = cell(plus(json_start(token), i));
+            set_cell(plus(dest, plus(i, 1)), b);
+            valid && (b >= 32 || (multiline && (b == 9 || b == 10)))
+        }
+    }
+}
+
+private fn read_date(token: u64) -> u64 needs { native } {
+    if json_kind(token) != 34 || json_size(token) != 10 { 0 } else {
+        fold i in range(10) with date = 0 {
+            let c = cell(plus(json_start(token), i));
+            if (i == 4 || i == 7) && c == 45 { date } else {
+                if i != 4 && i != 7 && json_digit(c) {
+                    plus(times(date, 10), minus(c, 48))
+                } else { 100000000 }
+            }
+        }
+    }
+}
+
+private fn read_flag(token: u64, at: u64) -> bool needs { native } {
+    let b = json_kind(token);
+    set_cell(at, if b == 116 { 1 } else { 0 });
+    b == 116 || b == 102
+}
+
+private fn read_entry(t: u64, row: u64) -> bool needs { native } {
+    let kind = json_field(t, "type");
+    let date = read_date(json_field(t, "updated"));
+    let entry_type = fold i in range(3) with found = 0 {
+        let k = plus(i, 1);
+        if json_is(kind, day_type(k)) { k } else { found }
+    };
+    set_cell(row, entry_type);
+    set_cell(plus(row, UPDATED), date);
+    json_kind(t) == 123 && json_next(t) == plus(t, 17 * 7) &&
+        entry_type != 0 && day_valid(date) &&
+        read_flag(json_field(t, "pinned"), plus(row, PIN)) &&
+        read_flag(json_field(t, "archived"), plus(row, ARCHIVED)) &&
+        read_flag(json_field(t, "done"), plus(row, DONE)) &&
+        (entry_type == TASK || cell(plus(row, DONE)) == 0) &&
+        read_text(json_field(t, "title"), plus(row, TITLE), TITLE_LIMIT, false) &&
+        !day_blank(plus(row, TITLE)) &&
+        read_text(json_field(t, "project"), plus(row, PROJECT), PROJECT_LIMIT, false) &&
+        read_text(json_field(t, "body"), plus(row, BODY), BODY_LIMIT, true)
+}
+
+fn day_parse(start: u64, size: u64) -> result needs { native } {
+    if size > DOCUMENT_LIMIT { err(4) } else {
+        let root = try json_parse(start, size, PARSER, DAY_TOKENS);
+        let list = json_field(root, "entries");
+        if !json_is(json_field(root, "format"), "crude.daybook.v1") || json_kind(list) != 91 ||
+            minus(json_next(root), root) != plus(4 * 7, minus(json_next(list), list)) {
+            err(6)
+        } else {
+            let length = minus(json_next(list), json_child(list));
+            let n = length / (17 * 7);
+            let valid = fold i in range(minimum(n, DAY_LIMIT)) with good = true {
+                let entry = plus(json_child(list), times(i, 17 * 7));
+                good && read_entry(entry, day_row(INCOMING, plus(i, 1)))
+            };
+            if !valid || n > DAY_LIMIT || length % (17 * 7) != 0 { err(6) } else {
+                set_cell(INCOMING, n);
+                ok(n)
+            }
+        }
+    }
+}
+
+fn day_flag(b: u64) -> bytes { if b == 0 { "false" } else { "true" } }
+
+fn day_pad(n: u64) -> unit needs { stdout } {
+    if n < 10 { write("0") };
+    write(n)
+}
+
+private fn write_date(date: u64) -> unit needs { stdout } {
+    day_pad(date / 1000000);
+    day_pad((date / 10000) % 100);
+    write("-");
+    day_pad((date / 100) % 100);
+    write("-");
+    day_pad(date % 100)
+}
+
+// The exported JSON and browser persistence share this exact schema.
+fn document_write() -> unit needs { native, stdout } {
+    write("{\"format\":\"crude.daybook.v1\",\"entries\":[");
+    for i in range(cell(cell(BOOK))) {
+        let row = day_entry(plus(i, 1));
+        if i > 0 { write(",") };
+        write("{\"type\":\"");
+        write(day_type(cell(row)));
+        write("\",\"updated\":\"");
+        write_date(cell(plus(row, UPDATED)));
+        write("\",\"title\":");
+        semantics_string(plus(row, TITLE));
+        write(",\"project\":");
+        semantics_string(plus(row, PROJECT));
+        write(",\"body\":");
+        semantics_string(plus(row, BODY));
+        write(",\"pinned\":");
+        write(day_flag(cell(plus(row, PIN))));
+        write(",\"archived\":");
+        write(day_flag(cell(plus(row, ARCHIVED))));
+        write(",\"done\":");
+        write(day_flag(cell(plus(row, DONE))));
+        write("}")
+    };
+    print("]}")
+}

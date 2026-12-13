@@ -1,0 +1,140 @@
+// One bank per committed notebook, undo and pending import. Each bank
+// begins with a count, then fixed-width entries, newest first. In each
+// entry the three variable-length strings each use one cell per byte.
+const DAY_LIMIT: u64 = 128;
+const TITLE_LIMIT: u64 = 144;
+const PROJECT_LIMIT: u64 = 48;
+const BODY_LIMIT: u64 = 4096;
+const TYPE: u64 = 0;
+const PIN: u64 = 1;
+const ARCHIVED: u64 = 2;
+const DONE: u64 = 3;
+const UPDATED: u64 = 4;
+const TITLE: u64 = 5;
+const PROJECT: u64 = TITLE + TITLE_LIMIT + 1;
+const BODY: u64 = PROJECT + PROJECT_LIMIT + 1;
+const ROW_SIZE: u64 = BODY + BODY_LIMIT + 1;
+const BANK_SIZE: u64 = 1 + DAY_LIMIT * ROW_SIZE;
+const DATA: u64 = 65536;
+const HISTORY: u64 = DATA + BANK_SIZE;
+const INCOMING: u64 = HISTORY + BANK_SIZE;
+const PARSER: u64 = INCOMING + BANK_SIZE;
+const DAY_TOKENS: u64 = 5 + DAY_LIMIT * 17;
+
+// Control groups and view state. No Oil byte arena allocations.
+const LIBRARY: u64 = 8192;
+const EDITOR: u64 = 16000;
+const DRAFT: u64 = 20000;
+const QUERY: u64 = 25000;
+const FOLDER: u64 = 25200;
+const VISIBLE: u64 = 25300;
+const FOLDERS: u64 = 25500;
+const COUNTS: u64 = 25700;
+const TODAY: u64 = 100;
+const BOOK: u64 = 101;
+const PREVIOUS: u64 = 102;
+const SELECTED: u64 = 103;
+const SCOPE: u64 = 104;
+const BY_TITLE: u64 = 105;
+const MODE: u64 = 106;
+const MESSAGE: u64 = 107;
+const REVISION: u64 = 108;
+const UNDO: u64 = 109;
+const FOCUS: u64 = 110;
+const MATCHES: u64 = 111;
+const PROJECTS: u64 = 112;
+const SAVED_SELECTION: u64 = 113;
+const DIRTY: u64 = 114;
+const NOTE: u64 = 1;
+const TASK: u64 = 2;
+const DECISION: u64 = 3;
+
+fn day_row(bank: u64, number: u64) -> u64 {
+    plus(plus(bank, 1), times(minus(number, 1), ROW_SIZE))
+}
+
+fn day_entry(number: u64) -> u64 needs { native } { day_row(cell(BOOK), number) }
+
+fn day_copy(dest: u64, source: u64, words: u64) -> unit needs { native } {
+    let n = packed_copy(times(dest, 8), times(source, 8), times(words, 8));
+}
+
+fn day_text(dest: u64, source: u64) -> unit needs { native } {
+    day_copy(dest, source, plus(cell(source), 1))
+}
+
+fn day_type(kind: u64) -> bytes {
+    if kind == NOTE { "Note" } else { if kind == TASK { "Task" } else { "Decision" } }
+}
+
+fn day_days(year: u64, month: u64) -> u64 {
+    if month == 2 {
+        if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 }
+    } else {
+        if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+    }
+}
+
+fn day_valid(date: u64) -> bool {
+    let month = (date / 100) % 100;
+    let d = date % 100;
+    date >= 10101 && date <= 99991231 && month >= 1 && month <= 12 &&
+        d >= 1 && d <= day_days(date / 10000, month)
+}
+
+private fn yesterday(date: u64) -> u64 {
+    let month = (date / 100) % 100;
+    if date == 10101 { date } else {
+        if date % 100 > 1 { minus(date, 1) } else {
+            if month == 1 { plus(minus(date, 10000), 1130) } else {
+                plus(minus(date, 101), day_days(date / 10000, minus(month, 1)))
+            }
+        }
+    }
+}
+
+private fn example(number: u64, kind: u64, project: bytes, title: bytes, body: bytes,
+                   age: u64, pinned: u64, done: u64, archived: u64) -> unit needs { native } {
+    let row = day_entry(number);
+    set_cell(row, kind);
+    set_cell(plus(row, PIN), pinned);
+    set_cell(plus(row, DONE), done);
+    set_cell(plus(row, ARCHIVED), archived);
+    let date = fold i in range(age) with d = cell(TODAY) { yesterday(d) };
+    set_cell(plus(row, UPDATED), date);
+    semantics_store(plus(row, TITLE), title, TITLE_LIMIT);
+    semantics_store(plus(row, PROJECT), project, PROJECT_LIMIT);
+    semantics_store(plus(row, BODY), body, BODY_LIMIT)
+}
+
+// Seed only an absent notebook. A saved empty book stays empty.
+fn day_examples() -> unit needs { native } {
+    set_cell(cell(BOOK), 9);
+    example(1, NOTE, "Coastlines", "A morning at South Pier",
+        "The harbor was still blue when we arrived. A single orange buoy kept appearing and disappearing between the boats. That’s the image I want to open the book with.\n\n## For the next visit\n\n- Bring the field recorder and a spare battery.\n- Walk the length of the pier before sunrise.\n- Ask June about the old ferry crossing.\n\nThere’s a quiet stretch between the last fishing boat leaving and the first ferry coming in. Leave a little space for that, too.",
+        0, 1, 0, 0);
+    example(2, TASK, "Studio", "Send proofs to the printer",
+        "Check the gutter on the two-page spreads. Send a PDF and ask for one unbound proof on the warm white stock.",
+        0, 0, 0, 0);
+    example(3, DECISION, "Coastlines", "Keep the map fold-out",
+        "A single fold-out lets us show the entire route. Put it inside the back cover so readers can keep it open as they turn the pages.",
+        1, 1, 0, 0);
+    example(4, NOTE, "Personal", "Books for the train",
+        "A short novel for the trip north, an empty sketchbook for the way back. Check the new arrivals shelf at the library.",
+        2, 0, 0, 0);
+    example(5, TASK, "Coastlines", "Transcribe June’s interview",
+        "Start at 12:40, just before the story about the winter crossing. Send June the transcript for review.",
+        3, 0, 0, 0);
+    example(6, NOTE, "Studio", "Ideas for the open house",
+        "Hang the contact sheets at eye level. Set the long table by the window for visitors to try a small print.",
+        5, 0, 0, 0);
+    example(7, TASK, "Personal", "Pick up the repaired lens",
+        "The shop closes early on Friday. Take the camera along to try the focus ring.",
+        6, 0, 1, 0);
+    example(8, DECISION, "Studio", "Move critiques to Fridays",
+        "Keep Wednesday mornings free for production. Collect work in progress by Thursday afternoon.",
+        8, 0, 0, 0);
+    example(9, NOTE, "Coastlines", "First route sketch",
+        "Start at the old lighthouse, follow the seawall and finish at the ferry landing. Replaced by the South Pier route.",
+        12, 0, 0, 1)
+}

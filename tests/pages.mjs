@@ -4,6 +4,8 @@ import {createHash} from "node:crypto"
 import assert from "node:assert/strict"
 import {pathToFileURL} from "node:url"
 const [, , dir, reference] = process.argv
+assert.ok(read(dir + "/index.html", "utf8").includes('href="./daybook/"'))
+assert.ok(read(dir + "/daybook/index.html", "utf8").includes("Daybook"))
 const {scene, steps} = await import(pathToFileURL(dir + "/runtime.mjs"))
 const expected = JSON.parse(read(reference))
 const entries = JSON.parse(read(dir + "/catalog.json"))

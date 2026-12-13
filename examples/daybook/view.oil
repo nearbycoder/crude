@@ -1,0 +1,250 @@
+// Emit presentation data, labels, control state and focus destinations
+// from the same Oil model that handles actions. User strings are always
+// JSON-escaped. The browser inserts them into text nodes.
+const PREVIEW: u64 = 26200;
+
+private fn month_name(month: u64) -> bytes {
+    if month <= 6 {
+        if month <= 3 { if month == 1 { "Jan" } else { if month == 2 { "Feb" } else { "Mar" } } }
+        else { if month == 4 { "Apr" } else { if month == 5 { "May" } else { "Jun" } } }
+    } else {
+        if month <= 9 { if month == 7 { "Jul" } else { if month == 8 { "Aug" } else { "Sep" } } }
+        else { if month == 10 { "Oct" } else { if month == 11 { "Nov" } else { "Dec" } } }
+    }
+}
+
+private fn status_message(n: u64) -> bytes {
+    if n < 5 {
+        if n < 3 { if n == 1 { "Entry created." } else { if n == 2 { "Changes saved." } else { "" } } }
+        else { if n == 3 { "Entry pinned." } else { "Pin removed." } }
+    } else {
+        if n < 9 {
+            if n < 7 { if n == 5 { "Entry archived." } else { "Entry deleted." } }
+            else { if n == 7 { "Last change undone." } else { "Change redone." } }
+        } else {
+            if n < 12 {
+                if n == 9 { "Entry restored." } else { if n == 10 { "Task completed." } else { "Task reopened." } }
+            } else { if n == 12 { "Notebook imported." } else { "Examples cleared." } }
+        }
+    }
+}
+
+private fn focus_target() -> bytes needs { native } {
+    let target = cell(FOCUS);
+    if target == OPEN_ENTRY { "list" } else {
+        if target == EDIT_ENTRY { "detail" } else {
+            if target == 100 { "title" } else {
+                if target > 0 { "control" } else { "" }
+            }
+        }
+    }
+}
+
+private fn project_color(at: u64) -> u64 needs { native } {
+    let hash = fold i in range(cell(at)) with value = 0 {
+        plus(times(value, 31), cell(plus(at, plus(i, 1)))) % 997
+    };
+    hash % 6
+}
+
+// Two optional line prefixes give plain text a little structure. Only
+// these fixed kinds reach the host. Links, tags and inline text stay literal.
+private fn line_prefix(at: u64, n: u64) -> u64 needs { native } {
+    if n > 3 && cell(at) == 35 && cell(plus(at, 1)) == 35 && cell(plus(at, 2)) == 32 &&
+        !day_space_only(plus(at, 3), minus(n, 3)) { 3 } else {
+        if n > 2 && cell(at) == 45 && cell(plus(at, 1)) == 32 &&
+            !day_space_only(plus(at, 2), minus(n, 2)) { 2 } else { 0 }
+    }
+}
+
+private fn lines(at: u64) -> u64 needs { native, stdout } {
+    let size = cell(at);
+    write("[");
+    let line = fold i in range(plus(size, 1)) with start = 0 {
+        if i != size && cell(plus(at, plus(i, 1))) != 10 { start } else {
+            let source = plus(at, plus(start, 1));
+            let length = minus(i, start);
+            let skip = line_prefix(source, length);
+            if start > 0 { write(",") };
+            write(if skip == 3 { "[\"heading\"," } else {
+                if skip == 2 { "[\"bullet\"," } else { "[\"text\"," }
+            });
+            set_cell(PREVIEW, minus(length, skip));
+            day_copy(PREVIEW + 1, plus(source, skip), cell(PREVIEW));
+            semantics_string(PREVIEW);
+            write("]");
+            plus(i, 1)
+        }
+    };
+    write("]");
+    fold j in range(size) with words = 0 {
+        let p = plus(at, plus(j, 1));
+        let first = j == 0 || cell(minus(p, 1)) == 10;
+        if cell(p) > 32 && (first || cell(minus(p, 1)) <= 32) &&
+            (!first || line_prefix(p, minus(size, j)) == 0) { plus(words, 1) } else { words }
+    }
+}
+
+private fn snippet(at: u64) -> unit needs { native, stdout } {
+    let n = cell(at);
+    let start = plus(at, 1);
+    let limit = minimum(n, 100);
+    match utf8_floor(start, n, limit) {
+        ok(size) {
+            set_cell(PREVIEW, size);
+            day_copy(PREVIEW + 1, start, size);
+            semantics_string(PREVIEW)
+        }
+        err(code) { write("\"\"") }
+    }
+}
+
+private fn card(number: u64, detail: bool) -> unit needs { native, stdout } {
+    let row = day_entry(number);
+    let date = cell(plus(row, UPDATED));
+    write("{\"number\":");
+    write(number);
+    write(",\"type\":\"");
+    write(day_type(cell(row)));
+    write("\",\"project\":");
+    semantics_string(plus(row, PROJECT));
+    write(",\"color\":");
+    write(project_color(plus(row, PROJECT)));
+    write(",\"pinned\":");
+    write(day_flag(cell(plus(row, PIN))));
+    write(",\"archived\":");
+    write(day_flag(cell(plus(row, ARCHIVED))));
+    write(",\"done\":");
+    write(day_flag(cell(plus(row, DONE))));
+    write(",\"date\":\"");
+    if !detail && date == cell(TODAY) { write("Today") } else {
+        write(month_name((date / 100) % 100));
+        write(" ");
+        write(date % 100);
+        if detail || date / 10000 != cell(TODAY) / 10000 {
+            write(", ");
+            write(date / 10000)
+        }
+    };
+    write("\",\"title\":");
+    semantics_string(plus(row, TITLE));
+    if detail {
+        write(",\"lines\":");
+        let words = lines(plus(row, BODY));
+        write(",\"length\":\"");
+        write(words);
+        write(if words == 1 { " word\"" } else { " words\"" })
+    } else {
+        write(",\"body\":");
+        snippet(plus(row, BODY))
+    };
+    write("}")
+}
+
+private fn listing() -> unit needs { native, stdout } {
+    write(",\"redo\":");
+    write(if cell(UNDO) == 2 { "true" } else { "false" });
+    write(",\"sortHint\":\"");
+    write(if cell(BY_TITLE) == 0 { "Sort by title" } else { "Sort by most recent" });
+    write("\",\"scope\":");
+    write(cell(SCOPE));
+    write(",\"heading\":");
+    if cell(SCOPE) == PROJECT_VIEW { semantics_string(FOLDER) } else {
+        write("\"");
+        write(day_scope_name(cell(SCOPE)));
+        write("\"")
+    };
+    write(",\"views\":[");
+    for i in range(4) {
+        if i > 0 { write(",") };
+        write("{\"id\":");
+        write(plus(ALL_VIEW, i));
+        write(",\"count\":");
+        write(cell(plus(COUNTS, i)));
+        write("}")
+    };
+    write("],\"projects\":[");
+    for i in range(cell(PROJECTS)) {
+        let number = cell(plus(FOLDERS, i));
+        let folder = plus(day_entry(number), PROJECT);
+        if i > 0 { write(",") };
+        write("{\"number\":");
+        write(number);
+        write(",\"name\":");
+        semantics_string(folder);
+        write(",\"color\":");
+        write(project_color(folder));
+        write(",\"count\":");
+        write(day_project_count(folder));
+        write(",\"active\":");
+        write(if cell(SCOPE) == PROJECT_VIEW && day_equal(FOLDER, folder) { "true" } else { "false" });
+        write("}")
+    };
+    write("],\"items\":[");
+    for i in range(cell(MATCHES)) {
+        if i > 0 { write(",") };
+        card(cell(plus(VISIBLE, i)), false)
+    };
+    write("],\"detail\":");
+    if cell(SELECTED) == 0 { write("null") } else { card(cell(SELECTED), true) };
+    write(",\"empty\":\"");
+    if cell(QUERY) != 0 { write("No matches. Try a different search.") } else {
+        if cell(SCOPE) == ALL_VIEW {
+            if cell(cell(BOOK)) == 0 { write("Your notebook is empty. Create an entry to get started.") }
+            else { write("All entries are archived. Open Archive to restore one.") }
+        };
+        if cell(SCOPE) == TASK_VIEW { write("No open tasks. New tasks will appear here.") };
+        if cell(SCOPE) == PIN_VIEW { write("Pin an entry to keep it here.") };
+        if cell(SCOPE) == ARCHIVE_VIEW { write("No archived entries.") }
+    };
+    write("\"")
+}
+
+private fn confirm_view() -> unit needs { native, stdout } {
+    write(",\"confirm\":{\"fromFile\":");
+    write(if cell(MODE) == 3 { "true" } else { "false" });
+    write(",\"title\":\"");
+    write(if cell(MODE) == 4 { "Clear example entries?" } else { "Replace your notebook?" });
+    write("\",\"body\":\"");
+    if cell(MODE) == 4 {
+        write("Start with an empty notebook. You can undo this until your next change or reload.")
+    } else {
+        write("This file contains ");
+        write(cell(INCOMING));
+        write(if cell(INCOMING) == 1 { " entry" } else { " entries" });
+        write(". Importing replaces all current entries, including the archive. You can undo until your next change or reload.")
+    };
+    write("\"}")
+}
+
+fn document_view() -> unit needs { native, stdout } {
+    let editing = cell(MODE) == 1 || cell(MODE) == 2;
+    write("{\"revision\":");
+    write(cell(REVISION));
+    write(",\"message\":\"");
+    write(status_message(cell(MESSAGE)));
+    write("\",\"focus\":\"");
+    write(focus_target());
+    write("\",\"target\":");
+    write(cell(FOCUS));
+    write(",\"controls\":");
+    dom_dump(LIBRARY);
+    write(",\"dirty\":");
+    write(day_flag(cell(DIRTY)));
+    if editing {
+        write(",\"editor\":");
+        dom_dump(EDITOR);
+        write(",\"editing\":\"");
+        write(if cell(MODE) == 1 { "New entry" } else { "Edit entry" });
+        write("\",\"remaining\":");
+        write(minus(BODY_LIMIT, cell(DRAFT + BODY)))
+    } else {
+        write(",\"capacity\":");
+        write(DAY_LIMIT);
+        write(",\"total\":");
+        write(cell(cell(BOOK)));
+        listing();
+        if cell(MODE) >= 3 { confirm_view() }
+    };
+    print("}")
+}

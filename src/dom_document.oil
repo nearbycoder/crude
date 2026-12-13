@@ -1,0 +1,66 @@
+// A document channel alongside ordinary Crude DOM requests. Control ID
+// zero is reserved by semantics. It carries IO, never a user action.
+// src/dom.mjs already stages complete UTF-8 edits in 2048..6143.
+const DOCUMENT_INPUT: u64 = 3000000;
+const DOCUMENT_LIMIT: u64 = 1150000;
+const DOCUMENT_SIZE: u64 = 70;
+const DOCUMENT_EXPORT: u64 = 71;
+
+private fn document_io(op: u64, value: u64) -> unit needs { native } {
+    if op == 2 {
+        // The host supplies its local calendar date as YYYYMMDD.
+        document_clock(value)
+    } else {
+        if op == 7 {
+            let used = cell(DOCUMENT_SIZE);
+            if value > dom_limit() || plus(used, value) > DOCUMENT_LIMIT {
+                set_cell(69, 4)
+            } else {
+                for i in range(value) { set_cell(plus(DOCUMENT_INPUT, plus(used, i)), cell(plus(2048, i))) };
+                set_cell(DOCUMENT_SIZE, plus(used, value))
+            }
+        } else {
+            if op != 6 || value > 3 { set_cell(69, 3) } else {
+                if value == 1 || value == 2 {
+                    match document_read(DOCUMENT_INPUT, cell(DOCUMENT_SIZE), value == 1) {
+                        ok(n) {}
+                        err(code) { set_cell(69, code) }
+                    }
+                };
+                set_cell(DOCUMENT_SIZE, 0);
+                set_cell(DOCUMENT_EXPORT, if value == 3 { 1 } else { 0 })
+            }
+        }
+    }
+}
+
+fn document_step() -> unit needs { native, stdout } {
+    let op = cell(60);
+    set_cell(69, 0);
+    if op == 0 {
+        set_cell(DOCUMENT_SIZE, 0);
+        set_cell(DOCUMENT_EXPORT, 0);
+        document_setup()
+    } else {
+        if op == 1 {
+            if cell(DOCUMENT_EXPORT) == 1 {
+                set_cell(DOCUMENT_EXPORT, 0);
+                document_write()
+            } else { document_view() }
+        } else {
+            if cell(64) == 0 { set_cell(69, 1) } else {
+                if cell(62) == 0 {
+                    document_io(op, cell(63))
+                } else {
+                    let action = if op <= 6 { semantics_action_name(minus(op, 2)) } else {
+                        if op == 7 { "edit" } else { if op == 8 { "blur" } else { "" } }
+                    };
+                    match document_send(cell(61), cell(62), action, cell(63), 2048) {
+                        ok(id) {}
+                        err(code) { set_cell(69, code) }
+                    }
+                }
+            }
+        }
+    }
+}
