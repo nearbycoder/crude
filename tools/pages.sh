@@ -2,6 +2,10 @@
 # Rebuild from a known Wasm compiler without changing the sibling checkout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $(uname -s) != Linux ]]; then
+    echo "Building Pages runs the full Linux gallery. For the standalone web app use tools/build-daybook.sh." >&2
+    exit 1
+fi
 if (( $# > 1 )) || [[ -n ${1:-} && $1 != --publish ]]; then
     echo "Usage: tools/pages.sh [--publish]" >&2
     exit 1

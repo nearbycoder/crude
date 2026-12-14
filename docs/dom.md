@@ -9,7 +9,7 @@ It leaves the [canvas gallery](pages.md) unchanged.
 
 ## Try it
 
-Run from the Crude root with the [Linux build prerequisites](../README.md#build).
+Run from the Crude root with the [macOS or Linux build prerequisites](../README.md#build).
 The builder uses a checked snapshot of the compiler in `oil.lock` by default.
 Pick a fresh output path. Python here only serves static files.
 

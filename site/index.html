@@ -56,8 +56,9 @@
         <a href="./llms.txt">Read llms.txt</a>
       </div>
       <h3>Running it yourself?</h3>
-      <p>Start in an empty folder on Linux x64 or ARM64. Use Bash with Git, tar, sha256sum, cmp and sed. Read about <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/main/bootstrap/README.md#verification-and-provenance">Oil’s compiler seeds</a> before running them.</p>
-      <p>The commands clone both projects, rebuild the compiler pinned in <code>oil.lock</code> and run the settings console without a display.</p>
+      <p>Use <strong>macOS on Apple silicon</strong> or <strong>Linux on x64 or ARM64</strong>. The commands detect your system, verify the matching <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/main/bootstrap/README.md#verification-and-provenance">Oil compiler</a> and render the settings console without a display.</p>
+      <p>Start in an empty folder. Use Bash with Git, tar, cmp, sed and either shasum or sha256sum. On a Mac, run <code>bash</code> in a native arm64 terminal first.</p>
+      <p>Oil also ships a Windows x64 compiler. For this setup, use WSL 2 on Windows or a Linux VM on an Intel Mac. See <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler">compiler options and cross-compilation</a>.</p>
       <h3>Check the result</h3>
       <p>Look for <strong>HIGH CONTRAST</strong> marked as checked in the JSON. Open <code>crude/out/console.png</code> to see it, then edit <a href="https://github.com/nearbycoder/crude/blob/main/examples/console.oil">the console source</a>.</p>
       <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md">Using an existing checkout?</a>
@@ -67,7 +68,7 @@
         <span>Bash · <span id="setup-oil">Oil</span></span>
         <button id="copy-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
       </div>
-      <pre tabindex="0" aria-label="Linux setup commands"><code id="setup-commands"><!-- setup-commands --></code></pre>
+      <pre tabindex="0" aria-label="macOS and Linux setup commands"><code id="setup-commands"><!-- setup-commands --></code></pre>
     </div>
     <a class="close-start" href="#title" aria-label="Close quick start"><svg><use href="#close"/></svg></a>
   </section>

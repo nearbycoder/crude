@@ -7,6 +7,28 @@ trap 'rm -rf "$d"' EXIT
 export OIL_HOME="$d/oil" LC_ALL=C
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+# The CPU alone cannot distinguish translated Mac shells from Linux x64.
+mkdir "$d/bin"
+cat > "$d/bin/uname" <<'EOF'
+#!/usr/bin/env bash
+case $1 in
+    -s) echo "$TEST_OS" ;;
+    -m) echo "$TEST_MACHINE" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$d/bin/uname"
+probe_host() {
+    TEST_OS="$1" TEST_MACHINE="$2" PATH="$d/bin:$PATH" tools/oil-host.sh
+}
+test "$(probe_host Linux x86_64)" = linux-x64
+test "$(probe_host Linux aarch64)" = linux-arm64
+test "$(probe_host Darwin arm64)" = macos-arm64
+if probe_host Darwin x86_64 2>"$d/error"; then exit 1; fi
+grep -q 'Apple silicon' "$d/error"
+if probe_host Windows x86_64 2>"$d/error"; then exit 1; fi
+
 fixture_commit() {
     git add .
     git -c user.email=test@example.org -c user.name=Test commit -qm "$1"
@@ -34,7 +56,7 @@ git init -q "$OIL_HOME"
 )
 git init -q "$d/crude"
 mkdir "$d/crude/tools"
-cp tools/{check-oil,oil-snapshot,driver-inputs}.sh "$d/crude/tools/"
+cp tools/{check-oil,oil-host,oil-snapshot,driver-inputs}.sh "$d/crude/tools/"
 cd "$d/crude"
 git -C "$OIL_HOME" rev-parse HEAD~2 > oil.lock
 fixture_commit locked
@@ -68,6 +90,16 @@ reject_update HEAD 'oil-linux-x64: FAILED'
 )
 git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
 fixture_commit newer
+reject_update HEAD 'oil-linux-x64: FAILED'
+# A change confined to the Mac compiler must trigger verification as well.
+(
+    cd "$OIL_HOME"
+    mkdir -p bootstrap/targets/macos
+    echo mac > bootstrap/targets/macos/rebuild.sh
+    fixture_commit mac
+)
+git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
+fixture_commit mac-base
 reject_update HEAD 'oil-linux-x64: FAILED'
 echo edited > oil.lock
 reject_update HEAD 'local changes'

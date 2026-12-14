@@ -4,11 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# != 1 ]]; then echo "Usage: tools/build-daybook.sh NEW_DIRECTORY" >&2; exit 1; fi
 out=$1
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) exit 1 ;;
-esac
+host=$(tools/oil-host.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 source tools/oil-env.sh "$work" "$host"

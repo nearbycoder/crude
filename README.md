@@ -16,7 +16,8 @@ run in a [native Linux window](#linux-window) and in the browser.
 
 Choose **Copy for agent** on the homepage and paste the guide into your
 coding agent with a description of the UI you want. The same
-[instructions](llms.txt) include a Bash setup for Linux x64 and ARM64.
+[instructions](llms.txt) include a Bash setup for macOS on Apple silicon
+and Linux on x64 or ARM64.
 It rebuilds the locked Oil compiler, checks the settings console’s JSON
 and renders a high-resolution PNG without a display.
 
@@ -50,7 +51,12 @@ gallery and tests. The [deployed gallery](https://nearbycoder.github.io/crude/oi
 reports its own Oil revision. For offsets that can cross zero, see
 [signed positions](docs/oil.md#signed-positions).
 
-The build needs Linux x64 or ARM64, Bash, Git, tar, `sha256sum` and `cmp`.
+For headless rendering and standalone browser apps, use **macOS on Apple
+silicon** or **Linux on x64 or ARM64**. Use Bash, Git, tar, `cmp`, sed and
+either `shasum` or `sha256sum`. On a Mac, start `bash` in a native arm64
+terminal. The full gallery executable and X11 desktop tools require Linux.
+See [compiler options](docs/oil.md#choose-a-compiler) for cross-compilation,
+Windows and Intel Macs.
 Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/README.md#verification-and-provenance)
 before running a prebuilt compiler.
 
@@ -65,21 +71,15 @@ git clone https://github.com/nearbycoder/crude.git
 cd crude
 mkdir -p out
 tools/oil-snapshot.sh out/toolchain
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) echo "Use a Linux x64 or ARM64 host" >&2; exit 1 ;;
-esac
-seed="out/toolchain/bootstrap/seeds/oil-$host"
-"$seed" build out/toolchain/bootstrap/oil.oil -o oil
-cmp "$seed" ./oil
+tools/rebuild-oil.sh out/toolchain oil
 ./oil build src/surface.oil src/text.oil src/png.oil src/ui.oil src/widgets.oil examples/console.oil -o crude
 ./crude tree | cmp - tests/default.json
 ./crude tree tab press
 ./crude png tap 350 240 > console.png
 ```
 
-Both `cmp` commands are silent on success. Use new paths for the snapshot
+The rebuild checks the compiler against the host seed and prints its name.
+The JSON comparison is silent on success. Use new paths for the snapshot
 and binaries. For an [existing install](docs/oil.md#update-an-existing-installation),
 refresh the local compiler when the lock changes. The gallery and test
 scripts prepare their own snapshots by default. See the
@@ -87,7 +87,7 @@ scripts prepare their own snapshots by default. See the
 
 ## Start a desktop project
 
-Generate a small counter with two tests, a lockfile and its own Crude
+On Linux, generate a small counter with two tests, a lockfile and its own Crude
 drawing, text and X11 sources. Run these commands from the Crude root
 with the Oil clone beside it. Building the driver also needs Python 3.
 
@@ -128,7 +128,8 @@ The gallery includes 200 additional walkthroughs across 40 demos.
 [Explore 77 gallery scenes](docs/gallery.md) covering controls, workspaces, data
 views, editing, motion and graphics. Type a scene name or use the arrows
 to browse. Enter activates the preview and F1 returns to the list.
-Headless commands run the same scenes.
+The following Linux commands run the same scenes. On Apple silicon, use
+the [standalone headless examples](docs/hd.md#standalone-examples).
 
 ```sh
 mkdir -p out

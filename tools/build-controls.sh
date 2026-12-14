@@ -4,11 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${1:?Usage: tools/build-controls.sh NEW_DIRECTORY [APP.oil ...]}
 shift
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) exit 1 ;;
-esac
+host=$(tools/oil-host.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 source tools/oil-env.sh "$work" "$host"

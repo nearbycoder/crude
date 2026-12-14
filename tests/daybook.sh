@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) exit 1 ;;
-esac
+host=$(tools/oil-host.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 source tools/oil-env.sh "$work" "$host"
 sources=(src/{surface,utf8,semantics,dom,json}.oil
          examples/daybook/{model,document,index,actions,view}.oil src/dom_document.oil tests/daybook.oil)
 "$OIL" check --json --all --checked "${sources[@]}"
-"$OIL" build --checked "${sources[@]}" -o "$work/native" --target "$host"
+"$OIL" build --checked "${sources[@]}" -o "$work/native"
 "$work/native" > "$work/native.json"
 if [[ $host == linux-x64 && -n ${QEMU_AARCH64:-} ]]; then
     "$OIL" build --checked "${sources[@]}" -o "$work/arm64" --target linux-arm64

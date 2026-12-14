@@ -13,8 +13,20 @@ git -C "$repo" cat-file -e "$pin^{commit}" || {
     echo "Oil commit $pin missing from $repo. Fetch Oil or set OIL_HOME." >&2
     exit 1
 }
+inputs=(bootstrap/{README.md,SHA256SUMS,oil.oil,seeds,lib/fixed,targets/wasm})
+# Older revisions used for comparisons predate the Apple silicon compiler.
+if git -C "$repo" cat-file -e "$pin:bootstrap/targets/macos/rebuild.sh" 2>/dev/null; then
+    inputs+=(bootstrap/targets/macos)
+fi
 mkdir "$dest"
-git -C "$repo" archive "$pin" bootstrap/{README.md,SHA256SUMS,oil.oil,seeds,lib/fixed,targets/wasm} |
+git -C "$repo" archive "$pin" "${inputs[@]}" |
     tar -xf - -C "$dest"
-(cd "$dest/bootstrap" && sha256sum --check --quiet SHA256SUMS)
+(
+    cd "$dest/bootstrap"
+    if command -v sha256sum >/dev/null; then
+        sha256sum --check --quiet SHA256SUMS
+    else
+        shasum -a 256 -c SHA256SUMS
+    fi
+)
 printf '%s\n' "$pin" > "$dest/oil.lock"

@@ -3,8 +3,46 @@
 Crude uses the [experimental Oil 0.4.1 release](https://github.com/nearbycoder/oil/blob/v0.4.1/docs/releases/v0.4.1.md).
 Crude's [lock](../oil.lock) holds the full commit ID
 of the tested toolchain. The native gallery, main tests and Pages builder
-extract that commit's Linux seeds, compiler, fixed-point library and Wasm
+extract that commit's Linux and Apple silicon seeds, compiler sources, fixed-point library and Wasm
 compiler from Git. Uncommitted edits in Oil do not affect a locked build.
+
+## Choose a compiler
+
+The [quick start](https://nearbycoder.github.io/crude/#quickstart) checks
+both the operating system and CPU. Run `tools/oil-host.sh` from the Crude
+root to see which compiler the build will run.
+
+| Host | Oil compiler | Default output |
+| --- | --- | --- |
+| Apple silicon Mac | `oil-macos-arm64` | Signed ARM64 Mach-O |
+| Linux x64 | `oil-linux-x64` | x64 ELF |
+| Linux ARM64 | `oil-linux-arm64` | ARM64 ELF |
+
+On Apple silicon, `uname -m` should print `arm64`. If a translated shell
+reports `x86_64`, start `arch -arm64 /bin/bash`. The rebuild helper uses
+[Oil's macOS build](https://github.com/nearbycoder/oil/tree/v0.4.1/bootstrap/targets/macos).
+Building `bootstrap/oil.oil` alone on a Mac creates a compiler for Linux.
+
+On any of the three hosts, run `tests/standalone-hd.sh` with Python 3
+to check seven [headless examples](hd.md#standalone-examples). Build
+[Daybook](../examples/daybook/) or [Trailbook](dom.md) for the browser.
+The full gallery executable, X11 window, desktop starter, Pages build and
+Oil upgrade suite require Linux.
+
+To cross-compile, specify the **output** system as the third argument.
+Run each binary on its intended system. Choose new paths for each build.
+
+```sh
+mkdir -p out
+tools/build-hd.sh console out/console-mac macos-arm64
+tools/build-hd.sh console out/console-linux linux-x64
+tools/build-hd.sh console out/console-linux-arm linux-arm64
+```
+
+Oil also publishes a separate [Windows x64 compiler](https://github.com/nearbycoder/oil/blob/v0.4.1/docs/releases/v0.4.1.md).
+For Crude's Bash commands on Windows, use a Linux environment such as WSL 2.
+[Intel Mac support](https://github.com/nearbycoder/oil/blob/v0.4.1/docs/platform-bootstrap.md)
+is experimental. Use a Linux VM or the hosted gallery on an Intel Mac.
 
 ## Update an existing installation
 
@@ -34,14 +72,7 @@ use a fresh directory and verify the rebuild against the matching seed.
 mkdir -p out
 build=$(mktemp -d "$PWD/out/oil.XXXXXXXX")
 tools/oil-snapshot.sh "$build/toolchain"
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) echo "Use a Linux x64 or ARM64 host" >&2; exit 1 ;;
-esac
-seed="$build/toolchain/bootstrap/seeds/oil-$host"
-"$seed" build "$build/toolchain/bootstrap/oil.oil" -o "$build/oil"
-cmp "$seed" "$build/oil"
+tools/rebuild-oil.sh "$build/toolchain" "$build/oil"
 ```
 
 ## Desktop project driver
@@ -121,8 +152,10 @@ directories. It needs the [Pages build tools](pages.md#build-and-check)
 and `sha256sum`.
 
 1. Verify the seed checksums and rebuild both Linux compilers from the
-   candidate's own source. Require identical binaries. Run the desktop
-   starter check when available. A lock update cannot remove the starter.
+   candidate's own source. When present, reproduce the Apple silicon
+   compiler and cross-build the console. Require identical compiler
+   binaries. Run the desktop starter check when available. A lock update
+   cannot remove the Apple silicon seed or desktop starter.
 2. Build Crude with each revision. Compare native and Wasm pixel hashes and
    accessibility trees at setup, after replay and after each walkthrough.
    Run the candidate Wasm again against the locked native results. This
@@ -135,7 +168,7 @@ and `sha256sum`.
 
 | Environment | Additional coverage |
 |---|---|
-| `QEMU_AARCH64` | Execute ARM64 tests on x64 and compare output from both seeds. Set `LD_LIBRARY_PATH` if the emulator needs local libraries. |
+| `QEMU_AARCH64` | Execute Linux ARM64 tests on x64. Compare Apple silicon PNGs via Oil's Linux syscall adapter. Native macOS launch needs a separate Mac run. Set `LD_LIBRARY_PATH` if the emulator needs local libraries. |
 | `XVFB` | Exercise window input, readback and inspection on an isolated X server. |
 | `PLAYWRIGHT_MODULE` or `CHROMIUM` | Run the browser suite with Playwright and Chromium, including WebGPU and WebGL 2 readback. |
 | `RUNE` | Run [the reference comparisons](rune.md#reference-checks) using a clean Rune checkout at d14c951 and the Rust test tools. |
@@ -154,7 +187,7 @@ git diff -- oil.lock
 
 This runs the checks before writing the lock. It requires a descendant
 of the current pin and skips revisions that leave the compiler, seeds,
-fixed library, desktop driver inputs and Wasm target unchanged. It leaves commits and
+fixed library, desktop driver inputs, macOS and Wasm targets unchanged. It leaves commits and
 [publication](pages.md#publish) to the maintainer. When a comparison
 fails, keep the last tested revision and investigate the first failing
 scene or generated test. The [offline tests](../tests/oil.sh) simulate

@@ -2,11 +2,11 @@
 # Build the registry for the host, then link all the examples for the target.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) exit 1 ;;
-esac
+host=$(tools/oil-host.sh)
+if [[ $host == macos-arm64 ]]; then
+    echo "The full gallery uses Linux sockets and X11. Try tools/build-hd.sh console out/console or tools/build-daybook.sh out/daybook on macOS." >&2
+    exit 1
+fi
 if (( $# < 1 || $# > 3 )); then
     echo "Usage: $0 OUTPUT [TARGET [window-test]]" >&2
     exit 1

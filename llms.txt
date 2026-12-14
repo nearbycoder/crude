@@ -12,9 +12,18 @@ and use its Source, Guide and UI tree controls to explore it.
 
 ## First run
 
-Use Linux x64 or ARM64 with Bash, Git, tar, sha256sum, cmp, sed and standard
-Unix tools. Read the seed provenance before running a prebuilt compiler.
+Check the host with `uname -s` and `uname -m`. The same commands below work
+on macOS with Apple silicon (oil-macos-arm64), Linux x64 (oil-linux-x64)
+and Linux ARM64 (oil-linux-arm64). Use Bash, Git, tar, cmp, sed and either
+shasum or sha256sum. On Apple silicon use a native arm64 terminal and
+start `bash`. If a translated shell reports x86_64, run `arch -arm64 /bin/bash`.
+Read the seed provenance before running a prebuilt compiler.
 https://github.com/nearbycoder/oil/blob/main/bootstrap/README.md#verification-and-provenance
+
+On Windows use a Linux environment such as WSL 2 for this Bash workflow.
+Oil also ships a separate Windows x64 compiler. Intel Mac support in Oil is
+experimental. On an Intel Mac use a Linux VM or the hosted browser demos.
+See https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler
 
 Run this block in Bash from an empty parent directory. It creates sibling
 oil/ and crude/ clones. The subshell leaves your current directory unchanged.
@@ -23,20 +32,13 @@ oil/ and crude/ clones. The subshell leaves your current directory unchanged.
 (
   set -euo pipefail
   unset OIL OIL_ARM64 OIL_HOME
-  case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) host=linux-x64 ;;
-    Linux-aarch64) host=linux-arm64 ;;
-    *) echo "Use Linux x64 or ARM64" >&2; exit 1 ;;
-  esac
   git clone https://github.com/nearbycoder/oil.git
   git clone https://github.com/nearbycoder/crude.git
   cd crude
   mkdir -p out
   tools/oil-snapshot.sh out/toolchain
+  tools/rebuild-oil.sh out/toolchain out/oil
   export OIL_HOME="$PWD/out/toolchain" OIL="$PWD/out/oil"
-  seed="$OIL_HOME/bootstrap/seeds/oil-$host"
-  "$seed" build "$OIL_HOME/bootstrap/oil.oil" -o "$OIL"
-  cmp "$seed" "$OIL"
   tools/build-hd.sh console out/console
   out/console tree | cmp - tests/default.json
   out/console tree tab press
@@ -44,9 +46,9 @@ oil/ and crude/ clones. The subshell leaves your current directory unchanged.
 )
 ```
 
-Both comparisons are silent on success. HIGH CONTRAST should be focused
+The rebuild prints the verified compiler name. HIGH CONTRAST should be focused
 and checked in the printed JSON. Open crude/out/console.png (1488 x 960).
-Report the Oil commit, checks run and path to the image.
+Report the host, Oil commit, checks run and path to the image.
 
 ## Working in an existing checkout
 
@@ -61,13 +63,19 @@ Report the Oil commit, checks run and path to the image.
 - After the first run, cd crude. Use out/oil for direct compiler calls.
   For the native build helpers unset OIL, OIL_HOME and OIL_ARM64 to use
   the lock automatically. Rebuild the snapshot and compiler if it changes.
+- tools/build-hd.sh defaults to the running host. To build for another
+  system, pass macos-arm64, linux-x64 or linux-arm64 as the third argument,
+  for example `tools/build-hd.sh console out/console-mac macos-arm64`.
+  Run the output on the target OS. The Mac seed builds signed Mach-O
+  programs. Building bootstrap/oil.oil directly on a Mac instead creates
+  a cross-compiler that emits Linux ELF files.
 
 ## Start an app
 
 Choose the target the user asked for. Run these from the Crude root with
 Python 3 installed and the Oil clone alongside Crude.
 
-For a desktop app, generate a new sibling project with its own tests and
+On Linux, generate a desktop project with its own tests and
 Crude sources. Pick unused paths. The preview works without a display.
 
 ```sh
@@ -80,7 +88,7 @@ out/odriver run ../counter --checked -- --preview > out/counter.ppm
 Edit ../counter/src/main.oil. With a local X11 display, use
 `out/odriver dev ../counter --checked` to test and restart after edits.
 
-For a browser app with native HTML controls, study examples/daybook/.
+On macOS or Linux, for a browser app with native HTML controls, study examples/daybook/.
 Run `tools/build-daybook.sh out/daybook` and open out/daybook/index.html
 directly. Oil owns the model and actions. The browser hosts the DOM.
 
@@ -99,15 +107,17 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
   CLI invocation starts fresh. Compare `out/edited tree tab press` with
   `out/edited tree tap 350 240` for the original layout. Use the same
   events with png to capture the state. Tree coordinates stay logical at 2x.
-- For a gallery scene, read examples/NAME.oil, src/NAME.oil, docs/NAME.md
-  and tests/NAME.replay. Build with `tools/build-gallery.sh out/gallery`.
+- On either host run `tests/standalone-hd.sh` to check headless examples.
+  For a gallery scene, read examples/NAME.oil, src/NAME.oil, docs/NAME.md
+  and tests/NAME.replay. The following steps require Linux for the full
+  gallery, sockets and desktop tools. Build with `tools/build-gallery.sh out/gallery`.
   Try `out/gallery tree calendar right` and
   `out/gallery png2x calendar right > out/calendar.png`.
-- For a persistent session use
+- For a persistent session on Linux use
   `out/gallery --inspect-socket stdin --scene semantics < examples/inspect.jsonl`.
   The JSON-RPC sample raises Volume from 25 to 30. Use the current revision
   for each action. Test permission denial and keyboard and pointer behavior.
-- Run focused checks first. The native suite uses `tests/verify.sh` and
+- Run focused checks first. The full Linux suite uses `tests/verify.sh` and
   needs Python 3 and Node.js. Build the static gallery with `tools/pages.sh`.
   Browser automation also needs Playwright and Chromium.
 

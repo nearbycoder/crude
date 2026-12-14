@@ -8,11 +8,11 @@ if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
     echo "Usage: tools/check-oil.sh [--update] [OIL_REVISION]" >&2
     exit 1
 fi
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) exit 1 ;;
-esac
+host=$(tools/oil-host.sh)
+if [[ $host == macos-arm64 ]]; then
+    echo "The full Oil comparison runs on Linux. On macOS use tools/rebuild-oil.sh to verify the locked compiler." >&2
+    exit 1
+fi
 repo=${OIL_HOME:-../oil}
 pin=$(<oil.lock)
 candidate=$(git -C "$repo" rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
@@ -23,7 +23,7 @@ if $update; then
         { echo "Refusing to move oil.lock outside its history" >&2; exit 1; }
     source tools/driver-inputs.sh
     if git -C "$repo" diff --quiet "$pin" "$candidate" -- \
-        "${driver_inputs[@]}" bootstrap/{lib/fixed,targets/wasm}; then
+        "${driver_inputs[@]}" bootstrap/{lib/fixed,targets/wasm,targets/macos}; then
         echo "Oil inputs unchanged. Keeping $pin"
         exit 0
     fi
@@ -38,7 +38,14 @@ for target in linux-x64 linux-arm64; do
     "$seed/oil-$host" build "$work/candidate/bootstrap/oil.oil" -o "$work/$target" --target "$target"
     cmp "$seed/oil-$target" "$work/$target"
 done
-echo "Reproduced both Oil seeds"
+echo "Reproduced both Linux seeds"
+if [[ -f $seed/oil-macos-arm64 ]]; then
+    OIL_HOME="$work/candidate" OIL="$seed/oil-$host" tools/build-hd.sh console "$work/console-mac" macos-arm64
+    echo "Reproduced the Apple silicon seed and cross-built the console"
+elif $update && git -C "$repo" cat-file -e "$pin:bootstrap/seeds/oil-macos-arm64" 2>/dev/null; then
+    echo "Candidate removed the Apple silicon compiler" >&2
+    exit 1
+fi
 starter=bootstrap/tools/odriver/templates/desktop.oil
 if git -C "$repo" cat-file -e "$candidate:$starter" 2>/dev/null; then
     tests/driver.sh "$candidate"

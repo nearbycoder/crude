@@ -26,7 +26,7 @@ For example, ask it to build a settings panel with a mute switch and compare
 the JSON after a tap and after keyboard activation.
 
 The [quick start](https://nearbycoder.github.io/crude/#quickstart) also
-offers **Copy commands** for a fresh Linux x64 or ARM64 setup. Run the
+offers **Copy commands** for macOS on Apple silicon and Linux on x64 or ARM64. Run the
 block in Bash from an empty directory. It creates sibling clones, verifies
 the locked compiler and writes `crude/out/console.png`. If the browser
 blocks clipboard access, copy the selected text manually. The guide and

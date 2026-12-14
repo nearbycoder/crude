@@ -2,6 +2,10 @@
 # Build the standalone project driver from the same revision as the gallery.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $(uname -s) != Linux ]]; then
+    echo "The Crude desktop starter needs Linux and X11. Try tools/build-daybook.sh for a browser app." >&2
+    exit 1
+fi
 if [[ $# -lt 1 || $# -gt 2 || -z $1 || -e $1 || -L $1 ]]; then
     echo "Usage: tools/build-driver.sh NEW_OUTPUT [COMMIT]" >&2
     exit 2

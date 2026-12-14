@@ -10,7 +10,7 @@ editor native HTML inputs with browser selection, composition and undo.
 
 ## Build and open
 
-Use the [Linux checkout setup](../../README.md#build) with Oil beside
+Use the [macOS or Linux checkout setup](../../README.md#build) with Oil beside
 Crude, plus Python 3 for the offline packer. From the Crude root, choose a
 new directory.
 

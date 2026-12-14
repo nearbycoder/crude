@@ -13,7 +13,7 @@ fits the panel, and **PNG** saves the current frame at full resolution.
 
 ## Run a scene
 
-From the repository root, build once and replay the same input in each
+On Linux, from the repository root, build once and replay the same input in each
 output mode. This example removes a die from the tray.
 
 ```sh
@@ -33,7 +33,8 @@ Existing flag-based snapshots, traces and strips keep their original scale.
 ## Standalone examples
 
 Use [build-hd.sh](../tools/build-hd.sh) with an example name and a new
-output path. The optional third argument is `linux-x64` or `linux-arm64`.
+output path. It defaults to the current host. The optional third argument
+selects [a target](oil.md#choose-a-compiler) of `macos-arm64`, `linux-x64` or `linux-arm64`.
 The build uses the [locked compiler](oil.md) by default. The resulting
 program uses its usual commands.
 
@@ -45,7 +46,7 @@ out/history-hd png end > out/last-build.png
 ```
 
 The other names are `console`, `list`, `studio`, `adaptive`, `grapheme` and
-`window`. The last one builds the [Playback desktop client](../README.md#linux-window).
+`window`. The last one builds the [Linux X11 desktop client](../README.md#linux-window).
 Studio renders at 992 × 824 and the standalone history at 1120 × 960.
 The adaptive and Playback clients accept sizes in logical units.
 

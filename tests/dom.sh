@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "$(uname -m)" in
-    x86_64) host=linux-x64 ;;
-    aarch64) host=linux-arm64 ;;
-    *) exit 1 ;;
-esac
+host=$(tools/oil-host.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 source tools/oil-env.sh "$work" "$host"
 files=(src/surface.oil src/utf8.oil src/semantics.oil src/dom.oil examples/trail/trail.oil tests/dom.oil)
 "$OIL" check --json --all --checked "${files[@]}"
-"$OIL" build --checked "${files[@]}" -o "$work/native" --target "$host"
+"$OIL" build --checked "${files[@]}" -o "$work/native"
 "$work/native" > "$work/native.jsonl"
 for case_name in overlap group host capacity newline; do
     code=0
