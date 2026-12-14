@@ -313,6 +313,11 @@ if __name__ == "__main__":
                 os.close(0)
             signal.signal(signal.SIGTERM, lambda *_: os.kill(child.pid, signal.SIGTERM))
             code = child.wait()
+            if sys.platform == "darwin":
+                # XNU sets the transient PENDIN bit on return to canonical
+                # mode. Query readable bytes so it processes pending input
+                # before comparing every termios field with the saved state.
+                fcntl.ioctl(1, termios.FIONREAD, bytes(4))
             restored = termios.tcgetattr(1)
             assert restored == saved, [(i, x, y) for i, (x, y) in enumerate(zip(saved, restored)) if x != y]
         sys.exit(code)
