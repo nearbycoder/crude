@@ -1,6 +1,7 @@
 """Exercise a temporary Cadence bundle in a logged-in macOS session."""
 import ctypes
 import json
+import selectors
 import statistics
 import subprocess
 import sys
@@ -12,8 +13,8 @@ print(smoke.stdout, flush=True)
 smoke.check_returncode()
 assert "Cadence passed" in smoke.stdout
 
-# rusage_info_v2 begins with a UUID and eight 64-bit counters. Reserve
-# room for the rest of the structure, including child process accounting.
+# rusage_info_v4 in the Darwin SDK's sys/resource.h. The leading UUID
+# takes two words. Lifetime peak includes transient allocations between samples.
 lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 clock = (ctypes.c_uint32 * 2)()
 assert ctypes.CDLL("/usr/lib/libSystem.B.dylib").mach_timebase_info(clock) == 0
@@ -22,10 +23,10 @@ seconds_per_tick = clock[0] / clock[1] / 1e9
 
 def sample(pid):
     words = (ctypes.c_uint64 * 128)()
-    if lib.proc_pid_rusage(pid, 2, ctypes.byref(words)):
+    if lib.proc_pid_rusage(pid, 4, ctypes.byref(words)):
         raise OSError(ctypes.get_errno(), "proc_pid_rusage")
     return (time.monotonic(), (words[2] + words[3]) * seconds_per_tick,
-            words[9] / 2**20, words[8] / 2**20)
+            words[9] / 2**20, words[8] / 2**20, words[30] / 2**20)
 
 
 def report(phase, samples):
@@ -40,7 +41,6 @@ def report(phase, samples):
 
 
 def profile(process):
-    import selectors
     events = selectors.DefaultSelector()
     events.register(process.stdout, selectors.EVENT_READ)
     deadline = time.monotonic() + 90
@@ -58,6 +58,8 @@ def profile(process):
         if marker == "Cadence passed":
             print("180 scene changes, settled footprint delta (MiB)",
                   round(samples[-1][2] - baseline, 2))
+            print("Lifetime peak physical footprint (MiB)", round(samples[-1][4], 2))
+            assert samples[-1][4] >= max(row[2] for row in samples)
         phase = marker
     assert process.wait(timeout=10) == 0
 

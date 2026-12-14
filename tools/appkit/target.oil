@@ -16,20 +16,21 @@ fn app_bindings() -> unit needs { native, args, stdout } {
     app_import("cocoa_method", 113, 3, 1);
     app_import("cocoa_utf8", 3, 1, 1);
     app_import("cocoa_message", 1111111111, 10, 1);
-    app_import("cocoa_rounded", 0, 0, 1)
+    app_import("cocoa_rounded", 0, 0, 1);
+    app_import("cocoa_key_down", 111111, 6, 1)
 }
 
 fn app_symbol(i: u64) -> bytes {
     if i == 0 { "Class" } else { if i == 1 { "Selector" } else {
         if i == 2 { "Subclass" } else { if i == 3 { "Register" } else {
             if i == 4 { "Method" } else { if i == 5 { "UTF8" } else {
-                if i == 6 { "Message" } else { "Rounded" }
+                if i == 6 { "Message" } else { if i == 7 { "Rounded" } else { "Key" } }
             } }
         } }
     } }
 }
 
-fn app_assembly(imports: u64) -> unit needs { native, args, stdout } {
+fn app_assembly(imports: u64, end: u64) -> unit needs { native, args, stdout } {
     let event = fold i in range(cell(6)) with d = 0 {
         let p = fnbase(i);
         if is_at(cell(p), "appkit_event") { p } else { d }
@@ -41,7 +42,7 @@ fn app_assembly(imports: u64) -> unit needs { native, args, stdout } {
         if site == getn(event, 1) { print("LAppEvent:") };
         if site == cell(52) { print("b LAppExit") } else {
             if site == cell(54) { print("adrp x24, _crude_workspace@PAGE") } else {
-                if site >= imports && site < add(imports, 32) {
+                if site >= imports && site < end {
                     write("b LApp");
                     print(app_symbol(sub(site, imports) / 4))
                 } else {
@@ -84,6 +85,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     darwin_runtime();
     let imports = pc();
     app_bindings();
+    let end = pc();
     set(29, cell(6));
     lex();
     load_imports();
@@ -92,5 +94,5 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     must(cell(11) != 0 && !at_word("model"), "expected main");
     link(cell(15), cell(11), true);
     resolve_literals();
-    app_assembly(imports)
+    app_assembly(imports, end)
 }

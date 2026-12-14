@@ -33,6 +33,31 @@ LAppRounded:
     ldr x0, [x0]
     ret
 
+// NSEvent's key-down constructor has two more object arguments than
+// LAppMessage and a packed BOOL/unsigned-short pair on the Darwin stack.
+LAppKey:
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    mov x2, #10
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    mov x5, #0
+    ldr x6, [sp, #16]
+    mov x7, x6
+    ldr x9, [sp]
+    fmov d0, xzr
+    fmov d1, xzr
+    fmov d2, xzr
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    sub sp, sp, #16
+    str xzr, [sp]
+    strh w9, [sp, #2]
+    bl _objc_msgSend
+    add sp, sp, #16
+    ldp x29, x30, [sp], #16
+    ret
+
 // Objective-C receiver, selector, four words and up to four CGFloats.
 // Fixed-point values at the Oil boundary use thousandths. Preserve all
 // four floating returns for NSRect, NSSize, NSPoint and scalar getters.

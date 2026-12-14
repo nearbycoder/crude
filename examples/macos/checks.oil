@@ -96,8 +96,11 @@ fn cadence_test_actions() -> unit needs { native, stdout } {
     let shortcuts = cell(CAD_SHORTCUTS);
     let key = mac_get(mac_one(shortcuts, "itemAtIndex:", 0), "keyEquivalent");
     ensure((mac_one(key, "isEqual:", mac_string("s")) & 255) == 1, "shortcut mapping");
-    mac_set(shortcuts, "performActionForItemAtIndex:", 0);
-    ensure(cadence_running() && cell(CAD_ACTIONS) == plus(before, 3), "menu dispatch");
+    let event = cocoa_key_down(cocoa_class("NSEvent"),
+        cocoa_selector("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
+        1048576, mac_get(cell(CAD_MAIN), "windowNumber"), key, 1);
+    mac_set(mac_get(cell(CAD_APP), "mainMenu"), "performKeyEquivalent:", event);
+    ensure(cadence_running() && cell(CAD_ACTIONS) == plus(before, 3), "Command-S dispatch");
     mac_set(cell(CAD_DELEGATE), "sleep:", 0);
     ensure(cell(CAD_TIMER) == 0, "timer still scheduled");
     cadence_load();
@@ -106,7 +109,12 @@ fn cadence_test_actions() -> unit needs { native, stdout } {
     mac_set(cadence_widget(1, CAD_RESET), "performClick:", 0);
     ensure(!cadence_running() && cell(CAD_TIMER) == 0, "popover reset");
     cadence_assert_views();
-    print("Click, accessibility, menu, sleep, restore and wake passed")
+    let slider = cadence_widget(0, CAD_LENGTH);
+    mac_set(slider, "setIntegerValue:", 42);
+    let sent = mac_two(slider, "sendAction:to:", mac_get(slider, "action"), mac_get(slider, "target"));
+    ensure(cadence_minutes() == 42 && cadence_seconds() == 2520, "slider routing");
+    cadence_assert_views();
+    print("Click, accessibility, Command-S, slider, sleep, restore and wake passed")
 }
 fn cadence_script() -> unit needs { native, stdout } {
     let step = cell(CAD_STEP);
@@ -143,7 +151,7 @@ fn cadence_script() -> unit needs { native, stdout } {
     let total = if cell(CAD_TEST) == 1 { 3 } else { 180 };
     if step >= 4 && step < plus(4, total) {
         if step == 22 { print("settled") };
-        let index = minus(step, 4) % 3;
+        let index = minus(step, 3) % 3;
         mac_set(cadence_picker(), "performActionForItemAtIndex:", index);
         ensure(cell(CAD_THEME) == index, "scene selection");
         cadence_assert_views()
