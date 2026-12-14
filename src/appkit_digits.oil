@@ -35,6 +35,13 @@ fn mac_digits_paint(base: u64, size: u64, field: u64) -> unit needs { native } {
     ensure(mac_get(value, "length") == 5, "expected MM:SS");
     let advance = cell(plus(base, 11));
     let colon = cell(plus(base, 12));
+    // Paint an opaque system text background under the dynamic label
+    // color. Translucent popover material must not tint the glyphs.
+    mac_do(mac_get(cocoa_class("NSColor"), "textBackgroundColor"), "setFill");
+    mac_do(field, "bounds");
+    let paper = cocoa_message(cocoa_class("NSBezierPath"), cocoa_selector("bezierPathWithRect:"),
+        0, 0, 0, 0, 0, 0, cell(34), cell(35));
+    mac_do(paper, "fill");
     mac_do(field, "bounds");
     let x = minus(cell(34), plus(times(4, advance), colon)) / 2;
     let y = minus(cell(35), cell(plus(base, 13))) / 2;

@@ -44,7 +44,7 @@ def profile(process):
     events = selectors.DefaultSelector()
     events.register(process.stdout, selectors.EVENT_READ)
     deadline = time.monotonic() + 90
-    for marker in ("idle", "active", "cycle", "Cadence passed"):
+    for marker in ("idle", "active", "cycle", "settled", "Cadence passed"):
         samples = []
         while not events.select(0.1):
             assert time.monotonic() < deadline, "Cadence profile timed out"
@@ -53,9 +53,11 @@ def profile(process):
         assert line == marker, (marker, line, process.poll())
         if marker != "idle":
             report(phase, samples)
+        if marker == "settled":
+            baseline = samples[-1][2]
         if marker == "Cadence passed":
             print("180 scene changes, settled footprint delta (MiB)",
-                  round(samples[-1][2] - samples[0][2], 2))
+                  round(samples[-1][2] - baseline, 2))
         phase = marker
     assert process.wait(timeout=10) == 0
 

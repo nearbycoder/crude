@@ -57,6 +57,10 @@ fn cadence_contrast(dark: bool) -> unit needs { native, stdout } {
     let cols = mac_get(rep, "pixelsWide");
     let rows = mac_get(rep, "pixelsHigh");
     let space = mac_get(cocoa_class("NSColorSpace"), "sRGBColorSpace");
+    write("Sampled width ");
+    print(cols);
+    write("Sampled height ");
+    print(rows);
     let ink = fold j in range(20) with hits = 0 {
         fold i in range(60) with count = hits {
             let p = mac_two(rep, "colorAtX:y:", times(i, cols) / 60, times(j, rows) / 20);
@@ -70,7 +74,7 @@ fn cadence_contrast(dark: bool) -> unit needs { native, stdout } {
     };
     write(if dark { "Dark popover ink " } else { "Light popover ink " });
     print(ink);
-    ensure(ink > 20, "missing contrasting clock ink")
+    ensure(ink > 20 && ink < 600, "missing contrasting clock ink")
 }
 fn cadence_assert_views() -> unit needs { native } {
     for i in range(3) {
@@ -138,6 +142,7 @@ fn cadence_script() -> unit needs { native, stdout } {
     };
     let total = if cell(CAD_TEST) == 1 { 3 } else { 180 };
     if step >= 4 && step < plus(4, total) {
+        if step == 22 { print("settled") };
         let index = minus(step, 4) % 3;
         mac_set(cadence_picker(), "performActionForItemAtIndex:", index);
         ensure(cell(CAD_THEME) == index, "scene selection");
