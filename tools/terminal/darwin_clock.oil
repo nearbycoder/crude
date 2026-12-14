@@ -1,0 +1,12 @@
+fn tui_clock() -> u64 needs { native, clock } {
+    if cell(TUI_SCALE) == 0 { set_cell(TUI_SCALE, tui_scale()) };
+    let denom = cell(TUI_SCALE) / 4294967296;
+    let numer = cell(TUI_SCALE) & 4294967295;
+    let ticks = tui_ticks();
+    if denom > 0 {
+        plus(times(ticks / denom, numer), times(ticks % denom, numer) / denom)
+    } else { fault("unavailable timebase", 0) }
+}
+fn tui_wait(ns: u64) -> result needs { native, stdin } {
+    tui_select_us(plus(minimum(100000000, ns), 999) / 1000)
+}

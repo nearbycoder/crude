@@ -1,0 +1,15 @@
+// Extra builtins for Crude's freestanding terminal target. Same stack
+// convention and tagged results as bootstrap/oil.oil's read_cells.
+// Wait for stdin only. No caller-supplied fd, pointers or signal masks.
+fn terminal_bindings() -> unit needs { native, args, stdout } {
+    let argcnt = builtin_type("tui_poll_ns", 1, 5, 3, pc());
+    ins("488b442408", "e00340f9"); // timeout (0..100 million ns)
+    // pollfd {0, POLLIN, 0} at sp. timespec {0, ns} at sp+16.
+    ins("4883ec2048c7042400000000c644240401", "ff8300d12900c0d2e90300f9");
+    ins("48c7442410000000004889442418", "ff0301a9");
+    // ppoll(sp, 1, sp+16, NULL, 8), Linux x64 271 / ARM64 73.
+    ins("4889e7be01000000488d542410", "e0030091210080d2e2430091");
+    ins("4531d241b808000000b80f0100000f05", "030080d2040180d2280980d2010000d4");
+    // Restore stack. For negative errno, ~(errno << 1) is err(-errno).
+    ins("4883c4204801c0790348f7d0c3", "ff8300911f0000f100f87fd3e10320aa20b0809ac0035fd6")
+}

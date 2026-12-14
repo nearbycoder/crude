@@ -1,0 +1,142 @@
+// Lightweight Markdown for a bounded response pane. Convert UTF-8 bytes
+// to styled scalars in a separate plane. Neither VT nor HTML is interpreted.
+// Reparse incomplete markup as the stream grows. No snapshot arena usage.
+const TUI_WORD_UNIT: u64 = 33554432;
+fn tui_word(c: u64) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95
+}
+fn tui_literal(data: u64, n: u64, word: bytes) -> bool needs { native } {
+    n == len(word) && (fold i in range(n) with same = true { same && cell(plus(data, i)) == byte_or(word, i, 0) })
+}
+fn tui_oil_word(data: u64, n: u64) -> u64 needs { native } {
+    let c = cell(data);
+    if c >= 48 && c <= 57 { TUI_GOLD } else {
+        if tui_literal(data, n, "fn") || tui_literal(data, n, "let") || tui_literal(data, n, "const") ||
+            tui_literal(data, n, "if") || tui_literal(data, n, "else") || tui_literal(data, n, "match") ||
+            tui_literal(data, n, "for") || tui_literal(data, n, "in") || tui_literal(data, n, "while") ||
+            tui_literal(data, n, "fold") || tui_literal(data, n, "needs") || tui_literal(data, n, "with") { TUI_PURPLE } else {
+            if tui_literal(data, n, "u64") || tui_literal(data, n, "i64") || tui_literal(data, n, "bool") ||
+                tui_literal(data, n, "unit") || tui_literal(data, n, "bytes") || tui_literal(data, n, "result") ||
+                tui_literal(data, n, "true") || tui_literal(data, n, "false") { TUI_MINT } else { TUI_NORMAL }
+        }
+    }
+}
+fn tui_doc_byte(src: u64, n: u64, i: u64) -> u64 needs { native } {
+    if i < n { cell(plus(src, i)) } else { 0 }
+}
+fn tui_code_style(d: u64, src: u64, n: u64, i: u64, c: u64, next: u64) -> u64 needs { native } {
+    let mode = cell(plus(d, 2));
+    if mode == 1 { TUI_DIM } else {
+        if mode == 2 || mode == 3 {
+            set_cell(plus(d, 2), if mode == 3 { 2 } else { if c == 34 { 0 } else { if c == 92 { 3 } else { 2 } } });
+            TUI_GOLD
+        } else {
+            if c == 47 && next == 47 { set_cell(plus(d, 2), 1); TUI_DIM } else {
+                if c == 34 { set_cell(plus(d, 2), 2); TUI_GOLD } else {
+                    if tui_word(c) {
+                        if i == 0 || !tui_word(cell(plus(src, minus(i, 1)))) {
+                            let length = fold j in range(minimum(9, minus(n, i))) with size = 0 {
+                                if size == j && tui_word(cell(plus(src, plus(i, j)))) { plus(size, 1) } else { size }
+                            };
+                            set_cell(plus(d, 3), tui_oil_word(plus(src, i), length))
+                        };
+                        cell(plus(d, 3))
+                    } else { TUI_NORMAL }
+                }
+            }
+        }
+    }
+}
+fn tui_doc_push(d: u64, c: u64, style: u64) -> unit needs { native } {
+    set_cell(plus(plus(d, 4), cell(d)), plus(times(style, TUI_UNIT), c));
+    set_cell(d, plus(cell(d), 1))
+}
+fn tui_doc_char(d: u64, src: u64, n: u64, i: u64, style: u64) -> u64 needs { native } {
+    match utf8_decode(src, n, i) {
+        ok(c) { tui_doc_push(d, if c == 9 { 32 } else { tui_safe(c) }, style); utf8_width(c) }
+        err(reason) { tui_doc_push(d, 63, style); 1 }
+    }
+}
+fn tui_md_step(d: u64, src: u64, n: u64, i: u64) -> u64 needs { native } {
+    let c = cell(plus(src, i));
+    let next = tui_doc_byte(src, n, plus(i, 1));
+    let start = i == 0 || cell(plus(src, minus(i, 1))) == 10;
+    let code = cell(plus(d, 1)) != 0;
+    let mode = cell(plus(d, 2));
+    if c == 10 {
+        if mode != 100 { tui_doc_push(d, 10, 0) };
+        set_cell(plus(d, 2), 0);
+        1
+    } else { if mode == 100 || c == 13 { 1 } else {
+        if start && c == 96 && next == 96 && tui_doc_byte(src, n, plus(i, 2)) == 96 {
+            set_cell(plus(d, 1), if code { 0 } else { 1 });
+            set_cell(plus(d, 2), 100);
+            3
+        } else { if code {
+            let style = tui_code_style(d, src, n, i, c, next);
+            tui_doc_char(d, src, n, i, style)
+        } else { if start && c == 35 && (next == 35 || next == 32) {
+            let hashes = fold j in range(6) with count = 0 {
+                if j == count && tui_doc_byte(src, n, plus(i, j)) == 35 { plus(count, 1) } else { count }
+            };
+            set_cell(plus(d, 2), TUI_TITLE);
+            if tui_doc_byte(src, n, plus(i, hashes)) == 32 { plus(hashes, 1) } else { hashes }
+        } else { if start && (c == 45 || c == 42) && next == 32 {
+            tui_doc_push(d, 8226, TUI_MINT);
+            1
+        } else { if c == 96 {
+            set_cell(plus(d, 2), if mode == TUI_GOLD { 0 } else { TUI_GOLD });
+            1
+        } else { if c == 42 && mode != TUI_GOLD {
+            let emphasis = if next == 42 { TUI_STRONG } else { TUI_ITALIC };
+            set_cell(plus(d, 2), if mode == emphasis { 0 } else { emphasis });
+            if c == next { 2 } else { 1 }
+        } else { tui_doc_char(d, src, n, i, mode) } } } } } } }
+    }
+}
+// Reserve n + 4 cells at d, disjoint from the input.
+fn tui_markdown(d: u64, src: u64, n: u64) -> unit needs { native } {
+    ensure(utf8_span(src, n) && utf8_span(d, plus(n, 4)) &&
+        (plus(src, n) <= d || plus(d, plus(n, 4)) <= src), "invalid document");
+    for i in range(4) { set_cell(plus(d, i), 0) };
+    let next = fold i in range(n) with cursor = 0 {
+        if i == cursor { plus(cursor, tui_md_step(d, src, n, i)) } else { cursor }
+    };
+    // Store each word's remaining width above the style bits. This makes
+    // wrapping linear even for long tokens and repeated viewport resizes.
+    let back = fold j in range(cell(d)) with width = 0 {
+        let at = plus(plus(d, 4), minus(cell(d), plus(j, 1)));
+        let word = cell(at);
+        let c = word % TUI_UNIT;
+        let size = if c == 32 || c == 10 { 0 } else { plus(width, tui_width(c)) };
+        set_cell(at, plus(word, times(size, TUI_WORD_UNIT)));
+        size
+    };
+}
+// Wrap at word boundaries, splitting a word only when wider than the pane.
+// With h = 0 this measures the document without
+// painting. Skip is a visual line offset from the beginning of the text.
+fn tui_page(s: u64, d: u64, x: u64, y: u64, w: u64, h: u64, skip: u64) -> u64 needs { native } {
+    ensure(w > 0 && w <= 4096, "invalid document width");
+    let end = fold i in range(cell(d)) with cursor = 0 {
+        let word = cell(plus(plus(d, 4), i));
+        let c = word % TUI_UNIT;
+        let row = cursor / 8192;
+        let col = cursor % 8192;
+        if c == 10 { times(plus(row, 1), 8192) } else {
+            let width = minimum(w, tui_width(c));
+            let start = i == 0 || cell(plus(plus(d, 3), i)) / TUI_WORD_UNIT == 0;
+            let size = if start { word / TUI_WORD_UNIT } else { 0 };
+            let wrap = plus(col, width) > w || (size <= w && plus(col, size) > w);
+            let line = if wrap { plus(row, 1) } else { row };
+            let left = if wrap { 0 } else { col };
+            if wrap && c == 32 { cursor } else {
+                if line >= skip && minus(line, skip) < h {
+                    tui_put(s, plus(x, left), plus(y, minus(line, skip)), if tui_width(c) > w { 63 } else { c }, (word / TUI_UNIT) & 15)
+                };
+                plus(times(line, 8192), plus(left, width))
+            }
+        }
+    };
+    plus(end / 8192, if end % 8192 == 0 { 0 } else { 1 })
+}

@@ -1,0 +1,100 @@
+fn tui_test_ok(status: result) -> u64 needs { native } {
+    match status {
+        ok(n) { n }
+        err(code) { fault("capture failed", code) }
+    }
+}
+fn tui_test_seq(d: u64, tail: bytes) -> u64 needs { native } {
+    ensure(tui_feed(d, 27) == 0, "early escape");
+    fold i in range(len(tail)) with kind = 0 {
+        ensure(kind == 0, "early event");
+        tui_feed(d, byte_or(tail, i, 0))
+    }
+}
+fn tui_test_input(d: u64) -> unit needs { native } {
+    tui_decoder(d);
+    ensure(tui_feed(d, 27) == 0 && tui_timeout(d) == TUI_KEY && tui_code(d) == 27 && tui_timeout(d) == 0, "escape");
+    ensure(tui_test_seq(d, "v") == TUI_KEY && tui_mods(d) == TUI_ALT, "alt");
+    ensure(tui_feed(d, 16) == TUI_KEY && tui_code(d) == 112 && tui_mods(d) == TUI_CTRL, "ctrl");
+    ensure(tui_test_seq(d, "[1;6C") == TUI_KEY && tui_code(d) == TUI_RIGHT && tui_mods(d) == 5, "ctrl shift right");
+    ensure(tui_test_seq(d, "[Z") == TUI_KEY && tui_code(d) == 9 && tui_mods(d) == 1, "shift tab");
+    ensure(tui_test_seq(d, "OP") == TUI_KEY && tui_code(d) == TUI_F1, "ss3");
+    ensure(tui_test_seq(d, "[5~") == TUI_KEY && tui_code(d) == TUI_PGUP, "page");
+    ensure(tui_test_seq(d, "[<4;1;7M") == TUI_PRESS && tui_x(d) == 0 && tui_y(d) == 6 && tui_mods(d) == 1, "press");
+    ensure(tui_test_seq(d, "[<32;392;25M") == TUI_DRAG && tui_x(d) == 391, "drag");
+    ensure(tui_test_seq(d, "[<0;10;1m") == TUI_RELEASE && tui_code(d) == 0, "release");
+    ensure(tui_test_seq(d, "[<35;41;1M") == TUI_MOVE, "move");
+    ensure(tui_test_seq(d, "[<81;1;2M") == TUI_WHEEL && tui_mods(d) == 4 && tui_code(d) == 1, "wheel");
+    ensure(tui_test_seq(d, "[O") == TUI_BLUR && tui_test_seq(d, "[I") == TUI_FOCUS, "focus");
+    ensure(tui_test_seq(d, "[<0;0;1M") == 0 && tui_test_seq(d, "[<0;123456;4M") == 0, "bad pointer");
+    ensure(tui_test_seq(d, "[1;2;3;4q") == 0 && tui_test_seq(d, "]0;q") == 0 && tui_feed(d, 7) == 0, "ignored commands");
+    ensure(tui_test_seq(d, "[200~") == 0 && tui_feed(d, 113) == TUI_PASTE && tui_feed(d, 3) == 0, "paste begin");
+    ensure(tui_feed(d, 13) == TUI_PASTE && tui_code(d) == 32, "paste line");
+    ensure(tui_feed(d, 195) == 0 && tui_timeout(d) == 0 && tui_feed(d, 169) == TUI_PASTE && tui_code(d) == 233, "paste scalar");
+    ensure(tui_test_seq(d, "[201~") == 0 && tui_feed(d, 113) == TUI_KEY, "paste end");
+    ensure(tui_feed(d, 237) == 0 && tui_feed(d, 160) == 0 && tui_feed(d, 128) == 0, "surrogate");
+    ensure(tui_feed(d, 240) == 0 && tui_feed(d, 13) == TUI_KEY && tui_code(d) == 13, "truncated scalar")
+}
+fn tui_test_editor(e: u64) -> unit needs { native } {
+    tui_edit_init(e, 3);
+    ensure(tui_edit(e, 86, 0) && tui_edit(e, 108, 0) && tui_edit(e, TUI_LEFT, 0) && tui_edit(e, 111, 0), "insert");
+    ensure(!tui_edit(e, 122, 0) && tui_matches(e, "Set volume") && !tui_matches(e, "Lower"), "capacity and search");
+    ensure(tui_edit(e, TUI_DELETE, 0) && tui_length(e) == 2 && tui_cursor(e) == 2, "delete");
+    ensure(tui_edit(e, 127, 0) && tui_edit(e, 97, 4) && tui_cursor(e) == 0, "backspace home");
+    ensure(tui_edit(e, 101, 4) && tui_cursor(e) == 1 && tui_edit(e, 117, 4) && tui_length(e) == 0, "end clear");
+    ensure(tui_slider_at(0, 1, 6) == 0 && tui_slider_at(3, 1, 6) == 40 && tui_slider_at(9, 1, 6) == 100, "slider");
+    ensure(tui_slider_at(8, 0, 1) == 0 && !tui_inside(5, 1, 1, 1, 4, 2), "edges")
+}
+fn tui_test_present(s: u64) -> u64 needs { native, stdout } {
+    let start = tui_test_ok(capture_begin(30000, 10000));
+    tui_present(s);
+    tui_test_ok(capture_end())
+}
+fn tui_test_render(s: u64) -> unit needs { native, stdout } {
+    tui_init(s, 80, 24);
+    tui_resize(s, 99, 12);
+    ensure(tui_cols(s) == 80 && tui_rows(s) == 12, "size clamp");
+    tui_begin(s);
+    tui_put(s, 1, 0, 33590, TUI_TITLE);
+    ensure(cell(tui_at(s, 2, 0)) == 0, "wide");
+    tui_put(s, 2, 0, 65, 0);
+    ensure(cell(tui_at(s, 1, 0)) == 32, "erase both columns");
+    tui_put(s, 79, 0, 33590, 0);
+    ensure(cell(tui_at(s, 79, 0)) == 32, "clipped wide");
+    tui_put(s, 0, 1, 27, 0);
+    ensure(cell(tui_at(s, 0, 1)) == 63 && tui_safe(155) == 63 && tui_safe(8238) == 63, "control filtering");
+    ensure(tui_test_present(s) > 8 && tui_test_present(s) == 0, "unchanged frame");
+    tui_put(s, 2, 0, 66, 0);
+    ensure(tui_test_present(s) == 7 && cell(30006) == 66, "one changed cell");
+    tui_put(s, 1, 3, 65, 0);
+    tui_put(s, 79, 3, 66, 0);
+    ensure(tui_test_present(s) == 15, "skip unchanged columns");
+    tui_invalidate(s);
+    ensure(tui_test_present(s) > 8, "repaint");
+    tui_options(s, TUI_ASCII | TUI_MONO);
+    tui_put(s, 1, 1, 9472, 0);
+    ensure(cell(tui_at(s, 1, 1)) == 45, "ascii");
+    tui_resize(s, 1, 1);
+    tui_begin(s);
+    ensure(tui_test_present(s) == 8, "blank screen")
+}
+fn tui_test_doc(s: u64) -> unit needs { native } {
+    let sample = "# Title\nabc def\n```oil\nfn x() -> u64 { 42 } // test\n```\n";
+    for i in range(len(sample)) { set_cell(plus(11000, i), byte_or(sample, i, 0)) };
+    tui_markdown(12000, 11000, len(sample));
+    tui_init(s, 48, 10);
+    tui_resize(s, 48, 10);
+    tui_begin(s);
+    ensure(tui_page(s, 12000, 0, 0, 48, 10, 0) == 3, "doc lines");
+    ensure(cell(tui_at(s, 0, 0)) / TUI_UNIT == TUI_TITLE, "heading");
+    ensure(cell(tui_at(s, 0, 2)) / TUI_UNIT == TUI_PURPLE && cell(tui_at(s, 10, 2)) / TUI_UNIT == TUI_MINT, "Oil words");
+    ensure(cell(tui_at(s, 16, 2)) / TUI_UNIT == TUI_GOLD && cell(tui_at(s, 21, 2)) / TUI_UNIT == TUI_DIM, "numbers and comments");
+    let measured = tui_page(s, 12000, 0, 0, 6, 0, 0);
+    ensure(tui_page(s, 12000, 0, 0, 6, 1, 2) == measured && cell(tui_at(s, 0, 0)) == 100, "word wrap and skip")
+}
+fn main() -> unit needs { native, stdout } {
+    tui_test_input(0);
+    tui_test_editor(100);
+    tui_test_render(1000);
+    tui_test_doc(1000)
+}

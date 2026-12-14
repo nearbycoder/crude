@@ -1,0 +1,116 @@
+// All geometry uses terminal columns. Mouse hit testing uses the exact
+// same half-open rectangles as the painter.
+fn tui_inside(x: u64, y: u64, left: u64, top: u64, w: u64, h: u64) -> bool {
+    x >= left && minus(x, left) < w && y >= top && minus(y, top) < h
+}
+fn tui_bar(s: u64, x: u64, y: u64, w: u64, percent: u64, style: u64) -> unit needs { native } {
+    let filled = plus(times(minimum(percent, 100), w), 50) / 100;
+    tui_fill(s, x, y, filled, 9608, style);
+    tui_fill(s, plus(x, filled), y, minus(w, filled), 9472, TUI_DIM)
+}
+fn tui_slider(s: u64, x: u64, y: u64, w: u64, percent: u64, style: u64) -> unit needs { native } {
+    if w > 0 {
+        tui_bar(s, x, y, w, percent, style);
+        let pos = plus(times(minimum(percent, 100), minus(w, 1)), 50) / 100;
+        tui_put(s, plus(x, pos), y, 9679, TUI_TITLE)
+    }
+}
+fn tui_slider_at(x: u64, start: u64, width: u64) -> u64 {
+    let span = minus(width, 1);
+    if span > 0 { plus(times(minimum(minus(x, start), span), 100), span / 2) / span } else { 0 }
+}
+fn tui_option(s: u64, x: u64, y: u64, w: u64, label: bytes, selected: bool) -> unit needs { native } {
+    let style = if selected { TUI_SELECTED } else { TUI_NORMAL };
+    tui_fill(s, x, y, w, 32, style);
+    if w > 0 { tui_put(s, x, y, if selected { 62 } else { 32 }, style) };
+    for i in range(minimum(len(label), minus(w, 2))) {
+        tui_put(s, plus(plus(x, 2), i), y, byte_or(label, i, 32), style)
+    }
+}
+// Edit a bounded line without creating a new immutable string on each key.
+// Header = capacity, scalar count, insertion point, then one scalar per cell.
+fn tui_edit_init(e: u64, capacity: u64) -> unit needs { native } {
+    ensure(utf8_span(e, plus(3, capacity)), "invalid input buffer");
+    set_cell(e, capacity);
+    set_cell(plus(e, 1), 0);
+    set_cell(plus(e, 2), 0)
+}
+fn tui_length(e: u64) -> u64 needs { native } { cell(plus(e, 1)) }
+fn tui_cursor(e: u64) -> u64 needs { native } { cell(plus(e, 2)) }
+fn tui_char(e: u64, i: u64) -> u64 needs { native } {
+    if i < tui_length(e) { cell(plus(plus(e, 3), i)) } else { 0 }
+}
+fn tui_edit(e: u64, key: u64, mods: u64) -> bool needs { native } {
+    let n = tui_length(e);
+    let pos = tui_cursor(e);
+    let at = plus(e, 3);
+    let ctrl = mods == TUI_CTRL;
+    let left = key == TUI_LEFT && pos > 0;
+    let right = key == TUI_RIGHT && pos < n;
+    let home = key == TUI_HOME || (ctrl && key == 97);
+    let end = key == TUI_END || (ctrl && key == 101);
+    if ctrl && key == 117 { tui_edit_init(e, cell(e)); true } else {
+        if left || right || home || end {
+            set_cell(plus(e, 2), if home { 0 } else { if end { n } else { if left { minus(pos, 1) } else { plus(pos, 1) } } });
+            true
+        } else {
+            if (key == 127 && pos > 0) || (key == TUI_DELETE && pos < n) {
+                let cut = if key == 127 { minus(pos, 1) } else { pos };
+                for i in range(minus(n, plus(cut, 1))) {
+                    let p = plus(at, plus(cut, i));
+                    set_cell(p, cell(plus(p, 1)))
+                };
+                set_cell(plus(e, 1), minus(n, 1));
+                set_cell(plus(e, 2), cut);
+                true
+            } else {
+                if n < cell(e) && mods <= TUI_SHIFT && key == tui_safe(key) {
+                    for i in range(minus(n, pos)) {
+                        let p = plus(at, minus(n, i));
+                        set_cell(p, cell(minus(p, 1)))
+                    };
+                    set_cell(plus(at, pos), key);
+                    set_cell(plus(e, 1), plus(n, 1));
+                    set_cell(plus(e, 2), plus(pos, 1));
+                    true
+                } else { false }
+            }
+        }
+    }
+}
+fn tui_edit_draw(s: u64, e: u64, x: u64, y: u64, w: u64) -> unit needs { native } {
+    let pos = tui_cursor(e);
+    let before = fold i in range(pos) with col = 0 { plus(col, tui_width(tui_char(e, i))) };
+    let skip = minus(plus(before, tui_width(tui_char(e, pos))), w);
+    let end = fold i in range(plus(tui_length(e), 1)) with col = 0 {
+        let c = if i == tui_length(e) { 32 } else { tui_char(e, i) };
+        let next = plus(col, tui_width(c));
+        if col >= skip && next <= plus(skip, w) {
+            tui_put(s, plus(x, minus(col, skip)), y, c, if i == pos { TUI_SELECTED } else { TUI_NORMAL })
+        };
+        next
+    };
+}
+fn tui_lower(c: u64) -> u64 { if c >= 65 && c <= 90 { plus(c, 32) } else { c } }
+fn tui_matches(e: u64, label: bytes) -> bool needs { native } {
+    let n = tui_length(e);
+    if n > len(label) { false } else {
+        fold i in range(plus(minus(len(label), n), 1)) with found = false {
+            found || (fold j in range(n) with same = true {
+                same && tui_lower(tui_char(e, j)) == tui_lower(byte_or(label, plus(i, j), 0))
+            })
+        }
+    }
+}
+
+// Vertical meter. The value is measured in eighths of a terminal row.
+fn tui_meter(s: u64, x: u64, y: u64, h: u64, eighths: u64) -> unit needs { native } {
+    let rows = minimum(h, minus(tui_rows(s), y));
+    for i in range(rows) {
+        let fill = minimum(8, minus(eighths, times(i, 8)));
+        let style = if rows > 0 { plus(11, times(i, 6) / rows) } else { 11 };
+        if fill != 0 {
+            tui_put(s, x, plus(y, minus(rows, plus(i, 1))), plus(9600, fill), style)
+        }
+    }
+}

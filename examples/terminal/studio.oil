@@ -1,0 +1,504 @@
+// Studio's window, web module and terminal all dispatch to the group
+// built by examples/semantics.oil. Only presentation and transient UI
+// state live here. The group keeps its logical gallery bounds for replay.
+const MIX_GROUP: u64 = 41000;
+const MIX_MODE: u64 = 300000;
+const MIX_SELECTION: u64 = 300001;
+const MIX_ERROR: u64 = 300002;
+const MIX_CAPTURE: u64 = 300003;
+const MIX_BEFORE: u64 = 300004;
+const MIX_FOCUS: u64 = 300005;
+const MIX_SOURCE: u64 = 300006;
+const MIX_LENGTH: u64 = 300007;
+const MIX_STATUS: u64 = 300008;
+const MIX_OFFSET: u64 = 300009;
+const MIX_MAX: u64 = 300010;
+const MIX_FOLLOW: u64 = 300011;
+const MIX_HELP: u64 = 300012;
+const MIX_PLAY: u64 = 300013;
+const MIX_START: u64 = 300014;
+const MIX_RUNNING: u64 = 300015;
+const MIX_ORIGIN: u64 = 300016;
+const MIX_BEAT: u64 = 300017;
+const MIX_EDIT: u64 = 300100;
+const MIX_SAMPLE: u64 = 301000;
+const MIX_GUIDE: u64 = 302000;
+const MIX_DOCUMENT: u64 = 310000;
+
+fn mix_copy(at: u64, text: bytes) -> unit needs { native } {
+    for i in range(len(text)) { set_cell(plus(at, i), byte_or(text, i, 32)) }
+}
+fn mix_sample() -> bytes {
+    "# Sound check\n\n**Monitor mix** is ready. Try *dragging* the volume slider or press `v` to set a level.\n\n- M toggles the monitor\n- R resets the volume\n- S streams these notes\n\n```oil\nfn level(on: bool) -> u64 {\n    // Studio preset\n    if on { 25 } else { 0 }\n}\n```\n\nUse `--stream` to follow a live feed."
+}
+fn mix_guide() -> bytes {
+    "# Shortcuts\n\n- Tab / Shift-Tab move focus\n- Enter / Space activate\n- Arrows adjust volume\n- Home / End set the limits\n- V opens the level prompt\n- A plays or pauses the spectrum\n- M toggles monitoring\n- R restores 25 percent\n- / or Ctrl-P opens commands\n- Esc cancels an edit or drag\n- Wheel scrolls notes or level\n- Page Up / Down scroll notes\n- S replays notes or follows input\n- Ctrl-L repaints the screen\n- Q or Ctrl-C exits\n\nPress **?** to return."
+}
+fn mix_small() -> bool needs { native } { tui_cols(TUI_SCREEN) < 36 || tui_rows(TUI_SCREEN) < 13 }
+fn mix_split() -> bool needs { native } { tui_cols(TUI_SCREEN) >= 80 }
+fn mix_panel() -> u64 needs { native } {
+    if mix_split() { minimum(62, tui_cols(TUI_SCREEN) / 2) } else { tui_cols(TUI_SCREEN) }
+}
+fn mix_track() -> u64 needs { native } { minus(mix_panel(), 20) }
+fn mix_left() -> u64 needs { native } { if mix_split() { plus(mix_panel(), 2) } else { 2 } }
+fn mix_y(row: u64) -> u64 needs { native } {
+    if !mix_split() && tui_rows(TUI_SCREEN) < 20 { plus(2, row) } else { plus(3, times(row, 2)) }
+}
+fn mix_spectrum_rows() -> u64 needs { native } {
+    let h = tui_rows(TUI_SCREEN);
+    if mix_split() { minimum(18, minus(h, 16)) } else { minimum(7, minus(h, 21)) }
+}
+fn mix_top() -> u64 needs { native } {
+    if mix_split() { 3 } else {
+        let rows = mix_spectrum_rows();
+        if rows == 0 { plus(mix_y(3), 3) } else { plus(15, rows) }
+    }
+}
+fn mix_width() -> u64 needs { native } { minus(tui_cols(TUI_SCREEN), plus(mix_left(), 2)) }
+fn mix_height() -> u64 needs { native } { minus(tui_rows(TUI_SCREEN), plus(mix_top(), 2)) }
+fn mix_reflow() -> unit needs { native } {
+    if !mix_small() {
+        let lines = tui_page(TUI_SCREEN, MIX_DOCUMENT, 0, 0, mix_width(), 0, 0);
+        let bottom = minus(lines, mix_height());
+        set_cell(MIX_MAX, bottom);
+        set_cell(MIX_OFFSET, if cell(MIX_FOLLOW) == 1 { bottom } else { minimum(cell(MIX_OFFSET), bottom) })
+    }
+}
+fn mix_parse() -> unit needs { native } {
+    if cell(MIX_HELP) == 1 { tui_markdown(MIX_DOCUMENT, MIX_GUIDE, len(mix_guide())) } else {
+        tui_markdown(MIX_DOCUMENT, cell(MIX_SOURCE), cell(MIX_LENGTH))
+    };
+    mix_reflow()
+}
+fn mix_scroll(up: bool, step: u64) -> unit needs { native } {
+    let next = if up { minus(cell(MIX_OFFSET), step) } else { minimum(cell(MIX_MAX), plus(cell(MIX_OFFSET), step)) };
+    set_cell(MIX_OFFSET, next);
+    set_cell(MIX_FOLLOW, if !up && next == cell(MIX_MAX) { 1 } else { 0 })
+}
+
+fn terminal_setup() -> unit needs { native } {
+    semantics_scene_setup();
+    if tui_autoplay() { set_cell(MIX_RUNNING, 1) };
+    mix_copy(MIX_SAMPLE, mix_sample());
+    mix_copy(MIX_GUIDE, mix_guide());
+    set_cell(MIX_SOURCE, MIX_SAMPLE);
+    set_cell(MIX_LENGTH, len(mix_sample()));
+    mix_parse()
+}
+fn terminal_stream(data: u64, n: u64, status: u64) -> unit needs { native } {
+    if cell(MIX_SOURCE) == MIX_SAMPLE { set_cell(MIX_FOLLOW, 1) };
+    set_cell(MIX_SOURCE, data);
+    set_cell(MIX_LENGTH, n);
+    set_cell(MIX_STATUS, status);
+    if cell(MIX_HELP) == 0 { mix_parse() }
+}
+fn mix_transport() -> unit needs { native } {
+    if cell(MIX_RUNNING) != 0 {
+        set_cell(MIX_RUNNING, 0);
+        set_cell(MIX_ORIGIN, cell(MIX_BEAT))
+    } else {
+        if !tui_reduced() {
+            set_cell(MIX_RUNNING, 1);
+            set_cell(MIX_ORIGIN, minus(tui_now(), cell(MIX_BEAT)))
+        }
+    }
+}
+fn terminal_tick(now: u64) -> bool needs { native } {
+    if cell(MIX_PLAY) != 0 {
+        let n = minimum(len(mix_sample()), minus(now, cell(MIX_START)) / 10000000);
+        if n == len(mix_sample()) { set_cell(MIX_PLAY, 0) };
+        if cell(MIX_LENGTH) != n {
+            set_cell(MIX_LENGTH, n);
+            mix_parse()
+        }
+    };
+    if cell(MIX_RUNNING) != 0 { set_cell(MIX_BEAT, minus(now, cell(MIX_ORIGIN))) };
+    cell(MIX_PLAY) != 0 || (cell(MIX_RUNNING) != 0 && cell(MIX_MODE) == 0 && !mix_small())
+}
+fn terminal_tree() -> unit needs { native, stdout } { semantics_scene_tree() }
+
+fn mix_action(key: bytes, action: bytes, value: u64) -> unit needs { native } {
+    match studio_action(MIX_GROUP, key, action, value, true) {
+        ok(id) {}
+        err(reason) { let failed = fault("studio action", reason); }
+    }
+}
+fn mix_focus(id: u64) -> unit needs { native } {
+    mix_action(if id == 12 { "monitor" } else { if id == 75 { "volume" } else { "reset" } }, "focus", 0)
+}
+fn mix_key(name: bytes) -> unit needs { native } {
+    match semantics_scene_key(name, true) {
+        ok(id) {}
+        err(reason) {}
+    }
+}
+fn mix_cancel() -> unit needs { native } {
+    if cell(MIX_CAPTURE) == 75 {
+        mix_action("volume", "set-value", cell(MIX_BEFORE));
+        mix_focus(cell(MIX_FOCUS))
+    };
+    set_cell(MIX_CAPTURE, 0)
+}
+fn terminal_resize(s: u64) -> unit needs { native } {
+    mix_cancel();
+    mix_reflow()
+}
+fn mix_open(mode: u64) -> unit needs { native } {
+    set_cell(MIX_MODE, mode);
+    set_cell(MIX_ERROR, 0);
+    set_cell(MIX_SELECTION, 0);
+    tui_edit_init(MIX_EDIT, 32)
+}
+fn mix_command(id: u64) -> bytes {
+    if id == 0 { "Toggle monitor" } else { if id == 1 { "Set volume..." } else {
+        if id == 2 { "Reset volume" } else { if id == 3 {
+            "Stream notes / follow input"
+        } else { if id == 4 { "Show or hide shortcuts" } else { "Quit" } } }
+    } }
+}
+fn mix_count() -> u64 needs { native } {
+    fold i in range(6) with n = 0 { if tui_matches(MIX_EDIT, mix_command(i)) { plus(n, 1) } else { n } }
+}
+fn mix_item(row: u64) -> u64 needs { native } {
+    let index = fold i in range(6) with n = 0 {
+        if n >= 10 || !tui_matches(MIX_EDIT, mix_command(i)) { n } else {
+            if n == row { plus(10, i) } else { plus(n, 1) }
+        }
+    };
+    if index >= 10 { minus(index, 10) } else { 6 }
+}
+fn mix_execute(id: u64) -> result needs { native } {
+    if id > 5 { ok(0) } else {
+        mix_open(0);
+        if id == 0 { mix_action("monitor", "click", 0) };
+        if id == 1 { mix_open(2) };
+        if id == 2 { mix_action("reset", "click", 0) };
+        if id == 3 {
+            set_cell(MIX_HELP, 0);
+            set_cell(MIX_FOLLOW, 1);
+            if cell(MIX_SOURCE) == MIX_SAMPLE {
+                set_cell(MIX_LENGTH, 0);
+                set_cell(MIX_START, tui_now());
+                set_cell(MIX_PLAY, 1)
+            };
+            mix_parse()
+        };
+        if id == 4 {
+            set_cell(MIX_HELP, minus(1, cell(MIX_HELP)));
+            set_cell(MIX_OFFSET, 0);
+            set_cell(MIX_FOLLOW, 0);
+            mix_parse()
+        };
+        ok(if id == 5 { 2 } else { 1 })
+    }
+}
+fn mix_confirm() -> result needs { native } {
+    let value = fold i in range(tui_length(MIX_EDIT)) with n = 0 {
+        let c = tui_char(MIX_EDIT, i);
+        if i >= 3 || c < 48 || c > 57 { 101 } else { plus(times(n, 10), minus(c, 48)) }
+    };
+    if tui_length(MIX_EDIT) == 0 || value > 100 { set_cell(MIX_ERROR, 1) } else {
+        mix_action("volume", "set-value", value);
+        mix_focus(75);
+        mix_open(0)
+    };
+    ok(1)
+}
+fn mix_select(up: bool) -> unit needs { native } {
+    let last = minus(mix_count(), 1);
+    let n = cell(MIX_SELECTION);
+    set_cell(MIX_SELECTION, if up { if n == 0 { last } else { minus(n, 1) } } else { if n >= last { 0 } else { plus(n, 1) } })
+}
+fn mix_dialog_key(key: u64, mods: u64) -> result needs { native } {
+    let menu = cell(MIX_MODE) == 1;
+    if key == 27 { mix_open(0); ok(1) } else {
+        if key == 13 {
+            if menu { mix_execute(mix_item(cell(MIX_SELECTION))) } else { mix_confirm() }
+        } else {
+            if menu && (key == TUI_UP || key == TUI_DOWN || key == 9) {
+                mix_select(key == TUI_UP || mods == TUI_SHIFT)
+            } else {
+                if tui_edit(MIX_EDIT, key, mods) {
+                    set_cell(MIX_SELECTION, 0);
+                    set_cell(MIX_ERROR, 0)
+                }
+            };
+            ok(1)
+        }
+    }
+}
+fn mix_plain_key(key: u64, mods: u64) -> result needs { native } {
+    let c = tui_lower(key);
+    let action = if c == 109 { 0 } else { if c == 118 { 1 } else {
+        if c == 114 { 2 } else { if c == 115 { 3 } else {
+            if c == 63 || c == TUI_F1 || (c == 27 && cell(MIX_HELP) != 0) { 4 } else { 6 }
+        } }
+    } };
+    if c == 97 { mix_transport(); ok(1) } else {
+        if action != 6 { mix_execute(action) } else { mix_navigation(key, mods) }
+    }
+}
+fn mix_shortcut(key: u64, mods: u64) -> result needs { native } {
+    let ctrl = mods == TUI_CTRL;
+    let quit = mods == 0 && tui_lower(key) == 113 && (cell(MIX_MODE) == 0 || mix_small());
+    if quit || (ctrl && (key == 99 || key == 100)) { ok(2) } else {
+        if key == 27 && cell(MIX_CAPTURE) != 0 { mix_cancel(); ok(1) } else {
+            if mix_small() || cell(MIX_CAPTURE) != 0 { ok(0) } else {
+                if cell(MIX_MODE) != 0 { mix_dialog_key(key, mods) } else {
+                    if (mods == 0 && (key == 47 || key == 58)) || (ctrl && key == 112) {
+                        mix_open(1);
+                        ok(1)
+                    } else {
+                        if mods <= TUI_SHIFT { mix_plain_key(key, mods) } else { ok(0) }
+                    }
+                }
+            }
+        }
+    }
+}
+fn mix_navigation(key: u64, mods: u64) -> result needs { native } {
+    let slider = semantics_focus(MIX_GROUP) == 75;
+    if key == 13 && slider { mix_open(2) } else {
+        if key == 9 { mix_key(if mods == TUI_SHIFT { "back" } else { "tab" }) };
+        if key == 13 || key == 32 { mix_key("press") };
+        if key == TUI_LEFT { mix_key("left") };
+        if key == TUI_RIGHT { mix_key("right") };
+        if key == TUI_UP { mix_key(if slider { "up" } else { "back" }) };
+        if key == TUI_DOWN { mix_key(if slider { "down" } else { "tab" }) };
+        if key == TUI_HOME || key == TUI_END { mix_key(if key == TUI_HOME { "home" } else { "end" }) };
+        if key == TUI_PGUP || key == TUI_PGDN { mix_scroll(key == TUI_PGUP, mix_height()) }
+    };
+    ok(1)
+}
+
+fn mix_dialog_w() -> u64 needs { native } { minimum(50, minus(tui_cols(TUI_SCREEN), 4)) }
+fn mix_dialog_x() -> u64 needs { native } { minus(tui_cols(TUI_SCREEN), mix_dialog_w()) / 2 }
+fn mix_dialog_y() -> u64 needs { native } { minus(tui_rows(TUI_SCREEN), if cell(MIX_MODE) == 1 { 11 } else { 7 }) / 2 }
+fn mix_hit(x: u64, y: u64) -> u64 needs { native } {
+    let w = tui_cols(TUI_SCREEN);
+    if cell(MIX_MODE) != 0 {
+        let left = mix_dialog_x();
+        let top = mix_dialog_y();
+        if cell(MIX_MODE) == 1 && tui_inside(x, y, left, plus(top, 4), mix_dialog_w(), mix_count()) {
+            plus(100, minus(y, plus(top, 4)))
+        } else {
+            if cell(MIX_MODE) == 2 && tui_inside(x, y, plus(left, 2), plus(top, 5), 10, 1) { 110 } else {
+                if !tui_inside(x, y, left, top, mix_dialog_w(), if cell(MIX_MODE) == 1 { 11 } else { 7 }) { 111 } else { 0 }
+            }
+        }
+    } else {
+        if tui_inside(x, y, minus(w, 24), 0, 12, 1) { 91 } else {
+            if tui_inside(x, y, minus(w, 9), 0, 8, 1) { 92 } else {
+                if x >= mix_panel() { 0 } else {
+                    if y == mix_y(0) { 12 } else { if y == mix_y(1) { 75 } else { if y == mix_y(3) { 41 } else { if mix_spectrum_rows() > 0 && y == 11 { 93 } else { 0 } } } }
+                }
+            }
+        }
+    }
+}
+fn mix_pointer(kind: u64, d: u64) -> result needs { native } {
+    let x = tui_x(d);
+    let y = tui_y(d);
+    let hit = mix_hit(x, y);
+    let capture = cell(MIX_CAPTURE);
+    if kind == TUI_WHEEL {
+        let up = tui_code(d) == 0;
+        if capture == 0 && tui_code(d) <= 1 {
+            if cell(MIX_MODE) == 1 { mix_select(up) } else {
+                if cell(MIX_MODE) == 0 {
+                    if hit == 75 { mix_action("volume", if up { "increment" } else { "decrement" }, 0) } else { mix_scroll(up, 3) }
+                }
+            }
+        };
+        ok(1)
+    } else {
+        if tui_code(d) != 0 { ok(0) } else {
+            if kind == TUI_PRESS && capture == 0 {
+                set_cell(MIX_CAPTURE, hit);
+                if hit == 75 {
+                    set_cell(MIX_BEFORE, semantics_value(MIX_GROUP, 75));
+                    set_cell(MIX_FOCUS, semantics_focus(MIX_GROUP));
+                    mix_focus(75)
+                }
+            };
+            if cell(MIX_CAPTURE) == 75 && (kind == TUI_PRESS || kind == TUI_DRAG || kind == TUI_RELEASE) {
+                mix_action("volume", "set-value", tui_slider_at(x, 12, mix_track()))
+            };
+            if kind == TUI_RELEASE { set_cell(MIX_CAPTURE, 0) };
+            if kind == TUI_RELEASE && capture == hit && hit != 0 {
+                if hit == 12 || hit == 41 { mix_focus(hit); mix_key("press") };
+                if hit == 91 { mix_open(1) };
+                if hit == 93 { mix_transport() };
+                if hit == 111 { mix_open(0) };
+                if hit == 110 { mix_confirm() } else {
+                    if hit >= 100 && hit < 106 { mix_execute(mix_item(minus(hit, 100))) } else {
+                        ok(if hit == 92 { 2 } else { 1 })
+                    }
+                }
+            } else { ok(1) }
+        }
+    }
+}
+fn terminal_event(kind: u64, d: u64, allowed: bool) -> result needs { native } {
+    if !allowed { err(1) } else {
+        if kind == TUI_BLUR { mix_cancel(); ok(1) } else {
+            if kind == TUI_KEY { mix_shortcut(tui_code(d), tui_mods(d)) } else {
+                if mix_small() { ok(0) } else {
+                    if kind == TUI_PASTE {
+                        if cell(MIX_MODE) != 0 && tui_edit(MIX_EDIT, tui_code(d), 0) {
+                            set_cell(MIX_SELECTION, 0);
+                            set_cell(MIX_ERROR, 0);
+                            ok(1)
+                        } else { ok(0) }
+                    } else { if kind >= TUI_PRESS && kind <= TUI_WHEEL { mix_pointer(kind, d) } else { ok(0) } }
+                }
+            }
+        }
+    }
+}
+
+fn mix_row(s: u64, y: u64, id: u64, label: bytes) -> unit needs { native } {
+    let hot = semantics_focus(MIX_GROUP) == id || cell(MIX_CAPTURE) == id;
+    let style = if id == 33 { TUI_DIM } else { if hot { TUI_GOLD } else { TUI_TITLE } };
+    if hot { tui_put(s, 0, y, 9656, style) };
+    tui_label(s, 2, y, label, style)
+}
+fn mix_percent(s: u64, y: u64, n: u64, style: u64) -> unit needs { native } {
+    tui_number(s, minus(mix_panel(), 6), y, 3, n, style);
+    tui_put(s, minus(mix_panel(), 3), y, 37, style)
+}
+fn mix_controls(s: u64) -> unit needs { native } {
+    let w = mix_panel();
+    let on = semantics_value(MIX_GROUP, 12) == 1;
+    let level = semantics_value(MIX_GROUP, 75);
+    let limit = semantics_value(MIX_GROUP, 33);
+    let focused = semantics_focus(MIX_GROUP) == 75;
+    mix_row(s, mix_y(0), 12, "Monitor");
+    tui_label(s, 12, mix_y(0), if on { "[x]  ON" } else { "[ ]  OFF" }, if on { TUI_MINT } else { TUI_DIM });
+    mix_row(s, mix_y(1), 75, "Volume");
+    tui_slider(s, 12, mix_y(1), mix_track(), level, if focused { TUI_GOLD } else { TUI_MINT });
+    mix_percent(s, mix_y(1), level, if focused { TUI_GOLD } else { TUI_TITLE });
+    mix_row(s, mix_y(2), 33, "Limit");
+    tui_label(s, 12, mix_y(2), "Locked", TUI_DIM);
+    mix_percent(s, mix_y(2), limit, TUI_DIM);
+    mix_row(s, mix_y(3), 41, "[ Reset volume ]");
+    if w >= 41 { tui_label(s, minus(w, 18), mix_y(3), "R   back to 25%", TUI_DIM) }
+}
+fn mix_notes(s: u64) -> unit needs { native } {
+    let h = mix_height();
+    let y = minus(mix_top(), 1);
+    let x = mix_left();
+    let w = mix_width();
+    if h != 0 {
+        if cell(MIX_HELP) != 0 { tui_label(s, x, y, "HELP", TUI_MINT) } else {
+            if cell(MIX_PLAY) != 0 {
+                let total = len(mix_sample());
+                let percent = if total > 0 { times(cell(MIX_LENGTH), 100) / total } else { 0 };
+                tui_label(s, x, y, "STREAMING", TUI_MINT);
+                tui_bar(s, plus(x, 11), y, minus(w, 17), percent, TUI_MINT);
+                tui_number(s, minus(plus(x, w), 4), y, 3, percent, TUI_TITLE);
+                tui_put(s, minus(plus(x, w), 1), y, 37, TUI_MINT)
+            } else {
+                let state = cell(MIX_STATUS);
+                let label = if cell(MIX_SOURCE) == MIX_SAMPLE { "NOTES" } else {
+                    if state == 0 { "LIVE" } else { if state == 1 { "COMPLETE" } else { if state == 2 { "64 KiB LIMIT" } else { "READ ERROR" } } }
+                };
+                tui_label(s, x, y, label, if state > 1 { TUI_ERROR } else { TUI_MINT });
+                if cell(MIX_MAX) > 0 {
+                    tui_label(s, minus(plus(x, w), 13), y, if cell(MIX_FOLLOW) == 1 { "Following" } else { "PgUp / PgDn" }, TUI_DIM)
+                }
+            }
+        };
+        let rows = tui_page(s, MIX_DOCUMENT, x, mix_top(), w, h, cell(MIX_OFFSET));
+    }
+}
+fn mix_dialog(s: u64) -> unit needs { native } {
+    let menu = cell(MIX_MODE) == 1;
+    let x = mix_dialog_x();
+    let y = mix_dialog_y();
+    let w = mix_dialog_w();
+    for j in range(if menu { 11 } else { 7 }) {
+        tui_fill(s, x, plus(y, j), w, 32, if j == 0 { TUI_PANEL } else { TUI_NORMAL })
+    };
+    tui_label(s, plus(x, 2), y, if menu { "Commands" } else { "Set volume" }, TUI_PANEL);
+    tui_label(s, minus(plus(x, w), 11), y, "Esc close", TUI_PANEL);
+    tui_label(s, plus(x, 2), plus(y, 2), if menu { "/" } else { "%" }, TUI_MINT);
+    tui_edit_draw(s, MIX_EDIT, plus(x, 4), plus(y, 2), minus(w, 6));
+    if menu {
+        let count = mix_count();
+        if count == 0 { tui_label(s, plus(x, 2), plus(y, 4), "No matching commands", TUI_DIM) };
+        for i in range(count) {
+            tui_option(s, x, plus(plus(y, 4), i), w, mix_command(mix_item(i)), cell(MIX_SELECTION) == i)
+        }
+    } else {
+        let failed = cell(MIX_ERROR) != 0;
+        tui_label(s, plus(x, 2), plus(y, 3), if failed { "Enter a number from 0 to 100" } else { "0 to 100, rounded to 5" },
+            if failed { TUI_ERROR } else { TUI_DIM });
+        tui_label(s, plus(x, 2), plus(y, 5), "  Apply   ", TUI_SELECTED)
+    }
+}
+fn terminal_frame(s: u64) -> unit needs { native } {
+    let w = tui_cols(s);
+    let h = tui_rows(s);
+    if mix_small() { tui_label(s, 0, 0, "Resize to 36x13 or Q to quit", TUI_GOLD) } else {
+        tui_label(s, 1, 0, "STUDIO  A", TUI_TITLE);
+        if w >= 52 { tui_label(s, 13, 0, "Monitor mix", TUI_DIM) };
+        tui_label(s, minus(w, 24), 0, "[/] Commands", TUI_MINT);
+        tui_label(s, minus(w, 9), 0, "[Q] Quit", TUI_DIM);
+        tui_fill(s, 0, 1, w, 9472, TUI_DIM);
+        if cell(MIX_MODE) == 0 {
+            if mix_split() {
+                for j in range(minus(h, 4)) { tui_put(s, mix_panel(), plus(j, 2), 9474, TUI_DIM) }
+            };
+            mix_controls(s);
+            mix_spectrum(s);
+            mix_notes(s)
+        };
+        tui_fill(s, 0, minus(h, 2), w, 9472, TUI_DIM);
+        tui_label(s, 1, minus(h, 1), if w >= 73 {
+            "Tab  Focus    Enter  Apply    V  Level    S  Stream    ?  Shortcuts"
+        } else { "Tab focus   Enter apply   ? help" }, TUI_GOLD);
+        if cell(MIX_MODE) != 0 {
+            tui_fill(s, 0, minus(h, 1), w, 32, TUI_NORMAL);
+            tui_label(s, 1, minus(h, 1), "Enter apply   Esc cancel", TUI_GOLD);
+            mix_dialog(s)
+        }
+    }
+}
+
+// Synthetic spectrum. Three independently moving waves, sampled in eighths
+// of a terminal row. No audio capture, random state or per-frame allocation.
+fn mix_wave(phase: u64) -> u64 {
+    let p = phase % 1024;
+    times(p, minus(1024, p)) / 256
+}
+fn mix_amplitude(t: u64, x: u64, max: u64) -> u64 {
+    let slow = mix_wave(plus(times(x, 29), t / 2));
+    let lead = mix_wave(plus(times(x, 67), times(t, 2)));
+    let high = mix_wave(plus(times(x, 323), times(t, 3)));
+    let punch = plus(290, plus(slow, plus(lead, high)));
+    times(max, times(punch, punch)) / 11560000
+}
+fn mix_spectrum(s: u64) -> unit needs { native } {
+    let rows = mix_spectrum_rows();
+    if rows != 0 {
+        let w = minus(mix_panel(), 4);
+        let t = cell(MIX_BEAT) / 1000000;
+        let level = semantics_value(MIX_GROUP, 75);
+        let on = semantics_value(MIX_GROUP, 12) == 1;
+        let gain = if on { plus(60, level) } else { 0 };
+        let top = minimum(times(rows, 8), times(times(rows, 8), gain) / 100);
+        tui_label(s, 2, 11, "SPECTRUM", TUI_MINT);
+        tui_label(s, minus(mix_panel(), 12), 11, if tui_reduced() { "    Still" } else {
+            if cell(MIX_RUNNING) == 1 { "[A] Pause" } else { "[A] Play" }
+        }, TUI_GOLD);
+        for i in range(w) {
+            let a = mix_amplitude(t, i, top);
+            tui_meter(s, plus(i, 2), 12, rows, a)
+        };
+        let base = plus(12, rows);
+        tui_label(s, 2, base, "60 Hz", TUI_DIM);
+        tui_label(s, minus(mix_panel() / 2, 2), base, "1 kHz", TUI_DIM);
+        tui_label(s, minus(mix_panel(), 8), base, "16 kHz", TUI_DIM)
+    }
+}

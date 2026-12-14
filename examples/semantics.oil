@@ -59,7 +59,10 @@ fn studio_action(base: u64, key: bytes, action: bytes, value: u64, allowed: bool
 fn semantics_scene_setup() -> unit needs { native } {
     surface(496, 368, rgb(12, 13, 15));
     studio_build(41000, 52, 4);
-    let initial = semantics_tab(41000, false, true);
+    match semantics_tab(41000, false, true) {
+        ok(id) {}
+        err(code) { let failed = fault("initial Studio focus", code); }
+    }
 }
 
 fn semantics_scene_key(key: bytes, allowed: bool) -> result needs { native } {

@@ -1,0 +1,16 @@
+// Crude terminal additions to the freestanding Apple silicon target.
+// Use Darwin's kernel timebase so a VM need not expose counter registers.
+fn terminal_bindings() -> unit needs { native, args, stdout } {
+    // mach_absolute_time kernel trap (-3), then mach_timebase_info (-89).
+    // The latter stores {u32 numerator, u32 denominator} on the stack.
+    builtin("tui_ticks", 0, 1, 64, "", "50008012011000d4");
+    builtin("tui_scale", 0, 1, 64, "", "ff4300d1ff0300f9e0030091100b8092011000d4e00741f8");
+    let argcnt = builtin_type("tui_select_us", 1, 5, 3, pc());
+    code("e00340f9"); // timeout in microseconds
+    // fd_set for stdin at sp, timeval {0, us} at sp+16.
+    code("ff8300d1290080d2e90300f9ff0301a9");
+    // select(1, sp, NULL, NULL, sp+16), BSD call 93.
+    code("200080d2e1030091020080d2030080d2e4430091b00b80d2011000d4");
+    // Restore stack. Darwin sets carry on error, so the low bit is the tag.
+    code("ff83009100f87fd30034809ac0035fd6")
+}

@@ -1,0 +1,39 @@
+name: Terminal apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, crude-terminal]
+    paths:
+      - '.github/workflows/terminal.yml'
+      - 'oil.lock'
+      - 'src/tui*.oil'
+      - 'src/surface.oil'
+      - 'src/utf8.oil'
+      - 'src/semantics.oil'
+      - 'examples/semantics.oil'
+      - 'examples/terminal/**'
+      - 'tools/build-tui.sh'
+      - 'tools/terminal/**'
+      - 'tools/oil-*.sh'
+      - 'tests/tui*'
+permissions:
+  contents: read
+jobs:
+  terminal:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Exercise the native terminal and headless replay
+        run: |
+          export OIL_HOME="$RUNNER_TEMP/oil.git"
+          git init --bare "$OIL_HOME"
+          git -C "$OIL_HOME" fetch --depth=1 https://github.com/nearbycoder/oil.git "$(cat oil.lock)"
+          if [[ "$RUNNER_OS" == Linux ]]; then export TUI_SSH=1; fi
+          tests/tui.sh

@@ -1,0 +1,288 @@
+// A frame uses two planes, one cell per column, and a 4 KiB output buffer.
+// Coordinates start at (0,0). The low 21 bits hold a Unicode scalar. Zero
+// marks the second column of a wide glyph. Only the presenter emits VT.
+const TUI_NORMAL: u64 = 0;
+const TUI_DIM: u64 = 1;
+const TUI_TITLE: u64 = 2;
+const TUI_MINT: u64 = 3;
+const TUI_GOLD: u64 = 4;
+const TUI_SELECTED: u64 = 5;
+const TUI_PANEL: u64 = 6;
+const TUI_PURPLE: u64 = 7;
+const TUI_ITALIC: u64 = 8;
+const TUI_ERROR: u64 = 9;
+const TUI_STRONG: u64 = 10;
+const TUI_UNIT: u64 = 2097152;
+const TUI_MONO: u64 = 1;
+const TUI_ASCII: u64 = 2;
+const TUI_NO_MOUSE: u64 = 4;
+const TUI_REMOTE: u64 = 8;
+const TUI_REDUCED: u64 = 16;
+const TUI_PAUSED: u64 = 32;
+const TUI_BENCH: u64 = 64;
+const TUI_SYNC: u64 = 128;
+
+fn tui_cells(cols: u64, rows: u64) -> u64 needs { native } {
+    ensure(cols > 0 && cols <= 4096 && rows > 0 && rows <= 4096 && times(cols, rows) <= 2095097, "invalid grid");
+    plus(4110, times(2, times(cols, rows)))
+}
+fn tui_init(s: u64, cols: u64, rows: u64) -> unit needs { native } {
+    ensure(utf8_span(s, tui_cells(cols, rows)), "screen outside workspace");
+    set_cell(s, cols);
+    set_cell(plus(s, 1), rows);
+    set_cell(plus(s, 2), 0);
+    set_cell(plus(s, 3), 0);
+    set_cell(plus(s, 4), times(cols, rows));
+    set_cell(plus(s, 5), 0);
+    set_cell(plus(s, 7), 0);
+    set_cell(plus(s, 4108), 0)
+}
+fn tui_options(s: u64, flags: u64) -> unit needs { native } {
+    set_cell(plus(s, 7), flags);
+    tui_invalidate(s)
+}
+fn tui_has(s: u64, flag: u64) -> bool needs { native } { cell(plus(s, 7)) & flag != 0 }
+fn tui_cols(s: u64) -> u64 needs { native } { cell(plus(s, 2)) }
+fn tui_rows(s: u64) -> u64 needs { native } { cell(plus(s, 3)) }
+fn tui_invalidate(s: u64) -> unit needs { native } { set_cell(plus(s, 6), 1) }
+fn tui_resize(s: u64, cols: u64, rows: u64) -> unit needs { native } {
+    let w = minimum(cols, cell(s));
+    let h = minimum(rows, cell(plus(s, 1)));
+    if w != tui_cols(s) || h != tui_rows(s) {
+        set_cell(plus(s, 2), w);
+        set_cell(plus(s, 3), h);
+        tui_invalidate(s)
+    }
+}
+fn tui_plane(s: u64) -> u64 { plus(s, 4110) }
+fn tui_at(s: u64, x: u64, y: u64) -> u64 needs { native } {
+    plus(tui_plane(s), plus(times(tui_cols(s), y), x))
+}
+fn tui_begin(s: u64) -> unit needs { native } {
+    for i in range(times(tui_cols(s), tui_rows(s))) { set_cell(plus(tui_plane(s), i), 32) }
+}
+// Keep all user text out of the VT control stream. A small, deterministic
+// width policy covers common CJK and emoji. Unsupported marks use '?'.
+fn tui_safe(c: u64) -> u64 {
+    if c < 32 || (c >= 127 && c <= 159) || utf8_width(c) == 0 ||
+        (c >= 768 && c <= 879) || (c >= 8203 && c <= 8207) ||
+        (c >= 8232 && c <= 8238) || (c >= 8288 && c <= 8303) ||
+        (c >= 65024 && c <= 65039) || c == 65279 { 63 } else { c }
+}
+fn tui_width(c: u64) -> u64 {
+    if (c >= 4352 && c <= 4447) || (c >= 11904 && c <= 42191) ||
+        (c >= 44032 && c <= 55203) || (c >= 63744 && c <= 64255) ||
+        (c >= 65281 && c <= 65376) || (c >= 127744 && c <= 129791) ||
+        (c >= 131072 && c <= 262141) { 2 } else { 1 }
+}
+fn tui_ascii(c: u64) -> u64 {
+    if c == 9472 { 45 } else { if c == 9474 { 124 } else {
+        if c >= 9601 && c <= 9608 { 61 } else { if c == 9679 { 79 } else {
+            if c == 9656 { 62 } else { if c == 8226 { 42 } else { 63 } }
+        } }
+    } }
+}
+fn tui_put(s: u64, x: u64, y: u64, scalar: u64, style: u64) -> unit needs { native } {
+    if y < tui_rows(s) && x < tui_cols(s) {
+        let p = tui_at(s, x, y);
+        let c = tui_safe(scalar);
+        let w = tui_width(c);
+        // Clear either half of any previously drawn glyph we intersect.
+        if x > 0 && cell(p) == 0 { set_cell(minus(p, 1), 32) };
+        if plus(x, w) < tui_cols(s) && cell(plus(p, w)) == 0 { set_cell(plus(p, w), 32) };
+        let fits = plus(x, w) <= tui_cols(s);
+        let fallback = c >= 128 && tui_has(s, TUI_ASCII);
+        let glyph = if !fits { 32 } else { if fallback { tui_ascii(c) } else { c } };
+        set_cell(p, plus(times(style, TUI_UNIT), glyph));
+        if fits && w == 2 { set_cell(plus(p, 1), if fallback { 32 } else { 0 }) }
+    }
+}
+fn tui_fill(s: u64, x: u64, y: u64, w: u64, c: u64, style: u64) -> unit needs { native } {
+    for i in range(minimum(w, minus(tui_cols(s), x))) {
+        tui_put(s, plus(x, i), y, c, style)
+    }
+}
+// Literal labels in layouts are ASCII. Use tui_span for UTF-8 byte cells.
+fn tui_label(s: u64, x: u64, y: u64, label: bytes, style: u64) -> unit needs { native } {
+    for i in range(minimum(len(label), minus(tui_cols(s), x))) {
+        let c = byte_or(label, i, 32);
+        tui_put(s, plus(x, i), y, if c < 128 { c } else { 63 }, style)
+    }
+}
+fn tui_span(s: u64, x: u64, y: u64, limit: u64, data: u64, length: u64, style: u64) -> unit needs { native } {
+    let scan = fold i in range(length) with pos = 0 {
+        let col = pos / 8388608;
+        if col >= limit || (pos & 8388607) != i { pos } else {
+            match utf8_decode(data, length, i) {
+                err(reason) {
+                    tui_put(s, plus(x, col), y, 63, style);
+                    plus(pos, 8388609)
+                }
+                ok(c) {
+                    if plus(col, tui_width(c)) <= limit { tui_put(s, plus(x, col), y, c, style) };
+                    plus(pos, plus(utf8_width(c), times(tui_width(c), 8388608)))
+                }
+            }
+        }
+    };
+}
+fn tui_number(s: u64, x: u64, y: u64, w: u64, value: u64, style: u64) -> unit needs { native } {
+    let remaining = fold i in range(minimum(20, w)) with n = value {
+        if i == 0 || n != 0 { tui_put(s, plus(x, minus(w, plus(i, 1))), y, plus(48, n % 10), style) };
+        n / 10
+    };
+}
+
+fn tui_flush(s: u64) -> unit needs { native, stdout } {
+    let count = cell(plus(s, 5));
+    if count != 0 {
+        if !tui_has(s, TUI_BENCH) { let written = write_cells(plus(s, 12), count); };
+        set_cell(plus(s, 4108), plus(cell(plus(s, 4108)), count));
+        set_cell(plus(s, 5), 0)
+    }
+}
+fn tui_out(s: u64, c: u64) -> unit needs { native, stdout } {
+    let size = cell(plus(s, 5));
+    set_cell(plus(plus(s, 12), size), c);
+    set_cell(plus(s, 5), plus(size, 1));
+    if size == 4095 { tui_flush(s) }
+}
+fn tui_emit(s: u64, scalar: u64) -> unit needs { native, stdout } {
+    if scalar > 0 {
+        if scalar < 128 { tui_out(s, scalar) } else {
+            match utf8_encode(plus(s, 8), 4, scalar) {
+                ok(n) { for i in range(n) { tui_out(s, cell(plus(plus(s, 8), i))) } }
+                err(reason) { tui_out(s, 63) }
+            }
+        }
+    }
+}
+fn tui_escape(s: u64, suffix: bytes) -> unit needs { native, stdout } {
+    tui_out(s, 27);
+    for i in range(len(suffix)) { tui_out(s, byte_or(suffix, i, 0)) }
+}
+fn tui_digits(s: u64, n: u64) -> unit needs { native, stdout } {
+    if n >= 1000 { tui_out(s, plus(48, (n / 1000) % 10)) };
+    if n >= 100 { tui_out(s, plus(48, (n / 100) % 10)) };
+    if n >= 10 { tui_out(s, plus(48, (n / 10) % 10)) };
+    tui_out(s, plus(48, n % 10))
+}
+fn tui_mono(style: u64) -> bytes {
+    if style == TUI_SELECTED || style == TUI_PANEL { "[0;7m" } else {
+        if style == TUI_NORMAL || style == TUI_DIM { "[0m" } else { "[0;1m" }
+    }
+}
+fn tui_meter_tone(style: u64) -> bytes {
+    if style == 11 { "[0;34m" } else { if style == 12 { "[0;94m" } else {
+        if style == 13 { "[0;36m" } else { if style == 14 { "[0;96m" } else {
+            if style == 15 { "[0;92m" } else { "[0;93m" }
+        } }
+    } }
+}
+fn tui_tone(style: u64) -> bytes {
+    if style >= 11 { tui_meter_tone(style) } else { tui_base_tone(style) }
+}
+fn tui_base_tone(style: u64) -> bytes {
+    if style == TUI_DIM { "[0;90m" } else { if style == TUI_TITLE { "[0;1;97m" } else {
+        if style == TUI_MINT { "[0;96m" } else { if style == TUI_GOLD { "[0;93m" } else {
+            if style == TUI_SELECTED { "[0;1;30;106m" } else { if style == TUI_PANEL { "[0;37;100m" } else {
+                if style == TUI_PURPLE { "[0;95m" } else { if style == TUI_ITALIC { "[0;3m" } else {
+                    if style == TUI_ERROR { "[0;91m" } else { if style == TUI_STRONG { "[0;1m" } else { "[0m" } }
+                } }
+            } }
+        } }
+    } }
+}
+fn tui_frame_bytes(s: u64) -> u64 needs { native } {
+    plus(cell(plus(s, 4108)), cell(plus(s, 5)))
+}
+fn tui_sync(s: u64) -> unit needs { native, stdout } {
+    if tui_has(s, TUI_SYNC) && tui_frame_bytes(s) == 0 { tui_escape(s, "[?2026h") }
+}
+fn tui_position(s: u64, x: u64, y: u64) -> unit needs { native, stdout } {
+    tui_sync(s);
+    tui_escape(s, "[");
+    tui_digits(s, plus(y, 1));
+    tui_out(s, 59);
+    tui_digits(s, plus(x, 1));
+    tui_out(s, 72)
+}
+fn tui_paint_cell(s: u64, value: u64, tone: u64) -> u64 needs { native, stdout } {
+    if value == 0 { tone } else {
+        let next = value / TUI_UNIT;
+        if next != tone { tui_escape(s, if tui_has(s, TUI_MONO) { tui_mono(next) } else { tui_tone(next) }) };
+        tui_emit(s, value % TUI_UNIT);
+        next
+    }
+}
+// Skip long unchanged runs, even within a dirty row. A slider tick and
+// its numeric readout can be many columns apart on an SSH connection.
+// The low 13 bits hold the next column, or zero before the first write.
+fn tui_present(s: u64) -> unit needs { native, stdout } {
+    set_cell(plus(s, 4108), 0);
+    let full = cell(plus(s, 6)) != 0;
+    if full { tui_sync(s); tui_escape(s, "[0m"); tui_escape(s, "[2J"); set_cell(plus(s, 6), 0) };
+    let delta = cell(plus(s, 4));
+    let last = fold y in range(tui_rows(s)) with style = 0 {
+        let row = tui_at(s, 0, y);
+        let end = fold x in range(tui_cols(s)) with state = times(style, 8192) {
+            let p = plus(row, x);
+            let old = plus(p, delta);
+            let c = cell(p);
+            if !full && c == cell(old) { state } else {
+                set_cell(old, c);
+                if c == 0 || (full && c == 32) { state } else {
+                    let start = state % 8192;
+                    let gap = minus(x, start);
+                    let tone = state / 8192;
+                    let before = if start == 0 || gap >= 8 {
+                        tui_position(s, x, y);
+                        tone
+                    } else {
+                        fold i in range(gap) with current = tone {
+                            tui_paint_cell(s, cell(plus(row, plus(start, i))), current)
+                        }
+                    };
+                    plus(times(tui_paint_cell(s, c, before), 8192), plus(x, 1))
+                }
+            }
+        };
+        end / 8192
+    };
+    if last != 0 { tui_escape(s, "[0m") };
+    if tui_has(s, TUI_SYNC) && tui_frame_bytes(s) != 0 { tui_escape(s, "[?2026l") };
+    tui_flush(s)
+}
+fn tui_plain(s: u64) -> unit needs { native, stdout } {
+    for y in range(tui_rows(s)) {
+        for x in range(tui_cols(s)) { tui_emit(s, cell(tui_at(s, x, y)) % TUI_UNIT) };
+        tui_out(s, 10)
+    };
+    tui_flush(s)
+}
+fn tui_enter(s: u64) -> unit needs { native, stdout } {
+    tui_escape(s, "[?1049h");
+    tui_escape(s, "[?25l");
+    tui_escape(s, "[?7l");
+    if !tui_has(s, TUI_NO_MOUSE) {
+        tui_escape(s, "[?1002h");
+        tui_escape(s, "[?1006h")
+    };
+    tui_escape(s, "[?1004h");
+    tui_escape(s, "[?2004h");
+    tui_flush(s)
+}
+fn tui_leave(s: u64) -> unit needs { native, stdout } {
+    if tui_has(s, TUI_SYNC) { tui_escape(s, "[?2026l") };
+    tui_escape(s, "[?2004l");
+    tui_escape(s, "[?1004l");
+    if !tui_has(s, TUI_NO_MOUSE) {
+        tui_escape(s, "[?1006l");
+        tui_escape(s, "[?1002l")
+    };
+    tui_escape(s, "[?7h");
+    tui_escape(s, "[0m");
+    tui_escape(s, "[?25h");
+    tui_escape(s, "[?1049l");
+    tui_flush(s)
+}

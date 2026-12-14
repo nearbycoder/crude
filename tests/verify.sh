@@ -144,6 +144,7 @@ echo "Verified Crude actions, layout, tree and PNG output"
 tests/registry.sh
 tests/gallery.sh
 tests/semantics.sh
+tests/tui.sh
 tests/grapheme.sh
 tests/forms.sh
 tests/daybook.sh

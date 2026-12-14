@@ -1,0 +1,25 @@
+// Nanosecond frame clock. Advance from an epoch, never by adding rounded
+// periods. Both conversions split the seconds off before multiplying.
+fn tui_frame_time(frame: u64, hz: u64) -> u64 needs { native } {
+    ensure(hz >= 1 && hz <= 1000, "invalid frame rate");
+    if hz > 0 {
+        plus(times(frame / hz, 1000000000), plus(times(frame % hz, 1000000000), minus(hz, 1)) / hz)
+    } else { 0 }
+}
+fn tui_frame_at(ns: u64, hz: u64) -> u64 {
+    plus(times(ns / 1000000000, hz), times(ns % 1000000000, hz) / 1000000000)
+}
+// Millisecond duration, nanosecond elapsed time. Integer smoothstep,
+// returning a fraction in thousandths for reversible UI transitions.
+fn tui_ease(elapsed: u64, ms: u64) -> u64 {
+    if ms == 0 || elapsed / 1000000 >= ms { 1000 } else {
+        if ms > 0 {
+            let t = (elapsed / 1000) / ms;
+            times(times(t, t), minus(3000, times(t, 2))) / 1000000
+        } else { 1000 }
+    }
+}
+fn tui_lerp(a: u64, b: u64, t: u64) -> u64 {
+    let d = plus(times(distance(a, b), minimum(1000, t)), 500) / 1000;
+    if a <= b { plus(a, d) } else { minus(a, d) }
+}

@@ -1,0 +1,9 @@
+fn tui_clock() -> u64 needs { native, clock } {
+    match monotonic_ns() {
+        ok(ns) { ns }
+        err(code) { fault("monotonic clock", code) }
+    }
+}
+fn tui_wait(ns: u64) -> result needs { native, stdin } {
+    tui_poll_ns(minimum(100000000, ns))
+}

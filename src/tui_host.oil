@@ -1,0 +1,284 @@
+// The reusable host reserves [980000, 1265536). The app owns all other
+// cells. Live input comes directly from the terminal in bounded reads.
+// A replay consumes the same bytes to EOF, without changing tty settings.
+const TUI_INPUT: u64 = 980000;
+const TUI_DECODER: u64 = 985000;
+const TUI_DIRTY: u64 = 985024;
+const TUI_DONE: u64 = 985025;
+const TUI_SIZE: u64 = 985026;
+const TUI_COUNT: u64 = 985060;
+const TUI_CLOSED: u64 = 985061;
+const TUI_WAIT: u64 = 985062;
+const TUI_SCALE: u64 = 985063;
+const TUI_TIME: u64 = 985064;
+const TUI_NEXT: u64 = 985065;
+const TUI_CHECK: u64 = 985066;
+const TUI_AUTOPLAY: u64 = 985067;
+const TUI_STATS: u64 = 985070;
+const TUI_SCREEN: u64 = 1000000;
+const TUI_FEED: u64 = 1200000;
+const TUI_LIMIT: u64 = 65536;
+
+fn tui_result(action: result) -> unit needs { native } {
+    match action {
+        err(reason) {}
+        ok(state) {
+            if state != 0 { set_cell(TUI_DIRTY, 1) };
+            if state == 2 { set_cell(TUI_DONE, 1) }
+        }
+    }
+}
+fn tui_dispatch(kind: u64, allowed: bool) -> unit needs { native } {
+    let mouse = kind >= TUI_PRESS && kind <= TUI_WHEEL;
+    if kind != 0 && !(mouse && tui_has(TUI_SCREEN, TUI_NO_MOUSE)) {
+        if kind == TUI_KEY && tui_mods(TUI_DECODER) == TUI_CTRL && tui_code(TUI_DECODER) == 108 && allowed {
+            tui_invalidate(TUI_SCREEN);
+            set_cell(TUI_DIRTY, 1)
+        } else { tui_result(terminal_event(kind, TUI_DECODER, allowed)) }
+    }
+}
+fn tui_read_input(allowed: bool) -> unit needs { native, stdin } {
+    match read_cells(TUI_INPUT, 4096) {
+        err(code) { let failed = fault("terminal read failed", code); }
+        ok(n) {
+            if n == 0 {
+                tui_dispatch(tui_timeout(TUI_DECODER), allowed);
+                set_cell(TUI_DONE, 1)
+            } else {
+                for i in range(n) {
+                    if cell(TUI_DONE) == 0 {
+                        let kind = tui_feed(TUI_DECODER, cell(plus(TUI_INPUT, i)));
+                        tui_dispatch(kind, allowed)
+                    }
+                }
+            }
+        }
+    }
+}
+fn tui_paint() -> unit needs { native } {
+    tui_begin(TUI_SCREEN);
+    terminal_frame(TUI_SCREEN);
+    set_cell(TUI_DIRTY, 0)
+}
+fn tui_layout(cols: u64, rows: u64) -> unit needs { native } {
+    tui_resize(TUI_SCREEN, cols, rows);
+    terminal_resize(TUI_SCREEN);
+    set_cell(TUI_DIRTY, 1)
+}
+// The launcher publishes "rows columns" on startup and on SIGWINCH.
+// A partially written line cannot change the current layout.
+fn tui_size_check(path: bytes) -> unit needs { native, fs } {
+    match file_read(path, TUI_SIZE, 32) {
+        err(code) {}
+        ok(n) {
+            if n >= 4 && cell(plus(TUI_SIZE, minus(n, 1))) == 10 {
+                let size = fold i in range(minus(n, 1)) with pair = 0 {
+                    let c = cell(plus(TUI_SIZE, i));
+                    if c == 32 { times(pair, 65536) } else {
+                        plus(pair & 4294901760, minimum(65535, plus(times(pair & 65535, 10), minus(c, 48))))
+                    }
+                };
+                let w = minimum(cell(TUI_SCREEN), size & 65535);
+                let h = minimum(cell(plus(TUI_SCREEN, 1)), size / 65536);
+                if w > 0 && h > 0 && (w != tui_cols(TUI_SCREEN) || h != tui_rows(TUI_SCREEN)) { tui_layout(w, h) }
+            }
+        }
+    }
+}
+// A separate Oil reader drains piped input while the UI owns its tty.
+// The private spool is bounded. A one-byte marker follows the final write.
+fn tui_collect(done: bytes) -> unit needs { native, fs, stdin, stdout } {
+    while cell(TUI_CLOSED) == 0 {
+        match read_cells(TUI_INPUT, 4096) {
+            err(code) { set_cell(TUI_CLOSED, 3) }
+            ok(n) {
+                let size = minimum(n, minus(TUI_LIMIT, cell(TUI_COUNT)));
+                if size != 0 {
+                    let written = write_cells(TUI_INPUT, size);
+                    set_cell(TUI_COUNT, plus(cell(TUI_COUNT), size))
+                };
+                if n == 0 { set_cell(TUI_CLOSED, 1) };
+                if size < n { set_cell(TUI_CLOSED, 2) }
+            }
+        }
+    };
+    match file_write_new(done, TUI_CLOSED, 1) {
+        err(code) { let failed = fault("stream completion", code); }
+        ok(n) {}
+    }
+}
+fn tui_stream_check(data: bytes, done: bytes) -> unit needs { native, fs } {
+    if cell(TUI_CLOSED) == 0 {
+        let status = match file_read(done, TUI_SIZE, 1) {
+            err(code) { 0 }
+            ok(size) { if size == 1 { cell(TUI_SIZE) } else { 0 } }
+        };
+        match file_read(data, TUI_FEED, TUI_LIMIT) {
+            err(code) { let failed = fault("stream unavailable", code); }
+            ok(n) {
+                if n != cell(TUI_COUNT) || status != 0 {
+                    set_cell(TUI_COUNT, n);
+                    set_cell(TUI_CLOSED, status);
+                    terminal_stream(TUI_FEED, n, status);
+                    set_cell(TUI_DIRTY, 1)
+                }
+            }
+        }
+    }
+}
+fn tui_decimal(value: bytes, limit: u64) -> u64 needs { native } {
+    ensure(len(value) > 0 && len(value) <= 9, "invalid dimension");
+    let width = fold i in range(len(value)) with n = 0 {
+        let c = byte_or(value, i, 0);
+        ensure(c >= 48 && c <= 57, "invalid dimension");
+        plus(times(n, 10), minus(c, 48))
+    };
+    ensure(width <= limit, "dimension outside terminal bounds");
+    width
+}
+fn tui_now() -> u64 needs { native } { cell(TUI_TIME) }
+fn tui_reduced() -> bool needs { native } { tui_has(TUI_SCREEN, TUI_REDUCED) }
+fn tui_autoplay() -> bool needs { native } { cell(TUI_AUTOPLAY) != 0 && !tui_reduced() }
+fn tui_sample(ns: u64) -> bool needs { native } {
+    set_cell(TUI_TIME, ns);
+    let active = terminal_tick(ns);
+    tui_paint();
+    active
+}
+fn tui_input_until(epoch: u64, deadline: u64) -> unit needs { native, clock, stdin } {
+    let wait = minus(deadline, minus(tui_clock(), epoch));
+    match tui_wait(wait) {
+        err(code) { if code != 4 { let failed = fault("terminal wait", code); } }
+        ok(ready) {
+            if ready != 0 {
+                let now = minus(tui_clock(), epoch);
+                set_cell(TUI_TIME, now);
+                tui_read_input(true);
+                // A partial CSI remains buffered. Only a lone Escape has
+                // an ambiguous meaning, with extra slack over SSH.
+                set_cell(TUI_WAIT, if cell(TUI_DECODER) == 1 {
+                    plus(now, if tui_has(TUI_SCREEN, TUI_REMOTE) { 300000000 } else { 50000000 })
+                } else { 0 })
+            }
+        }
+    }
+}
+fn tui_live(size: bytes, feed: bytes, done: bytes, hz: u64) -> unit needs { native, clock, fs, stdin, stdout } {
+    ensure(hz > 0, "empty frame rate");
+    tui_size_check(size);
+    if tui_cols(TUI_SCREEN) == 0 { tui_layout(80, 24) };
+    if len(feed) != 0 { terminal_stream(TUI_FEED, 0, 0) };
+    tui_enter(TUI_SCREEN);
+    let epoch = tui_clock();
+    while cell(TUI_DONE) == 0 {
+        let now = minus(tui_clock(), epoch);
+        set_cell(TUI_TIME, now);
+        if cell(TUI_WAIT) != 0 && now >= cell(TUI_WAIT) {
+            set_cell(TUI_WAIT, 0);
+            tui_dispatch(tui_timeout(TUI_DECODER), true)
+        };
+        if now >= cell(TUI_CHECK) {
+            tui_size_check(size);
+            if len(feed) != 0 { tui_stream_check(feed, done) };
+            set_cell(TUI_CHECK, plus(now, 33333333))
+        };
+        if cell(TUI_DIRTY) != 0 || now >= cell(TUI_NEXT) {
+            let active = tui_sample(now);
+            tui_present(TUI_SCREEN);
+            // Skip stale frames after a slow write. Never queue work behind
+            // an SSH transport or spin waiting for the next frame.
+            let elapsed = minus(tui_clock(), epoch);
+            set_cell(TUI_NEXT, if active {
+                tui_frame_time(plus(tui_frame_at(elapsed, hz), 1), hz)
+            } else { 18446744073709551615 })
+        };
+        let wake = minimum(cell(TUI_NEXT), cell(TUI_CHECK));
+        tui_input_until(epoch, if cell(TUI_WAIT) == 0 { wake } else { minimum(wake, cell(TUI_WAIT)) })
+    }
+}
+fn tui_replay(mode: bytes) -> unit needs { native, args, stdin, stdout } {
+    let deny = argc() > 1 && equal(arg(minus(argc(), 1)), "--deny");
+    let count = minus(argc(), if deny { 1 } else { 0 });
+    let timed = count >= 3 && equal(arg(minus(count, 2)), "--at");
+    let ms = if timed { tui_decimal(arg(minus(count, 1)), 86400000) } else { 0 };
+    let args = minus(count, if timed { 2 } else { 0 });
+    ensure(args == 1 || args == 3, "expected [columns rows] [--at MS] [--deny]");
+    let w = if args == 3 { tui_decimal(arg(1), 400) } else { 80 };
+    let h = if args == 3 { tui_decimal(arg(2), 150) } else { 24 };
+    ensure(w != 0 && h != 0, "empty terminal");
+    tui_layout(w, h);
+    while cell(TUI_DONE) == 0 { tui_read_input(!deny) };
+    let active = tui_sample(times(ms, 1000000));
+    if equal(mode, "--tree") { terminal_tree() } else {
+        if equal(mode, "--text") { tui_plain(TUI_SCREEN) } else { tui_present(TUI_SCREEN) }
+    }
+}
+fn tui_stat(i: u64, n: u64) -> unit needs { native } {
+    let p = plus(TUI_STATS, i);
+    set_cell(p, plus(cell(p), n))
+}
+// Exercise the real diff and encoding paths with only the final OS write
+// suppressed. Wall time includes drawing, diffing and UTF-8/VT encoding.
+fn tui_benchmark() -> unit needs { native, args, clock, stdout } {
+    ensure(argc() == 1 || argc() == 2 || argc() == 4, "expected [frames [columns rows]]");
+    let count = if argc() > 1 { tui_decimal(arg(1), 100000) } else { 1000 };
+    let w = if argc() == 4 { tui_decimal(arg(2), 400) } else { 120 };
+    let h = if argc() == 4 { tui_decimal(arg(3), 150) } else { 40 };
+    ensure(count > 0 && w > 0 && h > 0, "empty benchmark");
+    tui_layout(w, h);
+    let start = tui_clock();
+    let worst = fold i in range(count) with peak = 0 {
+        let a = tui_clock();
+        let more = tui_sample(tui_frame_time(i, 144));
+        let b = tui_clock();
+        tui_present(TUI_SCREEN);
+        let end = tui_clock();
+        let bytes = tui_frame_bytes(TUI_SCREEN);
+        tui_stat(0, minus(b, a));
+        tui_stat(1, minus(end, b));
+        tui_stat(2, bytes);
+        if bytes != 0 { tui_stat(3, 1) };
+        let dt = minus(end, a);
+        if dt > 8333333 { tui_stat(4, 1) };
+        if dt > peak { dt } else { peak }
+    };
+    let elapsed = minus(tui_clock(), start);
+    ensure(elapsed > 0, "invalid clock");
+    write("{\"frames\":"); write(count);
+    write(",\"columns\":"); write(w);
+    write(",\"rows\":"); write(h);
+    write(",\"elapsedNs\":"); write(elapsed);
+    write(",\"paintNs\":"); write(cell(TUI_STATS));
+    write(",\"encodeNs\":"); write(cell(plus(TUI_STATS, 1)));
+    write(",\"bytes\":"); write(cell(plus(TUI_STATS, 2)));
+    write(",\"changedFrames\":"); write(cell(plus(TUI_STATS, 3)));
+    write(",\"over120Budget\":"); write(cell(plus(TUI_STATS, 4)));
+    write(",\"worstNs\":"); write(worst);
+    write(",\"renderFps\":"); write(if elapsed > 0 { times(count, 1000000000) / elapsed } else { 0 });
+    print("}")
+}
+fn main() -> unit needs { native, args, stdin, stdout, fs, clock } {
+    ensure(argc() > 0, "use the terminal launcher");
+    let mode = arg(0);
+    if equal(mode, "--leave") {
+        tui_options(TUI_SCREEN, tui_decimal(arg(1), 255));
+        tui_leave(TUI_SCREEN)
+    } else {
+        if equal(mode, "--collect") { tui_collect(arg(1)) } else {
+            tui_init(TUI_SCREEN, 400, 150);
+            tui_decoder(TUI_DECODER);
+            let live = equal(mode, "--live");
+            let bench = equal(mode, "--bench");
+            if live { tui_options(TUI_SCREEN, tui_decimal(arg(4), 191)) };
+            if bench { tui_options(TUI_SCREEN, TUI_BENCH | TUI_SYNC) };
+            if bench || (live && !tui_has(TUI_SCREEN, TUI_PAUSED)) { set_cell(TUI_AUTOPLAY, 1) };
+            terminal_setup();
+            if live { tui_live(arg(1), arg(2), arg(3), tui_decimal(arg(5), 240)) } else {
+                if bench { tui_benchmark() } else {
+                    ensure(equal(mode, "--text") || equal(mode, "--tree") || equal(mode, "--ansi"), "unknown terminal mode");
+                    tui_replay(mode)
+                }
+            }
+        }
+    }
+}
