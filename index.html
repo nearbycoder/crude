@@ -74,7 +74,7 @@
       </div>
       <h3>Running it yourself?</h3>
       <p>Want an interactive Mac window? <a href="#macos">Start with the native app</a>.</p>
-      <p>Use <strong>macOS on Apple silicon</strong> or <strong>Linux on x64 or ARM64</strong>. The commands detect your system, verify the matching <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance">Oil compiler</a> and render the settings console without a display.</p>
+      <p>Use <strong>macOS on Apple silicon</strong> or <strong>Linux on x64 or ARM64</strong>. The commands detect your system, verify the matching <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance">Oil compiler</a> and render the settings console without a display.</p>
       <p>Start in an empty folder. Use Bash with Git, tar, cmp, sed and either shasum or sha256sum. On a Mac, run <code>bash</code> in a native arm64 terminal first.</p>
       <p>Oil also ships a Windows x64 compiler. For this setup, use WSL 2 on Windows or a Linux VM on an Intel Mac. See <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler">compiler options and cross-compilation</a>.</p>
       <h3>Check the result</h3>
@@ -83,7 +83,7 @@
     </div>
     <div class="recipe">
       <div class="recipe-bar">
-        <span>Bash · <span id="setup-oil">Oil 0.4.1</span></span>
+        <span>Bash · <span id="setup-oil">Oil 0.4.2</span></span>
         <button id="copy-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
       </div>
       <pre tabindex="0" aria-label="macOS and Linux setup commands"><code id="setup-commands">(
@@ -108,7 +108,7 @@
   <section id="macos" aria-labelledby="mac-title" tabindex="-1">
     <div class="instructions">
       <h2 id="mac-title">Plan a Mac app</h2>
-      <p>Describe your idea, then copy the brief into your coding agent. It includes the Oil setup, a working AppKit example and checks for accessibility and performance.</p>
+      <p>Start a new project with <a id="omac-guide" href="https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/docs/mac-apps.md#first-window">Oil’s Mac driver and Crude</a>, or describe your app and copy the brief into your coding agent.</p>
       <div id="mac-options" hidden>
         <label for="mac-idea">What should your app do?</label>
         <textarea id="mac-idea" rows="3" maxlength="1200" placeholder="A focus timer that tracks writing sessions and reminds me to take breaks."></textarea>
@@ -127,18 +127,28 @@
     <div class="mac-recipes">
       <div class="recipe">
         <div class="recipe-bar"><label for="mac-brief">Agent brief</label><span>AppKit · Apple silicon</span></div>
-        <textarea id="mac-brief" rows="11" readonly spellcheck="false">Propose a native macOS app in Crude and Oil. Start with a short plan covering
+        <textarea id="mac-brief" rows="11" readonly spellcheck="false">This gallery used Oil 0.4.2 at 19422db59d8602dc89de0fc9cdcff7ef168e0325.
+Use the oil.lock in your Crude checkout if it differs.
+
+Propose a native macOS app in Crude and Oil. Start with a short plan covering
 the main user task, what persists, keyboard shortcuts, accessibility, and how
 to verify the first interactive build. Flag decisions that need my input.
 
-This gallery used Oil 0.4.1 at 7189b22fe68e30addb504f85f376efbdb45e35ec.
-Use the oil.lock in your Crude checkout if it differs.
+For a new app, start with the official Oil 0.4.2 Mac driver. Verify it at
+https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/docs/mac-apps.md#first-window.
+Run omac doctor, then omac new Focus --template mac-app --menu-bar --crude
+and omac dev Focus --checked. Keep time injectable and test the portable
+model with omac test Focus --checked. Inspect omac api --appkit for the
+typed mac_* interface. Review both locks when editing the shared model.
+Measure compilation, linking and packaging separately.
 
-Use the Cadence starter at https://github.com/nearbycoder/crude/tree/main/examples/macos
-and follow https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
+Use the Cadence starter for scenes, preferences and native accessibility.
+https://github.com/nearbycoder/crude/tree/main/examples/macos
+Its cocoa_* calls use Crude's own adapter. Follow the build script at
+https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
 On an Apple silicon Mac running macOS 13 or newer, use native arm64 Bash,
 Git and Xcode Command Line Tools. Read the pinned compiler provenance at
-https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance
+https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance
 before building. Run this in an empty directory. For existing sibling clones,
 skip the clone commands, work from the Crude root and choose a new app path.
 
@@ -166,7 +176,7 @@ cache TextKit glyph outlines per size, retain a native accessible value, use
 one deadline-aligned timer and redraw only changed, visible clocks. Share
 one full-size scene and load thumbnails on demand.
 
-Run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
+For Cadence, run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
 close and reopen, sleep and wake, restored state and sync across all requested
 views. Exercise every scene. Report median physical footprint, RSS and CPU for
 idle and active use, process peak separately and growth over repeated scene
@@ -205,7 +215,7 @@ trees and pixel output. The headless workflow needs no display, GPU, system
 fonts or external runtime. Try a demo at https://nearbycoder.github.io/crude/
 and use its Source, Guide and UI tree controls to explore it.
 
-This gallery used Oil 0.4.1 at 7189b22fe68e30addb504f85f376efbdb45e35ec.
+This gallery used Oil 0.4.2 at 19422db59d8602dc89de0fc9cdcff7ef168e0325.
 Use the oil.lock in your Crude checkout if it differs.
 
 ## First run
@@ -216,7 +226,7 @@ and Linux ARM64 (oil-linux-arm64). Use Bash, Git, tar, cmp, sed and either
 shasum or sha256sum. On Apple silicon use a native arm64 terminal and
 start `bash`. If a translated shell reports x86_64, run `arch -arm64 /bin/bash`.
 Read the seed provenance before running a prebuilt compiler.
-https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance
+https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance
 
 On Windows use a Linux environment such as WSL 2 for this Bash workflow.
 Oil also ships a separate Windows x64 compiler. Intel Mac support in Oil is
@@ -270,18 +280,28 @@ Report the host, Oil commit, checks run and path to the image.
 
 ## Propose a Mac app
 
+This gallery used Oil 0.4.2 at 19422db59d8602dc89de0fc9cdcff7ef168e0325.
+Use the oil.lock in your Crude checkout if it differs.
+
 Propose a native macOS app in Crude and Oil. Start with a short plan covering
 the main user task, what persists, keyboard shortcuts, accessibility, and how
 to verify the first interactive build. Flag decisions that need my input.
 
-This gallery used Oil 0.4.1 at 7189b22fe68e30addb504f85f376efbdb45e35ec.
-Use the oil.lock in your Crude checkout if it differs.
+For a new app, start with the official Oil 0.4.2 Mac driver. Verify it at
+https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/docs/mac-apps.md#first-window.
+Run omac doctor, then omac new Focus --template mac-app --menu-bar --crude
+and omac dev Focus --checked. Keep time injectable and test the portable
+model with omac test Focus --checked. Inspect omac api --appkit for the
+typed mac_* interface. Review both locks when editing the shared model.
+Measure compilation, linking and packaging separately.
 
-Use the Cadence starter at https://github.com/nearbycoder/crude/tree/main/examples/macos
-and follow https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
+Use the Cadence starter for scenes, preferences and native accessibility.
+https://github.com/nearbycoder/crude/tree/main/examples/macos
+Its cocoa_* calls use Crude's own adapter. Follow the build script at
+https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
 On an Apple silicon Mac running macOS 13 or newer, use native arm64 Bash,
 Git and Xcode Command Line Tools. Read the pinned compiler provenance at
-https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance
+https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance
 before building. Run this in an empty directory. For existing sibling clones,
 skip the clone commands, work from the Crude root and choose a new app path.
 
@@ -309,7 +329,7 @@ cache TextKit glyph outlines per size, retain a native accessible value, use
 one deadline-aligned timer and redraw only changed, visible clocks. Share
 one full-size scene and load thumbnails on demand.
 
-Run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
+For Cadence, run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
 close and reopen, sleep and wake, restored state and sync across all requested
 views. Exercise every scene. Report median physical footprint, RSS and CPU for
 idle and active use, process peak separately and growth over repeated scene
@@ -372,7 +392,7 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
 - [Native Mac apps with Cadence](https://github.com/nearbycoder/crude/blob/main/docs/macos.md)
 - [Crude build and desktop counter](https://github.com/nearbycoder/crude#build)
 - [Oil setup and updates](https://github.com/nearbycoder/crude/blob/main/docs/oil.md)
-- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/llms.txt)
+- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/llms.txt)
 - [Gallery scenes and input](https://github.com/nearbycoder/crude/blob/main/docs/gallery.md)
 - [Agent inspector](https://github.com/nearbycoder/crude/blob/main/docs/inspect.md)
 - [Browser controls with Oil and HTML](https://github.com/nearbycoder/crude/blob/main/docs/dom.md)
@@ -396,7 +416,7 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
   <div id="empty" hidden><h2>No matching demos</h2><button id="clear">Clear filters</button></div>
   <noscript>Enable JavaScript to run the WebAssembly demos or visit the <a href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">example index</a>.</noscript>
 </main>
-<footer class="wrap"><span>Crude · <a id="oil-build" href="./oil.lock?v=7189b22fe68e30addb504f85f376efbdb45e35ec">Oil 7189b22f</a> · <a href="./llms.txt">llms.txt</a> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
+<footer class="wrap"><span>Crude · <a id="oil-build" href="./oil.lock?v=19422db59d8602dc89de0fc9cdcff7ef168e0325">Oil 19422db5</a> · <a href="./llms.txt">llms.txt</a> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
 <dialog aria-labelledby="demo-title">
   <article>
     <div class="bar">
