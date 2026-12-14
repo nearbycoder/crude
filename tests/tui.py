@@ -313,7 +313,8 @@ if __name__ == "__main__":
                 os.close(0)
             signal.signal(signal.SIGTERM, lambda *_: os.kill(child.pid, signal.SIGTERM))
             code = child.wait()
-            assert termios.tcgetattr(1) == saved, "terminal settings not restored"
+            restored = termios.tcgetattr(1)
+            assert restored == saved, [(i, x, y) for i, (x, y) in enumerate(zip(saved, restored)) if x != y]
         sys.exit(code)
     faulthandler.dump_traceback_later(60, exit=True)
     run, counter, *gallery = sys.argv[1:]
