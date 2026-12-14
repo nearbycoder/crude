@@ -91,6 +91,10 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
   Use src/ui.oil for state and actions and src/widgets.oil for drawing.
   Pass all dependencies to Oil together. For structured diagnostics try
   `out/oil check --json src/{surface,text,png,ui,widgets}.oil examples/console.oil`.
+- For signed positions in your own workspace, use `cell_i64(slot)` and
+  `put_cell_i64(slot, value)` with `needs { native }`. Keep the slot index
+  unsigned. See docs/oil.md for a checked reflection and try the rotation
+  at https://nearbycoder.github.io/oil/lab/?example=turn
 - Rebuild with `tools/build-hd.sh console out/edited` after edits. Each
   CLI invocation starts fresh. Compare `out/edited tree tab press` with
   `out/edited tree tap 350 240` for the original layout. Use the same
