@@ -101,6 +101,27 @@ reject_update HEAD 'oil-linux-x64: FAILED'
 git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
 fixture_commit mac-base
 reject_update HEAD 'oil-linux-x64: FAILED'
+# A driver-only patch keeps the compiler seed byte identical.
+(
+    cd "$OIL_HOME"
+    mkdir -p bootstrap/tools/omac
+    echo driver > bootstrap/tools/omac/main.oil
+    fixture_commit omac
+)
+git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
+fixture_commit omac-base
+reject_update HEAD 'oil-linux-x64: FAILED'
+(
+    cd "$OIL_HOME"
+    mkdir -p bootstrap/tools/omac/mac-app
+    echo starter > bootstrap/tools/omac/mac-app/App.pack
+    fixture_commit starter
+    rm bootstrap/tools/omac/mac-app/App.pack
+    fixture_commit removed
+)
+git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
+fixture_commit omac-starter
+reject_update HEAD 'removed the locked Mac app starter'
 echo edited > oil.lock
 reject_update HEAD 'local changes'
 echo "Verified Oil snapshot isolation, annotated release tags, unchanged inputs and rejected lock updates"

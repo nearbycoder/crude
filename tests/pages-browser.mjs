@@ -90,6 +90,9 @@ try {
     assert(guide.includes("This gallery used " + label + " at " + revision))
     assert(guide.includes(await page.getAttribute("#seed-guide", "href")))
     assert(guide.includes("/oil/blob/" + revision + "/llms.txt"))
+    const macGuide = "https://github.com/nearbycoder/oil/blob/" + revision + "/docs/mac-apps.md#first-window"
+    assert.equal(await page.getAttribute("#omac-guide", "href"), macGuide)
+    assert(guide.includes(macGuide))
   }
   // Keep the host clipboard untouched. Compare a real click's entire payload,
   // including shell redirects and line endings, against the static guide.

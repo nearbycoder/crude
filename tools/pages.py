@@ -158,7 +158,8 @@ def stamp_toolchain(out, html, guide):
     html = html.replace('<span id="setup-oil">Oil</span>', f'<span id="setup-oil">{oil}</span>')
     note = f"This gallery used {oil} at {revision}.\nUse the oil.lock in your Crude checkout if it differs.\n"
     guide = guide.replace("\n## First run", f"\n{note}\n## First run", 1)
-    guide = guide.replace("\nUse the Cadence starter", f"\n{note}\nUse the Cadence starter", 1)
+    mac = "## Propose a Mac app\n\n"
+    guide = guide.replace(mac, mac + note + "\n", 1)
     base = "https://github.com/nearbycoder/oil/blob/"
     return tuple(text.replace(base + "main/", base + revision + "/") for text in (html, guide))
 

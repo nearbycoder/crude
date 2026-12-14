@@ -26,17 +26,22 @@ and renders a high-resolution PNG without a display.
 
 ## Build an interactive app
 
+- [Start a Mac app with Oil](docs/macos.md#start-a-project-with-omac).
+  On Apple silicon, the official `omac` driver generates a portable model,
+  a Crude canvas and native controls. Run
+  `omac new Focus --template mac-app --menu-bar --crude` and
+  `omac dev Focus --checked` to open the window.
 - [Cadence](docs/macos.md) is a native AppKit countdown for Apple silicon.
   Start it in a resizable window and pause it in a menu bar popover or
   floating panel. With the sibling Oil clone and Xcode Command Line Tools,
   run `tools/build-macos.sh out/Cadence.app` then `open out/Cadence.app`.
   [Customize a brief for your agent](https://nearbycoder.github.io/crude/#macos)
   to start your own Mac project.
-- [Relay](https://github.com/nearbycoder/oil/tree/v0.4.1/bootstrap/examples/relay)
+- [Relay](https://github.com/nearbycoder/oil/tree/v0.4.2/bootstrap/examples/relay)
   connects a Crude desktop board and a browser to one local Oil service.
   Drag a card or add a comment. Both clients receive saved changes over
   WebSockets. [Download both clients and the server](https://nearbycoder.github.io/oil/#relay)
-  for Linux x64 or ARM64. The [desktop loop](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/examples/relay/desktop/sync.oil)
+  for Linux x64 or ARM64. The [desktop loop](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/examples/relay/desktop/sync.oil)
   uses [x_wait_input](src/x11_wait.oil) to wake on either display input
   or a new board revision.
 - [Hot reload](tools/reload/) keeps a Linux window open as you change a
@@ -52,7 +57,7 @@ and renders a high-resolution PNG without a display.
 
 ## Build
 
-Crude uses the [experimental Oil 0.4.1 release](https://github.com/nearbycoder/oil/blob/v0.4.1/docs/releases/v0.4.1.md).
+Crude uses the [experimental Oil 0.4.2 release](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/releases/v0.4.2.md).
 The [lock](oil.lock) records the exact compiler revision used by the native
 gallery and tests. The [deployed gallery](https://nearbycoder.github.io/crude/oil.lock)
 reports its own Oil revision. For offsets that can cross zero, see
@@ -64,7 +69,7 @@ either `shasum` or `sha256sum`. On a Mac, start `bash` in a native arm64
 terminal. The full gallery executable and X11 desktop tools require Linux.
 See [compiler options](docs/oil.md#choose-a-compiler) for cross-compilation,
 Windows and Intel Macs.
-Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/README.md#verification-and-provenance)
+Read Oil's [seed provenance](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/README.md#verification-and-provenance)
 before running a prebuilt compiler.
 
 Clone both repositories side by side. The snapshot helper reads the locked

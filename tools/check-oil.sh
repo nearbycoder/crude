@@ -21,9 +21,15 @@ if $update; then
     git diff --quiet HEAD -- oil.lock || { echo "oil.lock has local changes" >&2; exit 1; }
     git -C "$repo" merge-base --is-ancestor "$pin" "$candidate" ||
         { echo "Refusing to move oil.lock outside its history" >&2; exit 1; }
+    app=bootstrap/tools/omac/mac-app/App.pack
+    if git -C "$repo" cat-file -e "$pin:$app" 2>/dev/null &&
+       ! git -C "$repo" cat-file -e "$candidate:$app" 2>/dev/null; then
+        echo "Candidate removed the locked Mac app starter" >&2
+        exit 1
+    fi
     source tools/driver-inputs.sh
     if git -C "$repo" diff --quiet "$pin" "$candidate" -- \
-        "${driver_inputs[@]}" bootstrap/{lib/fixed,targets/wasm,targets/macos}; then
+        "${driver_inputs[@]}" bootstrap/{lib/fixed,targets/wasm,targets/macos,tools/omac}; then
         echo "Oil inputs unchanged. Keeping $pin"
         exit 0
     fi

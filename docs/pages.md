@@ -34,8 +34,8 @@ commands are readable with JavaScript disabled.
 
 Choose [Mac apps](https://nearbycoder.github.io/crude/#macos) to describe
 your app and pick its views. **Copy Mac brief** includes your choices, the
-locked compiler, the [Cadence](macos.md) build and launch steps and a test
-plan. Your idea stays in the page until you copy it. **Copy commands** copies
+locked compiler, the [omac quick start](macos.md#start-a-project-with-omac),
+the [Cadence](macos.md) build and launch steps and a test plan. Your idea stays in the page until you copy it. **Copy commands** copies
 just the Apple silicon build. Both texts come from the Mac section of
 [llms.txt](../llms.txt). The native app runs on your Mac, separately from
 the browser demos.
@@ -95,7 +95,7 @@ the recorded clock even when stepping through an animated example.
 
 Start with the [Linux build prerequisites](../README.md#build) and add
 Python 3 and Node.js. The builder extracts the Linux seed, fixed-point
-library and [Oil 0.4.1 Wasm compiler](https://github.com/nearbycoder/oil/tree/v0.4.1/bootstrap/targets/wasm)
+library and [Oil 0.4.2 Wasm compiler](https://github.com/nearbycoder/oil/tree/v0.4.2/bootstrap/targets/wasm)
 from the commit in [oil.lock](../oil.lock). Set `OIL_HOME` to the Oil
 Git repository if it is outside `../oil`. The gallery footer shows the
 first eight characters of that commit. Follow the link for the

@@ -1,10 +1,10 @@
 # Keeping Crude in sync with Oil
 
-Crude uses the [experimental Oil 0.4.1 release](https://github.com/nearbycoder/oil/blob/v0.4.1/docs/releases/v0.4.1.md).
+Crude uses the [experimental Oil 0.4.2 release](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/releases/v0.4.2.md).
 Crude's [lock](../oil.lock) holds the full commit ID
 of the tested toolchain. The native gallery, main tests and Pages builder
-extract that commit's Linux and Apple silicon seeds, compiler sources, fixed-point library and Wasm
-compiler from Git. Uncommitted edits in Oil do not affect a locked build.
+extract that commit's Linux and Apple silicon seeds, compiler sources,
+Mac project driver sources, fixed-point library and Wasm compiler from Git. Uncommitted edits in Oil do not affect a locked build.
 
 ## Choose a compiler
 
@@ -20,10 +20,11 @@ root to see which compiler the build will run.
 
 On Apple silicon, `uname -m` should print `arm64`. If a translated shell
 reports `x86_64`, start `arch -arm64 /bin/bash`. The rebuild helper uses
-[Oil's macOS build](https://github.com/nearbycoder/oil/tree/v0.4.1/bootstrap/targets/macos).
+[Oil's macOS build](https://github.com/nearbycoder/oil/tree/v0.4.2/bootstrap/targets/macos).
 Building `bootstrap/oil.oil` alone on a Mac creates a compiler for Linux.
 
-For an interactive Apple silicon app, follow the [Cadence starter](macos.md)
+For a new Apple silicon app, use [Oil's Mac driver](macos.md#start-a-project-with-omac).
+To explore Crude's separate native adapter, follow the [Cadence starter](macos.md)
 or [write a Mac app brief](https://nearbycoder.github.io/crude/#macos).
 `tools/build-macos.sh out/Cadence.app` verifies the pinned Darwin compiler,
 builds Crude's separate AppKit adapter and uses Apple's command line tools
@@ -45,9 +46,9 @@ tools/build-hd.sh console out/console-linux linux-x64
 tools/build-hd.sh console out/console-linux-arm linux-arm64
 ```
 
-Oil also publishes a separate [Windows x64 compiler](https://github.com/nearbycoder/oil/blob/v0.4.1/docs/releases/v0.4.1.md).
+Oil also publishes a separate [Windows x64 compiler](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/releases/v0.4.2.md).
 For Crude's Bash commands on Windows, use a Linux environment such as WSL 2.
-[Intel Mac support](https://github.com/nearbycoder/oil/blob/v0.4.1/docs/platform-bootstrap.md)
+[Intel Mac support](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/platform-bootstrap.md)
 is experimental. Use a Linux VM or the hosted gallery on an Intel Mac.
 
 ## Update an existing installation
@@ -58,14 +59,14 @@ commit is sufficient. Fetch the published branch and release tag if
 either is missing. These commands leave the Oil working tree alone.
 
 ```sh
-git -C ../oil fetch origin main tag v0.4.1
-git -C ../oil cat-file -t refs/tags/v0.4.1
-git -C ../oil rev-parse 'refs/tags/v0.4.1^{commit}'
+git -C ../oil fetch origin main tag v0.4.2
+git -C ../oil cat-file -t refs/tags/v0.4.2
+git -C ../oil rev-parse 'refs/tags/v0.4.2^{commit}'
 git -C ../oil cat-file -e "$(cat oil.lock)^{commit}"
 ```
 
-The tag type is `tag`. Oil v0.4.1 resolves to
-[`7189b22f`](https://github.com/nearbycoder/oil/commit/7189b22fe68e30addb504f85f376efbdb45e35ec).
+The tag type is `tag`. Oil v0.4.2 resolves to
+[`19422db5`](https://github.com/nearbycoder/oil/commit/19422db59d8602dc89de0fc9cdcff7ef168e0325).
 Crude tests commits from Oil's public `main`, so the lock can be newer
 than the release. Build from the commit in `oil.lock`. The last command
 succeeds silently when it is available. Set `OIL_HOME` to the absolute
@@ -96,7 +97,7 @@ input to `odriver run PROJECT --checked -- --cookie`. The preview works
 without X11. Development mode restarts the app and resets the count
 after passing tests. Stop the watcher before changing dependencies.
 Review a candidate from `odriver lock PROJECT` before replacing the
-lock after source edits. See the [driver guide](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/tools/odriver/README.md)
+lock after source edits. See the [driver guide](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/tools/odriver/README.md)
 for restart behavior and limits.
 
 Run `tests/driver.sh` to regenerate the starter, check the license and
@@ -130,14 +131,14 @@ selects a **Git repository**.
 ## Check a candidate
 
 Start from a trusted Oil clone with both revisions available. To verify
-the 0.4.1 release, compare both IDs with the published Git references.
+the 0.4.2 release, compare both IDs with the published Git references.
 The line ending in `^{}` names the commit the tag points to. Use the full commit
 ID for both the check and the update.
 
 ```sh
-git ls-remote https://github.com/nearbycoder/oil.git refs/tags/v0.4.1 'refs/tags/v0.4.1^{}'
-git -C ../oil rev-parse --verify refs/tags/v0.4.1
-revision=$(git -C ../oil rev-parse --verify 'refs/tags/v0.4.1^{commit}')
+git ls-remote https://github.com/nearbycoder/oil.git refs/tags/v0.4.2 'refs/tags/v0.4.2^{}'
+git -C ../oil rev-parse --verify refs/tags/v0.4.2
+revision=$(git -C ../oil rev-parse --verify 'refs/tags/v0.4.2^{commit}')
 printf '%s\n' "$revision"
 tools/check-oil.sh "$revision"
 ```
@@ -155,15 +156,17 @@ Omit the revision to test the sibling's committed HEAD. Set `OIL_HOME`
 to another Git clone if needed. The checker resolves the requested
 revision once, ignores compiler overrides and works in temporary
 directories. It needs the [Pages build tools](pages.md#build-and-check)
-plus `sha256sum`, `file` and Clang with the arm64 Mach-O assembler.
+plus `sha256sum` and Clang with the arm64 Mach-O assembler.
 
 1. Verify the seed checksums and rebuild both Linux compilers from the
    candidate's own source. When present, reproduce the Apple silicon
    compiler, cross-build the console, test the Cadence reducer and assemble
-   the AppKit object. The [Mac workflow](../.github/workflows/macos.yml)
+   the AppKit object. For Oil 0.4.2 and newer, verify both locks of the
+   generated `omac` Crude app and emit its ARM64 object too.
+   The [Mac workflow](../.github/workflows/macos.yml)
    links and launches the native app when the lock changes. Require identical compiler
    binaries. Run the desktop starter check when available. A lock update
-   cannot remove the Apple silicon seed or desktop starter.
+   cannot remove the Apple silicon seed or either installed app starter.
 2. Build Crude with each revision. Compare native and Wasm pixel hashes and
    accessibility trees at setup, after replay and after each walkthrough.
    Run the candidate Wasm again against the locked native results. This
@@ -183,7 +186,7 @@ plus `sha256sum`, `file` and Clang with the arm64 Mach-O assembler.
 
 The checker reports skipped suites. Review Oil changes before using its
 seeds. Checksums and self-builds establish consistency. See [Oil's
-provenance notes](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/README.md#verification-and-provenance)
+provenance notes](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/README.md#verification-and-provenance)
 for independent verification.
 
 ## Advance the lock
@@ -231,14 +234,14 @@ fn mirror_x(slot: u64[0..=4194303]) -> bool needs { native } {
 ```
 
 Try [rotating a point in the browser](https://nearbycoder.github.io/oil/lab/?example=turn)
-or run [the two-cell example](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/tests/signed-native/coordinates.oil).
+or run [the two-cell example](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/tests/signed-native/coordinates.oil).
 For fractional controls, see [Pitch Lab](precision.md).
 
 ## Shared language limits
 
-The [native compiler](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/README.md#implementation-boundaries)
+The [native compiler](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/README.md#implementation-boundaries)
 accepts up to 4 MiB of combined source and 1,048,576 token slots. The
-[Wasm compiler in runtime mode](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration)
+[Wasm compiler in runtime mode](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration)
 accepts 256 KiB and 1,024 functions per module. Include dependencies
 when checking a new example. The gallery builds one Wasm module per
 demo and one combined native executable.
@@ -255,5 +258,5 @@ The [gallery host](../site/host.oil) handles results inside Oil and
 writes a status code to cell 69 for JavaScript. If you export a function
 that passes a `result` directly to JavaScript, the default Wasm interface
 packs the tag and a 63-bit payload into one word. Use
-[`--wide-results`](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/targets/wasm/README.md#result-abi)
+[`--wide-results`](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/targets/wasm/README.md#result-abi)
 to pass the tag and full payload separately.

@@ -1,20 +1,49 @@
 # Build a native Mac app with Crude
 
-[Plan a Mac app with an agent](https://nearbycoder.github.io/crude/#macos) or
-build [Cadence](../examples/macos/) directly. Cadence is a countdown with
+[Plan a Mac app with an agent](https://nearbycoder.github.io/crude/#macos),
+start a project with the official `omac` driver or build
+[Cadence](../examples/macos/) directly. Cadence is a countdown with
 a resizable AppKit window, a menu bar popover and a floating mini timer.
 Start a countdown in one view and pause it in another. They share one model.
 The [console quick start](https://nearbycoder.github.io/crude/#quickstart)
 is a separate headless check that writes a PNG.
 
+## Start a project with omac
+
+Use the [Oil 0.4.2 Mac quick start](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/mac-apps.md#first-window)
+to install and verify `omac` on Apple silicon. With Command Line Tools and
+a new project path, run these commands in the same terminal.
+
+```sh
+omac doctor
+omac new Focus --template mac-app --menu-bar --crude
+omac test Focus --checked
+omac dev Focus --checked
+```
+
+Click **Start** and pause the countdown from the menu bar. Press Command-Q
+to quit. Run `omac bundle Focus --release` for a locally signed app.
+This starter includes Crude's software surface and license. You can
+generate it offline without cloning either repository.
+
+Edit `Focus/src/timer.oil` for the shared model and `Focus/mac/progress.oil`
+for the Crude canvas. `omac api --appkit` lists the typed calls available
+to the window. Keep the model independent of AppKit and inject time into
+the tests. Review both [source locks](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/mac-apps.md)
+after editing the model.
+
 ## Launch the starter
+
+Cadence adds scenes, preferences and a Crude semantics tree through its
+own AppKit adapter. Use the Crude build script below for its `cocoa_*`
+calls. The generated Focus project uses Oil's built-in `mac_*` interface.
 
 Use an Apple silicon Mac running macOS 13 or later with a logged-in desktop,
 Git and Xcode Command Line Tools. Check `xcrun --show-sdk-path`. If needed,
 run `xcode-select --install` and finish the installer. Start Bash with
 `arch -arm64 /bin/bash` if `uname -m` prints `x86_64`.
 
-Review [Oil's seed provenance](https://github.com/nearbycoder/oil/blob/v0.4.1/bootstrap/README.md#verification-and-provenance).
+Review [Oil's seed provenance](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/README.md#verification-and-provenance).
 In an empty directory, run these commands in Bash.
 
 ```sh
@@ -80,6 +109,10 @@ values before sending another message. AppKit owns child views and the timer
 run loop. Balance owned objects and keep borrowed pointers within their lifetime.
 
 ## Check the real Mac UI
+
+With the Oil 0.4.2 lock, `tests/macos.sh` also generates the official
+Crude project, verifies both locks and emits an ARM64 object. On a Mac
+it runs the model tests and checks the app signature and bundled license.
 
 Run `tests/macos.sh` on the Mac with Python 3. It builds a temporary bundle,
 runs the model tests and launches the native executable for a smoke test and

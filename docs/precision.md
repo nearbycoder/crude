@@ -2,7 +2,7 @@
 
 The [Pitch Lab scene](../examples/precision.oil) uses the same keyboard,
 pointer capture and painting code as Playback. Signed values use Oil's
-[fixed-point library](https://github.com/nearbycoder/oil/tree/v0.4.1/bootstrap/lib/fixed)
+[fixed-point library](https://github.com/nearbycoder/oil/tree/v0.4.2/bootstrap/lib/fixed)
 with six places of precision. The monitor visualizes gain, tuning and
 stereo position. The demo produces no audio.
 

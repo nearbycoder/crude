@@ -21,6 +21,11 @@ fi
 if git -C "$repo" cat-file -e "$pin:bootstrap/targets/windows/pe.oil" 2>/dev/null; then
     inputs+=(bootstrap/targets/windows)
 fi
+# mac-app is available from Oil 0.4.2. Extract its locked builder dependencies
+# from the same commit, including when OIL_HOME is a bare Git repository.
+if git -C "$repo" cat-file -e "$pin:bootstrap/tools/omac/mac-app/App.pack" 2>/dev/null; then
+    inputs+=(bootstrap/lib/ascii.oil bootstrap/tools/{odriver,omac,opack})
+fi
 mkdir "$dest"
 git -C "$repo" archive "$pin" "${inputs[@]}" |
     tar -xf - -C "$dest"
