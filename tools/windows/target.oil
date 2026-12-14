@@ -1,0 +1,152 @@
+// Crude's x64 window target. The first input is the fixed ABI declaration
+// file. Its library prefixes identify imports. Other units are ordinary Oil.
+// Helper metadata occupies 1300000..1301024, outside the compiler tables.
+const GUI_CALLBACK: u64 = 1300000;
+const GUI_IMPORTS: u64 = 1300001;
+
+fn gui_prefix(d: u64, prefix: bytes) -> bool needs { native } {
+    fold i in range(len(prefix)) with ok_name = true {
+        ok_name && source_byte(add(cell(d), i)) == byte_or(prefix, i, 0)
+    }
+}
+
+fn gui_name(d: u64, name: bytes) -> bool needs { native } {
+    gui_prefix(d, name) && !name_char(source_byte(add(cell(d), len(name))))
+}
+
+fn gui_callback(d: u64) -> bool needs { native } { d == cell(GUI_CALLBACK) }
+
+fn gui_signature(d: u64, count: u64) -> unit needs { native, stdout } {
+    require(arity(d) == count && count <= 14 && cell(add(d, 4)) == 2 && return_type(d) == 1,
+        "invalid native Win64 declaration");
+    for i in range(count) { require(parameter_type(d, i) == 1, "expected u64 Win64 argument") }
+}
+
+fn gui_dll(i: u64) -> bytes {
+    if i == 0 { "KERNEL32" } else { if i == 1 { "USER32" } else {
+        if i == 2 { "GDI32" } else { if i == 3 { "SHELL32" } else { "COMCTL32" } }
+    } }
+}
+
+fn gui_library(d: u64, i: u64) -> bool needs { native } {
+    let name = gui_dll(i);
+    gui_prefix(d, name) && source_byte(add(cell(d), len(name))) == 95
+}
+
+fn gui_slot(d: u64) -> u64 { add(GUI_IMPORTS, sub(d, HELPERS) / 16) }
+
+fn gui_prepare() -> unit needs { native, stdout } {
+    require(!uses_args() && !uses_stdin() && cell(30) == 1, "expected a window program with workspace storage");
+    let count = fold i in range(5) with slot = 0 {
+        let next = fold j in range(cell(27)) with cursor = slot {
+            let d = helper(j);
+            if gui_library(d, i) {
+                require(cell(d) < cell(add(source_file(0), 3)), "put Win32 declarations in the first file");
+                gui_signature(d, arity(d));
+                set(gui_slot(d), add(cursor, 1));
+                add(cursor, 1)
+            } else { cursor }
+        };
+        require(next > slot, "missing Win32 library");
+        add(next, 1)
+    };
+    require(count <= 128, "Win32 import table full");
+    for i in range(cell(27)) {
+        let d = helper(i);
+        if gui_name(d, "win_window_proc") {
+            gui_signature(d, 4);
+            set(GUI_CALLBACK, d)
+        }
+    };
+    require(cell(GUI_CALLBACK) != 0, "missing win_window_proc")
+}
+
+fn gui_imports() -> unit needs { native, stdout } {
+    // Preserve the seed's system imports, including ExitProcess. The
+    // extra descriptors, names and two thunk arrays precede the workspace.
+    seek(add(raw(2), 1024));
+    word(add(rva(2), lookup_offset())); word(0); word(0);
+    word(add(rva(2), 256)); word(add(rva(2), 64));
+    for i in range(5) {
+        let name = gui_dll(i);
+        let offset = add(1184, mul(i, 20));
+        seek(add(raw(2), offset)); text(name); text(".dll");
+        let filled = fold j in range(cell(27)) with seen = false {
+            let d = helper(j);
+            if gui_library(d, i) {
+                let slot = sub(cell(gui_slot(d)), 1);
+                let thunk = mul(slot, 8);
+                if !seen {
+                    seek(add(raw(2), add(1044, mul(i, 20))));
+                    word(add(rva(2), add(1408, thunk))); word(0); word(0);
+                    word(add(rva(2), offset)); word(add(rva(2), add(2432, thunk)))
+                };
+                let hint = add(3456, mul(slot, 44));
+                seek(add(raw(2), add(1408, thunk))); quad(add(rva(2), hint));
+                seek(add(raw(2), add(2432, thunk))); quad(add(rva(2), hint));
+                seek(add(raw(2), add(hint, 2)));
+                let start = add(cell(d), add(len(name), 1));
+                for k in range(42) {
+                    let b = source_byte(add(start, k));
+                    if !name_char(b) { break };
+                    require(k < 41, "Win32 import name too long");
+                    emit(b)
+                };
+                true
+            } else { seen }
+        };
+    }
+}
+
+// WNDPROC receives four integer words in RCX, RDX, R8, R9. Keep the
+// compiler's normal frame and unwind data for callbacks and outbound calls.
+fn gui_parameters(d: u64) -> unit needs { native, stdout } {
+    register_parameters(d);
+    code("4c898c24"); word(payload_offset(3))
+}
+
+fn gui_binding(d: u64) -> bool needs { native, stdout } {
+    let slot = cell(gui_slot(d));
+    let bound = slot != 0 || gui_name(d, "win_storage") || gui_name(d, "win_procedure");
+    if slot != 0 {
+        for i in range(arity(d)) {
+            if i == 0 { code("488b8c24") };
+            if i == 1 { code("488b9424") };
+            if i == 2 { code("4c8b8424") };
+            if i == 3 { code("4c8b8c24") };
+            if i >= 4 { code("488b8424") };
+            word(payload_offset(i));
+            if i >= 4 { code("48894424"); emit(mul(i, 8)) }
+        };
+        code("ff15"); relative(add(rva(2), add(2432, mul(sub(slot, 1), 8))))
+    } else {
+        if gui_name(d, "win_storage") {
+            gui_signature(d, 0);
+            code("488d05"); relative(add(add(rva(2), 1024), argument_space()))
+        } else {
+            if gui_name(d, "win_procedure") {
+                gui_signature(d, 0);
+                code("488d05"); relative(address(cell(GUI_CALLBACK)))
+            }
+        }
+    };
+    if bound { code("4881c4"); word(frame_bytes()); emit(195) };
+    bound
+}
+
+// Embed the activation context after the two unwind records. Resource
+// entries are type RT_MANIFEST (24), process manifest (1), neutral (0).
+fn gui_resource() -> u64 needs { native } { add(rva(1), sub(vsize(1), 1024)) }
+fn gui_manifest() -> unit needs { native, stdout } {
+    let start = add(raw(1), sub(vsize(1), 1024));
+    seek(start);
+    for i in range(3) {
+        quad(0); word(0); half(0); half(1);
+        word(if i == 0 { 24 } else { if i == 1 { 1 } else { 0 } });
+        word(if i == 2 { 72 } else { add(2147483648, mul(add(i, 1), 24)) })
+    };
+    let xml = "<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'><assemblyIdentity version='1.0.0.0' processorArchitecture='amd64' name='Crude.Desktop' type='win32'/><dependency><dependentAssembly><assemblyIdentity type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='amd64' publicKeyToken='6595b64144ccf1df' language='*'/></dependentAssembly></dependency><application xmlns='urn:schemas-microsoft-com:asm.v3'><windowsSettings><dpiAwareness xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>PerMonitorV2</dpiAwareness></windowsSettings></application></assembly>";
+    require(len(xml) <= 936, "manifest too large");
+    word(add(gui_resource(), 88)); word(len(xml)); word(65001); word(0);
+    text(xml)
+}

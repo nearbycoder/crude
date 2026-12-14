@@ -1,0 +1,47 @@
+// Assemble the private GUI target from two pristine Oil sources. Match
+// every edit in order and refuse revisions with missing insertion sites.
+fn advance_to(pattern: bytes, replacement: bytes) -> unit needs { native, stdout } {
+    let start = cell(0);
+    let stop = cell(1);
+    while sat_add(cell(0), len(pattern)) <= stop {
+        let pos = cell(0);
+        let same = fold i in range(len(pattern)) with yes = true {
+            yes && cell(sat_add(pos, i)) == byte_or(pattern, i, 0)
+        };
+        if same { break };
+        let moved = put_cell(0, sat_add(pos, 1));
+    };
+    if sat_add(cell(0), len(pattern)) > stop {
+        let failed = fault(pattern, start);
+    };
+    if cell(0) > start { write(bytes_from_cells(start, sat_sub(cell(0), start))) };
+    write(replacement);
+    let moved = put_cell(0, sat_add(cell(0), len(pattern)));
+}
+
+fn main() -> unit needs { native, fs, args, stdout } {
+    if argc() != 3 { let failed = fault("expected pe|x64 source output", argc()); };
+    let begin = put_cell(0, 2);
+    match file_read(arg(1), 2, 1048576) {
+        ok(count) { let end = put_cell(1, sat_add(2, count)); }
+        err(code) { let failed = fault(arg(1), code); }
+    };
+    let target = redirect(arg(2), 2);
+    if equal(arg(0), "pe") {
+        advance_to("if uses_args() { 131072 } else { 0 }", "8192");
+        advance_to("half(3); half(33120);", "half(2); half(33120);");
+        advance_to("directory(rva(2), if uses_args() { 60 } else { 40 })", "directory(add(rva(2), 1024), 140); directory(gui_resource(), 1024)");
+        advance_to("directory(add(rva(2), 64), mul(add(shell_slot(), if uses_args() { 2 } else { 0 }), 8))", "directory(0, 0)")
+    } else {
+        if !equal(arg(0), "x64") { let failed = fault("unexpected input kind", 0); };
+        advance_to("if staged(d) { staged_parameters(d) } else { register_parameters(d) };",
+            "if gui_callback(d) { gui_parameters(d) } else { if staged(d) { staged_parameters(d) } else { register_parameters(d) } };");
+        advance_to("lower_range(cell(add(d, 5)), cell(add(d, 6)))",
+            "if !gui_binding(d) { lower_range(cell(add(d, 5)), cell(add(d, 6))) }");
+        advance_to("layout(0, 0, 0);", "gui_prepare(); layout(0, 0, 0);");
+        advance_to("layout(1, readonly, readonly)", "layout(1, add(readonly, 1024), add(readonly, 1024))");
+        advance_to("layout(2, add(1024, zero_filled()), 1024)", "layout(2, add(1024, zero_filled()), 9216)");
+        advance_to("imports();", "imports(); gui_imports(); gui_manifest();")
+    };
+    write(bytes_from_cells(cell(0), sat_sub(cell(1), cell(0))))
+}

@@ -1,0 +1,186 @@
+// Win32 delivers button presses and slider notifications synchronously.
+// The only path from a control, shortcut or tray click to the model is act.
+fn desktop_now() -> u64 needs { native } { win_clock(WIN_NOW) }
+
+fn desktop_digits(base: u64, value: u64) -> unit needs { native } {
+    let tens = packed_set(base, plus(48, value / 10));
+    let ones = packed_set(plus(base, 2), plus(48, value % 10));
+}
+
+fn desktop_refresh(view: u64) -> unit needs { native } {
+    let hwnd = desktop_item(view, 0);
+    let base = desktop_view(view);
+    if USER32_IsWindowVisible(hwnd) != 0 && USER32_IsIconic(hwnd) == 0 {
+        let seconds = cadence_seconds();
+        let play = if cadence_running() { 1 } else { if seconds == 0 { 2 } else { 3 } };
+        if desktop_item(view, 16) != plus(seconds, 1) {
+            let time = win_string(WIN_TITLE, 10, "00:00");
+            desktop_digits(times(WIN_TITLE, 8), seconds / 60);
+            desktop_digits(plus(times(WIN_TITLE, 8), 6), seconds % 60);
+            let label = USER32_SetWindowTextW(desktop_item(view, CAD_CLOCK), time);
+            set_cell(plus(base, 16), plus(seconds, 1))
+        };
+        if desktop_item(view, 17) != play {
+            let label = USER32_SetWindowTextW(desktop_item(view, CAD_PLAY), win_string(WIN_TITLE, 10, cadence_play_label()));
+            set_cell(plus(base, 17), play)
+        };
+        if desktop_item(view, 18) != plus(cell(CAD_THEME), 1) {
+            let name = win_string(WIN_TITLE, 10, cadence_scene(cell(CAD_THEME)));
+            let label = USER32_SetWindowTextW(desktop_item(view, CAD_SCENE), name);
+            set_cell(plus(base, 18), plus(cell(CAD_THEME), 1));
+            let repaint = USER32_InvalidateRect(hwnd, 0, 0);
+        };
+        if view == 0 && desktop_item(0, 19) != cadence_minutes() {
+            let text = win_string(WIN_TITLE, 10, "00 min");
+            desktop_digits(times(WIN_TITLE, 8), cadence_minutes());
+            let label = USER32_SetWindowTextW(desktop_item(0, 9), text);
+            let changed = USER32_SendMessageW(desktop_item(0, CAD_LENGTH), 1029, 1, cadence_minutes());
+            set_cell(plus(base, 19), cadence_minutes())
+        }
+    }
+}
+
+fn desktop_update() -> unit needs { native } {
+    let hwnd = desktop_item(0, 0);
+    let stopped = USER32_KillTimer(hwnd, 1);
+    cadence_tick(desktop_now());
+    for view in range(3) { desktop_refresh(view) };
+    if cadence_running() {
+        ensure(USER32_SetTimer(hwnd, 1, cadence_delay(), 0) != 0, "SetTimer")
+    }
+}
+
+fn desktop_show(view: u64) -> unit needs { native } {
+    let hwnd = desktop_item(view, 0);
+    if view != 0 && USER32_IsWindowVisible(hwnd) != 0 {
+        let hidden = USER32_ShowWindow(hwnd, 0);
+    } else {
+        if view == 1 && USER32_GetCursorPos(win_address(WIN_POINT)) != 0 {
+            let point = cell(WIN_POINT);
+            let w = win_scale(352, desktop_item(view, 14));
+            let h = win_scale(236, desktop_item(view, 14));
+            let x = minimum(minus(point & 4294967295, w / 2), minus(USER32_GetSystemMetrics(0), w));
+            let y = minimum(minus(point / 4294967296, h), minus(USER32_GetSystemMetrics(1), h));
+            let moved = USER32_SetWindowPos(hwnd, 0, x, y, w, h, 20);
+        };
+        let shown = USER32_ShowWindow(hwnd, if USER32_IsIconic(hwnd) != 0 { 9 } else { 5 });
+        desktop_refresh(view);
+        let front = USER32_SetForegroundWindow(hwnd);
+    }
+}
+
+fn desktop_act(id: u64, value: u64) -> unit needs { native } {
+    let target = if id == CAD_SCENE { plus(CAD_DAWN, plus(cell(CAD_THEME), 1) % 3) } else { id };
+    match cadence_action(target, value, desktop_now(), true) {
+        err(reason) {}
+        ok(control) {
+            if id == CAD_MENU { desktop_show(1) };
+            if id == CAD_MINI { desktop_show(2) };
+            if id == CAD_WINDOW { desktop_show(0) };
+            desktop_update()
+        }
+    }
+}
+
+fn desktop_tray(op: u64) -> bool needs { native } {
+    // NOTIFYICONDATAW on x64. Use the original callback convention so
+    // the mouse message is in lParam and the icon identifier in wParam.
+    set_cell(WIN_NOTIFY, 976);
+    set_cell(plus(WIN_NOTIFY, 1), desktop_item(0, 0));
+    set_cell(plus(WIN_NOTIFY, 2), win_pair(1, 7));
+    set_cell(plus(WIN_NOTIFY, 3), 32769);
+    set_cell(plus(WIN_NOTIFY, 4), cell(WIN_ICON));
+    let tip = win_string(plus(WIN_NOTIFY, 5), 32, "Cadence timer");
+    SHELL32_Shell_NotifyIconW(op, win_address(WIN_NOTIFY)) != 0
+}
+
+fn desktop_limits(view: u64, hwnd: u64, info: u64) -> unit needs { native } {
+    let dpi = USER32_GetDpiForWindow(hwnd);
+    set_cell(WIN_BOUNDS, win_pair(win_scale(280, dpi), win_scale(if view == 0 { 316 } else { 202 }, dpi)));
+    // MINMAXINFO.ptMinTrackSize is the fourth POINT.
+    let copied = KERNEL32_RtlMoveMemory(plus(info, 24), win_address(WIN_BOUNDS), 8);
+}
+
+fn desktop_dpi(view: u64, hwnd: u64, rect: u64) -> unit needs { native } {
+    let copied = KERNEL32_RtlMoveMemory(win_address(WIN_BOUNDS), rect, 16);
+    let origin = cell(WIN_BOUNDS);
+    let corner = cell(plus(WIN_BOUNDS, 1));
+    let x = origin & 4294967295;
+    let y = origin / 4294967296;
+    let moved = USER32_SetWindowPos(hwnd, 0, x, y, wrap_sub(corner & 4294967295, x),
+        wrap_sub(corner / 4294967296, y), 20);
+    desktop_layout(view)
+}
+
+// The Win64 callback adapter forwards all four WNDPROC arguments, even
+// for messages received synchronously during CreateWindowExW.
+fn win_window_proc(hwnd: u64, msg: u64, wp: u64, lp: u64) -> u64 needs { native } {
+    let view = desktop_index(hwnd);
+    if view == 3 || cell(WIN_ACTIVE) == 0 {
+        USER32_DefWindowProcW(hwnd, msg, wp, lp)
+    } else {
+        if msg == 15 { desktop_paint(view); 0 } else {
+        if msg == 5 {
+            if wp != 1 { desktop_layout(view); desktop_refresh(view) };
+            0
+        } else {
+        if msg == 36 { desktop_limits(view, hwnd, lp); 0 } else {
+        if msg == 736 { desktop_dpi(view, hwnd, lp); 0 } else {
+        if msg == 16 {
+            if view == 0 { let quit = USER32_PostQuitMessage(0); } else { let hide = USER32_ShowWindow(hwnd, 0); };
+            0
+        } else {
+        if msg == 273 {
+            let id = wp & 65535;
+            if wp == id && id >= CAD_PLAY && id <= CAD_MENU && id != CAD_LENGTH && lp != 0 && lp == desktop_item(view, id) {
+                desktop_act(id, 0)
+            };
+            0
+        } else {
+        if msg == 276 && lp != 0 && lp == desktop_item(0, CAD_LENGTH) {
+            let value = USER32_SendMessageW(lp, 1024, 0, 0);
+            if value != cadence_minutes() { desktop_act(CAD_LENGTH, value) };
+            0
+        } else {
+        if (msg == 275 && wp == 1) || msg == 30 || (msg == 536 && (wp == 18 || wp == 7)) {
+            desktop_update();
+            1
+        } else {
+        if msg == 32769 && wp == 1 {
+            if lp == 514 { desktop_act(CAD_MENU, 0) };
+            if lp == 517 { desktop_act(CAD_WINDOW, 0) };
+            0
+        } else { USER32_DefWindowProcW(hwnd, msg, wp, lp) } } } } } } } } }
+    }
+}
+
+fn desktop_shortcut(key: u64) -> u64 {
+    if key == 83 { CAD_PLAY } else { if key == 82 { CAD_RESET } else {
+        if key == 74 { CAD_SCENE } else { if key == 49 { CAD_WINDOW } else {
+            if key == 50 { CAD_MINI } else { if key == 51 { CAD_MENU } else { 0 } }
+        } }
+    } }
+}
+
+fn desktop_message() -> bool needs { native } {
+    let msg = win_address(WIN_MSG);
+    let status = USER32_GetMessageW(msg, 0, 0, 0) & 4294967295;
+    if status == 0 || status == 4294967295 { false } else {
+        let keydown = (cell(plus(WIN_MSG, 1)) & 4294967295) == 256;
+        let key = cell(plus(WIN_MSG, 2));
+        let ctrl = keydown && (USER32_GetKeyState(17) & 32768) != 0;
+        let action = if ctrl { desktop_shortcut(key) } else { 0 };
+        if ctrl && key == 81 { let quit = USER32_PostQuitMessage(0); } else {
+            if action != 0 {
+                if (cell(plus(WIN_MSG, 3)) & 1073741824) == 0 { desktop_act(action, 0) }
+            } else {
+                let handled = fold view in range(3) with done = false {
+                    let hwnd = desktop_item(view, 0);
+                    done || (keydown && USER32_IsWindowVisible(hwnd) != 0 && USER32_IsDialogMessageW(hwnd, msg) != 0)
+                };
+                if !handled { win_dispatch(msg) }
+            }
+        };
+        true
+    }
+}

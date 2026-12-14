@@ -1,0 +1,24 @@
+fn main() -> unit needs { native } {
+    let common = COMCTL32_InitCommonControls();
+    set_cell(WIN_INSTANCE, KERNEL32_GetModuleHandleW(0));
+    set_cell(WIN_ICON, USER32_LoadIconW(0, 32512));
+    let name = win_string(WIN_CLASS, 12, "Crude.Cadence");
+    win_register(WIN_SCRATCH, name, cell(WIN_INSTANCE), cell(WIN_ICON));
+    cadence_restore(desktop_now(), 25, 1500000, 0, 0);
+    desktop_make(0, "Cadence", 560, 452);
+    desktop_make(1, "Cadence menu", 352, 236);
+    desktop_make(2, "Cadence mini", 304, 202);
+    set_cell(WIN_ACTIVE, 1);
+    if desktop_tray(0) { set_cell(WIN_TRAY, 1) };
+    desktop_show(0);
+    desktop_update();
+    while desktop_message() {};
+    set_cell(WIN_ACTIVE, 0);
+    let stopped = USER32_KillTimer(desktop_item(0, 0), 1);
+    if cell(WIN_TRAY) != 0 { let removed = desktop_tray(2); };
+    for i in range(3) {
+        let released = USER32_DestroyWindow(desktop_item(i, 0));
+        win_drop(desktop_item(i, 10));
+        win_drop(desktop_item(i, 11))
+    }
+}

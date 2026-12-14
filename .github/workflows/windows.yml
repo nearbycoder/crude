@@ -1,0 +1,36 @@
+name: Cadence on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, crude-terminal]
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'oil.lock'
+      - 'src/win32.oil'
+      - 'src/surface.oil'
+      - 'src/flex.oil'
+      - 'src/semantics.oil'
+      - 'examples/macos/model.oil'
+      - 'examples/windows/**'
+      - 'tools/windows/**'
+      - 'tools/build-windows.*'
+      - 'tests/windows.*'
+      - 'tests/macos.oil'
+permissions:
+  contents: read
+jobs:
+  win32:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build on Windows and exercise the real controls
+        shell: pwsh
+        run: |
+          $env:OIL_HOME = Join-Path $env:RUNNER_TEMP 'oil.git'
+          git init --bare $env:OIL_HOME
+          git -C $env:OIL_HOME fetch --depth=1 https://github.com/nearbycoder/oil.git (Get-Content oil.lock)
+          ./tools/build-windows.ps1 'out/Cadence.exe'
+          ./tests/windows.ps1 -App 'out/Cadence.exe'

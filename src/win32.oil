@@ -1,0 +1,74 @@
+// Win64 host utility functions. Build with tools/windows/api.oil first.
+// The workspace is fixed for the process lifetime. Keep synchronous
+// message scratch disjoint from callbacks, which can run before return.
+fn win_address(base: u64) -> u64 needs { native } {
+    ensure(base < 4194304, "Win32 workspace index");
+    plus(win_storage(), times(base, 8))
+}
+
+// Native controls copy these short, zero-terminated UTF-16 labels.
+fn win_string(base: u64, capacity: u64, label: bytes) -> u64 needs { native } {
+    ensure(capacity <= minus(4194304, base) && len(label) < times(capacity, 4), "Win32 label space");
+    for i in range(plus(len(label) / 4, 1)) { set_cell(plus(base, i), 0) };
+    for i in range(len(label)) {
+        let ch = byte_or(label, i, 0);
+        ensure(ch >= 32 && ch <= 126, "expected a printable ASCII label");
+        let stored = packed_set(plus(times(base, 8), times(i, 2)), ch);
+    };
+    win_address(base)
+}
+
+fn win_pair(low: u64, high: u64) -> u64 {
+    (low & 4294967295) | times(high, 4294967296)
+}
+
+fn win_scale(n: u64, dpi: u64) -> u64 { plus(times(n, dpi), 48) / 96 }
+fn win_logical(n: u64, dpi: u64) -> u64 {
+    if dpi > 0 { times(n, 96) / dpi } else { n }
+}
+
+fn win_clock(base: u64) -> u64 needs { native } {
+    let read = KERNEL32_GetSystemTimeAsFileTime(win_address(base));
+    minus(cell(base) / 10000, 11644473600000)
+}
+
+fn win_register(base: u64, name: u64, instance: u64, icon: u64) -> unit needs { native } {
+    // WNDCLASSW, aligned pointer fields after style.
+    for i in range(9) { set_cell(plus(base, i), 0) };
+    set_cell(base, 3);
+    set_cell(plus(base, 1), win_procedure());
+    set_cell(plus(base, 3), instance);
+    set_cell(plus(base, 4), icon);
+    set_cell(plus(base, 5), USER32_LoadCursorW(0, 32512));
+    set_cell(plus(base, 6), 16);
+    set_cell(plus(base, 8), name);
+    ensure(USER32_RegisterClassW(win_address(base)) != 0, "RegisterClassW")
+}
+
+fn win_control(parent: u64, id: u64, kind: bytes, title: bytes, style: u64, scratch: u64) -> u64 needs { native } {
+    let name = win_string(scratch, 12, kind);
+    let text = win_string(plus(scratch, 12), 20, title);
+    let hwnd = USER32_CreateWindowExW(0, name, text, 1342177280 | style, 0, 0, 1, 1,
+        parent, id, KERNEL32_GetModuleHandleW(0), 0);
+    ensure(hwnd != 0, "CreateWindowExW control");
+    hwnd
+}
+
+fn win_move(hwnd: u64, x: u64, y: u64, w: u64, h: u64, dpi: u64) -> unit needs { native } {
+    let moved = USER32_MoveWindow(hwnd, win_scale(x, dpi), win_scale(y, dpi),
+        win_scale(w, dpi), win_scale(h, dpi), 1);
+}
+
+fn win_font(base: u64, height: u64, weight: u64) -> u64 needs { native } {
+    let face = win_string(base, 8, "Segoe UI");
+    GDI32_CreateFontW(wrap_sub(0, height), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face)
+}
+
+fn win_drop(obj: u64) -> unit needs { native } {
+    if obj != 0 { let deleted = GDI32_DeleteObject(obj); }
+}
+
+fn win_dispatch(msg: u64) -> unit needs { native } {
+    let translated = USER32_TranslateMessage(msg);
+    let sent = USER32_DispatchMessageW(msg);
+}

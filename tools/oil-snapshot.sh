@@ -18,6 +18,9 @@ inputs=(bootstrap/{README.md,SHA256SUMS,oil.oil,seeds,lib/fixed,targets/wasm})
 if git -C "$repo" cat-file -e "$pin:bootstrap/targets/macos/rebuild.sh" 2>/dev/null; then
     inputs+=(bootstrap/targets/macos)
 fi
+if git -C "$repo" cat-file -e "$pin:bootstrap/targets/windows/pe.oil" 2>/dev/null; then
+    inputs+=(bootstrap/targets/windows)
+fi
 mkdir "$dest"
 git -C "$repo" archive "$pin" "${inputs[@]}" |
     tar -xf - -C "$dest"

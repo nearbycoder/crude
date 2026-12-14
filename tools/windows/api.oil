@@ -1,0 +1,51 @@
+// Only the private Windows build target binds these declarations.
+// All arguments occupy one Win64 integer slot. Return values from void
+// functions are discarded. Keep this file first in the app source list.
+fn win_storage() -> u64 needs { native } { 0 }
+fn win_procedure() -> u64 needs { native } { 0 }
+
+fn KERNEL32_GetModuleHandleW(name: u64) -> u64 needs { native } { 0 }
+fn KERNEL32_GetSystemTimeAsFileTime(dest: u64) -> u64 needs { native } { 0 }
+fn KERNEL32_RtlMoveMemory(dest: u64, src: u64, size: u64) -> u64 needs { native } { 0 }
+
+fn USER32_RegisterClassW(descriptor: u64) -> u64 needs { native } { 0 }
+fn USER32_LoadCursorW(instance: u64, name: u64) -> u64 needs { native } { 0 }
+fn USER32_LoadIconW(instance: u64, name: u64) -> u64 needs { native } { 0 }
+fn USER32_CreateWindowExW(ex: u64, class_name: u64, title: u64, style: u64, x: u64, y: u64, w: u64, h: u64, parent: u64, id: u64, instance: u64, data: u64) -> u64 needs { native } { 0 }
+fn USER32_DefWindowProcW(hwnd: u64, message: u64, wp: u64, lp: u64) -> u64 needs { native } { 0 }
+fn USER32_GetMessageW(msg: u64, hwnd: u64, first: u64, last: u64) -> u64 needs { native } { 0 }
+fn USER32_TranslateMessage(msg: u64) -> u64 needs { native } { 0 }
+fn USER32_DispatchMessageW(msg: u64) -> u64 needs { native } { 0 }
+fn USER32_IsDialogMessageW(hwnd: u64, msg: u64) -> u64 needs { native } { 0 }
+fn USER32_GetKeyState(key: u64) -> u64 needs { native } { 0 }
+fn USER32_ShowWindow(hwnd: u64, command: u64) -> u64 needs { native } { 0 }
+fn USER32_SetForegroundWindow(hwnd: u64) -> u64 needs { native } { 0 }
+fn USER32_DestroyWindow(hwnd: u64) -> u64 needs { native } { 0 }
+fn USER32_PostQuitMessage(status: u64) -> u64 needs { native } { 0 }
+fn USER32_GetClientRect(hwnd: u64, rect: u64) -> u64 needs { native } { 0 }
+fn USER32_GetDpiForWindow(hwnd: u64) -> u64 needs { native } { 0 }
+fn USER32_SetWindowPos(hwnd: u64, after: u64, x: u64, y: u64, w: u64, h: u64, flags: u64) -> u64 needs { native } { 0 }
+fn USER32_IsWindowVisible(hwnd: u64) -> u64 needs { native } { 0 }
+fn USER32_IsIconic(hwnd: u64) -> u64 needs { native } { 0 }
+fn USER32_MoveWindow(hwnd: u64, x: u64, y: u64, w: u64, h: u64, repaint: u64) -> u64 needs { native } { 0 }
+fn USER32_SendMessageW(hwnd: u64, message: u64, wp: u64, lp: u64) -> u64 needs { native } { 0 }
+fn USER32_SetWindowTextW(hwnd: u64, title: u64) -> u64 needs { native } { 0 }
+fn USER32_SetTimer(hwnd: u64, id: u64, delay: u64, callback: u64) -> u64 needs { native } { 0 }
+fn USER32_KillTimer(hwnd: u64, id: u64) -> u64 needs { native } { 0 }
+fn USER32_BeginPaint(hwnd: u64, paint: u64) -> u64 needs { native } { 0 }
+fn USER32_EndPaint(hwnd: u64, paint: u64) -> u64 needs { native } { 0 }
+fn USER32_InvalidateRect(hwnd: u64, rect: u64, erase: u64) -> u64 needs { native } { 0 }
+fn USER32_FillRect(dc: u64, rect: u64, brush: u64) -> u64 needs { native } { 0 }
+fn USER32_GetCursorPos(point: u64) -> u64 needs { native } { 0 }
+fn USER32_GetSystemMetrics(index: u64) -> u64 needs { native } { 0 }
+
+fn GDI32_CreateFontW(height: u64, width: u64, tilt: u64, angle: u64, weight: u64, italic: u64, underline: u64, strike: u64, charset: u64, precision: u64, clip: u64, quality: u64, pitch: u64, family: u64) -> u64 needs { native } { 0 }
+fn GDI32_CreateSolidBrush(color: u64) -> u64 needs { native } { 0 }
+fn GDI32_DeleteObject(object: u64) -> u64 needs { native } { 0 }
+fn GDI32_GetStockObject(index: u64) -> u64 needs { native } { 0 }
+fn GDI32_SelectObject(dc: u64, object: u64) -> u64 needs { native } { 0 }
+fn GDI32_Ellipse(dc: u64, left: u64, top: u64, right: u64, bottom: u64) -> u64 needs { native } { 0 }
+
+fn SHELL32_Shell_NotifyIconW(op: u64, data: u64) -> u64 needs { native } { 0 }
+
+fn COMCTL32_InitCommonControls() -> u64 needs { native } { 0 }

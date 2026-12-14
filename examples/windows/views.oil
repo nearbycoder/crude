@@ -1,0 +1,148 @@
+// Three HWNDs use the Cadence model and the same three-item flex row as
+// AppKit. Slots 0..8 mirror control IDs. Each view owns two cached fonts.
+const WIN_INSTANCE: u64 = 200;
+const WIN_ICON: u64 = 201;
+const WIN_ACTIVE: u64 = 202;
+const WIN_TRAY: u64 = 203;
+const WIN_CLASS: u64 = 50000;
+const WIN_MSG: u64 = 50032;
+const WIN_TITLE: u64 = 50048;
+const WIN_NOW: u64 = 50060;
+const WIN_SCRATCH: u64 = 50100;
+const WIN_PAINT: u64 = 50200;
+const WIN_RECT: u64 = 50220;
+const WIN_NOTIFY: u64 = 50300;
+const WIN_POINT: u64 = 50430;
+const WIN_BOUNDS: u64 = 50440;
+
+fn desktop_view(view: u64) -> u64 { plus(400, times(view, 32)) }
+fn desktop_item(view: u64, id: u64) -> u64 needs { native } { cell(plus(desktop_view(view), id)) }
+fn desktop_index(hwnd: u64) -> u64 needs { native } {
+    fold i in range(3) with view = 3 {
+        if desktop_item(i, 0) == hwnd { i } else { view }
+    }
+}
+
+fn desktop_color(red: u64, green: u64, blue: u64) -> u64 { rgb(blue, green, red) }
+fn desktop_land(dc: u64, color: u64, oval: bool, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let brush = GDI32_CreateSolidBrush(color);
+    if oval {
+        let original = GDI32_SelectObject(dc, brush);
+        let filled = GDI32_Ellipse(dc, x, y, plus(x, w), plus(y, h));
+        let restored = GDI32_SelectObject(dc, original);
+    } else {
+        set_cell(WIN_RECT, win_pair(x, y));
+        set_cell(plus(WIN_RECT, 1), win_pair(plus(x, w), plus(y, h)));
+        let filled = USER32_FillRect(dc, win_address(WIN_RECT), brush);
+    };
+    win_drop(brush)
+}
+
+fn desktop_paint(view: u64) -> unit needs { native } {
+    let hwnd = desktop_item(view, 0);
+    let dc = USER32_BeginPaint(hwnd, win_address(WIN_PAINT));
+    let w = desktop_item(view, 12);
+    let h = desktop_item(view, 13);
+    let theme = cell(CAD_THEME);
+    let sky = if theme == 0 { desktop_color(255, 185, 127) } else {
+        if theme == 1 { desktop_color(112, 202, 209) } else { desktop_color(67, 68, 127) }
+    };
+    let ridge = if theme == 0 { desktop_color(212, 101, 92) } else {
+        if theme == 1 { desktop_color(27, 133, 167) } else { desktop_color(115, 98, 170) }
+    };
+    let old = GDI32_SelectObject(dc, GDI32_GetStockObject(8));
+    desktop_land(dc, sky, false, 0, 0, w, h);
+    let sun = minimum(h / 2, w / 5);
+    desktop_land(dc, desktop_color(255, 240, 194), true,
+        minus(times(w, plus(1, times(theme, 2))) / 6, sun / 2), if theme == 1 { h / 10 } else { h / 5 }, sun, sun);
+    desktop_land(dc, ridge, true, w / 3, times(h, 44) / 100, times(w, 3) / 4, h / 2);
+    desktop_land(dc, ridge, true, 0, times(h, 58) / 100, w / 2, times(h, 38) / 100);
+    desktop_land(dc, ridge, false, 0, times(h, 7) / 10, w, times(h, 3) / 10);
+    let sea = desktop_color(23, 41, 64);
+    desktop_land(dc, sea, true, 0, times(h, 3) / 4, times(w, 4) / 5, h / 4);
+    desktop_land(dc, sea, false, 0, times(h, 7) / 8, w, minus(h, times(h, 7) / 8));
+    let restored = GDI32_SelectObject(dc, old);
+    let done = USER32_EndPaint(hwnd, win_address(WIN_PAINT));
+}
+
+fn desktop_fonts(view: u64, dpi: u64, size: u64) -> unit needs { native } {
+    let base = desktop_view(view);
+    if desktop_item(view, 14) != dpi || desktop_item(view, 15) != size {
+        let clock = win_font(WIN_SCRATCH, size, 600);
+        let ui = win_font(WIN_SCRATCH, win_scale(15, dpi), 400);
+        for i in range(9) {
+            let id = plus(i, 1);
+            let handle = desktop_item(view, id);
+            if handle != 0 {
+                let changed = USER32_SendMessageW(handle, 48, if id == CAD_CLOCK { clock } else { ui }, 1);
+            }
+        };
+        win_drop(desktop_item(view, 10));
+        win_drop(desktop_item(view, 11));
+        set_cell(plus(base, 10), clock);
+        set_cell(plus(base, 11), ui);
+        set_cell(plus(base, 14), dpi);
+        set_cell(plus(base, 15), size)
+    }
+}
+
+fn desktop_layout(view: u64) -> unit needs { native } {
+    let hwnd = desktop_item(view, 0);
+    let got = USER32_GetClientRect(hwnd, win_address(WIN_RECT));
+    let extent = cell(plus(WIN_RECT, 1));
+    let dpi = USER32_GetDpiForWindow(hwnd);
+    let w = win_logical(extent & 4294967295, dpi);
+    let h = win_logical(extent / 4294967296, dpi);
+    if w >= 230 && h >= (if view == 0 { 244 } else { 140 }) {
+        let row = cadence_row(view, w);
+        let banner = if view == 0 { minimum(120, h / 3) } else { if view == 1 { 48 } else { 26 } };
+        let bottom = if view == 0 { 132 } else { 52 };
+        let clock_h = minus(minus(h, banner), bottom);
+        let base = desktop_view(view);
+        set_cell(plus(base, 12), extent & 4294967295);
+        set_cell(plus(base, 13), win_scale(banner, dpi));
+        desktop_fonts(view, dpi, win_scale(minimum(minimum(times(w, 3) / 10, minus(clock_h, 6)), 118), dpi));
+        win_move(desktop_item(view, CAD_CLOCK), 0, banner, w, clock_h, dpi);
+        for i in range(3) {
+            let x = flex_x(row, i);
+            let width = flex_w(row, i);
+            win_move(desktop_item(view, plus(CAD_PLAY, i)), x, minus(h, if view == 0 { 84 } else { 42 }), width, 32, dpi);
+            if view == 0 && i != 1 {
+                win_move(desktop_item(0, if i == 0 { CAD_MINI } else { CAD_MENU }), x, minus(h, 42), width, 30, dpi)
+            }
+        };
+        if view == 0 {
+            win_move(desktop_item(0, CAD_LENGTH), 14, minus(h, 123), minus(w, 110), 32, dpi);
+            win_move(desktop_item(0, 9), minus(w, 90), minus(h, 123), 80, 30, dpi)
+        };
+        let changed = USER32_InvalidateRect(hwnd, 0, 1);
+    }
+}
+
+fn desktop_make(view: u64, title: bytes, width: u64, height: u64) -> unit needs { native } {
+    let base = desktop_view(view);
+    let instance = cell(WIN_INSTANCE);
+    // WS_OVERLAPPEDWINDOW for the main app. Tool windows keep native
+    // captions and close buttons, with the mini timer topmost.
+    let ex = if view == 0 { 0 } else { 136 };
+    let style = if view == 0 { 47120384 } else { 46661632 };
+    let dpi = if view == 0 { 96 } else { desktop_item(0, 14) };
+    let hwnd = USER32_CreateWindowExW(ex, win_address(WIN_CLASS), win_string(WIN_TITLE, 10, title), style,
+        if view == 0 { 2147483648 } else { 92 }, 80, win_scale(width, dpi), win_scale(height, dpi), 0, 0, instance, 0);
+    ensure(hwnd != 0, "create Cadence window");
+    set_cell(base, hwnd);
+    set_cell(plus(base, CAD_CLOCK), win_control(hwnd, CAD_CLOCK, "STATIC", "", 513, WIN_SCRATCH));
+    for i in range(3) {
+        let id = plus(CAD_PLAY, i);
+        set_cell(plus(base, id), win_control(hwnd, id, "BUTTON", if id == CAD_RESET { "Reset" } else { "" }, 65536, WIN_SCRATCH))
+    };
+    if view == 0 {
+        let track = win_control(hwnd, CAD_LENGTH, "msctls_trackbar32", "Duration in minutes", 65552, WIN_SCRATCH);
+        set_cell(plus(base, CAD_LENGTH), track);
+        let range_set = USER32_SendMessageW(track, 1030, 1, plus(1, times(60, 65536)));
+        set_cell(plus(base, 9), win_control(hwnd, 9, "STATIC", "", 513, WIN_SCRATCH));
+        set_cell(plus(base, CAD_MINI), win_control(hwnd, CAD_MINI, "BUTTON", "Mini", 65536, WIN_SCRATCH));
+        set_cell(plus(base, CAD_MENU), win_control(hwnd, CAD_MENU, "BUTTON", "Menu", 65536, WIN_SCRATCH))
+    };
+    desktop_layout(view)
+}
