@@ -148,19 +148,18 @@ def terminal(command, *, stream=False, env=None):
         # Keep a session leader alive through the restoration check. On
         # Darwin closing the controlling process revokes the slave device.
         session = [sys.executable, __file__, "--session", *command]
-        with subprocess.Popen(session, stdin=subprocess.PIPE if stream else term.slave,
-                              stdout=term.slave, stderr=term.slave, env=variables,
-                              preexec_fn=controlling_tty) as process:
-            term.process = process
-            try:
-                yield term
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
+        term.process = subprocess.Popen(session, stdin=subprocess.PIPE if stream else term.slave,
+                                        stdout=term.slave, stderr=term.slave, env=variables)
+        try:
+            yield term
+        finally:
+            if term.process.poll() is None:
+                # A failed assertion can leave an app blocked on a full PTY.
+                # Never wait indefinitely for the session leader to drain it.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(term.process.pid, signal.SIGKILL)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    term.process.wait(timeout=2)
     finally:
         os.close(term.slave)
         os.close(term.master)
@@ -222,7 +221,7 @@ def measure_frames(term, transport, count=288):
     fps = 1000 / statistics.mean(samples)
     print(f"{transport}: {fps:.2f} frames/s over {count} updates, "
           f"{received / count:.1f} bytes/frame, "
-          f"p95 gap {sorted(samples)[int(count * 0.95)]:.2f} ms, worst {max(samples):.2f} ms")
+          f"p95 gap {sorted(samples)[int(count * 0.95)]:.2f} ms, worst {max(samples):.2f} ms", flush=True)
     term.send(b"f")
     term.expect(b"SCOPE")
     term.expect(FRAME)
@@ -286,11 +285,12 @@ def live_tests(run):
 
 if __name__ == "__main__":
     if sys.argv[1] == "--session":
+        controlling_tty()
         saved = termios.tcgetattr(1)
         with subprocess.Popen(sys.argv[2:]) as child:
             if not os.isatty(0):
                 os.close(0)
-            signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+            signal.signal(signal.SIGTERM, lambda *_: os.kill(child.pid, signal.SIGTERM))
             code = child.wait()
             assert termios.tcgetattr(1) == saved, "terminal settings not restored"
         sys.exit(code)
