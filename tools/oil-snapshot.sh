@@ -18,6 +18,11 @@ inputs=(bootstrap/{README.md,SHA256SUMS,oil.oil,seeds,lib/fixed,targets/wasm})
 if git -C "$repo" cat-file -e "$pin:bootstrap/targets/macos/rebuild.sh" 2>/dev/null; then
     inputs+=(bootstrap/targets/macos)
 fi
+# mac-app is available from Oil 0.4.2. Extract its locked builder dependencies
+# from the same commit, including when OIL_HOME is a bare Git repository.
+if git -C "$repo" cat-file -e "$pin:bootstrap/tools/omac/mac-app/App.pack" 2>/dev/null; then
+    inputs+=(bootstrap/lib/ascii.oil bootstrap/tools/{odriver,omac,opack})
+fi
 mkdir "$dest"
 git -C "$repo" archive "$pin" "${inputs[@]}" |
     tar -xf - -C "$dest"

@@ -77,8 +77,18 @@ Propose a native macOS app in Crude and Oil. Start with a short plan covering
 the main user task, what persists, keyboard shortcuts, accessibility, and how
 to verify the first interactive build. Flag decisions that need my input.
 
-Use the Cadence starter at https://github.com/nearbycoder/crude/tree/main/examples/macos
-and follow https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
+For a new app, start with the official Oil 0.4.2 Mac driver. Verify it at
+https://github.com/nearbycoder/oil/blob/main/docs/mac-apps.md#first-window.
+Run omac doctor, then omac new Focus --template mac-app --menu-bar --crude
+and omac dev Focus --checked. Keep time injectable and test the portable
+model with omac test Focus --checked. Inspect omac api --appkit for the
+typed mac_* interface. Review both locks when editing the shared model.
+Measure compilation, linking and packaging separately.
+
+Use the Cadence starter for scenes, preferences and native accessibility.
+https://github.com/nearbycoder/crude/tree/main/examples/macos
+Its cocoa_* calls use Crude's own adapter. Follow the build script at
+https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
 On an Apple silicon Mac running macOS 13 or newer, use native arm64 Bash,
 Git and Xcode Command Line Tools. Read the pinned compiler provenance at
 https://github.com/nearbycoder/oil/blob/main/bootstrap/README.md#verification-and-provenance
@@ -109,7 +119,7 @@ cache TextKit glyph outlines per size, retain a native accessible value, use
 one deadline-aligned timer and redraw only changed, visible clocks. Share
 one full-size scene and load thumbnails on demand.
 
-Run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
+For Cadence, run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
 close and reopen, sleep and wake, restored state and sync across all requested
 views. Exercise every scene. Report median physical footprint, RSS and CPU for
 idle and active use, process peak separately and growth over repeated scene
