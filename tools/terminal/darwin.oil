@@ -5,6 +5,22 @@ fn terminal_bindings() -> unit needs { native, args, stdout } {
     // The latter stores {u32 numerator, u32 denominator} on the stack.
     builtin("tui_ticks", 0, 1, 64, "", "50008012011000d4");
     builtin("tui_scale", 0, 1, 64, "", "ff4300d1ff0300f9e0030091100b8092011000d4e00741f8");
+    // The live process owns a single queue. kqueue() returns a tagged fd.
+    builtin("tui_queue", 0, 5, 3, "", "502d80d2011000d400f87fd30034809a");
+    let wake = builtin_type("tui_kevent", 11, 5, 3, pc());
+    code("e00b40f9e10340f9"); // x0 is the queue, x1 is the duration
+    // Two kevent64_s changes and one result on the stack. Monitor
+    // stdin for EVFILT_READ and request a one-shot frame timer with
+    // NOTE_NSECONDS | NOTE_CRITICAL to minimize timer coalescing.
+    code("ff4302d1e94340b2ff2700a9ff7f01a9ff7f02a9");
+    code("29ff9fd22902a0f28904c0f2ff2703a9e17f04a9ff7f05a9");
+    // kevent64(fd, sp, 2, sp+96, 1, 0, NULL)
+    code("e1030091420080d2e3830191240080d2050080d2060080d2302e80d2011000d4");
+    // A syscall failure sets carry. EV_ERROR carries errno in data.
+    code("a2000054600100b4e9d74079a9007036e03b40f9");
+    code("00f87fd30004009105000014");
+    // Only EVFILT_READ (-1) authorizes a read. Return ok(0) on timer.
+    code("e9d3c0793f050031e0179f9a00f87fd3ff430291c0035fd6");
     let argcnt = builtin_type("tui_select_us", 1, 5, 3, pc());
     code("e00340f9"); // timeout in microseconds
     // fd_set for stdin at sp, timeval {0, us} at sp+16.

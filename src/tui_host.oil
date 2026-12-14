@@ -14,6 +14,7 @@ const TUI_TIME: u64 = 985064;
 const TUI_NEXT: u64 = 985065;
 const TUI_CHECK: u64 = 985066;
 const TUI_AUTOPLAY: u64 = 985067;
+const TUI_QUEUE: u64 = 985068;
 const TUI_STATS: u64 = 985070;
 const TUI_SCREEN: u64 = 1000000;
 const TUI_FEED: u64 = 1200000;

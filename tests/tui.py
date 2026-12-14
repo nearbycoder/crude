@@ -127,20 +127,21 @@ class Terminal:
         data = self.expect(LEAVE)
         assert ESC + b"[?25h" in data and ESC + b"[?2004l" in data
         assert self.process.wait(timeout=6) == status
-        assert termios.tcgetattr(self.slave) == self.saved, "terminal settings not restored"
 
 
 @contextlib.contextmanager
 def terminal(command, *, stream=False, env=None):
     term = Terminal(*os.openpty())
     term.resize(80, 24)
-    term.saved = termios.tcgetattr(term.slave)
     variables = dict(os.environ, TERM="xterm-256color", LANG="en_US.UTF-8")
     for key in ("LC_CTYPE", "LC_ALL", "SSH_CONNECTION", "SSH_TTY", "NO_COLOR"):
         variables.pop(key, None)
     variables.update(env or {})
     try:
-        with subprocess.Popen(command, stdin=subprocess.PIPE if stream else term.slave,
+        # Keep a session leader alive through the restoration check. On
+        # Darwin closing the controlling process revokes the slave device.
+        session = [sys.executable, __file__, "--session", *command]
+        with subprocess.Popen(session, stdin=subprocess.PIPE if stream else term.slave,
                               stdout=term.slave, stderr=term.slave, env=variables,
                               preexec_fn=controlling_tty) as process:
             term.process = process
@@ -234,7 +235,7 @@ def live_tests(run):
         term.finish()
     with terminal([run, "--paused"]) as term:
         interactive(term, run)
-    with terminal([run, "--no-mouse", "--reduced-motion"], env={"LANG": "C", "NO_COLOR": "1"}) as term:
+    with terminal([run, "--no-mouse", "--reduced-motion"], env={"LC_ALL": "C", "NO_COLOR": "1"}) as term:
         data = term.expect(b"Shortcuts")
         assert data.isascii() and MOUSE not in data and b"[0;96m" not in data and b"=====" in data
         term.finish(b"\x03")
@@ -270,6 +271,13 @@ def live_tests(run):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--session":
+        saved = termios.tcgetattr(1)
+        with subprocess.Popen(sys.argv[2:]) as child:
+            signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+            code = child.wait()
+            assert termios.tcgetattr(1) == saved, "terminal settings not restored"
+        sys.exit(code)
     run, counter, *gallery = sys.argv[1:]
     replay_tests(run, counter, gallery[0] if gallery else None)
     live_tests(run)

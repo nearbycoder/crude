@@ -8,5 +8,15 @@ fn tui_clock() -> u64 needs { native, clock } {
     } else { fault("unavailable timebase", 0) }
 }
 fn tui_wait(ns: u64) -> result needs { native, stdin } {
-    tui_select_us(plus(minimum(100000000, ns), 999) / 1000)
+    if ns < 1000 || ns >= 16000000 {
+        tui_select_us(plus(minimum(100000000, ns), 999) / 1000)
+    } else {
+        if cell(TUI_QUEUE) == 0 {
+            match tui_queue() {
+                ok(fd) { set_cell(TUI_QUEUE, fd) }
+                err(code) { let failed = fault("terminal timer", code); }
+            }
+        };
+        tui_kevent(cell(TUI_QUEUE), ns)
+    }
 }
