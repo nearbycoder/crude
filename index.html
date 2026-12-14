@@ -24,11 +24,11 @@
 <meta name="twitter:image:alt" content="Crude component gallery. Three amber strokes form the Crude logo beside the title.">
 <link rel="alternate" type="text/plain" title="Crude setup for coding agents" href="./llms.txt">
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./style.css?v=9988e221af8e">
+<link rel="stylesheet" href="./style.css?v=e2ca11358578">
 <link rel="preload" href="./frames/cover.png?v=d35ff570c3fd" as="image">
 <link rel="modulepreload" href="./runtime.mjs?v=8bad02e3e251">
 <link rel="modulepreload" href="./renderer.mjs?v=17343bca08d8">
-<script type="module" src="./gallery.mjs?v=d74e94222ad6"></script>
+<script type="module" src="./gallery.mjs?v=5dbb1137c993"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -47,8 +47,9 @@
 </svg>
 <header><nav class="wrap" aria-label="Main">
   <a class="brand" href="./"><img src="mark.svg" alt="" width="36" height="28">Crude</a>
+  <a href="#macos" class="mac-link">Mac apps</a>
   <a class="guide" href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">Docs <svg><use href="#arrow"/></svg></a>
-  <a href="https://github.com/nearbycoder/crude"><svg><use href="#github"/></svg>GitHub</a>
+  <a class="repository" href="https://github.com/nearbycoder/crude" aria-label="GitHub"><svg><use href="#github"/></svg><span>GitHub</span></a>
   <button class="icon" id="appearance" aria-label="Switch light or dark mode" title="Light / dark"><svg><use href="#theme"/></svg></button>
 </nav></header>
 <main class="wrap">
@@ -72,6 +73,7 @@
         <a href="./llms.txt">Read llms.txt</a>
       </div>
       <h3>Running it yourself?</h3>
+      <p>Want an interactive Mac window? <a href="#macos">Start with the native app</a>.</p>
       <p>Use <strong>macOS on Apple silicon</strong> or <strong>Linux on x64 or ARM64</strong>. The commands detect your system, verify the matching <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance">Oil compiler</a> and render the settings console without a display.</p>
       <p>Start in an empty folder. Use Bash with Git, tar, cmp, sed and either shasum or sha256sum. On a Mac, run <code>bash</code> in a native arm64 terminal first.</p>
       <p>Oil also ships a Windows x64 compiler. For this setup, use WSL 2 on Windows or a Linux VM on an Intel Mac. See <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler">compiler options and cross-compilation</a>.</p>
@@ -103,11 +105,99 @@
     </div>
     <a class="close-start" href="#title" aria-label="Close quick start"><svg><use href="#close"/></svg></a>
   </section>
+  <section id="macos" aria-labelledby="mac-title" tabindex="-1">
+    <div class="instructions">
+      <h2 id="mac-title">Plan a Mac app</h2>
+      <p>Describe your idea, then copy the brief into your coding agent. It includes the Oil setup, a working AppKit example and checks for accessibility and performance.</p>
+      <div id="mac-options" hidden>
+        <label for="mac-idea">What should your app do?</label>
+        <textarea id="mac-idea" rows="3" maxlength="1200" placeholder="A focus timer that tracks writing sessions and reminds me to take breaks."></textarea>
+        <fieldset>
+          <legend>Include a resizable window and…</legend>
+          <label><input type="checkbox" id="mac-menu" checked> Menu bar popover</label>
+          <label><input type="checkbox" id="mac-panel" checked> Floating mini panel</label>
+        </fieldset>
+        <button id="copy-mac" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy Mac brief</span></button>
+      </div>
+      <h3>Try Cadence on your Mac</h3>
+      <p>Start the timer in the window. Pause it from the menu bar or the mini panel. All three views share one Oil model.</p>
+      <p>Use an Apple silicon Mac with macOS 13 or later, Xcode Command Line Tools and an empty directory. Run the commands in native arm64 Bash.</p>
+      <a href="https://github.com/nearbycoder/crude/blob/main/docs/macos.md">Mac starter guide</a> · <a href="https://github.com/nearbycoder/crude/tree/main/examples/macos">Cadence source</a>
+    </div>
+    <div class="mac-recipes">
+      <div class="recipe">
+        <div class="recipe-bar"><label for="mac-brief">Agent brief</label><span>AppKit · Apple silicon</span></div>
+        <textarea id="mac-brief" rows="11" readonly spellcheck="false">Propose a native macOS app in Crude and Oil. Start with a short plan covering
+the main user task, what persists, keyboard shortcuts, accessibility, and how
+to verify the first interactive build. Flag decisions that need my input.
+
+This gallery used Oil 0.4.1 at 7189b22fe68e30addb504f85f376efbdb45e35ec.
+Use the oil.lock in your Crude checkout if it differs.
+
+Use the Cadence starter at https://github.com/nearbycoder/crude/tree/main/examples/macos
+and follow https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
+On an Apple silicon Mac running macOS 13 or newer, use native arm64 Bash,
+Git and Xcode Command Line Tools. Read the pinned compiler provenance at
+https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance
+before building. Run this in an empty directory. For existing sibling clones,
+skip the clone commands, work from the Crude root and choose a new app path.
+
+```sh
+(
+  set -euo pipefail
+  unset OIL OIL_ARM64 OIL_HOME CRUDE_OIL_SNAPSHOT
+  git clone https://github.com/nearbycoder/oil.git
+  git clone https://github.com/nearbycoder/crude.git
+  cd crude
+  tools/build-macos.sh out/Cadence.app
+  open out/Cadence.app
+)
+```
+
+Verify an interactive AppKit .app early. A console PNG only checks headless
+rendering. Keep one Oil reducer and one Crude semantics tree with stable IDs.
+Project it into the requested views. Map native labels, values, pointer targets,
+menu keys and VoiceOver actions to those IDs. Dispatch each input exactly once.
+
+Leave the system titlebar controls clear. Check standardWindowButton and hitTest
+after resizing at each display scale. Verify custom text with vibrancy disabled
+in a real light and dark popover when present. For frequent numeral updates,
+cache TextKit glyph outlines per size, retain a native accessible value, use
+one deadline-aligned timer and redraw only changed, visible clocks. Share
+one full-size scene and load thumbnails on demand.
+
+Run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
+close and reopen, sleep and wake, restored state and sync across all requested
+views. Exercise every scene. Report median physical footprint, RSS and CPU for
+idle and active use, process peak separately and growth over repeated scene
+cycles. State which hardware, display scales and VoiceOver checks you ran.
+Use local ad hoc signing for development. Ask before distributing the app.</textarea>
+      </div>
+      <div class="recipe">
+        <div class="recipe-bar">
+          <span>Build and open Cadence</span>
+          <button id="copy-mac-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
+        </div>
+        <pre tabindex="0" aria-label="Build the native macOS starter"><code id="mac-commands">(
+  set -euo pipefail
+  unset OIL OIL_ARM64 OIL_HOME CRUDE_OIL_SNAPSHOT
+  git clone https://github.com/nearbycoder/oil.git
+  git clone https://github.com/nearbycoder/crude.git
+  cd crude
+  tools/build-macos.sh out/Cadence.app
+  open out/Cadence.app
+)
+</code></pre>
+      </div>
+    </div>
+    <a class="close-start" href="#title" aria-label="Close Mac app guide"><svg><use href="#close"/></svg></a>
+  </section>
   <template id="agent-context"># Crude UI starter for coding agents
 
 Help me build a UI in Crude, a framework written in Oil. Set up the locked
-toolchain, run the settings console and verify the result before changing
-the UI. If I described an app, use the closest example as a starting point.
+toolchain. For a native Mac project, go to "Propose a Mac app" below.
+For other projects, run the settings console before changing the UI.
+If I described an app, use the closest example as a starting point.
 Otherwise show me the preview and ask what I want to build.
 
 Crude uses the same model for keyboard and pointer input, JSON accessibility
@@ -178,6 +268,54 @@ Report the host, Oil commit, checks run and path to the image.
   programs. Building bootstrap/oil.oil directly on a Mac instead creates
   a cross-compiler that emits Linux ELF files.
 
+## Propose a Mac app
+
+Propose a native macOS app in Crude and Oil. Start with a short plan covering
+the main user task, what persists, keyboard shortcuts, accessibility, and how
+to verify the first interactive build. Flag decisions that need my input.
+
+This gallery used Oil 0.4.1 at 7189b22fe68e30addb504f85f376efbdb45e35ec.
+Use the oil.lock in your Crude checkout if it differs.
+
+Use the Cadence starter at https://github.com/nearbycoder/crude/tree/main/examples/macos
+and follow https://github.com/nearbycoder/crude/blob/main/docs/macos.md.
+On an Apple silicon Mac running macOS 13 or newer, use native arm64 Bash,
+Git and Xcode Command Line Tools. Read the pinned compiler provenance at
+https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance
+before building. Run this in an empty directory. For existing sibling clones,
+skip the clone commands, work from the Crude root and choose a new app path.
+
+```sh
+(
+  set -euo pipefail
+  unset OIL OIL_ARM64 OIL_HOME CRUDE_OIL_SNAPSHOT
+  git clone https://github.com/nearbycoder/oil.git
+  git clone https://github.com/nearbycoder/crude.git
+  cd crude
+  tools/build-macos.sh out/Cadence.app
+  open out/Cadence.app
+)
+```
+
+Verify an interactive AppKit .app early. A console PNG only checks headless
+rendering. Keep one Oil reducer and one Crude semantics tree with stable IDs.
+Project it into the requested views. Map native labels, values, pointer targets,
+menu keys and VoiceOver actions to those IDs. Dispatch each input exactly once.
+
+Leave the system titlebar controls clear. Check standardWindowButton and hitTest
+after resizing at each display scale. Verify custom text with vibrancy disabled
+in a real light and dark popover when present. For frequent numeral updates,
+cache TextKit glyph outlines per size, retain a native accessible value, use
+one deadline-aligned timer and redraw only changed, visible clocks. Share
+one full-size scene and load thumbnails on demand.
+
+Run tests/macos.sh with Python 3 in a logged-in Mac session. Verify resize,
+close and reopen, sleep and wake, restored state and sync across all requested
+views. Exercise every scene. Report median physical footprint, RSS and CPU for
+idle and active use, process peak separately and growth over repeated scene
+cycles. State which hardware, display scales and VoiceOver checks you ran.
+Use local ad hoc signing for development. Ask before distributing the app.
+
 ## Start an app
 
 Choose the target the user asked for. Run these from the Crude root with
@@ -231,6 +369,7 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
 
 ## Guides
 
+- [Native Mac apps with Cadence](https://github.com/nearbycoder/crude/blob/main/docs/macos.md)
 - [Crude build and desktop counter](https://github.com/nearbycoder/crude#build)
 - [Oil setup and updates](https://github.com/nearbycoder/crude/blob/main/docs/oil.md)
 - [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/llms.txt)
