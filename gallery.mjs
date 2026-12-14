@@ -84,23 +84,27 @@ function setupCopy(id, source, message) {
 for (const id of ["copy-agent", "copy-guide"])
   setupCopy(id, $("agent-context").content.textContent, "Crude and Oil setup copied. Paste it into your coding agent.")
 setupCopy("copy-commands", $("setup-commands").textContent, "Bash commands copied.")
-setupCopy("copy-mac-commands", $("mac-commands").textContent, "Mac build commands copied.")
-setupCopy("copy-mac", () => $("mac-brief").value, "Mac brief copied. Paste it into your coding agent.")
-
-function writeMacBrief() {
-  const idea = $("mac-idea").value.trim()
-  const views = ["a resizable window"]
-  if ($("mac-menu").checked) views.push("a menu bar popover")
-  if ($("mac-panel").checked) views.push("a floating mini panel")
-  const requested = new Intl.ListFormat("en").format(views)
-  const prompt = (idea ? "App idea\n" + idea + "\n\n" : "") + "Include " + requested + "."
-  const brief = $("mac-brief")
-  brief.value = prompt + "\n\n" + brief.defaultValue
-  brief.scrollTop = 0
+function setupAppGuide(id, platform, menu, panel) {
+  const field = part => $(id + "-" + part)
+  const brief = field("brief")
+  function writeBrief() {
+    const idea = field("idea").value.trim()
+    const views = ["a resizable window"]
+    if (field("menu").checked) views.push(menu)
+    if (field("panel").checked) views.push(panel)
+    const requested = new Intl.ListFormat("en").format(views)
+    const prompt = (idea ? "App idea\n" + idea + "\n\n" : "") + "Include " + requested + "."
+    brief.value = prompt + "\n\n" + brief.defaultValue
+    brief.scrollTop = 0
+  }
+  setupCopy("copy-" + id + "-commands", field("commands").textContent, platform + " build commands copied.")
+  setupCopy("copy-" + id, () => brief.value, platform + " brief copied. Paste it into your coding agent.")
+  field("options").hidden = false
+  field("options").addEventListener("input", writeBrief)
+  writeBrief()
 }
-$("mac-options").hidden = false
-$("mac-options").addEventListener("input", writeMacBrief)
-writeMacBrief()
+setupAppGuide("mac", "Mac", "a menu bar popover", "a floating mini panel")
+setupAppGuide("win", "Windows", "a notification area menu", "an always-on-top mini window")
 
 const preview = info => `frames/${info.name}.png?v=${info.revision}`
 
@@ -580,7 +584,7 @@ window.addEventListener("keydown", event => {
 })
 window.addEventListener("hashchange", route)
 try {
-  const response = await fetch("./catalog.json?v=5765aa18e4b4")
+  const response = await fetch("./catalog.json?v=477ee6c52102")
   if (!response.ok) throw Error("Catalog unavailable")
   entries = await response.json()
   for (const entry of entries) entry.tours ??= []

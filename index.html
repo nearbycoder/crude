@@ -24,11 +24,11 @@
 <meta name="twitter:image:alt" content="Crude component gallery. Three amber strokes form the Crude logo beside the title.">
 <link rel="alternate" type="text/plain" title="Crude setup for coding agents" href="./llms.txt">
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./style.css?v=e2ca11358578">
+<link rel="stylesheet" href="./style.css?v=cf8295a620f7">
 <link rel="preload" href="./frames/cover.png?v=d35ff570c3fd" as="image">
 <link rel="modulepreload" href="./runtime.mjs?v=8bad02e3e251">
 <link rel="modulepreload" href="./renderer.mjs?v=17343bca08d8">
-<script type="module" src="./gallery.mjs?v=5dbb1137c993"></script>
+<script type="module" src="./gallery.mjs?v=85f0c87762a5"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -47,7 +47,8 @@
 </svg>
 <header><nav class="wrap" aria-label="Main">
   <a class="brand" href="./"><img src="mark.svg" alt="" width="36" height="28">Crude</a>
-  <a href="#macos" class="mac-link">Mac apps</a>
+  <a href="#macos" class="mac-link" aria-label="Mac apps">Mac<span> apps</span></a>
+  <a href="#windows" class="win-link" aria-label="Windows apps">Windows<span> apps</span></a>
   <a class="guide" href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">Docs <svg><use href="#arrow"/></svg></a>
   <a class="repository" href="https://github.com/nearbycoder/crude" aria-label="GitHub"><svg><use href="#github"/></svg><span>GitHub</span></a>
   <button class="icon" id="appearance" aria-label="Switch light or dark mode" title="Light / dark"><svg><use href="#theme"/></svg></button>
@@ -73,10 +74,10 @@
         <a href="./llms.txt">Read llms.txt</a>
       </div>
       <h3>Running it yourself?</h3>
-      <p>Want an interactive Mac window? <a href="#macos">Start with the native app</a>.</p>
+      <p>Build a native app for <a href="#macos">Mac</a> or <a href="#windows">Windows</a>, or try <a href="https://github.com/nearbycoder/crude/blob/main/docs/terminal.md">a full-screen terminal UI over SSH</a>.</p>
       <p>Use <strong>macOS on Apple silicon</strong> or <strong>Linux on x64 or ARM64</strong>. The commands detect your system, verify the matching <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance">Oil compiler</a> and render the settings console without a display.</p>
       <p>Start in an empty folder. Use Bash with Git, tar, cmp, sed and either shasum or sha256sum. On a Mac, run <code>bash</code> in a native arm64 terminal first.</p>
-      <p>Oil also ships a Windows x64 compiler. For this setup, use WSL 2 on Windows or a Linux VM on an Intel Mac. See <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler">compiler options and cross-compilation</a>.</p>
+      <p>For the Bash console demo, use WSL 2 on Windows or a Linux VM on an Intel Mac. The Windows desktop starter runs directly in PowerShell. See <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler">compiler options and cross-compilation</a>.</p>
       <h3>Check the result</h3>
       <p>Look for <strong>HIGH CONTRAST</strong> marked as checked in the JSON. Open <code>crude/out/console.png</code> to see it, then edit <a href="https://github.com/nearbycoder/crude/blob/main/examples/console.oil">the console source</a>.</p>
       <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md">Using an existing checkout?</a>
@@ -124,7 +125,7 @@
       <p>Use an Apple silicon Mac with macOS 13 or later, Xcode Command Line Tools and an empty directory. Run the commands in native arm64 Bash.</p>
       <a href="https://github.com/nearbycoder/crude/blob/main/docs/macos.md">Mac starter guide</a> · <a href="https://github.com/nearbycoder/crude/tree/main/examples/macos">Cadence source</a>
     </div>
-    <div class="mac-recipes">
+    <div class="app-recipes">
       <div class="recipe">
         <div class="recipe-bar"><label for="mac-brief">Agent brief</label><span>AppKit · Apple silicon</span></div>
         <textarea id="mac-brief" rows="11" readonly spellcheck="false">This gallery used Oil 0.4.2 at 19422db59d8602dc89de0fc9cdcff7ef168e0325.
@@ -202,10 +203,81 @@ Use local ad hoc signing for development. Ask before distributing the app.</text
     </div>
     <a class="close-start" href="#title" aria-label="Close Mac app guide"><svg><use href="#close"/></svg></a>
   </section>
+  <section id="windows" aria-labelledby="win-title" tabindex="-1">
+    <div class="instructions">
+      <h2 id="win-title">Plan a Windows app</h2>
+      <p>Start with Cadence. Its resizable window, notification area menu and floating timer share the same Oil model as the <a href="#macos">Mac app</a>.</p>
+      <div id="win-options" hidden>
+        <label for="win-idea">What should your app do?</label>
+        <textarea id="win-idea" rows="3" maxlength="1200" placeholder="A focus timer that counts completed writing sessions."></textarea>
+        <fieldset>
+          <legend>Include a resizable window and…</legend>
+          <label><input type="checkbox" id="win-menu" checked> Notification area menu</label>
+          <label><input type="checkbox" id="win-panel" checked> Always-on-top mini window</label>
+        </fieldset>
+        <button id="copy-win" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy Windows brief</span></button>
+      </div>
+      <h3>Try Cadence on Windows</h3>
+      <p>Open PowerShell in an empty folder on Windows 10 or 11 x64 with Git and tar.exe. The build verifies the pinned Oil compiler and produces a standalone executable.</p>
+      <p>Press Ctrl+S to start, Ctrl+2 to open the mini timer and Ctrl+J to change scenes.</p>
+      <a href="https://github.com/nearbycoder/crude/blob/main/docs/windows.md">Windows starter guide</a> · <a href="https://github.com/nearbycoder/crude/tree/main/examples/windows">Cadence source</a>
+    </div>
+    <div class="app-recipes">
+      <div class="recipe">
+        <div class="recipe-bar"><label for="win-brief">Agent brief</label><span>Win32 · Windows x64</span></div>
+        <textarea id="win-brief" rows="11" readonly spellcheck="false">This gallery used Oil 0.4.2 at 19422db59d8602dc89de0fc9cdcff7ef168e0325.
+Use the oil.lock in your Crude checkout if it differs.
+
+Plan a native Windows x64 app in Crude and Oil. Identify the main action,
+what persists and which views the user needs. Start by running Cadence.
+Use PowerShell, Git and tar.exe on Windows 10 or 11 x64. Review the compiler
+provenance at https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance.
+The builder verifies oil-windows-x64.exe against the locked release and
+rebuilds it. Work in an empty folder or use existing sibling checkouts
+and a new output filename. The build needs no Windows SDK or WSL.
+
+```powershell
+git clone https://github.com/nearbycoder/oil.git
+git clone https://github.com/nearbycoder/crude.git
+Set-Location crude
+./tools/build-windows.ps1 out/Cadence.exe
+./out/Cadence.exe
+```
+
+Use examples/macos/model.oil for the shared reducer and semantics tree.
+Map stable IDs to Win32 controls in examples/windows/views.oil. Route
+keyboard and pointer input once through examples/windows/host.oil.
+Use native title bars, DPI-aware sizing and accessible labels. Give the
+new app its own settings path and window class. Keep the pinned adapter
+and OS bindings separate from the model. Test an interactive window early.
+
+Run ./tests/windows.ps1 -App out/Cadence.exe on a Windows desktop.
+Check resize, keyboard activation, the duration slider, mini timer, menu,
+clock accuracy and restored state. Test display scaling, keyboard focus
+and Narrator on real hardware before claiming coverage. Report which
+checks ran. Ask before signing or distributing an app.
+https://github.com/nearbycoder/crude/blob/main/docs/windows.md</textarea>
+      </div>
+      <div class="recipe">
+        <div class="recipe-bar">
+          <span>PowerShell</span>
+          <button id="copy-win-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
+        </div>
+        <pre tabindex="0" aria-label="Build the native Windows starter"><code id="win-commands">git clone https://github.com/nearbycoder/oil.git
+git clone https://github.com/nearbycoder/crude.git
+Set-Location crude
+./tools/build-windows.ps1 out/Cadence.exe
+./out/Cadence.exe
+</code></pre>
+      </div>
+    </div>
+    <a class="close-start" href="#title" aria-label="Close Windows app guide"><svg><use href="#close"/></svg></a>
+  </section>
   <template id="agent-context"># Crude UI starter for coding agents
 
 Help me build a UI in Crude, a framework written in Oil. Set up the locked
-toolchain. For a native Mac project, go to "Propose a Mac app" below.
+toolchain. For a native desktop project, go to "Propose a Mac app" or
+"Propose a Windows app" below. For terminal UIs, use "Build a terminal app".
 For other projects, run the settings console before changing the UI.
 If I described an app, use the closest example as a starting point.
 Otherwise show me the preview and ask what I want to build.
@@ -229,7 +301,7 @@ Read the seed provenance before running a prebuilt compiler.
 https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance
 
 On Windows use a Linux environment such as WSL 2 for this Bash workflow.
-Oil also ships a separate Windows x64 compiler. Intel Mac support in Oil is
+Use PowerShell for the native Windows x64 starter. Intel Mac support in Oil is
 experimental. On an Intel Mac use a Linux VM or the hosted browser demos.
 See https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler
 
@@ -335,6 +407,52 @@ views. Exercise every scene. Report median physical footprint, RSS and CPU for
 idle and active use, process peak separately and growth over repeated scene
 cycles. State which hardware, display scales and VoiceOver checks you ran.
 Use local ad hoc signing for development. Ask before distributing the app.
+
+## Propose a Windows app
+
+This gallery used Oil 0.4.2 at 19422db59d8602dc89de0fc9cdcff7ef168e0325.
+Use the oil.lock in your Crude checkout if it differs.
+
+Plan a native Windows x64 app in Crude and Oil. Identify the main action,
+what persists and which views the user needs. Start by running Cadence.
+Use PowerShell, Git and tar.exe on Windows 10 or 11 x64. Review the compiler
+provenance at https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance.
+The builder verifies oil-windows-x64.exe against the locked release and
+rebuilds it. Work in an empty folder or use existing sibling checkouts
+and a new output filename. The build needs no Windows SDK or WSL.
+
+```powershell
+git clone https://github.com/nearbycoder/oil.git
+git clone https://github.com/nearbycoder/crude.git
+Set-Location crude
+./tools/build-windows.ps1 out/Cadence.exe
+./out/Cadence.exe
+```
+
+Use examples/macos/model.oil for the shared reducer and semantics tree.
+Map stable IDs to Win32 controls in examples/windows/views.oil. Route
+keyboard and pointer input once through examples/windows/host.oil.
+Use native title bars, DPI-aware sizing and accessible labels. Give the
+new app its own settings path and window class. Keep the pinned adapter
+and OS bindings separate from the model. Test an interactive window early.
+
+Run ./tests/windows.ps1 -App out/Cadence.exe on a Windows desktop.
+Check resize, keyboard activation, the duration slider, mini timer, menu,
+clock accuracy and restored state. Test display scaling, keyboard focus
+and Narrator on real hardware before claiming coverage. Report which
+checks ran. Ask before signing or distributing an app.
+https://github.com/nearbycoder/crude/blob/main/docs/windows.md
+
+## Build a terminal app
+
+In the Crude checkout with Oil alongside, use Linux x64, Linux ARM64
+or Apple silicon and Bash. Run tools/build-tui.sh --portable out/terminal
+and out/terminal/run. Try F for the animated scope, A to pause and Q to exit.
+For SSH copy the whole bundle and request a PTY with ssh -t. Start with
+examples/terminal/counter.oil. Keep the reducer independent of the
+terminal. Verify input, resize, replay and cleanup with tests/tui.sh.
+Measure renderer time and delivered frames separately from visible refresh.
+https://github.com/nearbycoder/crude/blob/main/docs/terminal.md
 
 ## Start an app
 
