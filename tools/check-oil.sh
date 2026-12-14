@@ -29,7 +29,7 @@ if $update; then
     fi
     source tools/driver-inputs.sh
     if git -C "$repo" diff --quiet "$pin" "$candidate" -- \
-        "${driver_inputs[@]}" bootstrap/{lib/fixed,targets/wasm,targets/macos,tools/omac}; then
+        "${driver_inputs[@]}" bootstrap/{lib/fixed,targets/wasm,targets/macos,targets/windows,tools/omac}; then
         echo "Oil inputs unchanged. Keeping $pin"
         exit 0
     fi
@@ -51,6 +51,12 @@ if [[ -f $seed/oil-macos-arm64 ]]; then
     CRUDE_OIL_SNAPSHOT="$work/candidate" tests/macos.sh
 elif $update && git -C "$repo" cat-file -e "$pin:bootstrap/seeds/oil-macos-arm64" 2>/dev/null; then
     echo "Candidate removed the Apple silicon compiler" >&2
+    exit 1
+fi
+if [[ -f $work/candidate/bootstrap/targets/windows/pe.oil ]]; then
+    CRUDE_OIL_SNAPSHOT="$work/candidate" tests/windows.sh
+elif $update && git -C "$repo" cat-file -e "$pin:bootstrap/targets/windows/pe.oil" 2>/dev/null; then
+    echo "Candidate removed the Windows compiler" >&2
     exit 1
 fi
 starter=bootstrap/tools/odriver/templates/desktop.oil

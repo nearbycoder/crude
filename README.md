@@ -37,6 +37,13 @@ and renders a high-resolution PNG without a display.
   run `tools/build-macos.sh out/Cadence.app` then `open out/Cadence.app`.
   [Customize a brief for your agent](https://nearbycoder.github.io/crude/#macos)
   to start your own Mac project.
+- [Cadence for Windows](docs/windows.md) shares the Mac timer model.
+  In Windows x64 PowerShell, run `./tools/build-windows.ps1 out/Cadence.exe`
+  and `./out/Cadence.exe`. Try the slider, mini timer and notification area.
+  [Plan a Windows app](https://nearbycoder.github.io/crude/#windows).
+- [Terminal apps](docs/terminal.md) run on Linux and Apple silicon, locally
+  or over SSH. Build Studio with `tools/build-tui.sh --portable out/terminal`.
+  Run `out/terminal/run`, press **F** for the scope and **Q** to quit.
 - [Relay](https://github.com/nearbycoder/oil/tree/v0.4.2/bootstrap/examples/relay)
   connects a Crude desktop board and a browser to one local Oil service.
   Drag a card or add a comment. Both clients receive saved changes over

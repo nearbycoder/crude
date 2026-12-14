@@ -101,6 +101,16 @@ reject_update HEAD 'oil-linux-x64: FAILED'
 git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
 fixture_commit mac-base
 reject_update HEAD 'oil-linux-x64: FAILED'
+# Include a change limited to the PE backend in the upgrade decision.
+(
+    cd "$OIL_HOME"
+    mkdir -p bootstrap/targets/windows
+    echo win > bootstrap/targets/windows/pe.oil
+    fixture_commit win
+)
+git -C "$OIL_HOME" rev-parse HEAD~1 > oil.lock
+fixture_commit win-base
+reject_update HEAD 'oil-linux-x64: FAILED'
 # A driver-only patch keeps the compiler seed byte identical.
 (
     cd "$OIL_HOME"

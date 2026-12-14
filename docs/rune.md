@@ -139,8 +139,9 @@ for the complete gallery.
 | Rendering | The [packed pixel arena](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/README.md#packed-pixels) holds up to 16,777,216 samples separately from the model. Crude uses it for frame strips and 2× drawing. |
 | Browser | The [Wasm runtime](https://github.com/nearbycoder/oil/blob/v0.4.2/bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration) checks dynamic cell access and supports repeated calls into a scene with persistent state. |
 
-Crude's native host targets Linux x64 and ARM64. The browser uses the
+Crude's full desktop gallery targets Linux x64 and ARM64. The browser uses the
 same Oil models and painters through WebAssembly. The [Oil platform
 matrix](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/platform-bootstrap.md)
-describes compiler targets. Crude still needs native hosts for other
-operating systems.
+describes compiler targets. The [AppKit](macos.md) and [Win32](windows.md)
+starters share a timer model. [Terminal apps](terminal.md) support Linux
+and Apple silicon. These hosts cover a subset of the desktop gallery.

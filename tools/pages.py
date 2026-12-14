@@ -158,8 +158,9 @@ def stamp_toolchain(out, html, guide):
     html = html.replace('<span id="setup-oil">Oil</span>', f'<span id="setup-oil">{oil}</span>')
     note = f"This gallery used {oil} at {revision}.\nUse the oil.lock in your Crude checkout if it differs.\n"
     guide = guide.replace("\n## First run", f"\n{note}\n## First run", 1)
-    mac = "## Propose a Mac app\n\n"
-    guide = guide.replace(mac, mac + note + "\n", 1)
+    for platform in ("Mac", "Windows"):
+        heading = f"## Propose a {platform} app\n\n"
+        guide = guide.replace(heading, heading + note + "\n", 1)
     base = "https://github.com/nearbycoder/oil/blob/"
     return tuple(text.replace(base + "main/", base + revision + "/") for text in (html, guide))
 
@@ -170,13 +171,16 @@ def write_onboarding(out):
     blocks = re.findall(r"^```bash\n(.+?)^```$", guide, re.M | re.S)
     if len(blocks) != 1:
         raise ValueError("Expected one Bash setup block in llms.txt")
-    brief = guide.partition("## Propose a Mac app\n\n")[2].partition("\n## ")[0].strip()
-    commands = re.findall(r"^```sh\n(.+?)^```$", brief, re.M | re.S)
-    if len(commands) != 1:
-        raise ValueError("Expected one native Mac build block in llms.txt")
     # Embed the clipboard payloads to keep the click synchronous on mobile.
-    for name, text in (("setup-commands", blocks[0]), ("agent-context", guide),
-                       ("mac-commands", commands[0]), ("mac-brief", brief)):
+    payloads = {"setup-commands": blocks[0], "agent-context": guide}
+    for prefix, platform, shell in (("mac", "Mac", "sh"), ("win", "Windows", "powershell")):
+        brief = guide.partition(f"## Propose a {platform} app\n\n")[2].partition("\n## ")[0].strip()
+        commands = re.findall(rf"^```{shell}\n(.+?)^```$", brief, re.M | re.S)
+        if len(commands) != 1:
+            raise ValueError(f"Expected one native {platform} build block in llms.txt")
+        payloads[prefix + "-commands"] = commands[0]
+        payloads[prefix + "-brief"] = brief
+    for name, text in payloads.items():
         marker = f"<!-- {name} -->"
         if html.count(marker) != 1:
             raise ValueError(f"Expected one {marker} in the homepage")

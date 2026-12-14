@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Oil 0.4.1 exposes native byte reads, but no termios or window-size
+# The locked Oil compiler exposes native byte reads, but no termios or window-size
 # calls. Own only the lifetime of the tty and the private stream spool.
 set -eu
 bundle=$(cd "$(dirname "$0")" && pwd)
