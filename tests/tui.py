@@ -1,5 +1,6 @@
 """Replay the same physical input in headless mode and a real controlling tty."""
 import contextlib
+import errno
 import faulthandler
 import fcntl
 import json
@@ -132,7 +133,24 @@ class Terminal:
             self.send(key)
         data = self.expect(LEAVE)
         assert ESC + b"[?25h" in data and ESC + b"[?2004l" in data
-        assert self.process.wait(timeout=6) == status
+        # Darwin drains pending output when revoking a session's tty.
+        # Continue reading through EOF, including supervisor diagnostics.
+        end = time.monotonic() + 6
+        while time.monotonic() < end:
+            if not select.select([self.master], [], [], 0.1)[0]:
+                if self.process.poll() is not None:
+                    break
+                continue
+            try:
+                data = os.read(self.master, 65536)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+            if not data:
+                break
+            self.pending += data
+        assert self.process.wait(timeout=2) == status, self.pending[-800:]
 
 
 @contextlib.contextmanager
@@ -150,18 +168,21 @@ def terminal(command, *, stream=False, env=None):
         session = [sys.executable, __file__, "--session", *command]
         term.process = subprocess.Popen(session, stdin=subprocess.PIPE if stream else term.slave,
                                         stdout=term.slave, stderr=term.slave, env=variables)
+        os.close(term.slave)
+        term.slave = None
         try:
             yield term
         finally:
             if term.process.poll() is None:
                 # A failed assertion can leave an app blocked on a full PTY.
                 # Never wait indefinitely for the session leader to drain it.
-                with contextlib.suppress(ProcessLookupError):
+                with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(term.process.pid, signal.SIGKILL)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     term.process.wait(timeout=2)
     finally:
-        os.close(term.slave)
+        if term.slave is not None:
+            os.close(term.slave)
         os.close(term.master)
 
 
