@@ -42,6 +42,7 @@ echo "Reproduced both Linux seeds"
 if [[ -f $seed/oil-macos-arm64 ]]; then
     OIL_HOME="$work/candidate" OIL="$seed/oil-$host" tools/build-hd.sh console "$work/console-mac" macos-arm64
     echo "Reproduced the Apple silicon seed and cross-built the console"
+    CRUDE_OIL_SNAPSHOT="$work/candidate" tests/macos.sh
 elif $update && git -C "$repo" cat-file -e "$pin:bootstrap/seeds/oil-macos-arm64" 2>/dev/null; then
     echo "Candidate removed the Apple silicon compiler" >&2
     exit 1

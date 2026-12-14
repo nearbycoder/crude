@@ -12,6 +12,7 @@ run in a [native Linux window](#linux-window) and in the browser.
 [Docking workspace](https://nearbycoder.github.io/crude/#dock)
 
 **[Quick start](https://nearbycoder.github.io/crude/#quickstart)** ·
+[Plan a Mac app](https://nearbycoder.github.io/crude/#macos) ·
 [Guide for coding agents](https://nearbycoder.github.io/crude/llms.txt)
 
 Choose **Copy for agent** on the homepage and paste the guide into your
@@ -25,6 +26,12 @@ and renders a high-resolution PNG without a display.
 
 ## Build an interactive app
 
+- [Cadence](docs/macos.md) is a native AppKit countdown for Apple silicon.
+  Start it in a resizable window and pause it in a menu bar popover or
+  floating panel. With the sibling Oil clone and Xcode Command Line Tools,
+  run `tools/build-macos.sh out/Cadence.app` then `open out/Cadence.app`.
+  [Customize a brief for your agent](https://nearbycoder.github.io/crude/#macos)
+  to start your own Mac project.
 - [Relay](https://github.com/nearbycoder/oil/tree/v0.4.1/bootstrap/examples/relay)
   connects a Crude desktop board and a browser to one local Oil service.
   Drag a card or add a comment. Both clients receive saved changes over

@@ -51,7 +51,7 @@ document.documentElement.classList.toggle("light", remember("mode") === "light")
 $("appearance").onclick = () => remember("mode", document.documentElement.classList.toggle("light") ? "light" : "dark")
 $("backend").value = Object.hasOwn(modes, remember("renderer")) ? remember("renderer") : "auto"
 
-function setupCopy(id, text, message) {
+function setupCopy(id, source, message) {
   const button = $(id)
   const label = button.querySelector("span")
   const caption = label.textContent
@@ -62,6 +62,7 @@ function setupCopy(id, text, message) {
     label.textContent = caption
     $("copy-status").textContent = ""
     $("manual-copy").hidden = true
+    const text = typeof source === "function" ? source() : source
     try {
       await navigator.clipboard.writeText(text)
       label.textContent = "Copied"
@@ -83,6 +84,23 @@ function setupCopy(id, text, message) {
 for (const id of ["copy-agent", "copy-guide"])
   setupCopy(id, $("agent-context").content.textContent, "Crude and Oil setup copied. Paste it into your coding agent.")
 setupCopy("copy-commands", $("setup-commands").textContent, "Bash commands copied.")
+setupCopy("copy-mac-commands", $("mac-commands").textContent, "Mac build commands copied.")
+setupCopy("copy-mac", () => $("mac-brief").value, "Mac brief copied. Paste it into your coding agent.")
+
+function writeMacBrief() {
+  const idea = $("mac-idea").value.trim()
+  const views = ["a resizable window"]
+  if ($("mac-menu").checked) views.push("a menu bar popover")
+  if ($("mac-panel").checked) views.push("a floating mini panel")
+  const requested = new Intl.ListFormat("en").format(views)
+  const prompt = (idea ? "App idea\n" + idea + "\n\n" : "") + "Include " + requested + "."
+  const brief = $("mac-brief")
+  brief.value = prompt + "\n\n" + brief.defaultValue
+  brief.scrollTop = 0
+}
+$("mac-options").hidden = false
+$("mac-options").addEventListener("input", writeMacBrief)
+writeMacBrief()
 
 const preview = info => `frames/${info.name}.png?v=${info.revision}`
 

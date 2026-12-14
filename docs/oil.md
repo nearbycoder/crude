@@ -23,6 +23,12 @@ reports `x86_64`, start `arch -arm64 /bin/bash`. The rebuild helper uses
 [Oil's macOS build](https://github.com/nearbycoder/oil/tree/v0.4.1/bootstrap/targets/macos).
 Building `bootstrap/oil.oil` alone on a Mac creates a compiler for Linux.
 
+For an interactive Apple silicon app, follow the [Cadence starter](macos.md)
+or [write a Mac app brief](https://nearbycoder.github.io/crude/#macos).
+`tools/build-macos.sh out/Cadence.app` verifies the pinned Darwin compiler,
+builds Crude's separate AppKit adapter and uses Apple's command line tools
+to link and sign the local bundle. Run `open out/Cadence.app` to launch it.
+
 On any of the three hosts, run `tests/standalone-hd.sh` with Python 3
 to check seven [headless examples](hd.md#standalone-examples). Build
 [Daybook](../examples/daybook/) or [Trailbook](dom.md) for the browser.
@@ -149,11 +155,13 @@ Omit the revision to test the sibling's committed HEAD. Set `OIL_HOME`
 to another Git clone if needed. The checker resolves the requested
 revision once, ignores compiler overrides and works in temporary
 directories. It needs the [Pages build tools](pages.md#build-and-check)
-and `sha256sum`.
+plus `sha256sum`, `file` and Clang with the arm64 Mach-O assembler.
 
 1. Verify the seed checksums and rebuild both Linux compilers from the
    candidate's own source. When present, reproduce the Apple silicon
-   compiler and cross-build the console. Require identical compiler
+   compiler, cross-build the console, test the Cadence reducer and assemble
+   the AppKit object. The [Mac workflow](../.github/workflows/macos.yml)
+   links and launches the native app when the lock changes. Require identical compiler
    binaries. Run the desktop starter check when available. A lock update
    cannot remove the Apple silicon seed or desktop starter.
 2. Build Crude with each revision. Compare native and Wasm pixel hashes and

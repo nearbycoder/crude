@@ -31,8 +31,9 @@
 </svg>
 <header><nav class="wrap" aria-label="Main">
   <a class="brand" href="./"><img src="mark.svg" alt="" width="36" height="28">Crude</a>
+  <a href="#macos" class="mac-link">Mac apps</a>
   <a class="guide" href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">Docs <svg><use href="#arrow"/></svg></a>
-  <a href="https://github.com/nearbycoder/crude"><svg><use href="#github"/></svg>GitHub</a>
+  <a class="repository" href="https://github.com/nearbycoder/crude" aria-label="GitHub"><svg><use href="#github"/></svg><span>GitHub</span></a>
   <button class="icon" id="appearance" aria-label="Switch light or dark mode" title="Light / dark"><svg><use href="#theme"/></svg></button>
 </nav></header>
 <main class="wrap">
@@ -56,6 +57,7 @@
         <a href="./llms.txt">Read llms.txt</a>
       </div>
       <h3>Running it yourself?</h3>
+      <p>Want an interactive Mac window? <a href="#macos">Start with the native app</a>.</p>
       <p>Use <strong>macOS on Apple silicon</strong> or <strong>Linux on x64 or ARM64</strong>. The commands detect your system, verify the matching <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/main/bootstrap/README.md#verification-and-provenance">Oil compiler</a> and render the settings console without a display.</p>
       <p>Start in an empty folder. Use Bash with Git, tar, cmp, sed and either shasum or sha256sum. On a Mac, run <code>bash</code> in a native arm64 terminal first.</p>
       <p>Oil also ships a Windows x64 compiler. For this setup, use WSL 2 on Windows or a Linux VM on an Intel Mac. See <a href="https://github.com/nearbycoder/crude/blob/main/docs/oil.md#choose-a-compiler">compiler options and cross-compilation</a>.</p>
@@ -71,6 +73,40 @@
       <pre tabindex="0" aria-label="macOS and Linux setup commands"><code id="setup-commands"><!-- setup-commands --></code></pre>
     </div>
     <a class="close-start" href="#title" aria-label="Close quick start"><svg><use href="#close"/></svg></a>
+  </section>
+  <section id="macos" aria-labelledby="mac-title" tabindex="-1">
+    <div class="instructions">
+      <h2 id="mac-title">Plan a Mac app</h2>
+      <p>Describe your idea, then copy the brief into your coding agent. It includes the Oil setup, a working AppKit example and checks for accessibility and performance.</p>
+      <div id="mac-options" hidden>
+        <label for="mac-idea">What should your app do?</label>
+        <textarea id="mac-idea" rows="3" maxlength="1200" placeholder="A focus timer that tracks writing sessions and reminds me to take breaks."></textarea>
+        <fieldset>
+          <legend>Include a resizable window and…</legend>
+          <label><input type="checkbox" id="mac-menu" checked> Menu bar popover</label>
+          <label><input type="checkbox" id="mac-panel" checked> Floating mini panel</label>
+        </fieldset>
+        <button id="copy-mac" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy Mac brief</span></button>
+      </div>
+      <h3>Try Cadence on your Mac</h3>
+      <p>Start the timer in the window. Pause it from the menu bar or the mini panel. All three views share one Oil model.</p>
+      <p>Use an Apple silicon Mac with macOS 13 or later, Xcode Command Line Tools and an empty directory. Run the commands in native arm64 Bash.</p>
+      <a href="https://github.com/nearbycoder/crude/blob/main/docs/macos.md">Mac starter guide</a> · <a href="https://github.com/nearbycoder/crude/tree/main/examples/macos">Cadence source</a>
+    </div>
+    <div class="mac-recipes">
+      <div class="recipe">
+        <div class="recipe-bar"><label for="mac-brief">Agent brief</label><span>AppKit · Apple silicon</span></div>
+        <textarea id="mac-brief" rows="11" readonly spellcheck="false"><!-- mac-brief --></textarea>
+      </div>
+      <div class="recipe">
+        <div class="recipe-bar">
+          <span>Build and open Cadence</span>
+          <button id="copy-mac-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
+        </div>
+        <pre tabindex="0" aria-label="Build the native macOS starter"><code id="mac-commands"><!-- mac-commands --></code></pre>
+      </div>
+    </div>
+    <a class="close-start" href="#title" aria-label="Close Mac app guide"><svg><use href="#close"/></svg></a>
   </section>
   <template id="agent-context"><!-- agent-context --></template>
   <div id="copy-status" role="status" class="sr"></div>

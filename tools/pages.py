@@ -158,6 +158,7 @@ def stamp_toolchain(out, html, guide):
     html = html.replace('<span id="setup-oil">Oil</span>', f'<span id="setup-oil">{oil}</span>')
     note = f"This gallery used {oil} at {revision}.\nUse the oil.lock in your Crude checkout if it differs.\n"
     guide = guide.replace("\n## First run", f"\n{note}\n## First run", 1)
+    guide = guide.replace("\nUse the Cadence starter", f"\n{note}\nUse the Cadence starter", 1)
     base = "https://github.com/nearbycoder/oil/blob/"
     return tuple(text.replace(base + "main/", base + revision + "/") for text in (html, guide))
 
@@ -168,8 +169,13 @@ def write_onboarding(out):
     blocks = re.findall(r"^```bash\n(.+?)^```$", guide, re.M | re.S)
     if len(blocks) != 1:
         raise ValueError("Expected one Bash setup block in llms.txt")
-    # Embed both clipboard payloads to keep the click synchronous on mobile.
-    for name, text in (("setup-commands", blocks[0]), ("agent-context", guide)):
+    brief = guide.partition("## Propose a Mac app\n\n")[2].partition("\n## ")[0].strip()
+    commands = re.findall(r"^```sh\n(.+?)^```$", brief, re.M | re.S)
+    if len(commands) != 1:
+        raise ValueError("Expected one native Mac build block in llms.txt")
+    # Embed the clipboard payloads to keep the click synchronous on mobile.
+    for name, text in (("setup-commands", blocks[0]), ("agent-context", guide),
+                       ("mac-commands", commands[0]), ("mac-brief", brief)):
         marker = f"<!-- {name} -->"
         if html.count(marker) != 1:
             raise ValueError(f"Expected one {marker} in the homepage")

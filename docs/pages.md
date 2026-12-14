@@ -32,6 +32,14 @@ the locked compiler and writes `crude/out/console.png`. If the browser
 blocks clipboard access, copy the selected text manually. The guide and
 commands are readable with JavaScript disabled.
 
+Choose [Mac apps](https://nearbycoder.github.io/crude/#macos) to describe
+your app and pick its views. **Copy Mac brief** includes your choices, the
+locked compiler, the [Cadence](macos.md) build and launch steps and a test
+plan. Your idea stays in the page until you copy it. **Copy commands** copies
+just the Apple silicon build. Both texts come from the Mac section of
+[llms.txt](../llms.txt). The native app runs on your Mac, separately from
+the browser demos.
+
 ## Explore examples
 
 For an application that uses the browser's own text input and keyboard
