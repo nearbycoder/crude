@@ -64,8 +64,16 @@ function Assert-Caption([IntPtr]$Window, [int]$Id, [string]$Expected) {
     $text = [CadenceTest]::Label($Window, $Id)
     if ($text -cne $Expected) { throw "Control $Id read '$text', expected '$Expected'" }
 }
-$process = Start-Process -FilePath (Resolve-Path -LiteralPath $App).Path -PassThru
+# Give both launches a private profile. Never change a developer's timer.
+$profileDir = Join-Path ([IO.Path]::GetTempPath()) ('cadence-test-' + [guid]::NewGuid())
+$null = New-Item -ItemType Directory -Path $profileDir
+$startInfo = New-Object Diagnostics.ProcessStartInfo
+$startInfo.FileName = (Resolve-Path -LiteralPath $App).Path
+$startInfo.UseShellExecute = $false
+$startInfo.EnvironmentVariables['LOCALAPPDATA'] = $profileDir
+$process = $null
 try {
+    $process = [Diagnostics.Process]::Start($startInfo)
     Wait-Cadence { [CadenceTest]::IsWindowVisible([CadenceTest]::Window($process.Id, 'Cadence')) } 'open the main window'
     $main = [CadenceTest]::Window($process.Id, 'Cadence')
     $mini = [CadenceTest]::Window($process.Id, 'Cadence mini')
@@ -104,8 +112,22 @@ try {
     if ([CadenceTest]::IsWindowVisible($menu)) { throw 'Menu failed to close' }
     $null = [CadenceTest]::PostMessage($main, 16, [IntPtr]0, [IntPtr]0)
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Failed to quit cleanly' }
-    Write-Host 'Verified native windows, resize, timer, controls, keyboard, shared state and clean exit'
-} finally {
-    if (!$process.HasExited) { $process.Kill() }
+    if (!(Test-Path -LiteralPath "$profileDir\Crude.Cadence.ini")) { throw 'No saved timer' }
     $process.Dispose()
+    $process = $null
+    $process = [Diagnostics.Process]::Start($startInfo)
+    Wait-Cadence { [CadenceTest]::IsWindowVisible([CadenceTest]::Window($process.Id, 'Cadence')) } 'reopen'
+    $main = [CadenceTest]::Window($process.Id, 'Cadence')
+    Wait-Cadence { [CadenceTest]::Label($main, 2) -eq 'Pause' } 'resume the countdown'
+    Assert-Caption $main 4 'Tide'
+    Assert-Caption $main 9 '42 min'
+    $null = [CadenceTest]::PostMessage($main, 16, [IntPtr]0, [IntPtr]0)
+    if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Failed to quit after restore' }
+    Write-Host 'Verified native windows, resize, timer, controls, keyboard, shared state, clean exit and restore'
+} finally {
+    if ($process) {
+        if (!$process.HasExited) { $process.Kill() }
+        $process.Dispose()
+    }
+    Remove-Item -LiteralPath $profileDir -Recurse -Force
 }

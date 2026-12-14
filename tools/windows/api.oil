@@ -7,6 +7,9 @@ fn win_procedure() -> u64 needs { native } { 0 }
 fn KERNEL32_GetModuleHandleW(name: u64) -> u64 needs { native } { 0 }
 fn KERNEL32_GetSystemTimeAsFileTime(dest: u64) -> u64 needs { native } { 0 }
 fn KERNEL32_RtlMoveMemory(dest: u64, src: u64, size: u64) -> u64 needs { native } { 0 }
+fn KERNEL32_GetEnvironmentVariableW(name: u64, dest: u64, length: u64) -> u64 needs { native } { 0 }
+fn KERNEL32_GetPrivateProfileStructW(section: u64, key: u64, data: u64, count: u64, path: u64) -> u64 needs { native } { 0 }
+fn KERNEL32_WritePrivateProfileStructW(section: u64, key: u64, data: u64, count: u64, path: u64) -> u64 needs { native } { 0 }
 
 fn USER32_RegisterClassW(descriptor: u64) -> u64 needs { native } { 0 }
 fn USER32_LoadCursorW(instance: u64, name: u64) -> u64 needs { native } { 0 }
@@ -37,7 +40,9 @@ fn USER32_EndPaint(hwnd: u64, paint: u64) -> u64 needs { native } { 0 }
 fn USER32_InvalidateRect(hwnd: u64, rect: u64, erase: u64) -> u64 needs { native } { 0 }
 fn USER32_FillRect(dc: u64, rect: u64, brush: u64) -> u64 needs { native } { 0 }
 fn USER32_GetCursorPos(point: u64) -> u64 needs { native } { 0 }
-fn USER32_GetSystemMetrics(index: u64) -> u64 needs { native } { 0 }
+fn USER32_GetDpiForSystem() -> u64 needs { native } { 0 }
+fn USER32_MonitorFromPoint(point: u64, fallback: u64) -> u64 needs { native } { 0 }
+fn USER32_GetMonitorInfoW(monitor: u64, info: u64) -> u64 needs { native } { 0 }
 
 fn GDI32_CreateFontW(height: u64, width: u64, tilt: u64, angle: u64, weight: u64, italic: u64, underline: u64, strike: u64, charset: u64, precision: u64, clip: u64, quality: u64, pitch: u64, family: u64) -> u64 needs { native } { 0 }
 fn GDI32_CreateSolidBrush(color: u64) -> u64 needs { native } { 0 }

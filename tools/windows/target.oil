@@ -1,8 +1,8 @@
 // Crude's x64 window target. The first input is the fixed ABI declaration
 // file. Its library prefixes identify imports. Other units are ordinary Oil.
-// Helper metadata occupies 1300000..1301024, outside the compiler tables.
-const GUI_CALLBACK: u64 = 1300000;
-const GUI_IMPORTS: u64 = 1300001;
+// Metadata follows the last three-word operation record.
+const GUI_CALLBACK: u64 = OP_WRITES + OP_LIMIT * 3;
+const GUI_IMPORTS: u64 = GUI_CALLBACK + 1;
 
 fn gui_prefix(d: u64, prefix: bytes) -> bool needs { native } {
     fold i in range(len(prefix)) with ok_name = true {
@@ -36,6 +36,7 @@ fn gui_library(d: u64, i: u64) -> bool needs { native } {
 fn gui_slot(d: u64) -> u64 { add(GUI_IMPORTS, sub(d, HELPERS) / 16) }
 
 fn gui_prepare() -> unit needs { native, stdout } {
+    require(add(GUI_IMPORTS, HELPER_LIMIT) <= PROJECT_PATH, "Win32 metadata overlaps project paths");
     require(!uses_args() && !uses_stdin() && cell(30) == 1, "expected a window program with workspace storage");
     let count = fold i in range(5) with slot = 0 {
         let next = fold j in range(cell(27)) with cursor = slot {

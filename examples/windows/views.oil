@@ -126,7 +126,7 @@ fn desktop_make(view: u64, title: bytes, width: u64, height: u64) -> unit needs 
     // captions and close buttons, with the mini timer topmost.
     let ex = if view == 0 { 0 } else { 136 };
     let style = if view == 0 { 47120384 } else { 46661632 };
-    let dpi = if view == 0 { 96 } else { desktop_item(0, 14) };
+    let dpi = if view == 0 { USER32_GetDpiForSystem() } else { desktop_item(0, 14) };
     let hwnd = USER32_CreateWindowExW(ex, win_address(WIN_CLASS), win_string(WIN_TITLE, 10, title), style,
         if view == 0 { 2147483648 } else { 92 }, 80, win_scale(width, dpi), win_scale(height, dpi), 0, 0, instance, 0);
     ensure(hwnd != 0, "create Cadence window");

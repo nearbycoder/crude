@@ -66,7 +66,7 @@ try {
     Invoke-OilStep $rebuilt (@('build') + $common + @("$work\pe.oil", "$work\x64.oil",
         'tools/windows/target.oil', "$target\main.oil", '-o', $gui))
     $app = @('tools/windows/api.oil') + $model + @('src/win32.oil', 'examples/windows/views.oil',
-        'examples/windows/host.oil', 'examples/windows/main.oil')
+        'examples/windows/host.oil', 'examples/windows/preferences.oil', 'examples/windows/main.oil')
     Invoke-OilStep $gui (@('check', '--json') + $app)
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
     Invoke-OilStep $gui (@('build') + $app + @('-o', $destination))

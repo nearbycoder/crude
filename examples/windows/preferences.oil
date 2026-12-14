@@ -1,0 +1,44 @@
+// A versioned 32-byte record in the user's local application data.
+// The Windows profile API checks the record checksum before restoration.
+const WIN_PROFILE: u64 = 50500;
+const WIN_SECTION: u64 = 50570;
+const WIN_SETTING: u64 = 50580;
+const WIN_VALUES: u64 = 50590;
+const WIN_PERSIST: u64 = 50594;
+
+fn desktop_profile() -> bool needs { native } {
+    let variable = win_string(WIN_TITLE, 10, "LOCALAPPDATA");
+    let path = win_address(WIN_PROFILE);
+    let n = KERNEL32_GetEnvironmentVariableW(variable, path, 260);
+    let suffix = "\\Crude.Cadence.ini";
+    if n != 0 && plus(n, len(suffix)) < 260 {
+        let source = win_string(WIN_TITLE, 10, suffix);
+        let copied = KERNEL32_RtlMoveMemory(plus(path, times(n, 2)), source, times(plus(len(suffix), 1), 2));
+        let section = win_string(WIN_SECTION, 10, "Cadence");
+        let key = win_string(WIN_SETTING, 10, "TimerV1");
+        true
+    } else { false }
+}
+
+fn desktop_load() -> unit needs { native } {
+    if desktop_profile() {
+        set_cell(WIN_PERSIST, 1);
+        if KERNEL32_GetPrivateProfileStructW(win_address(WIN_SECTION), win_address(WIN_SETTING),
+            win_address(WIN_VALUES), 32, win_address(WIN_PROFILE)) != 0 {
+            cadence_restore(desktop_now(), cell(WIN_VALUES), cell(plus(WIN_VALUES, 1)),
+                cell(plus(WIN_VALUES, 2)), cell(plus(WIN_VALUES, 3)))
+        } else { cadence_restore(desktop_now(), 25, 1500000, 0, 0) }
+    } else { cadence_restore(desktop_now(), 25, 1500000, 0, 0) }
+}
+
+fn desktop_save() -> unit needs { native } {
+    if cell(WIN_PERSIST) != 0 {
+        cadence_tick(desktop_now());
+        set_cell(WIN_VALUES, cadence_minutes());
+        set_cell(plus(WIN_VALUES, 1), cell(CAD_REMAINING));
+        set_cell(plus(WIN_VALUES, 2), cell(CAD_DEADLINE));
+        set_cell(plus(WIN_VALUES, 3), cell(CAD_THEME));
+        let saved = KERNEL32_WritePrivateProfileStructW(win_address(WIN_SECTION), win_address(WIN_SETTING),
+            win_address(WIN_VALUES), 32, win_address(WIN_PROFILE));
+    }
+}

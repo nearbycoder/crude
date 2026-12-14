@@ -24,7 +24,7 @@ done
 "$seed" build "$target"/{source,expressions,statements}.oil "$work"/{pe,x64}.oil \
     tools/windows/target.oil "$target/main.oil" -o "$work/crude-win"
 app=(tools/windows/api.oil src/{surface,semantics,flex}.oil examples/macos/model.oil \
-    src/win32.oil examples/windows/{views,host,main}.oil)
+    src/win32.oil examples/windows/{views,host,preferences,main}.oil)
 "$work/crude-win" check --json "${app[@]}"
 "$work/crude-win" build "${app[@]}" -o "$work/Cadence.exe"
 ln "$work/Cadence.exe" "$1"

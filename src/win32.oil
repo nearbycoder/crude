@@ -72,3 +72,11 @@ fn win_dispatch(msg: u64) -> unit needs { native } {
     let translated = USER32_TranslateMessage(msg);
     let sent = USER32_DispatchMessageW(msg);
 }
+
+// Order signed Win32 coordinates with a half-range bias, then clamp an
+// anchored window to the work area and return the original 32-bit format.
+fn win_bias(n: u64) -> u64 { wrap_add(n, 2147483648) & 4294967295 }
+fn win_anchor(point: u64, offset: u64, size: u64, low: u64, high: u64) -> u64 {
+    let proposed = minimum(minus(win_bias(point), offset), minus(win_bias(high), size));
+    win_bias(if proposed < win_bias(low) { win_bias(low) } else { proposed })
+}

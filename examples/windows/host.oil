@@ -56,12 +56,21 @@ fn desktop_show(view: u64) -> unit needs { native } {
         let hidden = USER32_ShowWindow(hwnd, 0);
     } else {
         if view == 1 && USER32_GetCursorPos(win_address(WIN_POINT)) != 0 {
-            let point = cell(WIN_POINT);
+            // Ask the OS to stay on the pointer's monitor, including
+            // desktops whose virtual origin is above or left of (0,0).
             let w = win_scale(352, desktop_item(view, 14));
             let h = win_scale(236, desktop_item(view, 14));
-            let x = minimum(minus(point & 4294967295, w / 2), minus(USER32_GetSystemMetrics(0), w));
-            let y = minimum(minus(point / 4294967296, h), minus(USER32_GetSystemMetrics(1), h));
-            let moved = USER32_SetWindowPos(hwnd, 0, x, y, w, h, 20);
+            let point = cell(WIN_POINT);
+            let monitor = USER32_MonitorFromPoint(point, 2);
+            set_cell(WIN_BOUNDS, 40);
+            if USER32_GetMonitorInfoW(monitor, win_address(WIN_BOUNDS)) != 0 {
+                // rcWork starts at byte 20 of MONITORINFO.
+                let low = win_pair(cell(plus(WIN_BOUNDS, 2)) / 4294967296, cell(plus(WIN_BOUNDS, 3)));
+                let high = win_pair(cell(plus(WIN_BOUNDS, 3)) / 4294967296, cell(plus(WIN_BOUNDS, 4)));
+                let x = win_anchor(point, w / 2, w, low, high);
+                let y = win_anchor(point / 4294967296, h, h, low / 4294967296, high / 4294967296);
+                let moved = USER32_SetWindowPos(hwnd, 0, x, y, w, h, 20);
+            }
         };
         let shown = USER32_ShowWindow(hwnd, if USER32_IsIconic(hwnd) != 0 { 9 } else { 5 });
         desktop_refresh(view);
