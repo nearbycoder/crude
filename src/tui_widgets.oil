@@ -114,3 +114,30 @@ fn tui_meter(s: u64, x: u64, y: u64, h: u64, eighths: u64) -> unit needs { nativ
         }
     }
 }
+
+// Two horizontal by four vertical samples per terminal cell. Merge
+// intersecting samples and keep the topmost trace's style. The caller
+// can use these primitives for charts, oscilloscopes and sparklines.
+fn tui_dot(s: u64, x: u64, y: u64, style: u64) -> unit needs { native } {
+    let col = x / 2;
+    let row = y / 4;
+    if col < tui_cols(s) && row < tui_rows(s) {
+        let old = cell(tui_at(s, col, row)) % TUI_UNIT;
+        let base = if old >= 10240 && old < 10496 { old } else { 10240 };
+        let line = y % 4;
+        let left = if line == 0 { 1 } else { if line == 1 { 2 } else { if line == 2 { 4 } else { 64 } } };
+        let dot = if x % 2 == 0 { left } else { if line == 3 { 128 } else { times(left, 8) } };
+        tui_put(s, col, row, if tui_has(s, TUI_ASCII) { 42 } else { base | dot }, style)
+    }
+}
+fn tui_trace(s: u64, x: u64, prev: u64, next: u64, style: u64) -> unit needs { native } {
+    let limit = times(tui_rows(s), 4);
+    let a = minimum(prev, limit);
+    let b = minimum(next, limit);
+    let count = distance(a, b);
+    if count == 0 { tui_dot(s, x, b, style) } else {
+        for i in range(count) {
+            tui_dot(s, x, if a < b { minus(b, i) } else { plus(b, i) }, style)
+        }
+    }
+}

@@ -1,8 +1,10 @@
 """Replay the same physical input in headless mode and a real controlling tty."""
 import contextlib
+import faulthandler
 import fcntl
 import json
 import os
+from pathlib import Path
 import select
 import signal
 import statistics
@@ -73,6 +75,10 @@ def replay_tests(run, counter, gallery):
     assert not replay(run, mode="--fps=241", status=2)
     before = replay(run, b"a", "--text", "--at", "0")
     after = replay(run, b"a", "--text", "--at", "357")
+    scope = replay(run, b"fa", "--text", "--at", "357")
+    assert b"SCOPE" in scope and scope != replay(run, b"fa", "--text", "--at", "75")
+    assert b"SPECTRUM" in replay(run, b"f" + ESC, "--text")
+    assert level(b"f\x1b[<0;13;21M\x1b[<0;72;21m") == 100
     assert before != after == replay(run, b"a", "--text", "--at", "357")
     assert replay(run, b"a") == replay(run, b"a", "--tree", "--at", "357")
     for w, h in [(80, 24), (120, 40), (400, 150)]:
@@ -131,6 +137,7 @@ class Terminal:
 
 @contextlib.contextmanager
 def terminal(command, *, stream=False, env=None):
+    print("Testing tty", Path(str(command[0])).name, [x for x in command if x.startswith("--")], flush=True)
     term = Terminal(*os.openpty())
     term.resize(80, 24)
     variables = dict(os.environ, TERM="xterm-256color", LANG="en_US.UTF-8")
@@ -203,7 +210,9 @@ def measure_frames(term, transport, count=288):
         term.expect(FRAME)
     last = time.monotonic_ns()
     samples, received = [], 0
+    stop = time.monotonic() + 15
     for _ in range(count):
+        assert time.monotonic() < stop, "animation stalled"
         data = term.expect(FRAME, seconds=2)
         now = time.monotonic_ns()
         samples.append((now - last) / 1e6)
@@ -214,6 +223,11 @@ def measure_frames(term, transport, count=288):
     print(f"{transport}: {fps:.2f} frames/s over {count} updates, "
           f"{received / count:.1f} bytes/frame, "
           f"p95 gap {sorted(samples)[int(count * 0.95)]:.2f} ms, worst {max(samples):.2f} ms")
+    term.send(b"f")
+    term.expect(b"SCOPE")
+    term.expect(FRAME)
+    for _ in range(8):
+        assert ESC + b"[2J" not in term.expect(FRAME)
     term.send(b"v")
     term.expect(b"Set volume")
     term.send(b"48\r")
@@ -274,10 +288,13 @@ if __name__ == "__main__":
     if sys.argv[1] == "--session":
         saved = termios.tcgetattr(1)
         with subprocess.Popen(sys.argv[2:]) as child:
+            if not os.isatty(0):
+                os.close(0)
             signal.signal(signal.SIGTERM, lambda *_: child.terminate())
             code = child.wait()
             assert termios.tcgetattr(1) == saved, "terminal settings not restored"
         sys.exit(code)
+    faulthandler.dump_traceback_later(60, exit=True)
     run, counter, *gallery = sys.argv[1:]
     replay_tests(run, counter, gallery[0] if gallery else None)
     live_tests(run)

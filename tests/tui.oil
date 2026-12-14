@@ -94,7 +94,28 @@ fn tui_test_doc(s: u64) -> unit needs { native } {
 }
 fn main() -> unit needs { native, stdout } {
     tui_test_input(0);
+    tui_test_motion();
     tui_test_editor(100);
     tui_test_render(1000);
     tui_test_doc(1000)
+}
+
+fn tui_test_motion() -> unit needs { native } {
+    for i in range(2000) {
+        let frame = plus(10368000, i);
+        let ns = tui_frame_time(frame, 144);
+        ensure(tui_frame_at(ns, 144) == frame, "clock drift");
+        ensure(tui_frame_at(minus(ns, 1), 144) == minus(frame, 1), "early tick")
+    };
+    ensure(tui_frame_time(120, 120) == 1000000000, "120 Hz epoch");
+    ensure(tui_ease(90000000, 180) == 500 && tui_ease(190000000, 180) == 1000, "smoothstep");
+    ensure(tui_lerp(90, 10, 500) == 50 && tui_lerp(30, 70, 1000) == 70, "interpolation");
+    tui_init(1000, 5, 2);
+    tui_resize(1000, 5, 2);
+    tui_begin(1000);
+    for x in range(2) { for y in range(4) { tui_dot(1000, x, y, TUI_MINT) } };
+    ensure(cell(tui_at(1000, 0, 0)) % TUI_UNIT == 10495, "eight samples");
+    tui_meter(1000, 1, 0, 2, 9);
+    ensure(cell(tui_at(1000, 1, 0)) % TUI_UNIT == 9601, "eighth row");
+    ensure(cell(tui_at(1000, 1, 1)) % TUI_UNIT == 9608, "full row")
 }
