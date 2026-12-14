@@ -56,7 +56,7 @@
         <a href="./llms.txt">Read llms.txt</a>
       </div>
       <h3>Running it yourself?</h3>
-      <p>Start in an empty folder on Linux x64 or ARM64. Use Bash with Git, tar, sha256sum, cmp and sed. Read about <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/a15497e62a596ec8f9421b6c8d6f4c73f26507cd/bootstrap/README.md#verification-and-provenance">Oil’s compiler seeds</a> before running them.</p>
+      <p>Start in an empty folder on Linux x64 or ARM64. Use Bash with Git, tar, sha256sum, cmp and sed. Read about <a id="seed-guide" href="https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance">Oil’s compiler seeds</a> before running them.</p>
       <p>The commands clone both projects, rebuild the compiler pinned in <code>oil.lock</code> and run the settings console without a display.</p>
       <h3>Check the result</h3>
       <p>Look for <strong>HIGH CONTRAST</strong> marked as checked in the JSON. Open <code>crude/out/console.png</code> to see it, then edit <a href="https://github.com/nearbycoder/crude/blob/main/examples/console.oil">the console source</a>.</p>
@@ -64,7 +64,7 @@
     </div>
     <div class="recipe">
       <div class="recipe-bar">
-        <span>Bash · <span id="setup-oil">Oil 0.4.0</span></span>
+        <span>Bash · <span id="setup-oil">Oil 0.4.1</span></span>
         <button id="copy-commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy commands</span></button>
       </div>
       <pre tabindex="0" aria-label="Linux setup commands"><code id="setup-commands">(
@@ -105,14 +105,14 @@ trees and pixel output. The headless workflow needs no display, GPU, system
 fonts or external runtime. Try a demo at https://nearbycoder.github.io/crude/
 and use its Source, Guide and UI tree controls to explore it.
 
-This gallery used Oil 0.4.0 at a15497e62a596ec8f9421b6c8d6f4c73f26507cd.
+This gallery used Oil 0.4.1 at 7189b22fe68e30addb504f85f376efbdb45e35ec.
 Use the oil.lock in your Crude checkout if it differs.
 
 ## First run
 
 Use Linux x64 or ARM64 with Bash, Git, tar, sha256sum, cmp, sed and standard
 Unix tools. Read the seed provenance before running a prebuilt compiler.
-https://github.com/nearbycoder/oil/blob/a15497e62a596ec8f9421b6c8d6f4c73f26507cd/bootstrap/README.md#verification-and-provenance
+https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/README.md#verification-and-provenance
 
 Run this block in Bash from an empty parent directory. It creates sibling
 oil/ and crude/ clones. The subshell leaves your current directory unchanged.
@@ -189,6 +189,10 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
   Use src/ui.oil for state and actions and src/widgets.oil for drawing.
   Pass all dependencies to Oil together. For structured diagnostics try
   `out/oil check --json src/{surface,text,png,ui,widgets}.oil examples/console.oil`.
+- For signed positions in your own workspace, use `cell_i64(slot)` and
+  `put_cell_i64(slot, value)` with `needs { native }`. Keep the slot index
+  unsigned. See docs/oil.md for a checked reflection and try the rotation
+  at https://nearbycoder.github.io/oil/lab/?example=turn
 - Rebuild with `tools/build-hd.sh console out/edited` after edits. Each
   CLI invocation starts fresh. Compare `out/edited tree tab press` with
   `out/edited tree tap 350 240` for the original layout. Use the same
@@ -209,7 +213,7 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
 
 - [Crude build and desktop counter](https://github.com/nearbycoder/crude#build)
 - [Oil setup and updates](https://github.com/nearbycoder/crude/blob/main/docs/oil.md)
-- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/a15497e62a596ec8f9421b6c8d6f4c73f26507cd/llms.txt)
+- [Oil language and compiler for agents](https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/llms.txt)
 - [Gallery scenes and input](https://github.com/nearbycoder/crude/blob/main/docs/gallery.md)
 - [Agent inspector](https://github.com/nearbycoder/crude/blob/main/docs/inspect.md)
 - [Browser controls with Oil and HTML](https://github.com/nearbycoder/crude/blob/main/docs/dom.md)
@@ -233,7 +237,7 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
   <div id="empty" hidden><h2>No matching demos</h2><button id="clear">Clear filters</button></div>
   <noscript>Enable JavaScript to run the WebAssembly demos or visit the <a href="https://github.com/nearbycoder/crude/blob/main/docs/gallery.md">example index</a>.</noscript>
 </main>
-<footer class="wrap"><span>Crude · <a id="oil-build" href="./oil.lock?v=a15497e62a596ec8f9421b6c8d6f4c73f26507cd">Oil a15497e6</a> · <a href="./llms.txt">llms.txt</a> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
+<footer class="wrap"><span>Crude · <a id="oil-build" href="./oil.lock?v=7189b22fe68e30addb504f85f376efbdb45e35ec">Oil 7189b22f</a> · <a href="./llms.txt">llms.txt</a> · <a href="hd-LICENSE.txt">Font license</a></span><a href="#title">Back to top ↑</a></footer>
 <dialog aria-labelledby="demo-title">
   <article>
     <div class="bar">
