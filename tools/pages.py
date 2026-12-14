@@ -3,7 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-from html import escape
+from html import escape, unescape
 import json
 import os
 from pathlib import Path
@@ -18,6 +18,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
+SITE = "https://nearbycoder.github.io/crude/"
 OIL_HOME = Path(os.environ.get("OIL_HOME", "../oil")).resolve()
 TARGET = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}[platform.machine()]
 OIL = os.environ.get("OIL", OIL_HOME / "bootstrap/seeds" / f"oil-{TARGET}")
@@ -77,7 +78,7 @@ def compress(png):
     rgb = b"".join(rows[i+1:i+stride] for i in range(0, len(rows), stride))
     block = b"IDAT" + zlib.compress(rows, 9)
     packed = png[:33] + struct.pack(">I", len(block) - 4) + block + struct.pack(">I", zlib.crc32(block)) + png[offset:]
-    return packed, hashlib.sha256(rgb).hexdigest(), w, h
+    return packed, rgb, w, h
 
 
 def bundle(name, work):
@@ -110,6 +111,28 @@ def version_assets(out, page, assets):
         assert url in source
         source = source.replace(url, f"{url}?v={revision}")
     (out / page).write_text(source)
+
+
+def write_preview(out, route, name, html, png, alt):
+    # Crawlers need absolute URLs and metadata in the original response.
+    # Reuse the page's own copy and version the artwork independently.
+    title = escape(unescape(re.search(r"<title>([^<]+)</title>", html)[1]))
+    description = re.search(r'<meta name="description" content="([^"]+)">', html)[1]
+    packed, _, w, h = compress(png)
+    assert (w, h) == (1200, 630)
+    (out / "social" / f"{name}.png").write_bytes(packed)
+    revision = hashlib.sha256(packed).hexdigest()[:12]
+    image = f"{SITE}social/{name}.png?v={revision}"
+    fields = {"title": title, "description": description, "image": image, "image:alt": escape(alt)}
+    og = {"type": "website", "site_name": "Crude", "url": SITE + route, **fields,
+          "image:type": "image/png", "image:width": w, "image:height": h}
+    twitter = {"card": "summary_large_image", **fields}
+    tags = [f'<link rel="canonical" href="{SITE}{route}">']
+    tags += [f'<meta property="og:{key}" content="{value}">' for key, value in og.items()]
+    tags += [f'<meta name="twitter:{key}" content="{value}">' for key, value in twitter.items()]
+    page = out / route / "index.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(html.replace("</title>", "</title>\n" + "\n".join(tags), 1))
 
 
 def stamp_toolchain(out, html, guide):
@@ -158,7 +181,7 @@ def write_onboarding(out):
 def pages(out, work):
     out.mkdir(parents=True)
     (out / ".nojekyll").touch()
-    for folder in ("frames", "modules"):
+    for folder in ("frames", "modules", "social"):
         (out / folder).mkdir()
     for ext in ("*.html", "*.css", "*.mjs", "*.svg"):
         for path in Path("site").glob(ext):
@@ -168,10 +191,14 @@ def pages(out, work):
     daybook = work / "daybook"
     subprocess.run(["tools/build-daybook.sh", daybook], check=True, timeout=60,
                    env={**os.environ, "OIL_HOME": str(OIL_HOME), "OIL": str(OIL)})
-    (out / "daybook").mkdir()
-    shutil.copyfile(daybook / "index.html", out / "daybook/index.html")
-    cover = build(work / "cover", *SURFACE, "src/png.oil", *CONTROLS, *HD, "src/material.oil", "site/cover.oil")
-    (out / "frames/cover.png").write_bytes(compress(run(cover))[0])
+    artwork = build(work / "artwork", *SURFACE, "src/png.oil", *CONTROLS, *HD, "src/material.oil",
+                    "src/bitmap.oil", "src/pixeldiff.oil", "site/cover.oil", "site/social.oil")
+    (out / "frames/cover.png").write_bytes(compress(run(artwork))[0])
+    write_preview(out, "", "gallery", (out / "index.html").read_text(), run(artwork, "gallery"),
+                  "Crude component gallery. Three amber strokes form the Crude logo beside the title.")
+    write_preview(out, "daybook/", "daybook", (daybook / "index.html").read_text(), run(artwork, "daybook"),
+                  "Daybook, a project notebook. An open book with an orange ribbon beneath a setting sun.")
+    demo_page = Path("site/demo.html.in").read_text()
     tours = walkthroughs()
     registry = build(work / "registry", "tools/registry.oil")
     compiler = build(work / "oil-wasm", *(OIL_HOME / "bootstrap/targets/wasm" / f"{stem}.oil"
@@ -198,6 +225,8 @@ def pages(out, work):
 
     def build_scene(entry):
         name, category, title, hint = entry
+        if not re.fullmatch(r"[a-z0-9-]+", name) or name in ("gallery", "daybook"):
+            raise ValueError(f"Invalid demo slug: {name}")
         files = bundle(name, work)
         source = files[-1].read_text()
         hooks = "".join(k for k, f in zip("pthwm", ("pointer", "text", "hover", "wheel", "magnify"))
@@ -232,16 +261,24 @@ def pages(out, work):
         png_mode, rgb_mode = ("png", "rgb") if name in STANDALONE else ("png2x", "rgb2x")
         for steps in [[], replay, *(tour["tokens"] for tour in tours.get(name, []))]:
             if not steps or name in STANDALONE:
-                packed, digest, w, h = compress(run(driver, png_mode, *args, *steps))
+                packed, pixels, w, h = compress(run(driver, png_mode, *args, *steps))
                 expected_size = {"console": (1488, 960), "list": (960, 768)}.get(name, (992, 736))
                 assert (w, h) == expected_size, (name, w, h)
             else:
                 pixels = run(driver, rgb_mode, *args, *steps)
                 assert len(pixels) == w*h*3
-                digest = hashlib.sha256(pixels).hexdigest()
+            digest = hashlib.sha256(pixels).hexdigest()
             if not steps:
                 revision = hashlib.sha256(module.read_bytes() + packed).hexdigest()[:12]
                 (out / f"frames/{name}.png").write_bytes(packed)
+                frame = work / f"{name}.rgb"
+                frame.write_bytes(pixels)
+                first, _, second = title.partition(" ")
+                card = run(artwork, "demo", category, first, second, str(w), str(h), frame)
+                frame.unlink()
+                demo = demo_page.format(name=name, title=escape(title), hint=escape(hint))
+                write_preview(out, f"demo/{name}/", name, demo, card,
+                              f"Crude {category} beside the opening screen of the {title} demo.")
             mode = "a11y" if name == "slider" else "tree"
             checks.append([digest, json.loads(run(driver, mode, *args, *steps))])
         item = dict(name=name, category=category, title=title, hint=hint, hooks=hooks, replay=replay,

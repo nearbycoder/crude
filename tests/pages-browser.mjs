@@ -63,7 +63,8 @@ try {
   const serve = async route => {
     const url = route.request().url()
     if (!url.startsWith(origin)) return route.abort()
-    const file = url.slice(origin.length).split("?")[0] || "index.html"
+    const relative = url.slice(origin.length).split("?")[0]
+    const file = !relative || relative.endsWith("/") ? relative + "index.html" : relative
     assert(!file.includes(".."))
     return route.fulfill({path: path.join(root, file), contentType: file.endsWith(".mjs") ? "text/javascript" : undefined})
   }
@@ -128,6 +129,10 @@ try {
   assert(await plain.locator("#copy-agent").isHidden())
   await plain.click("#quickstart a[href='./llms.txt']")
   assert.equal(await plain.textContent("body"), guide)
+  await plain.goto(origin + "demo/store/")
+  assert.equal(await plain.title(), "Forma lighting · Crude")
+  assert.equal(await plain.getAttribute("a", "href"), "../../#store")
+  assert.equal(await plain.locator("img").evaluate(img => img.naturalWidth), 1200)
   await plain.close()
   console.log("Verified the agent guide, Bash commands, manual clipboard fallback and script-free quick start")
   const frames = await page.evaluate(checkBackends)
@@ -174,6 +179,18 @@ try {
   }
   await page.click(".card[href='#store']")
   await page.waitForSelector("canvas")
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: {writeText: async text => { window.copied = text }}
+  }))
+  await page.click("#share")
+  const shared = await page.evaluate(() => window.copied)
+  assert.equal(shared, origin + "demo/store/?category=Showcases")
+  await page.goto(shared, {waitUntil: "commit"})
+  await page.waitForURL(origin + "?category=Showcases#store")
+  await page.waitForSelector("canvas")
+  assert.equal(await page.innerText("#demo-title"), "Forma lighting")
+  assert.equal(await page.locator(".card:visible").count(), hd.length)
+  console.log("Verified script-free demo preview and copied link with a category")
   assert.equal(await page.innerText("#dimensions"), "992 × 736")
   const scaled = await page.locator("canvas").boundingBox()
   assert(scaled.width < 992)

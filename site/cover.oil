@@ -39,7 +39,11 @@ fn cover_bar(x: u64, y: u64, index: u64, bg: u64) -> u64 {
     }
 }
 
-fn main() -> unit needs { native, stdout } {
+fn cover_mark(x: u64, y: u64, sky: u64) -> u64 {
+    fold k in range(3) with ink = sky { cover_bar(x, y, k, ink) }
+}
+
+fn cover() -> unit needs { native } {
     surface(1600, 560, rgb(22, 21, 32));
     for y in range(560) {
         for x in range(1600) {
@@ -47,9 +51,7 @@ fn main() -> unit needs { native, stdout } {
             let ground = hd_blend(rgb(76, 46, 93), rgb(22, 21, 32), halo);
             let dot = (x % 48 < 3 && y % 48 < 3);
             let sky = if dot { hd_blend(rgb(227, 186, 244), ground, 57) } else { ground };
-            let color = fold k in range(3) with ink = sky { cover_bar(x, y, k, ink) };
-            pixel(x, y, color)
+            pixel(x, y, cover_mark(x, y, sky))
         }
-    };
-    png()
+    }
 }

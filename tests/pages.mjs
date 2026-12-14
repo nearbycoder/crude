@@ -19,6 +19,43 @@ assert.ok(html.includes('href="#quickstart"'))
 const {scene, steps} = await import(pathToFileURL(dir + "/runtime.mjs"))
 const expected = JSON.parse(read(reference))
 const entries = JSON.parse(read(dir + "/catalog.json"))
+
+// Preview bots must be able to resolve a distinct card without running JS.
+const site = "https://nearbycoder.github.io/crude/"
+const cards = new Set()
+function checkPreview(route, name) {
+  const page = read(dir + "/" + route + "index.html", "utf8")
+  const head = page.split(/<script|<style|<\/head>/, 1)[0]
+  const fields = new Map()
+  for (const [, key, value] of head.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]+)">/g)) {
+    assert(!fields.has(key), name + " duplicate " + key)
+    fields.set(key, value)
+  }
+  assert(head.includes(`<link rel="canonical" href="${site + route}">`))
+  assert.equal(fields.get("og:url"), site + route)
+  assert.equal(fields.get("og:type"), "website")
+  assert.equal(fields.get("og:title"), head.match(/<title>([^<]+)<\/title>/)[1])
+  assert.equal(fields.get("og:description"), fields.get("description"))
+  assert.equal(fields.get("twitter:card"), "summary_large_image")
+  for (const key of ["title", "description", "image", "image:alt"]) {
+    assert(fields.get("og:" + key), name + " missing " + key)
+    assert.equal(fields.get("twitter:" + key), fields.get("og:" + key))
+  }
+  const png = read(dir + "/social/" + name + ".png")
+  const revision = createHash("sha256").update(png).digest("hex").slice(0, 12)
+  assert.equal(fields.get("og:image"), site + "social/" + name + ".png?v=" + revision)
+  assert.equal(fields.get("og:image:type"), "image/png")
+  assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a")
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630])
+  assert.deepEqual([fields.get("og:image:width"), fields.get("og:image:height")], ["1200", "630"])
+  assert(!cards.has(revision), name + " reused a preview")
+  cards.add(revision)
+}
+checkPreview("", "gallery")
+checkPreview("daybook/", "daybook")
+for (const entry of entries) checkPreview("demo/" + entry.name + "/", entry.name)
+console.log("Verified", cards.size, "static social previews")
+
 let pixels = 0, tours = 0
 for (const info of entries) {
   const {name, replay} = info

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="{hint}">
+<title>{title} · Crude</title>
+<script>location.replace("../../" + location.search + "#{name}")</script>
+</head>
+<body>
+<a href="../../#{name}">Open {title} in the Crude gallery</a>
+<p>{hint}</p>
+<noscript>
+<img src="../../social/{name}.png" alt="{title} demo in Crude" width="1200" height="630" style="max-width:100%;height:auto">
+</noscript>
+</body>
+</html>

@@ -542,7 +542,10 @@ $("backend").onchange = event => {
 }
 $("share").onclick = async () => {
   const session = current
-  const url = location.href
+  // Fragments stay in the browser. Give preview crawlers a page per demo.
+  const link = new URL(`./demo/${session.info.name}/`, location.href)
+  if (category !== "All") link.searchParams.set("category", category)
+  const url = link.href
   try {
     await navigator.clipboard.writeText(url)
     if (session !== current) return

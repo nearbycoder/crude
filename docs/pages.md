@@ -2,9 +2,21 @@
 
 [Open the gallery](https://nearbycoder.github.io/crude/). The 77 registered
 scenes and three standalone demos run locally as Oil WebAssembly modules.
-The page downloads a module when you open its card. Search with **/**,
-filter by category, or share a direct link such as
-[the material lab](https://nearbycoder.github.io/crude/#material).
+The page downloads a module when you open its card. Search with **/** or
+filter by category. To share a demo, open it and choose **Copy link**.
+
+## Link previews
+
+The gallery, Daybook and each demo have their own 1200 × 630 preview.
+A copied link such as [Liquid metal](https://nearbycoder.github.io/crude/demo/material/)
+opens the interactive demo and preserves the selected category. Links ending
+in `#material` still open the demo, but preview services only receive the
+part before `#` and show the gallery card.
+
+The [Oil painter](../site/social.oil) renders each demo card from its
+opening frame. The Pages build adds Open Graph and large Twitter Card tags
+to the static HTML and versions each PNG by content. Preview services can
+cache the previous HTML until they fetch the page again.
 
 ## Start with an agent
 
@@ -103,7 +115,8 @@ changing Oil. Use
 For a one-off build from a working tree, set `OIL_HOME` to that tree and
 run `python3 tools/pages.py out/my-build` with a new destination.
 The revision link is omitted for source checkouts and compiler overrides.
-All links and assets resolve relative to the Pages project path.
+Navigation and assets use relative paths. Canonical links and social
+metadata use the public gallery URL set by `SITE` in [the builder](../tools/pages.py).
 
 [The builder](../tools/pages.py) checks the [catalog](../site/catalog.txt)
 against the manifest, builds a one-scene registry for each Wasm module

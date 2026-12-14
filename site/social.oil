@@ -1,0 +1,130 @@
+// Link previews share a 1200 x 630 canvas. Leave the titles and artwork
+// well inside the edges for clients that trim cards to a 2:1 rectangle.
+fn card_brand(ink: u64, accent: u64) -> unit needs { native } {
+    for k in range(3) {
+        let x = plus(78, times(13, k));
+        hd_line(plus(x, 10), 136, x, 164, 9, accent)
+    };
+    hd_text(136, 130, "Crude", 42, true, ink)
+}
+
+fn card_label(label: bytes, ink: u64, accent: u64) -> unit needs { native } {
+    hd_line(76, 472, 118, 472, 4, accent);
+    hd_text(136, 456, label, 34, false, ink)
+}
+
+// Average neighbouring samples when reducing the bevel for the gallery.
+fn card_mark(x: u64, y: u64, sky: u64) -> u64 {
+    let u = plus(484, times(minus(x, 500), 5) / 4);
+    let v = times(minus(y, 92), 5) / 4;
+    let top = hd_blend(cover_mark(u, v, sky), cover_mark(plus(u, 1), v, sky), 128);
+    let bottom = hd_blend(cover_mark(u, plus(v, 1), sky), cover_mark(plus(u, 1), plus(v, 1), sky), 128);
+    hd_blend(top, bottom, 128)
+}
+
+fn card_dark(gallery: bool) -> unit needs { native } {
+    let black = rgb(18, 17, 27);
+    surface(1200, 630, black);
+    for y in range(630) {
+        for x in range(1200) {
+            let halo = minus(192, material_distance(x, y, 862, 248) / 2050);
+            let ground = hd_blend(rgb(76, 46, 93), black, halo);
+            let dot = x % 36 < 2 && y % 36 < 2;
+            let sky = if dot { hd_blend(rgb(227, 186, 244), ground, halo / 3) } else { ground };
+            let color = if gallery && x >= 500 && y >= 92 { card_mark(x, y, sky) } else { sky };
+            pixel(x, y, color)
+        }
+    };
+    card_brand(rgb(250, 248, 242), rgb(255, 183, 75))
+}
+
+fn card_gallery() -> unit needs { native } {
+    card_dark(true);
+    let ink = rgb(250, 248, 242);
+    let amber = rgb(255, 183, 75);
+    hd_text(70, 223, "Component", 80, true, ink);
+    hd_text(70, 305, "gallery", 80, true, ink);
+    hd_text(plus(70, hd_measure("gallery", 80, true)), 305, ".", 80, true, amber);
+    card_label("UI built in Oil", rgb(211, 205, 224), amber)
+}
+
+// The curved paper and ruling share a fractional vertical offset.
+fn card_paper(x: u64, y: u64, fraction: u64, height: u64, ink: u64) -> unit needs { native } {
+    hd_over(x, y, ink, minus(255, fraction));
+    panel(x, plus(y, 1), 1, minus(height, 1), 0, ink);
+    hd_over(x, plus(y, height), ink, fraction)
+}
+
+fn card_daybook() -> unit needs { native } {
+    let ink = rgb(25, 47, 70);
+    let orange = rgb(222, 99, 44);
+    surface(1200, 630, rgb(247, 246, 241));
+    card_brand(ink, orange);
+    hd_text(70, 244, "Daybook", 80, true, ink);
+    hd_text(74, 346, "A project notebook", 40, false, ink);
+    card_label("Built in Oil", rgb(61, 86, 111), orange);
+    hd_circle(914, 226, 131, rgb(246, 157, 88));
+    hd_panel(566, 227, 544, 300, 21, rgb(215, 218, 216));
+    hd_panel(566, 214, 544, 300, 21, ink);
+    for col in range(496) {
+        let x = plus(590, col);
+        let dx = distance(x, 838);
+        let arc = hd_square(distance(dx, 154)) / 2;
+        let y = plus(176, arc / 255);
+        let f = arc % 255;
+        card_paper(x, plus(y, 297), f, 9, rgb(174, 191, 202));
+        card_paper(x, plus(y, 289), f, 9, rgb(217, 224, 223));
+        let shade = minus(65, times(dx, 2));
+        card_paper(x, y, f, 290, hd_blend(ink, rgb(255, 253, 244), shade));
+        if dx > 32 && dx < 217 {
+            for line in range(7) {
+                let row = plus(y, plus(67, times(line, 29)));
+                card_paper(x, row, f, 2, rgb(183, 202, 214))
+            }
+        };
+        if x >= 976 && x < 1016 {
+            card_paper(x, y, f, plus(93, distance(x, 996)), orange)
+        }
+    };
+    hd_line(621, 125, 647, 141, 6, ink);
+    hd_line(647, 141, 673, 119, 6, ink);
+    hd_line(696, 99, 713, 110, 5, ink);
+    hd_line(713, 110, 731, 96, 5, ink)
+}
+
+fn card_demo(category: bytes, first: bytes, second: bytes, w: u64, h: u64, path: bytes) -> unit needs { native, fs, stdin } {
+    card_dark(false);
+    let ink = rgb(250, 248, 242);
+    let a = hd_measure(first, 80, true);
+    let b = hd_measure(second, 80, true);
+    let size = minimum(76, bitmap_divide(times(80, 368), if a > b { a } else { b }));
+    let y = minus(310, if len(second) == 0 { size / 2 } else { size });
+    hd_text(70, y, first, size, true, ink);
+    hd_text(70, plus(y, size), second, size, true, ink);
+    card_label(category, rgb(211, 205, 224), rgb(255, 183, 75));
+
+    // Reuse the RGB24 reader's packed reference frame above the HD scratch.
+    let n = times(w, h);
+    let base = 1000000;
+    let frame = plus(base, 4096);
+    ensure(bitmap_size(w, h) && plus(frame, n) <= 4194304, "invalid preview dimensions");
+    pixeldiff_frame(base, path, n, false);
+    let rows = bitmap_divide(times(648, h), w);
+    let top = minus(315, rows / 2);
+    hd_panel(476, minus(top, 10), 668, plus(rows, 20), 16, rgb(96, 80, 110));
+    hd_panel(477, minus(top, 9), 666, plus(rows, 18), 15, rgb(35, 32, 47));
+    ensure(bitmap_render(frame, n, w, 0, 0, w, h, 486, top, 648, rows,
+        bitmap_options("stretch", 1, 1, true), 0, 0, width(), height()), "invalid preview frame")
+}
+
+fn main() -> unit needs { native, stdout, args, fs, stdin } {
+    if argc() == 0 { cover() } else {
+        if equal(arg(0), "gallery") { card_gallery() } else {
+            if equal(arg(0), "daybook") { card_daybook() } else {
+                ensure(argc() == 7 && equal(arg(0), "demo"), "expected demo category title subtitle width height frame");
+                card_demo(arg(1), arg(2), arg(3), coordinate(arg(4)), coordinate(arg(5)), arg(6))
+            }
+        }
+    };
+    png()
+}
