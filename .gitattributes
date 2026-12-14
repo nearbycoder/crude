@@ -1,0 +1,3 @@
+# Use Rust highlighting until GitHub Linguist supports Oil.
+# Keep Oil sources out of the Rust language statistics.
+*.oil linguist-language=Rust -linguist-detectable
