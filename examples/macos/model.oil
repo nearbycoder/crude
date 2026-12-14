@@ -1,0 +1,107 @@
+// One reducer and one semantics group for every native surface. Times
+// are milliseconds since the Unix epoch, supplied by the host or tests.
+const CAD_GROUP: u64 = 1000;
+const CAD_CLOCK: u64 = 1;
+const CAD_PLAY: u64 = 2;
+const CAD_RESET: u64 = 3;
+const CAD_SCENE: u64 = 4;
+const CAD_LENGTH: u64 = 5;
+const CAD_MINI: u64 = 6;
+const CAD_MENU: u64 = 7;
+const CAD_WINDOW: u64 = 8;
+const CAD_DAWN: u64 = 9;
+const CAD_DEADLINE: u64 = 100;
+const CAD_REMAINING: u64 = 101;
+const CAD_ACTIONS: u64 = 102;
+const CAD_THEME: u64 = 103;
+
+fn cadence_scene(theme: u64) -> bytes {
+    if theme == 0 { "Dawn" } else { if theme == 1 { "Tide" } else { "Dusk" } }
+}
+
+fn cadence_key(id: u64) -> bytes {
+    if id == CAD_PLAY { "s" } else { if id == CAD_RESET { "r" } else {
+        if id == CAD_SCENE { "j" } else { if id == CAD_MINI { "2" } else {
+            if id == CAD_MENU { "3" } else { if id == CAD_WINDOW { "1" } else { "" } }
+        } }
+    } }
+}
+
+fn cadence_minutes() -> u64 needs { native } { semantics_value(CAD_GROUP, CAD_LENGTH) }
+fn cadence_running() -> bool needs { native } { cell(CAD_DEADLINE) != 0 }
+fn cadence_play_label() -> bytes needs { native } {
+    if cadence_running() { "Pause" } else { if cell(CAD_REMAINING) == 0 { "Restart" } else { "Start" } }
+}
+fn cadence_seconds() -> u64 needs { native } { plus(cell(CAD_REMAINING), 999) / 1000 }
+fn cadence_delay() -> u64 needs { native } {
+    if cadence_running() { plus(minus(cell(CAD_REMAINING), 1) % 1000, 1) } else { 0 }
+}
+
+fn cadence_tick(now: u64) -> unit needs { native } {
+    if cadence_running() {
+        let limit = times(cadence_minutes(), 60000);
+        let remaining = minimum(minus(cell(CAD_DEADLINE), now), limit);
+        set_cell(CAD_REMAINING, remaining);
+        // Bound a clock rollback to one configured interval.
+        set_cell(CAD_DEADLINE, if remaining == 0 { 0 } else { plus(now, remaining) });
+        semantics_label(CAD_GROUP, CAD_PLAY, cadence_play_label())
+    }
+}
+
+fn cadence_restore(now: u64, minutes: u64, remaining: u64, deadline: u64, theme: u64) -> unit needs { native } {
+    let valid = minutes > 0 && minutes <= 60 && theme < 3 && remaining <= times(minutes, 60000);
+    semantics_init(CAD_GROUP, 11, 1);
+    set_cell(CAD_ACTIONS, 0);
+    set_cell(CAD_THEME, if valid { theme } else { 0 });
+    set_cell(CAD_REMAINING, if valid { remaining } else { 1500000 });
+    set_cell(CAD_DEADLINE, if valid { deadline } else { 0 });
+    semantics_control(CAD_GROUP, CAD_CLOCK, "time", "label", "Time remaining", 0, false);
+    semantics_control(CAD_GROUP, CAD_PLAY, "play", "button", cadence_play_label(), 0, false);
+    semantics_control(CAD_GROUP, CAD_RESET, "reset", "button", "Reset", 0, false);
+    semantics_control(CAD_GROUP, CAD_SCENE, "scene", "button", "Choose scene", 0, false);
+    semantics_slider(CAD_GROUP, CAD_LENGTH, "length", "Duration in minutes", 1, 60, 1, if valid { minutes } else { 25 }, false);
+    semantics_control(CAD_GROUP, CAD_MINI, "mini", "button", "Toggle mini timer", 0, false);
+    semantics_control(CAD_GROUP, CAD_MENU, "popover", "button", "Toggle menu bar timer", 0, false);
+    semantics_control(CAD_GROUP, CAD_WINDOW, "window", "button", "Show window", 0, false);
+    for i in range(3) {
+        semantics_control(CAD_GROUP, plus(CAD_DAWN, i), cadence_scene(i), "option",
+            cadence_scene(i), if cell(CAD_THEME) == i { 1 } else { 0 }, false)
+    };
+    cadence_tick(now)
+}
+
+fn cadence_action(id: u64, value: u64, now: u64, allowed: bool) -> result needs { native } {
+    let verb = if id == CAD_LENGTH { "set-value" } else { "click" };
+    match semantics_dispatch(CAD_GROUP, 1, id, verb, value, allowed) {
+        err(code) { err(code) }
+        ok(target) {
+            set_cell(CAD_ACTIONS, plus(cell(CAD_ACTIONS), 1));
+            let running = cadence_running();
+            cadence_tick(now);
+            if id == CAD_RESET || id == CAD_LENGTH {
+                set_cell(CAD_DEADLINE, 0);
+                set_cell(CAD_REMAINING, times(cadence_minutes(), 60000))
+            };
+            if id == CAD_PLAY {
+                if running { set_cell(CAD_DEADLINE, 0) } else {
+                    if cell(CAD_REMAINING) == 0 { set_cell(CAD_REMAINING, times(cadence_minutes(), 60000)) };
+                    set_cell(CAD_DEADLINE, plus(now, cell(CAD_REMAINING)))
+                }
+            };
+            if id >= CAD_DAWN { set_cell(CAD_THEME, minus(id, CAD_DAWN)) };
+            semantics_label(CAD_GROUP, CAD_PLAY, cadence_play_label());
+            ok(target)
+        }
+    }
+}
+
+// Each surface keeps its own frames. Tag order maps the row back to
+// semantic IDs, independent of the window's width and backing scale.
+fn cadence_row(view: u64, w: u64) -> u64 needs { native } {
+    let base = plus(41000, times(view, 64));
+    flex_row(base, 3, 8, flex_center(), flex_center());
+    for i in range(3) { flex_item(base, 74, 62, 148, 1, 1, 32) };
+    let overflow = flex_layout(base, 12, 12, minus(w, 24), 32);
+    ensure(overflow == 0, "timer window too narrow");
+    base
+}

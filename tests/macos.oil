@@ -1,0 +1,49 @@
+fn cadence_test_send(id: u64, value: u64, now: u64) -> unit needs { native } {
+    let count = cell(CAD_ACTIONS);
+    match cadence_action(id, value, now, true) {
+        ok(n) { ensure(n == id && cell(CAD_ACTIONS) == plus(count, 1), "wrong dispatch") }
+        err(code) { let failed = fault("refused", code); }
+    }
+}
+fn main() -> unit needs { native, stdout } {
+    cadence_restore(0, 0, 0, 0, 0);
+    ensure(cadence_seconds() == 1500 && cadence_delay() == 0, "defaults");
+    for i in range(11) {
+        let id = plus(i, 1);
+        match cadence_action(id, 0, 10, false) {
+            err(reason) { ensure(reason == 1 && cell(CAD_ACTIONS) == 0, "denial") }
+            ok(n) { let bad = fault("accepted", n); }
+        }
+    };
+    cadence_test_send(CAD_LENGTH, 0, 10);
+    ensure(cadence_minutes() == 1, "clamp");
+    cadence_test_send(CAD_PLAY, 0, 10);
+    cadence_tick(1251);
+    ensure(cadence_seconds() == 59 && cadence_delay() == 759, "late tick");
+    cadence_test_send(CAD_PLAY, 0, 1510);
+    cadence_tick(9000);
+    ensure(cell(CAD_REMAINING) == 58500 && cadence_delay() == 0, "pause");
+    cadence_test_send(CAD_PLAY, 0, 9100);
+    cadence_restore(20100, 1, 58500, cell(CAD_DEADLINE), 2);
+    ensure(cell(CAD_REMAINING) == 47500 && cell(CAD_THEME) == 2, "running restore");
+    cadence_tick(100000);
+    ensure(!cadence_running() && cadence_seconds() == 0, "sleep past deadline");
+    cadence_test_send(CAD_PLAY, 0, 110000);
+    ensure(cadence_seconds() == 60, "restart");
+    cadence_test_send(CAD_RESET, 0, 110500);
+    ensure(!cadence_running() && cadence_seconds() == 60, "reset");
+    for i in range(180) {
+        let theme = i % 3;
+        cadence_test_send(plus(CAD_DAWN, theme), 0, 200000);
+        for j in range(3) {
+            let row = cadence_row(j, plus(266, times(i, 3)));
+            let selected = semantics_value(CAD_GROUP, plus(CAD_DAWN, j));
+            ensure(selected == (if theme == j { 1 } else { 0 }), "scene selection");
+            ensure(flex_hit(row, plus(flex_x(row, j), 2), 24) == j, "pointer target")
+        }
+    };
+    ensure(cell(CAD_ACTIONS) == 182, "one dispatch per input");
+    cadence_restore(1, 99, 100, 0, 3);
+    ensure(cadence_seconds() == 1500 && cell(CAD_THEME) == 0, "invalid restore");
+    semantics_dump(CAD_GROUP)
+}

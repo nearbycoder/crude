@@ -1,0 +1,55 @@
+// One caller-owned block per font size. Cache 11 owned outlines, a
+// fixed digit advance, a colon advance and the baseline-to-center offset.
+// The native text field continues to expose its string through VoiceOver.
+fn mac_digits_init(base: u64, size: u64) -> unit needs { native } {
+    ensure(size > 0 && size <= 256 && base <= 4194290, "invalid numeral cache");
+    let fallback = mac_pair(cocoa_class("NSFont"), "monospacedDigitSystemFontOfSize:weight:", mac_pt(size), 320);
+    let desc = mac_one(mac_get(fallback, "fontDescriptor"), "fontDescriptorWithDesign:", cocoa_rounded());
+    let rounded = cocoa_message(cocoa_class("NSFont"), cocoa_selector("fontWithDescriptor:size:"), desc, 0, 0, 0, mac_pt(size), 0, 0, 0);
+    let font = if rounded == 0 { fallback } else { rounded };
+    let attrs = mac_two(cocoa_class("NSDictionary"), "dictionaryWithObject:forKey:", font, mac_string("NSFont"));
+    let text = mac_temporary(mac_two(mac_alloc("NSTextStorage"), "initWithString:attributes:", mac_string("0123456789:"), attrs));
+    let layout = mac_temporary(mac_new("NSLayoutManager"));
+    let box = mac_temporary(mac_pair(mac_alloc("NSTextContainer"), "initWithSize:", 4096000, 500000));
+    mac_set(text, "addLayoutManager:", layout);
+    mac_set(layout, "addTextContainer:", box);
+    mac_set(layout, "ensureLayoutForTextContainer:", box);
+    ensure(mac_get(layout, "numberOfGlyphs") == 11, "timer font needs eleven glyphs");
+    for i in range(11) {
+        let glyph = mac_one(layout, "CGGlyphAtIndex:", i) & 65535;
+        let outline = mac_new("NSBezierPath");
+        let start = mac_pair(outline, "moveToPoint:", 0, 0);
+        let append = mac_two(outline, "appendBezierPathWithCGGlyph:inFont:", glyph, font);
+        set_cell(plus(base, i), outline);
+        mac_set(font, "advancementForCGGlyph:", glyph);
+        let slot = plus(base, if i == 10 { 12 } else { 11 });
+        if cell(32) > cell(slot) { set_cell(slot, cell(32)) }
+    };
+    mac_do(font, "capHeight");
+    set_cell(plus(base, 13), cell(32))
+}
+
+fn mac_digits_paint(base: u64, size: u64, field: u64) -> unit needs { native } {
+    if cell(base) == 0 { mac_digits_init(base, size) };
+    let value = mac_get(field, "stringValue");
+    ensure(mac_get(value, "length") == 5, "expected MM:SS");
+    let advance = cell(plus(base, 11));
+    let colon = cell(plus(base, 12));
+    mac_do(field, "bounds");
+    let x = minus(cell(34), plus(times(4, advance), colon)) / 2;
+    let y = minus(cell(35), cell(plus(base, 13))) / 2;
+    let context = cocoa_class("NSGraphicsContext");
+    mac_do(context, "saveGraphicsState");
+    mac_do(mac_get(cocoa_class("NSColor"), "labelColor"), "setFill");
+    for i in range(5) {
+        let digit = minus(mac_one(value, "characterAtIndex:", i) & 65535, 48);
+        ensure(digit <= 10, "invalid clock glyph");
+        let transform = mac_get(cocoa_class("NSAffineTransform"), "transform");
+        let moved = mac_pair(transform, "translateXBy:yBy:", if i == 0 { x } else {
+            if i == 3 { colon } else { advance }
+        }, if i == 0 { y } else { 0 });
+        mac_do(transform, "concat");
+        mac_do(cell(plus(base, digit)), "fill")
+    };
+    mac_do(context, "restoreGraphicsState")
+}

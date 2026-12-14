@@ -1,0 +1,73 @@
+fn appkit_event(receiver: u64, selector: u64, sender: u64, detail: u64) -> u64 needs { native, stdout } {
+    if selector == cocoa_selector("drawRect:") {
+        for i in range(3) {
+            if receiver == cadence_widget(i, CAD_CLOCK) {
+                let size = if i == 0 { 90 } else { if i == 1 { 54 } else { 42 } };
+                mac_digits_paint(cadence_cache(i), size, receiver)
+            }
+        }
+    };
+    if selector == cocoa_selector("act:") { cadence_dispatch(sender) };
+    if selector == cocoa_selector("fire:") && sender == cell(CAD_TIMER) {
+        set_cell(CAD_TIMER, 0);
+        cadence_sync()
+    };
+    if selector == cocoa_selector("windowDidResize:") { cadence_layout(0) };
+    if selector == cocoa_selector("windowDidDeminiaturize:") { cadence_refresh() };
+    if selector == cocoa_selector("applicationShouldHandleReopen:hasVisibleWindows:") { cadence_open() };
+    if selector == cocoa_selector("sleep:") {
+        cadence_save();
+        set_cell(CAD_ASLEEP, 1);
+        cadence_sync()
+    };
+    if selector == cocoa_selector("wake:") {
+        set_cell(CAD_ASLEEP, 0);
+        cadence_sync()
+    };
+    if selector == cocoa_selector("script:") { cadence_script() };
+    if selector == cocoa_selector("applicationDidFinishLaunching:") {
+        cadence_windows();
+        if cell(CAD_TEST) != 0 { let test = cadence_once("script:", 500); } else { cadence_sync() }
+    };
+    // False for isFlipped and allowsVibrancy. Reopen is handled above.
+    0
+}
+fn cadence_observe(name: bytes, method: bytes) -> unit needs { native } {
+    let workspace = mac_get(cocoa_class("NSWorkspace"), "sharedWorkspace");
+    let registered = cocoa_message(mac_get(workspace, "notificationCenter"),
+        cocoa_selector("addObserver:selector:name:object:"), cell(CAD_DELEGATE), cocoa_selector(method),
+        mac_string(name), 0, 0, 0, 0, 0);
+}
+fn main() -> unit needs { args, native, stdout } {
+    let pool = mac_new("NSAutoreleasePool");
+    let mode = if argc() > 0 { arg(0) } else { "" };
+    set_cell(CAD_TEST, if equal(mode, "--self-test") { 1 } else { if equal(mode, "--profile") { 2 } else { 0 } });
+    let app = mac_get(cocoa_class("NSApplication"), "sharedApplication");
+    set_cell(CAD_APP, app);
+    set_cell(CAD_STORE, if cell(CAD_TEST) == 0 { mac_get(cocoa_class("NSUserDefaults"), "standardUserDefaults") }
+        else { mac_new("NSMutableDictionary") });
+    cadence_load();
+    let clock = mac_class("NSTextField", "CadenceClock");
+    mac_bind(clock, "drawRect:", "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
+    mac_bind(clock, "isFlipped", "B@:");
+    mac_bind(clock, "allowsVibrancy", "B@:");
+    cocoa_register(clock);
+    let cls = mac_class("NSObject", "CadenceDelegate");
+    mac_bind(cls, "applicationDidFinishLaunching:", "v@:@");
+    mac_bind(cls, "applicationShouldHandleReopen:hasVisibleWindows:", "B@:@B");
+    mac_bind(cls, "windowDidResize:", "v@:@");
+    mac_bind(cls, "windowDidDeminiaturize:", "v@:@");
+    mac_bind(cls, "act:", "v@:@");
+    mac_bind(cls, "fire:", "v@:@");
+    mac_bind(cls, "sleep:", "v@:@");
+    mac_bind(cls, "wake:", "v@:@");
+    if cell(CAD_TEST) != 0 { mac_bind(cls, "script:", "v@:@") };
+    cocoa_register(cls);
+    set_cell(CAD_DELEGATE, mac_get(cls, "new"));
+    cadence_observe("NSWorkspaceWillSleepNotification", "sleep:");
+    cadence_observe("NSWorkspaceDidWakeNotification", "wake:");
+    mac_set(app, "setDelegate:", cell(CAD_DELEGATE));
+    mac_set(app, "setActivationPolicy:", 0);
+    mac_do(app, "run");
+    mac_do(pool, "drain")
+}

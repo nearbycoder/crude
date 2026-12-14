@@ -1,0 +1,34 @@
+name: Cadence on Apple silicon
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, macos-starter]
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'oil.lock'
+      - 'src/appkit*.oil'
+      - 'src/surface.oil'
+      - 'src/flex.oil'
+      - 'src/semantics.oil'
+      - 'examples/macos/**'
+      - 'tools/appkit/**'
+      - 'tools/build-macos.sh'
+      - 'tools/oil-*.sh'
+      - 'tests/macos.*'
+permissions:
+  contents: read
+jobs:
+  appkit:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and exercise the native app
+        run: |
+          test "$(uname -m)" = arm64
+          export OIL_HOME="$RUNNER_TEMP/oil.git"
+          git init --bare "$OIL_HOME"
+          git -C "$OIL_HOME" fetch --depth=1 https://github.com/nearbycoder/oil.git "$(cat oil.lock)"
+          tests/macos.sh

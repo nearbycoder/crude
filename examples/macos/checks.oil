@@ -1,0 +1,157 @@
+// Run inside the real AppKit event loop with a disposable preferences store.
+// The script timer drives tests only. The production countdown has one timer.
+fn cadence_rect_in_window(view: u64) -> unit needs { native } {
+    mac_do(view, "bounds");
+    let converted = cocoa_message(view, cocoa_selector("convertRect:toView:"), 0, 0, 0, 0,
+        cell(32), cell(33), cell(34), cell(35));
+}
+fn cadence_title_test(width: u64) -> unit needs { native, stdout } {
+    let win = cell(CAD_MAIN);
+    let size = mac_pair(win, "setContentSize:", mac_pt(width), 350000);
+    mac_do(win, "displayIfNeeded");
+    mac_do(win, "backingScaleFactor");
+    write("Backing scale (thousandths) ");
+    print(cell(32));
+    let edge = fold i in range(3) with last = 0 {
+        let lamp = mac_one(win, "standardWindowButton:", i);
+        ensure(lamp != 0, "missing system button");
+        cadence_rect_in_window(lamp);
+        ensure(cell(34) > 0 && cell(35) > 0, "empty system button");
+        let end = plus(cell(32), cell(34));
+        if end > last { end } else { last }
+    };
+    let strip = cell(CAD_ACCESSORY);
+    let root = mac_get(mac_get(win, "contentView"), "superview");
+    for i in range(2) {
+        let button = mac_one(strip, "viewWithTag:", plus(CAD_MINI, i));
+        ensure(button != 0, "missing accessory");
+        cadence_rect_in_window(button);
+        ensure(cell(32) >= edge, "accessory overlaps the system controls");
+        let x = plus(cell(32), cell(34) / 2);
+        let y = plus(cell(33), cell(35) / 2);
+        // Probe the real frame view, rounding the center to both pixel grids.
+        for j in range(2) {
+            let step = if j == 0 { 1000 } else { 500 };
+            if step > 0 {
+                let hit = mac_pair(root, "hitTest:", minus(x, x % step), minus(y, y % step));
+                ensure(hit == button || (mac_one(hit, "isDescendantOf:", button) & 255) == 1, "titlebar hit target")
+            }
+        }
+    }
+}
+fn cadence_contrast(dark: bool) -> unit needs { native, stdout } {
+    let field = cadence_widget(1, CAD_CLOCK);
+    let win = mac_get(field, "window");
+    ensure(win != 0 && cadence_visible(1), "popover did not open");
+    ensure(!mac_flag(field, "allowsVibrancy"), "vibrancy changed the timer");
+    let name = mac_string(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
+    let appearance = mac_one(cocoa_class("NSAppearance"), "appearanceNamed:", name);
+    ensure(appearance != 0, "unknown appearance");
+    mac_set(win, "setAppearance:", appearance);
+    mac_do(win, "display");
+    mac_do(field, "bounds");
+    let w = cell(34);
+    let h = cell(35);
+    let rep = cocoa_message(field, cocoa_selector("bitmapImageRepForCachingDisplayInRect:"), 0, 0, 0, 0, 0, 0, w, h);
+    let draw = cocoa_message(field, cocoa_selector("cacheDisplayInRect:toBitmapImageRep:"), rep, 0, 0, 0, 0, 0, w, h);
+    let cols = mac_get(rep, "pixelsWide");
+    let rows = mac_get(rep, "pixelsHigh");
+    let space = mac_get(cocoa_class("NSColorSpace"), "sRGBColorSpace");
+    let ink = fold j in range(20) with hits = 0 {
+        fold i in range(60) with count = hits {
+            let p = mac_two(rep, "colorAtX:y:", times(i, cols) / 60, times(j, rows) / 20);
+            let color = mac_one(p, "colorUsingColorSpace:", space);
+            mac_do(color, "alphaComponent");
+            let opaque = cell(32) > 900;
+            mac_do(color, "greenComponent");
+            let bright = cell(32) > 700;
+            if opaque && (if dark { bright } else { cell(32) < 300 }) { plus(count, 1) } else { count }
+        }
+    };
+    write(if dark { "Dark popover ink " } else { "Light popover ink " });
+    print(ink);
+    ensure(ink > 20, "missing contrasting clock ink")
+}
+fn cadence_assert_views() -> unit needs { native } {
+    for i in range(3) {
+        ensure(cadence_visible(i), "expected all three surfaces");
+        let clock = cadence_widget(i, CAD_CLOCK);
+        mac_do(clock, "display");
+        let value = mac_get(clock, "accessibilityValue");
+        ensure((mac_one(cadence_time(), "isEqual:", value) & 255) == 1, "stale accessible clock");
+        ensure(cell(cadence_cache(i)) != 0, "missing glyph cache");
+        ensure(mac_get(cadence_widget(i, 12), "image") == mac_get(cadence_widget(0, 12), "image"), "stale banner")
+    }
+}
+fn cadence_test_actions() -> unit needs { native, stdout } {
+    let before = cell(CAD_ACTIONS);
+    mac_set(cadence_widget(0, CAD_PLAY), "performClick:", 0);
+    ensure(cadence_running() && cell(CAD_ACTIONS) == plus(before, 1), "click dispatch");
+    mac_do(cadence_widget(2, CAD_PLAY), "accessibilityPerformPress");
+    ensure(!cadence_running() && cell(CAD_ACTIONS) == plus(before, 2), "accessibility dispatch");
+    let shortcuts = cell(CAD_SHORTCUTS);
+    let key = mac_get(mac_one(shortcuts, "itemAtIndex:", 0), "keyEquivalent");
+    ensure((mac_one(key, "isEqual:", mac_string("s")) & 255) == 1, "shortcut mapping");
+    mac_set(shortcuts, "performActionForItemAtIndex:", 0);
+    ensure(cadence_running() && cell(CAD_ACTIONS) == plus(before, 3), "menu dispatch");
+    mac_set(cell(CAD_DELEGATE), "sleep:", 0);
+    ensure(cell(CAD_TIMER) == 0, "timer still scheduled");
+    cadence_load();
+    mac_set(cell(CAD_DELEGATE), "wake:", 0);
+    ensure(cadence_running() && cell(CAD_TIMER) != 0, "wake and restore");
+    mac_set(cadence_widget(1, CAD_RESET), "performClick:", 0);
+    ensure(!cadence_running() && cell(CAD_TIMER) == 0, "popover reset");
+    cadence_assert_views();
+    print("Click, accessibility, menu, sleep, restore and wake passed")
+}
+fn cadence_script() -> unit needs { native, stdout } {
+    let step = cell(CAD_STEP);
+    set_cell(CAD_STEP, plus(step, 1));
+    if step == 0 {
+        ensure(cell(CAD_PICKER) == 0, "eager thumbnails");
+        if cell(CAD_TEST) == 1 {
+            cadence_title_test(420);
+            cadence_title_test(700);
+            mac_do(cell(CAD_MAIN), "close");
+            ensure(!cadence_visible(0), "main window did not close");
+            cadence_open()
+        };
+        mac_set(cell(CAD_PANEL), "orderFront:", 0);
+        cadence_toggle_menu()
+    };
+    if step == 1 {
+        cadence_assert_views();
+        if cell(CAD_TEST) == 1 {
+            cadence_contrast(false);
+            cadence_contrast(true);
+            cadence_test_actions()
+        };
+        print("idle")
+    };
+    if step == 2 {
+        mac_set(cadence_widget(1, CAD_PLAY), "performClick:", 0);
+        print("active")
+    };
+    if step == 3 {
+        mac_set(cadence_widget(1, CAD_RESET), "performClick:", 0);
+        print("cycle")
+    };
+    let total = if cell(CAD_TEST) == 1 { 3 } else { 180 };
+    if step >= 4 && step < plus(4, total) {
+        let index = minus(step, 4) % 3;
+        mac_set(cadence_picker(), "performActionForItemAtIndex:", index);
+        ensure(cell(CAD_THEME) == index, "scene selection");
+        cadence_assert_views()
+    };
+    if step == plus(4, total) {
+        print("Cadence passed");
+        mac_set(cell(CAD_APP), "terminate:", 0)
+    } else {
+        let delay = if cell(CAD_TEST) == 1 { 160 } else {
+            if step == 1 { 3000 } else { if step == 2 { 30000 } else {
+                if step < 4 { 500 } else { if minus(step, 3) % 18 == 0 { 400 } else { 50 } }
+            } }
+        };
+        let pending = cadence_once("script:", delay);
+    }
+}

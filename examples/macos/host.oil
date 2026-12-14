@@ -1,0 +1,181 @@
+fn cadence_now() -> u64 needs { native } {
+    mac_do(mac_get(cocoa_class("NSDate"), "date"), "timeIntervalSince1970");
+    cell(32)
+}
+fn cadence_save_one(key: bytes, n: u64) -> unit needs { native } {
+    let stored = mac_two(cell(CAD_STORE), "setObject:forKey:", mac_number(n), mac_string(key));
+}
+fn cadence_save() -> unit needs { native } {
+    cadence_save_one("minutes", cadence_minutes());
+    cadence_save_one("remaining", cell(CAD_REMAINING));
+    cadence_save_one("deadline", cell(CAD_DEADLINE));
+    cadence_save_one("theme", cell(CAD_THEME))
+}
+fn cadence_read(key: bytes) -> u64 needs { native } {
+    let value = mac_one(cell(CAD_STORE), "objectForKey:", mac_string(key));
+    if (mac_one(value, "isKindOfClass:", cocoa_class("NSNumber")) & 255) == 1 {
+        mac_get(value, "unsignedLongLongValue")
+    } else { 0 }
+}
+fn cadence_load() -> unit needs { native } {
+    cadence_restore(cadence_now(), cadence_read("minutes"), cadence_read("remaining"),
+        cadence_read("deadline"), cadence_read("theme"))
+}
+
+fn cadence_once(method: bytes, delay: u64) -> u64 needs { native } {
+    cocoa_message(cocoa_class("NSTimer"),
+        cocoa_selector("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
+        cell(CAD_DELEGATE), cocoa_selector(method), 0, 0, delay, 0, 0, 0)
+}
+fn cadence_sync() -> unit needs { native } {
+    if cell(CAD_TIMER) != 0 {
+        mac_do(cell(CAD_TIMER), "invalidate");
+        set_cell(CAD_TIMER, 0)
+    };
+    if cell(CAD_ASLEEP) == 0 {
+        cadence_tick(cadence_now());
+        cadence_refresh();
+        if cadence_running() { set_cell(CAD_TIMER, cadence_once("fire:", cadence_delay())) }
+    }
+}
+fn cadence_open() -> unit needs { native } {
+    mac_set(cell(CAD_MAIN), "makeKeyAndOrderFront:", 0);
+    mac_set(cell(CAD_APP), "activateIgnoringOtherApps:", 1);
+    cadence_refresh()
+}
+fn cadence_toggle_menu() -> unit needs { native } {
+    let pop = cell(CAD_POPOVER);
+    if cadence_visible(1) { mac_set(pop, "performClose:", 0) } else {
+        let anchor = mac_get(cell(CAD_STATUS), "button");
+        mac_do(anchor, "bounds");
+        let show = cocoa_message(pop, cocoa_selector("showRelativeToRect:ofView:preferredEdge:"),
+            anchor, 1, 0, 0, 0, 0, cell(34), cell(35));
+        cadence_refresh()
+    }
+}
+fn cadence_menu_item(menu: u64, id: u64, label: bytes) -> u64 needs { native } {
+    let item = mac_temporary(mac_new("NSMenuItem"));
+    mac_set(item, "setTitle:", mac_string(label));
+    mac_set(item, "setTag:", id);
+    mac_set(item, "setTarget:", cell(CAD_DELEGATE));
+    mac_set(item, "setAction:", cocoa_selector("act:"));
+    mac_set(item, "setKeyEquivalent:", mac_string(cadence_key(id)));
+    mac_set(menu, "addItem:", item);
+    item
+}
+fn cadence_picker() -> u64 needs { native } {
+    if cell(CAD_PICKER) == 0 {
+        let picker = mac_new("NSMenu");
+        for i in range(3) {
+            let item = cadence_menu_item(picker, plus(CAD_DAWN, i), cadence_scene(i));
+            let thumbnail = mac_temporary(cadence_artwork(i, true));
+            mac_set(item, "setImage:", thumbnail)
+        };
+        set_cell(CAD_PICKER, picker)
+    };
+    cell(CAD_PICKER)
+}
+fn cadence_dispatch(sender: u64) -> unit needs { native } {
+    let id = mac_get(sender, "tag");
+    let value = if id == CAD_LENGTH { mac_get(sender, "integerValue") } else { 0 };
+    match cadence_action(id, value, cadence_now(), true) {
+        err(code) { let failed = fault("unknown native action", code); }
+        ok(target) {
+            if id == CAD_WINDOW { cadence_open() };
+            if id == CAD_MENU { cadence_toggle_menu() };
+            if id == CAD_MINI {
+                mac_set(cell(CAD_PANEL), if cadence_visible(2) { "orderOut:" } else { "orderFront:" }, 0)
+            };
+            cadence_save();
+            cadence_sync();
+            if id == CAD_SCENE {
+                let picker = cadence_picker();
+                let current = mac_one(picker, "itemAtIndex:", cell(CAD_THEME));
+                let anchor = if sender == cadence_widget(1, id) || sender == cadence_widget(2, id) {
+                    sender
+                } else { cadence_widget(0, id) };
+                if !mac_flag(mac_get(anchor, "window"), "isVisible") { cadence_open() };
+                let selected = cocoa_message(picker, cocoa_selector("popUpMenuPositioningItem:atLocation:inView:"),
+                    current, anchor, 0, 0, 0, 28000, 0, 0);
+            }
+        }
+    }
+}
+
+fn cadence_menu() -> unit needs { native } {
+    let bar = mac_temporary(mac_new("NSMenu"));
+    let root = mac_temporary(mac_new("NSMenuItem"));
+    let menu = mac_temporary(mac_new("NSMenu"));
+    mac_set(bar, "addItem:", root);
+    mac_set(root, "setSubmenu:", menu);
+    set_cell(CAD_SHORTCUTS, menu);
+    let play = cadence_menu_item(menu, CAD_PLAY, "Start or Pause");
+    let reset = cadence_menu_item(menu, CAD_RESET, "Reset");
+    let scene = cadence_menu_item(menu, CAD_SCENE, "Choose Scene…");
+    mac_set(menu, "addItem:", mac_get(cocoa_class("NSMenuItem"), "separatorItem"));
+    let window = cadence_menu_item(menu, CAD_WINDOW, "Show Cadence");
+    let mini = cadence_menu_item(menu, CAD_MINI, "Toggle Mini Timer");
+    let pop = cadence_menu_item(menu, CAD_MENU, "Toggle Menu Bar Timer");
+    mac_set(menu, "addItem:", mac_get(cocoa_class("NSMenuItem"), "separatorItem"));
+    let quit = mac_temporary(mac_new("NSMenuItem"));
+    mac_set(quit, "setTitle:", mac_string("Quit Cadence"));
+    mac_set(quit, "setKeyEquivalent:", mac_string("q"));
+    mac_set(quit, "setAction:", cocoa_selector("terminate:"));
+    mac_set(menu, "addItem:", quit);
+    mac_set(cell(CAD_APP), "setMainMenu:", bar)
+}
+
+fn cadence_titlebar(win: u64) -> unit needs { native } {
+    let toolbar = mac_temporary(mac_one(mac_alloc("NSToolbar"), "initWithIdentifier:", mac_string("Cadence")));
+    mac_set(win, "setToolbar:", toolbar);
+    mac_set(win, "setToolbarStyle:", 3);
+    mac_set(win, "setTitlebarAppearsTransparent:", 1);
+    // Let AppKit reserve the system buttons, including in full screen.
+    let accessory = mac_temporary(mac_new("NSTitlebarAccessoryViewController"));
+    let strip = mac_temporary(mac_new("NSView"));
+    mac_frame(strip, 0, 0, 156, 30);
+    for i in range(2) {
+        let b = cadence_button(strip, plus(CAD_MINI, i), if i == 0 { "Mini" } else { "Menu" });
+        mac_frame(b, times(i, 75), 0, 72, 30)
+    };
+    mac_set(accessory, "setLayoutAttribute:", 2);
+    mac_set(accessory, "setView:", strip);
+    mac_set(win, "addTitlebarAccessoryViewController:", accessory);
+    set_cell(CAD_ACCESSORY, strip)
+}
+
+fn cadence_windows() -> unit needs { native } {
+    let init = cocoa_selector("initWithContentRect:styleMask:backing:defer:");
+    let win = cocoa_message(mac_alloc("NSWindow"), init, 15, 2, 0, 0, 0, 0, 520000, 350000);
+    set_cell(CAD_MAIN, win);
+    mac_set(win, "setReleasedWhenClosed:", 0);
+    mac_set(win, "setTitle:", mac_string("Cadence"));
+    cadence_titlebar(win);
+    let size = mac_pair(win, "setContentMinSize:", 420000, 310000);
+    mac_do(win, "center");
+    cadence_build_view(0, mac_get(win, "contentView"));
+    mac_set(win, "setDelegate:", cell(CAD_DELEGATE));
+    let panel = cocoa_message(mac_alloc("NSPanel"), init, 19, 2, 0, 0, 80000, 160000, 278000, 155000);
+    set_cell(CAD_PANEL, panel);
+    mac_set(panel, "setReleasedWhenClosed:", 0);
+    mac_set(panel, "setTitle:", mac_string("Mini timer"));
+    mac_set(panel, "setFloatingPanel:", 1);
+    mac_set(panel, "setHidesOnDeactivate:", 0);
+    cadence_build_view(2, mac_get(panel, "contentView"));
+    let controller = mac_temporary(mac_new("NSViewController"));
+    let root = mac_temporary(mac_new("NSView"));
+    mac_frame(root, 0, 0, 320, 214);
+    cadence_build_view(1, root);
+    mac_set(controller, "setView:", root);
+    let pop = mac_new("NSPopover");
+    set_cell(CAD_POPOVER, pop);
+    mac_set(pop, "setContentViewController:", controller);
+    mac_set(pop, "setBehavior:", 1);
+    mac_set(pop, "setAnimates:", 0);
+    let bar = mac_get(cocoa_class("NSStatusBar"), "systemStatusBar");
+    let status = mac_pair(bar, "statusItemWithLength:", wrap_sub(0, 1000), 0);
+    set_cell(CAD_STATUS, mac_get(status, "retain"));
+    mac_control(CAD_GROUP, CAD_MENU, mac_get(status, "button"), cell(CAD_DELEGATE), "act:");
+    cadence_menu();
+    cadence_open()
+}

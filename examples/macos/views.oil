@@ -1,0 +1,184 @@
+// AppKit objects live on the main thread. The process owns the three roots
+// and their controls. Scene artwork and short-lived objects have shorter lives.
+const CAD_APP: u64 = 200;
+const CAD_DELEGATE: u64 = 201;
+const CAD_MAIN: u64 = 202;
+const CAD_PANEL: u64 = 203;
+const CAD_POPOVER: u64 = 204;
+const CAD_STATUS: u64 = 205;
+const CAD_TIMER: u64 = 206;
+const CAD_STORE: u64 = 207;
+const CAD_TEST: u64 = 208;
+const CAD_STEP: u64 = 209;
+const CAD_ACCESSORY: u64 = 210;
+const CAD_PICKER: u64 = 211;
+const CAD_ART: u64 = 212;
+const CAD_LAST: u64 = 213;
+const CAD_SHORTCUTS: u64 = 214;
+const CAD_ASLEEP: u64 = 215;
+
+fn cadence_base(view: u64) -> u64 { plus(400, times(view, 20)) }
+fn cadence_widget(view: u64, id: u64) -> u64 needs { native } { cell(plus(cadence_base(view), id)) }
+fn cadence_cache(view: u64) -> u64 { plus(600, times(view, 20)) }
+fn cadence_visible(view: u64) -> bool needs { native } {
+    if view == 1 { mac_flag(cell(CAD_POPOVER), "isShown") } else {
+        let win = cell(if view == 0 { CAD_MAIN } else { CAD_PANEL });
+        mac_flag(win, "isVisible") && !mac_flag(win, "isMiniaturized")
+    }
+}
+
+fn cadence_fill(r: u64, g: u64, b: u64) -> unit needs { native } {
+    let color = cocoa_message(cocoa_class("NSColor"), cocoa_selector("colorWithSRGBRed:green:blue:alpha:"),
+        0, 0, 0, 0, r, g, b, 1000);
+    mac_do(color, "setFill")
+}
+fn cadence_shape(oval: bool, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let kind = if oval { "bezierPathWithOvalInRect:" } else { "bezierPathWithRect:" };
+    let path = cocoa_message(cocoa_class("NSBezierPath"), cocoa_selector(kind), 0, 0, 0, 0,
+        mac_pt(x), mac_pt(y), mac_pt(w), mac_pt(h));
+    mac_do(path, "fill")
+}
+// Compose directly at the requested scale. The picker requests its tiny
+// images only when opened, independently of the shared full-width banner.
+fn cadence_artwork(theme: u64, small: bool) -> u64 needs { native } {
+    let scale = if small { 100 } else { 1000 };
+    let image = mac_pair(mac_alloc("NSImage"), "initWithSize:", times(560, scale), times(120, scale));
+    mac_do(image, "lockFocus");
+    let transform = mac_get(cocoa_class("NSAffineTransform"), "transform");
+    let resized = mac_pair(transform, "scaleXBy:yBy:", scale, scale);
+    mac_do(transform, "concat");
+    if theme == 0 { cadence_fill(1000, 725, 497) } else {
+        if theme == 1 { cadence_fill(438, 793, 820) } else { cadence_fill(262, 266, 499) }
+    };
+    cadence_shape(false, 0, 0, 560, 120);
+    cadence_fill(1000, 941, 760);
+    cadence_shape(true, plus(75, times(theme, 180)), if theme == 1 { 53 } else { 36 }, 59, 59);
+    if theme == 0 { cadence_fill(831, 395, 362) } else {
+        if theme == 1 { cadence_fill(105, 521, 655) } else { cadence_fill(450, 386, 665) }
+    };
+    cadence_shape(true, 177, 0, 430, 67);
+    cadence_shape(true, 0, 0, 290, 51);
+    cadence_shape(false, 0, 0, 560, 35);
+    cadence_fill(92, 159, 252);
+    cadence_shape(true, 0, 0, 437, 30);
+    cadence_shape(false, 0, 0, 560, 14);
+    mac_do(image, "unlockFocus");
+    image
+}
+
+fn cadence_button(parent: u64, id: u64, title: bytes) -> u64 needs { native } {
+    let button = mac_temporary(mac_new("NSButton"));
+    mac_set(button, "setBezelStyle:", 1);
+    mac_set(button, "setTitle:", mac_string(title));
+    mac_control(CAD_GROUP, id, button, cell(CAD_DELEGATE), "act:");
+    mac_set(parent, "addSubview:", button);
+    button
+}
+fn cadence_layout(view: u64) -> unit needs { native } {
+    let root = cadence_widget(view, 0);
+    mac_do(root, "bounds");
+    let width = cell(34) / 1000;
+    let height = cell(35) / 1000;
+    if width >= 250 && height >= 136 {
+        let row = cadence_row(view, width);
+        for i in range(3) {
+            mac_frame(cadence_widget(view, plus(CAD_PLAY, i)), flex_x(row, i), flex_y(row, i),
+                flex_w(row, i), flex_h(row, i))
+        };
+        let banner = if view == 0 { minimum(120, height / 3) } else { if view == 1 { 58 } else { 32 } };
+        let bottom = if view == 0 { 86 } else { 46 };
+        mac_frame(cadence_widget(view, 12), 0, minus(height, banner), width, banner);
+        mac_frame(cadence_widget(view, CAD_CLOCK), 0, bottom, width, minus(minus(height, banner), bottom));
+        if view == 0 {
+            mac_frame(cadence_widget(view, CAD_LENGTH), 22, 53, minus(width, 122), 26);
+            mac_frame(cadence_widget(view, 13), minus(width, 86), 55, 76, 21)
+        }
+    }
+}
+
+fn cadence_build_view(view: u64, root: u64) -> unit needs { native } {
+    let base = cadence_base(view);
+    set_cell(base, root);
+    for i in range(3) {
+        let id = plus(CAD_PLAY, i);
+        set_cell(plus(base, id), cadence_button(root, id, if i == 1 { "Reset" } else { "" }))
+    };
+    let field = mac_temporary(mac_new("CadenceClock"));
+    mac_set(field, "setEditable:", 0);
+    mac_set(field, "setBordered:", 0);
+    mac_set(field, "setDrawsBackground:", 0);
+    mac_set(field, "setStringValue:", mac_string("00:00"));
+    mac_control(CAD_GROUP, CAD_CLOCK, field, 0, "");
+    mac_set(root, "addSubview:", field);
+    set_cell(plus(base, CAD_CLOCK), field);
+    let picture = mac_temporary(mac_new("NSImageView"));
+    mac_set(picture, "setImageScaling:", 1);
+    mac_set(picture, "setAccessibilityElement:", 0);
+    mac_set(root, "addSubview:", picture);
+    set_cell(plus(base, 12), picture);
+    if view == 0 {
+        let slider = mac_temporary(mac_new("NSSlider"));
+        mac_control(CAD_GROUP, CAD_LENGTH, slider, cell(CAD_DELEGATE), "act:");
+        mac_slider(CAD_GROUP, CAD_LENGTH, slider);
+        mac_set(root, "addSubview:", slider);
+        set_cell(plus(base, CAD_LENGTH), slider);
+        let label = mac_one(cocoa_class("NSTextField"), "labelWithString:", mac_string(""));
+        mac_set(root, "addSubview:", label);
+        set_cell(plus(base, 13), label)
+    };
+    cadence_layout(view)
+}
+
+fn cadence_two(n: u64) -> u64 needs { native } {
+    let digits = mac_get(mac_number(n), "stringValue");
+    if n < 10 { mac_join(mac_string("0"), digits) } else { digits }
+}
+fn cadence_time() -> u64 needs { native } {
+    let seconds = cadence_seconds();
+    mac_join(mac_join(cadence_two(seconds / 60), mac_string(":")), cadence_two(seconds % 60))
+}
+
+fn cadence_refresh() -> unit needs { native } {
+    let theme = cell(CAD_THEME);
+    if cell(CAD_ART) != plus(1, theme) {
+        let image = cadence_artwork(theme, false);
+        for i in range(3) {
+            mac_set(cadence_widget(i, 12), "setImage:", image);
+            mac_set(cadence_widget(i, CAD_SCENE), "setTitle:", mac_string(cadence_scene(theme)))
+        };
+        mac_do(image, "release");
+        set_cell(CAD_ART, plus(1, theme))
+    };
+    let seconds = plus(cadence_seconds(), 1);
+    if cell(CAD_LAST) != seconds {
+        let status = mac_get(cell(CAD_STATUS), "button");
+        mac_set(status, "setTitle:", cadence_time());
+        mac_set(status, "setAccessibilityValue:", cadence_time());
+        set_cell(CAD_LAST, seconds)
+    };
+    let state = if cadence_running() { 1 } else { if seconds == 1 { 2 } else { 3 } };
+    for i in range(3) {
+        if cadence_visible(i) {
+            let base = cadence_base(i);
+            if cadence_widget(i, 14) != seconds {
+                let clock = cadence_widget(i, CAD_CLOCK);
+                mac_set(clock, "setStringValue:", cadence_time());
+                mac_set(clock, "setNeedsDisplay:", 1);
+                set_cell(plus(base, 14), seconds)
+            };
+            if cadence_widget(i, 15) != state {
+                let play = cadence_widget(i, CAD_PLAY);
+                let label = mac_string(cadence_play_label());
+                mac_set(play, "setTitle:", label);
+                mac_set(play, "setAccessibilityLabel:", label);
+                set_cell(plus(base, 15), state)
+            };
+            if i == 0 && cadence_widget(i, 16) != cadence_minutes() {
+                mac_set(cadence_widget(0, CAD_LENGTH), "setIntegerValue:", cadence_minutes());
+                let minutes = mac_get(mac_number(cadence_minutes()), "stringValue");
+                mac_set(cadence_widget(0, 13), "setStringValue:", mac_join(minutes, mac_string(" min")));
+                set_cell(plus(base, 16), cadence_minutes())
+            }
+        }
+    }
+}

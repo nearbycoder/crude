@@ -1,0 +1,81 @@
+// Main-thread AppKit bridge for the Crude Apple silicon target. A selector
+// must match the actual method signature. Object results follow Cocoa
+// ownership conventions. No borrowed pointer is retained across events.
+// The next message overwrites cells 32..35 with its floating-point returns
+// in thousandths. Pass signed coordinates as two's-complement words.
+fn mac_get(obj: u64, method: bytes) -> u64 needs { native } {
+    cocoa_message(obj, cocoa_selector(method), 0, 0, 0, 0, 0, 0, 0, 0)
+}
+fn mac_one(obj: u64, method: bytes, a: u64) -> u64 needs { native } {
+    cocoa_message(obj, cocoa_selector(method), a, 0, 0, 0, 0, 0, 0, 0)
+}
+fn mac_two(obj: u64, method: bytes, a: u64, b: u64) -> u64 needs { native } {
+    cocoa_message(obj, cocoa_selector(method), a, b, 0, 0, 0, 0, 0, 0)
+}
+fn mac_do(obj: u64, method: bytes) -> unit needs { native } { let ignored = mac_get(obj, method); }
+fn mac_set(obj: u64, method: bytes, value: u64) -> unit needs { native } { let ignored = mac_one(obj, method, value); }
+fn mac_flag(obj: u64, method: bytes) -> bool needs { native } { (mac_get(obj, method) & 255) != 0 }
+fn mac_pt(n: u64) -> u64 { times(n, 1000) }
+fn mac_pair(obj: u64, method: bytes, a: u64, b: u64) -> u64 needs { native } {
+    cocoa_message(obj, cocoa_selector(method), 0, 0, 0, 0, a, b, 0, 0)
+}
+fn mac_frame(obj: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let set = cocoa_message(obj, cocoa_selector("setFrame:"), 0, 0, 0, 0,
+        mac_pt(x), mac_pt(y), mac_pt(w), mac_pt(h));
+}
+fn mac_string(value: bytes) -> u64 needs { native } {
+    mac_one(cocoa_class("NSString"), "stringWithUTF8String:", cocoa_utf8(value))
+}
+fn mac_number(n: u64) -> u64 needs { native } {
+    mac_one(cocoa_class("NSNumber"), "numberWithUnsignedLongLong:", n)
+}
+fn mac_join(a: u64, b: u64) -> u64 needs { native } { mac_one(a, "stringByAppendingString:", b) }
+fn mac_new(name: bytes) -> u64 needs { native } { mac_get(cocoa_class(name), "new") }
+fn mac_alloc(name: bytes) -> u64 needs { native } { mac_get(cocoa_class(name), "alloc") }
+fn mac_temporary(obj: u64) -> u64 needs { native } { mac_get(obj, "autorelease") }
+fn mac_class(parent: bytes, name: bytes) -> u64 needs { native } {
+    let cls = cocoa_subclass(cocoa_class(parent), name);
+    ensure(cls != 0, "cannot register AppKit class");
+    cls
+}
+fn mac_bind(cls: u64, selector: bytes, types: bytes) -> unit needs { native } {
+    ensure((cocoa_method(cls, cocoa_selector(selector), types) & 255) != 0, "cannot bind AppKit callback")
+}
+
+// Convert a stored semantics string once when constructing a control.
+fn mac_semantic_text(base: u64, id: u64, offset: u64) -> u64 needs { native } {
+    let at = plus(semantics_require(base, id), offset);
+    mac_string(bytes_from_cells(plus(at, 1), cell(at)))
+}
+
+// A native control already routes mouse, keyboard activation and VoiceOver
+// to target/action. Only menu items own shortcuts. Never add a click monitor.
+fn mac_control(base: u64, id: u64, control: u64, delegate: u64, action: bytes) -> unit needs { native } {
+    let row = semantics_require(base, id);
+    mac_set(control, "setTag:", id);
+    mac_set(control, "setAccessibilityIdentifier:", mac_semantic_text(base, id, 12));
+    mac_set(control, "setAccessibilityLabel:", mac_semantic_text(base, id, 76));
+    if delegate != 0 {
+        mac_set(control, "setTarget:", delegate);
+        mac_set(control, "setAction:", cocoa_selector(action));
+        mac_set(control, "setEnabled:", if cell(plus(row, 2)) == 0 { 1 } else { 0 })
+    }
+}
+fn mac_slider(base: u64, id: u64, slider: u64) -> unit needs { native } {
+    let row = semantics_require(base, id);
+    ensure(cell(plus(row, 1)) == 5, "expected a range");
+    let lo = cell(plus(row, 4));
+    let hi = cell(plus(row, 5));
+    let step = cell(plus(row, 6));
+    let a = mac_pair(slider, "setMinValue:", mac_pt(lo), 0);
+    let b = mac_pair(slider, "setMaxValue:", mac_pt(hi), 0);
+    if step != 0 {
+        let ticks = plus(1, minus(hi, lo) / step);
+        if ticks <= 128 {
+            mac_set(slider, "setNumberOfTickMarks:", ticks);
+            mac_set(slider, "setAllowsTickMarkValuesOnly:", 1)
+        }
+    };
+    mac_set(slider, "setContinuous:", 0);
+    mac_set(slider, "setIntegerValue:", semantics_value(base, id))
+}

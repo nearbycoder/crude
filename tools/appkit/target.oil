@@ -1,0 +1,96 @@
+// Link driver for the pinned Oil Darwin frontend. Preserve text/literal
+// distances and ask Apple's assembler to relocate the external branches.
+// Each import occupies a single branch slot in the ordinary Oil image.
+fn app_import(name: bytes, kinds: u64, count: u64, result_type: u64) -> unit needs { native, args, stdout } {
+    let descriptor = fnbase(cell(6));
+    let inferred = builtin_type(name, kinds, result_type, 1, pc());
+    put(descriptor, 5, count);
+    word(0)
+}
+
+fn app_bindings() -> unit needs { native, args, stdout } {
+    app_import("cocoa_class", 3, 1, 1);
+    app_import("cocoa_selector", 3, 1, 1);
+    app_import("cocoa_subclass", 13, 2, 1);
+    app_import("cocoa_register", 1, 1, 4);
+    app_import("cocoa_method", 113, 3, 1);
+    app_import("cocoa_utf8", 3, 1, 1);
+    app_import("cocoa_message", 1111111111, 10, 1);
+    app_import("cocoa_rounded", 0, 0, 1)
+}
+
+fn app_symbol(i: u64) -> bytes {
+    if i == 0 { "Class" } else { if i == 1 { "Selector" } else {
+        if i == 2 { "Subclass" } else { if i == 3 { "Register" } else {
+            if i == 4 { "Method" } else { if i == 5 { "UTF8" } else {
+                if i == 6 { "Message" } else { "Rounded" }
+            } }
+        } }
+    } }
+}
+
+fn app_assembly(imports: u64) -> unit needs { native, args, stdout } {
+    let event = fold i in range(cell(6)) with d = 0 {
+        let p = fnbase(i);
+        if is_at(cell(p), "appkit_event") { p } else { d }
+    };
+    must(event != 0 && getn(event, 2) == 1111 && getn(event, 3) == 1, "expected appkit_event with four u64 arguments and u64 return");
+    print(".text\n.p2align 2\n.globl _main\n_main:");
+    for i in range(sub(pc(), 1024) / 4) {
+        let site = add(1024, mul(i, 4));
+        if site == getn(event, 1) { print("LAppEvent:") };
+        if site == cell(52) { print("b LAppExit") } else {
+            if site == cell(54) { print("adrp x24, _crude_workspace@PAGE") } else {
+                if site >= imports && site < add(imports, 32) {
+                    write("b LApp");
+                    print(app_symbol(sub(site, imports) / 4))
+                } else {
+                    let pair = getn(2000000, site / 8);
+                    write(".long ");
+                    print(if site % 8 == 0 { pair & 4294967295 } else { pair / 4294967296 })
+                }
+            }
+        }
+    };
+    for i in range(cell(50)) {
+        write(".byte ");
+        print(getn(3000000, i))
+    };
+    print(".p2align 2");
+    // The single ADRP assumes a page-aligned base. Match Darwin's optional
+    // pixel area and leave the final 16 KiB page for capture bookkeeping.
+    write(".zerofill __DATA,__bss,_crude_workspace,");
+    write(if cell(45) == 0 { 46153728 } else { 113262592 });
+    print(",14")
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    driver_options(0, false, false, false);
+    let first = cell(1718804);
+    require(first > 0 && first < argc() && sub(argc(), first) <= 2048, "usage: appkit --checked FILE...", 0);
+    set(80, first);
+    set(81, argc());
+    set(82, argc());
+    for i in range(sub(argc(), first)) {
+        let id = add(first, i);
+        let source = redirect(arg(id), 0);
+        read_input();
+        put(module_slot(id), 4, add(9999, cell(3)))
+    };
+    set(2, 1);
+    set(32, 1);
+    for i in range(7) { put(33, i, mul(getn(32, i), 256)) };
+    set(1, 1024);
+    darwin_runtime();
+    let imports = pc();
+    app_bindings();
+    set(29, cell(6));
+    lex();
+    load_imports();
+    constant_byte(0);
+    declarations(true);
+    must(cell(11) != 0 && !at_word("model"), "expected main");
+    link(cell(15), cell(11), true);
+    resolve_literals();
+    app_assembly(imports)
+}
