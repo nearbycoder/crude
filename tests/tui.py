@@ -132,6 +132,7 @@ class Terminal:
         if key:
             self.send(key)
         data = self.expect(LEAVE)
+        tail = data[-380:]
         assert ESC + b"[?25h" in data and ESC + b"[?2004l" in data
         # Darwin drains pending output when revoking a session's tty.
         # Continue reading through EOF, including supervisor diagnostics.
@@ -150,7 +151,8 @@ class Terminal:
             if not data:
                 break
             self.pending += data
-        assert self.process.wait(timeout=2) == status, self.pending[-800:]
+        actual = self.process.wait(timeout=2)
+        assert actual == status, (actual, status, tail, self.pending[-800:])
 
 
 @contextlib.contextmanager
