@@ -150,10 +150,12 @@ fn cadence_refresh() -> unit needs { native } {
         set_cell(CAD_ART, plus(1, theme))
     };
     let seconds = plus(cadence_seconds(), 1);
+    let status = mac_get(cell(CAD_STATUS), "button");
+    // The status item owns the formatted value while windows are hidden.
+    let time = if cell(CAD_LAST) == seconds { mac_get(status, "title") } else { cadence_time() };
     if cell(CAD_LAST) != seconds {
-        let status = mac_get(cell(CAD_STATUS), "button");
-        mac_set(status, "setTitle:", cadence_time());
-        mac_set(status, "setAccessibilityValue:", cadence_time());
+        mac_set(status, "setTitle:", time);
+        mac_set(status, "setAccessibilityValue:", time);
         set_cell(CAD_LAST, seconds)
     };
     let state = if cadence_running() { 1 } else { if seconds == 1 { 2 } else { 3 } };
@@ -162,7 +164,7 @@ fn cadence_refresh() -> unit needs { native } {
             let base = cadence_base(i);
             if cadence_widget(i, 14) != seconds {
                 let clock = cadence_widget(i, CAD_CLOCK);
-                mac_set(clock, "setStringValue:", cadence_time());
+                mac_set(clock, "setStringValue:", time);
                 mac_set(clock, "setNeedsDisplay:", 1);
                 set_cell(plus(base, 14), seconds)
             };

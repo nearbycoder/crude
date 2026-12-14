@@ -77,6 +77,8 @@ fn cadence_contrast(dark: bool) -> unit needs { native, stdout } {
     ensure(ink > 20 && ink < 600, "missing contrasting clock ink")
 }
 fn cadence_assert_views() -> unit needs { native } {
+    let status = mac_get(cell(CAD_STATUS), "button");
+    ensure((mac_one(cadence_time(), "isEqual:", mac_get(status, "title")) & 255) == 1, "stale status item");
     for i in range(3) {
         ensure(cadence_visible(i), "expected all three surfaces");
         let clock = cadence_widget(i, CAD_CLOCK);
@@ -128,8 +130,9 @@ fn cadence_script() -> unit needs { native, stdout } {
             ensure(!cadence_visible(0), "main window did not close");
             cadence_open()
         };
-        mac_set(cell(CAD_PANEL), "orderFront:", 0);
-        cadence_toggle_menu()
+        mac_set(mac_one(cell(CAD_ACCESSORY), "viewWithTag:", CAD_MINI), "performClick:", 0);
+        mac_set(mac_get(cell(CAD_STATUS), "button"), "performClick:", 0);
+        ensure(cell(CAD_ACTIONS) == 2, "one action per window control")
     };
     if step == 1 {
         cadence_assert_views();
@@ -141,10 +144,17 @@ fn cadence_script() -> unit needs { native, stdout } {
         print("idle")
     };
     if step == 2 {
+        if cell(CAD_TEST) == 1 { mac_set(cell(CAD_PANEL), "orderOut:", 0) };
         mac_set(cadence_widget(1, CAD_PLAY), "performClick:", 0);
         print("active")
     };
     if step == 3 {
+        ensure(cadence_running() && cadence_seconds() < times(60, cadence_minutes()), "countdown did not advance");
+        if cell(CAD_TEST) == 1 {
+            ensure(cadence_widget(2, 14) == 2521, "hidden clock refreshed");
+            mac_set(mac_one(cell(CAD_ACCESSORY), "viewWithTag:", CAD_MINI), "performClick:", 0)
+        };
+        cadence_assert_views();
         mac_set(cadence_widget(1, CAD_RESET), "performClick:", 0);
         print("cycle")
     };
@@ -160,7 +170,7 @@ fn cadence_script() -> unit needs { native, stdout } {
         print("Cadence passed");
         mac_set(cell(CAD_APP), "terminate:", 0)
     } else {
-        let delay = if cell(CAD_TEST) == 1 { 160 } else {
+        let delay = if cell(CAD_TEST) == 1 { if step == 2 { 1400 } else { 160 } } else {
             if step == 1 { 3000 } else { if step == 2 { 30000 } else {
                 if step < 4 { 500 } else { if minus(step, 3) % 18 == 0 { 400 } else { 50 } }
             } }
