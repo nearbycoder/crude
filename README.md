@@ -26,6 +26,11 @@ and renders a high-resolution PNG without a display.
 
 ## Build an interactive app
 
+- [Shoal, a shared Mac and Windows workspace](docs/workspace.md), runs
+  the same Oil components, display list, editor and semantics on both systems.
+  Try a 1,000-session sidebar, a 10,000-message history and a resource inspector.
+  Build with `tools/build-workspace.sh out/Shoal.app` on Apple silicon
+  or `./tools/build-windows.ps1 -Workspace out/Shoal.exe` on Windows x64.
 - [Start a Mac app with Oil](docs/macos.md#start-a-project-with-omac).
   On Apple silicon, the official `omac` driver generates a portable model,
   a Crude canvas and native controls. Run

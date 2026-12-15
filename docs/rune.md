@@ -2,7 +2,8 @@
 
 Crude targets observable behavior in [Rune at d14c951](https://github.com/anomalyco/rune/tree/d14c95174d9eaa414724c7c3fc16035a522790fd).
 The reference is pinned so a change on Rune's development branch does
-not silently change the target. Crude uses freestanding Oil throughout.
+not silently change the target. Crude's UI runs in Oil. The shared desktop
+uses system adapters for font and drawing primitives, events and accessibility.
 The checks below compare Crude runs across inputs and CPU architectures.
 They do not establish pixel equality with Rune.
 
@@ -143,5 +144,6 @@ Crude's full desktop gallery targets Linux x64 and ARM64. The browser uses the
 same Oil models and painters through WebAssembly. The [Oil platform
 matrix](https://github.com/nearbycoder/oil/blob/v0.4.2/docs/platform-bootstrap.md)
 describes compiler targets. The [AppKit](macos.md) and [Win32](windows.md)
-starters share a timer model. [Terminal apps](terminal.md) support Linux
+starters share a timer model. [Shoal](workspace.md) shares the whole
+desktop view, event handling, virtual lists and editor across the two OSes. [Terminal apps](terminal.md) support Linux
 and Apple silicon. These hosts cover a subset of the desktop gallery.

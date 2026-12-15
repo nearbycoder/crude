@@ -174,6 +174,27 @@ def replay(path):
     session.close()
     return digest
 
+def viewports(path):
+    s = Session(path)
+    for w in (420,580,709,710,960,993,994,1024,1120,1320,1550,3840):
+        for h in (440,512,620,840,2160):
+            f = s.event(1,w,h)
+            assert f['follow'] and f['messages']==10000 and 4003 in s.nodes
+            assert s.key('K',2)['modal']==1
+            s.event(7,text="nonsense")
+            assert list(s.nodes)==[32]
+            assert s.key(27)['modal']==0
+            assert s.event(9,w-1,h-1)['modal']==2
+            assert s.key(27)['modal']==0
+            if w<710:
+                assert s.action(16)['modal']==4
+                s.key(27)
+            if w<994:
+                assert s.action(4003)['modal']==5
+                s.key(27)
+            s.action(3)
+    print("Checked overlays and route access at 60 viewport sizes",s.close())
+
 def benchmark(path):
     s=Session(path)
     s.event(1,1240,800)
@@ -193,4 +214,5 @@ if __name__ == "__main__":
     digest=replay(sys.argv[1])
     assert digest==replay(sys.argv[1])
     print("Verified repeatable desktop frames",digest)
+    viewports(sys.argv[1])
     benchmark(sys.argv[1])

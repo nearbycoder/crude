@@ -1,5 +1,18 @@
 # Build a native Mac app with Crude
 
+## Start a shared desktop app
+
+For an app with custom components, use [Shoal](workspace.md). From the
+Crude root with a sibling Oil clone, run
+`tools/build-workspace.sh out/Shoal.app` and `open out/Shoal.app`.
+The [same Oil sources](../examples/workspace/sources.txt) build on both
+platforms. Change the workspace model, view and event handlers together.
+Keep OS code limited to presenting the surface, forwarding input and
+providing system services. Run the [native and replay checks](workspace.md#verify)
+before extending the app.
+
+## Native control examples
+
 [Plan a Mac app with an agent](https://nearbycoder.github.io/crude/#macos),
 start a project with the official `omac` driver or build
 [Cadence](../examples/macos/) directly. Cadence is a countdown with

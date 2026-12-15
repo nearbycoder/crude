@@ -1,5 +1,18 @@
 # Build a native Windows app with Crude
 
+## Start a shared desktop app
+
+For an app with custom components, use [Shoal](workspace.md). From the
+Crude root with a sibling Oil clone, run
+`./tools/build-windows.ps1 -Workspace out/Shoal.exe` and `./out/Shoal.exe`.
+The [same Oil sources](../examples/workspace/sources.txt) build on both
+platforms. Change the workspace model, view and event handlers together.
+Keep OS code limited to presenting the surface, forwarding input and
+providing system services. Run the [native and replay checks](workspace.md#verify)
+before extending the app.
+
+## Native control examples
+
 [Plan a Windows app](https://nearbycoder.github.io/crude/#windows) or
 build [Cadence](../examples/windows/) directly. The Windows and
 [Mac](macos.md) versions use the same Oil countdown, semantic IDs and
