@@ -233,7 +233,8 @@ sealed class Tree : FrameworkElementAutomationPeer {
         return result;
     }
     internal void Refresh(int before) {
-        GetChildrenCore();
+        // Virtualized rows may disappear and return with new generations.
+        ResetChildrenCache();
         InvalidatePeer();
         Leaf leaf;
         if (before!=surface.focus && items.TryGetValue(surface.focus,out leaf) && ListenerExists(AutomationEvents.AutomationFocusChanged))

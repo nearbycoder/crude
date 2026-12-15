@@ -6,10 +6,12 @@ static void mouse(NSWindow *w, Surface *v, NSEventType type, int x, int y) {
     NSPoint point = [v convertPoint:NSMakePoint(x,y) toView:nil];
     NSEvent *e = [NSEvent mouseEventWithType:type location:point modifierFlags:0 timestamp:0
          windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
-    [w sendEvent:e];
+    if (type==NSEventTypeLeftMouseDown) [v mouseDown:e];
+    if (type==NSEventTypeLeftMouseDragged) [v mouseDragged:e];
+    if (type==NSEventTypeLeftMouseUp) [v mouseUp:e];
 }
 static void key(NSWindow *w, NSString *s, int code, NSUInteger flags) {
-    [w sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:0
+    [(Surface *)w.contentView keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:0
         windowNumber:w.windowNumber context:nil characters:s charactersIgnoringModifiers:s isARepeat:NO keyCode:code]];
 }
 static void validate(NSWindow *w, Surface *v, NSString *dir) {
@@ -20,6 +22,7 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
     }
     check(v.subviews.count == 0 && v.accessibilityChildren.count > 10,@"one canvas and AX projection");
     check([[(Action *)[v accessibilityFocusedUIElement] accessibilityLabel] isEqual:@"Message"],@"AX focus");
+    NSLog(@"Surface %@ by %@",v.frameData[@"width"],v.frameData[@"height"]);
     mouse(w,v,NSEventTypeLeftMouseDown,254,200);
     mouse(w,v,NSEventTypeLeftMouseDragged,294,200);
     mouse(w,v,NSEventTypeLeftMouseUp,294,200);
