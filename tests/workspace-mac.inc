@@ -24,6 +24,9 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
     check(v.subviews.count == 0 && v.accessibilityChildren.count > 10,@"one canvas and AX projection");
     check([[(Action *)[v accessibilityFocusedUIElement] accessibilityLabel] isEqual:@"Message"],@"AX focus");
     NSLog(@"Surface %@ by %@",v.frameData[@"width"],v.frameData[@"height"]);
+    [v send:17 a:254 b:200 c:0 d:1 text:nil];
+    [v send:17 a:254 b:210 c:0 d:1 text:nil];
+    check([v.frameData[@"cursor"] intValue]==3 && [v.frameData[@"focus"] intValue]==3,@"splitter cursor");
     mouse(w,v,NSEventTypeLeftMouseDown,254,200);
     mouse(w,v,NSEventTypeLeftMouseDragged,294,200);
     mouse(w,v,NSEventTypeLeftMouseUp,294,200);

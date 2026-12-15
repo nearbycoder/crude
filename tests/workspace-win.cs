@@ -21,6 +21,9 @@ static class Validation {
         var peer = UIElementAutomationPeer.CreatePeerForElement(v);
         var nodes = peer.GetChildren();
         Check(nodes.Count>10 && nodes.Any(p=>p.GetName()=="Message"),"UIA nodes");
+        v.Send(17,254,200,0,1);
+        v.Send(17,254,210,0,1);
+        Check(v.Cursor==Cursors.SizeWE && v.focus==3,"splitter cursor");
         v.Pointer(new Point(254,200),2,0); v.Pointer(new Point(294,200),3,0); v.Pointer(new Point(294,200),4,0);
         Check((int)v.state[0]==294,"splitter");
         w.Width=680; w.UpdateLayout();

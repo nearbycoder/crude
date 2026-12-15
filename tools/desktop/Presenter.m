@@ -264,8 +264,9 @@ static NSInteger virtualKey(NSEvent *e) {
 - (void)mouseMoved:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     [self send:17 a:p.x b:p.y c:0 d:1 text:nil];
+    NSInteger shape = [_frameData[@"cursor"] integerValue];
     NSCursor *cursor = @[NSCursor.arrowCursor,NSCursor.pointingHandCursor,NSCursor.IBeamCursor,
-        NSCursor.resizeLeftRightCursor][[_frameData objectForKey:@"cursor"] integerValue];
+        NSCursor.resizeLeftRightCursor][shape];
     [cursor set];
 }
 - (void)mouseExited:(NSEvent *)e {

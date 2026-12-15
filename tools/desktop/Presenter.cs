@@ -27,7 +27,7 @@ sealed class Surface : FrameworkElement {
     internal object[] nodes { get { return (object[])frame["nodes"]; } }
     internal object[] state { get { return (object[])frame["state"]; } }
     internal int focus { get { return (int)frame["focus"]; } }
-    bool composing;
+    bool composing, stopped;
     double fraction;
     public Surface(string dir) {
         Focusable = true;
@@ -63,6 +63,8 @@ sealed class Surface : FrameworkElement {
         TextCompositionManager.AddPreviewTextInputUpdateHandler(this, Mark);
     }
     internal void Stop() {
+        if (stopped) return;
+        stopped = true;
         timer.Stop();
         string temp = path+"."+Guid.NewGuid().ToString("N");
         try {
@@ -76,6 +78,8 @@ sealed class Surface : FrameworkElement {
         core.Dispose();
     }
     internal void Send(int kind, int a=0, int b=0, int c=0, int d=0, string text="") {
+        // WPF can deliver MouseLeave or lost focus after Closed.
+        if (stopped) return;
         text = text.Replace("\r\n","\n").Replace('\r','\n');
         int n = Encoding.UTF8.GetByteCount(text);
         if (n>4096 || text.Contains("\0")) { System.Media.SystemSounds.Beep.Play(); return; }
@@ -230,6 +234,11 @@ sealed class Surface : FrameworkElement {
             if (String.IsNullOrEmpty(dir)) return 2;
 #endif
             var app = new Application();
+#if CRUDE_DESKTOP_TEST
+            app.DispatcherUnhandledException += delegate(object sender,DispatcherUnhandledExceptionEventArgs e) {
+                File.WriteAllText(Path.Combine(dir,"failure.txt"),e.Exception.ToString());
+            };
+#endif
             var surface = new Surface(dir);
             var w = new Window { Content=surface, Width=1256,Height=840,MinWidth=440,MinHeight=488,Title="Shoal" };
             w.ContentRendered += delegate {
