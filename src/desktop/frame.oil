@@ -197,3 +197,8 @@ fn desk_end() -> unit needs { native, stdout } {
         err(e) { let failed = fault("desktop frame too large", e); }
     }
 }
+
+// Internal operations with validated spans or guaranteed membership.
+fn desk_require(outcome: result) -> unit needs { native } {
+    match outcome { ok(v) {} err(e) { let failed = fault("desktop invariant", e); } }
+}

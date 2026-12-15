@@ -10,3 +10,4 @@ foreach ($run in 1,2) {
     }
 }
 Get-Content "$env:CRUDE_TEST_DIR/restored.txt"
+Get-Content "$env:CRUDE_TEST_DIR/memory.txt"

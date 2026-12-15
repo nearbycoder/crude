@@ -9,7 +9,7 @@ import time
 
 class Session:
     def __init__(self, binary):
-        self.proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.proc = subprocess.Popen(binary if isinstance(binary,list) else [binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.digest = hashlib.sha256()
 
     def event(self, kind, a=0, b=0, c=0, d=0, text=""):
@@ -154,6 +154,9 @@ def benchmark(path):
         start=time.perf_counter_ns()
         s.event(5,524,304,(i//100)%2,48)
         if i>=5: samples.append((time.perf_counter_ns()-start)/1e6)
+    if sys.platform.startswith("linux"):
+        with open(f"/proc/{s.proc.pid}/status") as status:
+            print("Worker", *(line.strip() for line in status if line.startswith(("VmRSS:", "VmHWM:"))))
     s.close()
     print(platform.platform(), "300 scroll events, worker round trip incl. JSON + assertions, ms",
           "median %.3f p95 %.3f max %.3f"%(statistics.median(samples),sorted(samples)[284],max(samples)))

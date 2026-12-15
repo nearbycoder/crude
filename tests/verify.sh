@@ -145,6 +145,7 @@ tests/registry.sh
 tests/gallery.sh
 tests/semantics.sh
 tests/tui.sh
+tests/workspace.sh
 tests/grapheme.sh
 tests/forms.sh
 tests/daybook.sh

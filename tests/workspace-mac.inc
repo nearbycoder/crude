@@ -1,4 +1,5 @@
-// Compiled only in an isolated test bundle. Send actual window events.
+// Compiled only in an isolated test bundle. Deliver synthesized NSEvents.
+#import <sys/resource.h>
 static void check(BOOL ok, NSString *what) {
     if (!ok) { NSLog(@"Failed %@",what); exit(1); }
 }
@@ -51,7 +52,8 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
     check([v.frameData[@"preedit"] isEqual:@"試"],@"composition");
     [v insertText:draft replacementRange:NSMakeRange(NSNotFound,0)];
     check([v.frameData[@"state"][5] isEqual:draft],@"commit");
-    [v send:1 a:1120 b:620 c:0 d:0 text:nil];
+    [w setContentSize:NSMakeSize(1120,620)];
+    check(NSEqualSizes(v.bounds.size,NSMakeSize(1120,620)),@"snapshot surface");
     [v send:5 a:460 b:340 c:0 d:80 text:nil];
     check(![v.frameData[@"follow"] boolValue],@"scroll");
     [[NSJSONSerialization dataWithJSONObject:v.frameData options:0 error:nil]
@@ -62,16 +64,14 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
             pixelsWide:size.width*scale pixelsHigh:size.height*scale bitsPerSample:8 samplesPerPixel:4
             hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
         bitmap.size = size;
-        [NSGraphicsContext saveGraphicsState];
-        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
-        NSAffineTransform *flip = [NSAffineTransform transform];
-        [flip translateXBy:0 yBy:size.height]; [flip scaleXBy:1 yBy:-1]; [flip concat];
-        [v drawRect:NSMakeRect(0,0,size.width,size.height)];
-        [NSGraphicsContext restoreGraphicsState];
+        [v cacheDisplayInRect:v.bounds toBitmapImageRep:bitmap];
         NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         check(png.length > 10000, @"snapshot");
         [png writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"mac-%d.png",scale]] atomically:YES];
     }
+    struct rusage memory;
+    if (getrusage(RUSAGE_SELF,&memory)==0)
+        NSLog(@"AppKit host peak RSS through both renders %ld bytes", memory.ru_maxrss);
     NSLog(@"Verified native window, pointer, shortcut, AX actions, text, scrolling and 1x/2x renders");
     [w close];
 }

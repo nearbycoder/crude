@@ -14,7 +14,7 @@ tools/oil-snapshot.sh "$work/pin"
 tools/rebuild-oil.sh "$work/pin" "$work/compiler"
 inputs=()
 while IFS= read -r path; do inputs+=("$path"); done <examples/workspace/sources.txt
-"$work/compiler" build "${inputs[@]}" -o "$work/RelayCore"
+"$work/compiler" build --checked "${inputs[@]}" -o "$work/RelayCore"
 if [[ $1 == *.app ]]; then
     [[ $host == macos-arm64 ]] || { echo 'Build the .app on Apple silicon' >&2; exit 2; }
     bundle="$work/Relay.app"

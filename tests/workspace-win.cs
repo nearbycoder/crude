@@ -57,6 +57,8 @@ static class Validation {
                 png.Save(stream); Check(stream.Length>10000,"render");
             }
         }
+        File.WriteAllText(Path.Combine(dir,"memory.txt"),"Windows host peak working set through four renders " +
+            System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 + " bytes");
         w.Close();
     }
 }

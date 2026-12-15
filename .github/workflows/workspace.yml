@@ -37,6 +37,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           export OIL_HOME="$PWD/out/oil.git" CRUDE_TEST_DIR="$PWD/out/evidence"
+          sysctl -n machdep.cpu.brand_string
           tools/build-workspace.sh out/Relay.app
           out/Relay.app/Contents/MacOS/Relay
           out/Relay.app/Contents/MacOS/Relay
@@ -48,6 +49,7 @@ jobs:
         run: |
           $env:OIL_HOME = (Resolve-Path out/oil.git).Path
           $env:CRUDE_TEST_DIR = (Resolve-Path out/evidence).Path
+          (Get-CimInstance Win32_Processor).Name
           ./tools/build-windows.ps1 -Workspace out/Relay.exe
           ./tests/workspace.ps1 out/Relay.exe
           python tests/workspace.py out/RelayCore.exe

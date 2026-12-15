@@ -143,7 +143,7 @@ fn ws_style(key: u64) -> u64 {
 fn ws_prose(i: u64, body: bytes) -> unit needs { native } {
     let b = 41000;
     markdown_init(b, 512);
-    let parsed = markdown_append(b, 0, body, true, true);
+    desk_require(markdown_append(b, 0, body, true, true));
     let at = ws_fixture(i);
     let count = fold j in range(len(body)) with n = 0 {
         if markdown_style(b, j) & 1 != 0 || markdown_byte(b, j) == 10 {
@@ -232,7 +232,7 @@ fn ws_stream(at: u64, n: u64, scope: u64, id: u64, rev: u64, seq: u64) -> bool n
     if key < 20000 || plus(cell(p), n) > DC_LIMIT || !desk_accept(STREAM, scope, id, rev, seq, n == 0) { false } else {
         desk_copy(plus(plus(p, 1), cell(p)), at, n);
         set_cell(p, plus(cell(p), n));
-        let measured = vlist_measure(LOG, key, ws_height(key));
+        desk_require(vlist_measure(LOG, key, ws_height(key)));
         if cell(FOLLOW) != 0 { ws_tail() };
         true
     }

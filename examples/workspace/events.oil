@@ -77,7 +77,7 @@ fn ws_action(id: u64) -> unit needs { native } {
         let key = minus(id, 50000);
         if ws_style(key) == 3 {
             let p = plus(EXPAND, key); set_cell(p, minus(1, cell(p)));
-            let changed = vlist_measure(LOG, key, ws_height(key));
+            desk_require(vlist_measure(LOG, key, ws_height(key)));
             if cell(FOLLOW) == 1 { ws_tail() }
         }
     }
@@ -319,7 +319,7 @@ fn ws_event(kind: u64, a: u64, b: u64, c: u64, d: u64) -> unit needs { native } 
     if kind == 13 && cell(D_STEP) == 0 && a >= 204 && a <= 420 && b >= 240 && b <= 420 &&
        c >= 1 && c <= 2 && d >= 1 && d <= 1000 && n <= DC_LIMIT {
         set_cell(LEFT, a); set_cell(RIGHT, b); ws_open(c, d); dc_load(data, n);
-        ws_layout(width(), height()); let shown = vlist_scroll_to(SESS, d, false);
+        ws_layout(width(), height()); desk_require(vlist_scroll_to(SESS, d, false));
     };
     if kind == 14 && cell(D_STEP) == 1 && a <= 80 && a % 7 != 0 { set_cell(plus(active_meta(), 2), a) };
     if kind == 15 { ws_cancel() };

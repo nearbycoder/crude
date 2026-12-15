@@ -30,7 +30,7 @@ fn dc_save(i: u64) -> unit needs { native } {
 }
 fn dc_pos(a: u64, c: u64) -> unit needs { native } {
     let n = grapheme_count(DC_EDIT);
-    let positioned = grapheme_position(DC_EDIT, minimum(a, n), minimum(c, n));
+    desk_require(grapheme_position(DC_EDIT, minimum(a, n), minimum(c, n)));
 }
 fn dc_undo(redo: bool) -> unit needs { native } {
     let i = cell(DC_CURRENT);
@@ -39,7 +39,7 @@ fn dc_undo(redo: bool) -> unit needs { native } {
         let next = if redo { plus(i, 1) } else { minus(i, 1) };
         let p = plus(DC_HISTORY, times(next % 17, 2052));
         dc_pos(0, grapheme_count(DC_EDIT));
-        let restored = grapheme_replace(DC_EDIT, plus(p, 3), cell(plus(p, 2)), true);
+        desk_require(grapheme_replace(DC_EDIT, plus(p, 3), cell(plus(p, 2)), true));
         dc_pos(cell(p), cell(plus(p, 1)));
         set_cell(DC_CURRENT, next)
     }
