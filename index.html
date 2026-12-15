@@ -28,7 +28,7 @@
 <link rel="preload" href="./frames/cover.png?v=d35ff570c3fd" as="image">
 <link rel="modulepreload" href="./runtime.mjs?v=8bad02e3e251">
 <link rel="modulepreload" href="./renderer.mjs?v=17343bca08d8">
-<script type="module" src="./gallery.mjs?v=85f0c87762a5"></script>
+<script type="module" src="./gallery.mjs?v=347b7392bf1c"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -109,7 +109,8 @@
   <section id="macos" aria-labelledby="mac-title" tabindex="-1">
     <div class="instructions">
       <h2 id="mac-title">Plan a Mac app</h2>
-      <p>Start a new project with <a id="omac-guide" href="https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/docs/mac-apps.md#first-window">Oil’s Mac driver and Crude</a>, or describe your app and copy the brief into your coding agent.</p>
+      <p>For a shared Mac and Windows UI, <a href="https://github.com/nearbycoder/crude/blob/main/docs/workspace.md">build Shoal</a>. Crude draws the workspace and handles editing, scrolling and shortcuts on both systems.</p>
+      <p>For Mac native controls, try <a id="omac-guide" href="https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/docs/mac-apps.md#first-window">Oil’s Mac driver and Crude</a>, or describe your app and copy the brief into your coding agent.</p>
       <div id="mac-options" hidden>
         <label for="mac-idea">What should your app do?</label>
         <textarea id="mac-idea" rows="3" maxlength="1200" placeholder="A focus timer that tracks writing sessions and reminds me to take breaks."></textarea>
@@ -135,7 +136,14 @@ Propose a native macOS app in Crude and Oil. Start with a short plan covering
 the main user task, what persists, keyboard shortcuts, accessibility, and how
 to verify the first interactive build. Flag decisions that need my input.
 
-For a new app, start with the official Oil 0.4.2 Mac driver. Verify it at
+For an app with a custom desktop UI, start with Shoal. In the Crude root
+with a sibling Oil clone, run tools/build-workspace.sh out/Shoal.app
+then open out/Shoal.app. Edit examples/workspace/{model,view,events}.oil.
+Keep rendering, layout, hit testing, text, selection and shortcuts in Oil.
+The single AppKit surface presents the same commands as Windows.
+Use the native checks and replay in https://github.com/nearbycoder/crude/blob/main/docs/workspace.md.
+
+For a Mac-only app with native controls, try the official Oil 0.4.2 Mac driver. Verify it at
 https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/docs/mac-apps.md#first-window.
 Run omac doctor, then omac new Focus --template mac-app --menu-bar --crude
 and omac dev Focus --checked. Keep time injectable and test the portable
@@ -206,7 +214,8 @@ Use local ad hoc signing for development. Ask before distributing the app.</text
   <section id="windows" aria-labelledby="win-title" tabindex="-1">
     <div class="instructions">
       <h2 id="win-title">Plan a Windows app</h2>
-      <p>Start with Cadence. Its resizable window, notification area menu and floating timer share the same Oil model as the <a href="#macos">Mac app</a>.</p>
+      <p>For a shared Windows and Mac UI, <a href="https://github.com/nearbycoder/crude/blob/main/docs/workspace.md">build Shoal</a>. Use one Oil view for the virtual lists, editor and resource inspector.</p>
+      <p>For Win32 controls, try Cadence. Its resizable window, notification area menu and floating timer share the same Oil model as the <a href="#macos">Mac app</a>.</p>
       <div id="win-options" hidden>
         <label for="win-idea">What should your app do?</label>
         <textarea id="win-idea" rows="3" maxlength="1200" placeholder="A focus timer that counts completed writing sessions."></textarea>
@@ -229,7 +238,15 @@ Use local ad hoc signing for development. Ask before distributing the app.</text
 Use the oil.lock in your Crude checkout if it differs.
 
 Plan a native Windows x64 app in Crude and Oil. Identify the main action,
-what persists and which views the user needs. Start by running Cadence.
+what persists and which views the user needs. For a custom desktop UI,
+start with Shoal. In the Crude root with a sibling Oil clone, run
+./tools/build-windows.ps1 -Workspace out/Shoal.exe then ./out/Shoal.exe.
+Keep ShoalCore.exe beside it. Edit examples/workspace/{model,view,events}.oil.
+Use the same view and semantic IDs as the Mac app. The single WPF surface
+provides drawing, input and UI Automation. Keep product widgets in Oil.
+https://github.com/nearbycoder/crude/blob/main/docs/workspace.md
+
+For a Win32 app with native controls, try Cadence.
 Use PowerShell, Git and tar.exe on Windows 10 or 11 x64. Review the compiler
 provenance at https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance.
 The builder verifies oil-windows-x64.exe against the locked release and
@@ -244,7 +261,7 @@ Set-Location crude
 ./out/Cadence.exe
 ```
 
-Use examples/macos/model.oil for the shared reducer and semantics tree.
+For Cadence, use examples/macos/model.oil for the shared reducer and semantics tree.
 Map stable IDs to Win32 controls in examples/windows/views.oil. Route
 keyboard and pointer input once through examples/windows/host.oil.
 Use native title bars, DPI-aware sizing and accessible labels. Give the
@@ -359,7 +376,14 @@ Propose a native macOS app in Crude and Oil. Start with a short plan covering
 the main user task, what persists, keyboard shortcuts, accessibility, and how
 to verify the first interactive build. Flag decisions that need my input.
 
-For a new app, start with the official Oil 0.4.2 Mac driver. Verify it at
+For an app with a custom desktop UI, start with Shoal. In the Crude root
+with a sibling Oil clone, run tools/build-workspace.sh out/Shoal.app
+then open out/Shoal.app. Edit examples/workspace/{model,view,events}.oil.
+Keep rendering, layout, hit testing, text, selection and shortcuts in Oil.
+The single AppKit surface presents the same commands as Windows.
+Use the native checks and replay in https://github.com/nearbycoder/crude/blob/main/docs/workspace.md.
+
+For a Mac-only app with native controls, try the official Oil 0.4.2 Mac driver. Verify it at
 https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/docs/mac-apps.md#first-window.
 Run omac doctor, then omac new Focus --template mac-app --menu-bar --crude
 and omac dev Focus --checked. Keep time injectable and test the portable
@@ -414,7 +438,15 @@ This gallery used Oil 0.4.2 at 19422db59d8602dc89de0fc9cdcff7ef168e0325.
 Use the oil.lock in your Crude checkout if it differs.
 
 Plan a native Windows x64 app in Crude and Oil. Identify the main action,
-what persists and which views the user needs. Start by running Cadence.
+what persists and which views the user needs. For a custom desktop UI,
+start with Shoal. In the Crude root with a sibling Oil clone, run
+./tools/build-windows.ps1 -Workspace out/Shoal.exe then ./out/Shoal.exe.
+Keep ShoalCore.exe beside it. Edit examples/workspace/{model,view,events}.oil.
+Use the same view and semantic IDs as the Mac app. The single WPF surface
+provides drawing, input and UI Automation. Keep product widgets in Oil.
+https://github.com/nearbycoder/crude/blob/main/docs/workspace.md
+
+For a Win32 app with native controls, try Cadence.
 Use PowerShell, Git and tar.exe on Windows 10 or 11 x64. Review the compiler
 provenance at https://github.com/nearbycoder/oil/blob/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/README.md#verification-and-provenance.
 The builder verifies oil-windows-x64.exe against the locked release and
@@ -429,7 +461,7 @@ Set-Location crude
 ./out/Cadence.exe
 ```
 
-Use examples/macos/model.oil for the shared reducer and semantics tree.
+For Cadence, use examples/macos/model.oil for the shared reducer and semantics tree.
 Map stable IDs to Win32 controls in examples/windows/views.oil. Route
 keyboard and pointer input once through examples/windows/host.oil.
 Use native title bars, DPI-aware sizing and accessible labels. Give the
@@ -507,6 +539,7 @@ directly. Oil owns the model and actions. The browser hosts the DOM.
 
 ## Guides
 
+- [Shared Oil desktop UI on macOS and Windows](https://github.com/nearbycoder/crude/blob/main/docs/workspace.md)
 - [Native Mac apps with Cadence](https://github.com/nearbycoder/crude/blob/main/docs/macos.md)
 - [Crude build and desktop counter](https://github.com/nearbycoder/crude#build)
 - [Oil setup and updates](https://github.com/nearbycoder/crude/blob/main/docs/oil.md)

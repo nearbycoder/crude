@@ -584,7 +584,7 @@ window.addEventListener("keydown", event => {
 })
 window.addEventListener("hashchange", route)
 try {
-  const response = await fetch("./catalog.json?v=477ee6c52102")
+  const response = await fetch("./catalog.json?v=2b62664dd9d5")
   if (!response.ok) throw Error("Catalog unavailable")
   entries = await response.json()
   for (const entry of entries) entry.tours ??= []
