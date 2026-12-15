@@ -1,4 +1,4 @@
-// Relay palette. Geometry is in logical points. One pass emits vector
+// Shoal palette. Geometry is in logical points. One pass emits vector
 // primitives and the exact clipped regions used by dispatch and AX/UIA.
 const PAPER: u64 = 1514019;
 const SIDE: u64 = 1185052;
@@ -46,7 +46,7 @@ fn ws_thumb(b: u64, x: u64, y: u64) -> unit needs { native, stdout } {
 fn ws_sidebar(w: u64) -> unit needs { native, stdout } {
     desk_box(0, 0, w, height(), 0, SIDE);
     desk_box(16, 18, 32, 32, 9, MINT);
-    desk_text(25, 20, 23, 19, 1, INK, "R");
+    desk_text(25, 20, 23, 19, 1, INK, "S");
     ws_button(1, 58, 19, minus(w, 76), if cell(WS) == 1 { "North Coast    /  1" } else { "Harbor Lab    /  2" }, false, false);
     ws_field(2, 14, 68, minus(w, 28), "Search 1,000 sessions", QUERY);
     desk_clip(0, 114, w, vlist_viewport(SESS), vlist_offset(SESS));
@@ -157,7 +157,7 @@ fn ws_message(i: u64) -> unit needs { native, stdout } {
     let mine = style == 1 || (style == 5 && cell(plus(ws_post(minus(key, 20000)), 3)) == 0);
     let action = plus(50000, key);
     let name = if tool { if h == 48 { "+  Inspect data" } else { "-   Inspect data" } } else {
-        if mine { "You" } else { "Relay" }
+        if mine { "You" } else { "Shoal" }
     };
     if tool || style == 2 || cell(D_FOCUS) == action {
         desk_box(x, plus(y, 3), w, minus(h, 6), 9, if style == 2 { SIDE } else { TILE })

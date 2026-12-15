@@ -14,21 +14,21 @@ tools/oil-snapshot.sh "$work/pin"
 tools/rebuild-oil.sh "$work/pin" "$work/compiler"
 inputs=()
 while IFS= read -r path; do inputs+=("$path"); done <examples/workspace/sources.txt
-"$work/compiler" build --checked "${inputs[@]}" -o "$work/RelayCore"
+"$work/compiler" build --checked "${inputs[@]}" -o "$work/ShoalCore"
 if [[ $1 == *.app ]]; then
     [[ $host == macos-arm64 ]] || { echo 'Build the .app on Apple silicon' >&2; exit 2; }
-    bundle="$work/Relay.app"
+    bundle="$work/Shoal.app"
     mkdir -p "$bundle/Contents/MacOS"
     cp tools/desktop/Info.plist "$bundle/Contents/"
-    mv "$work/RelayCore" "$bundle/Contents/MacOS/"
+    mv "$work/ShoalCore" "$bundle/Contents/MacOS/"
     flags=(-fobjc-arc)
     if [[ ${CRUDE_TEST_DIR:-} ]]; then flags+=(-DCRUDE_DESKTOP_TEST); fi
     clang "${flags[@]}" -fmodules -mmacosx-version-min=13.0 -framework AppKit \
-        tools/desktop/Presenter.m -o "$bundle/Contents/MacOS/Relay"
-    codesign --force --sign - "$bundle/Contents/MacOS/RelayCore"
+        tools/desktop/Presenter.m -o "$bundle/Contents/MacOS/Shoal"
+    codesign --force --sign - "$bundle/Contents/MacOS/ShoalCore"
     codesign --sign - "$bundle"
     codesign --verify --strict "$bundle"
     mv "$bundle" "$1"
 else
-    ln "$work/RelayCore" "$1"
+    ln "$work/ShoalCore" "$1"
 fi

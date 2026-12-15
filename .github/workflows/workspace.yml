@@ -38,11 +38,11 @@ jobs:
         run: |
           export OIL_HOME="$PWD/out/oil.git" CRUDE_TEST_DIR="$PWD/out/evidence"
           sysctl -n machdep.cpu.brand_string
-          tools/build-workspace.sh out/Relay.app
-          out/Relay.app/Contents/MacOS/Relay
-          out/Relay.app/Contents/MacOS/Relay
-          python3 tests/workspace.py out/Relay.app/Contents/MacOS/RelayCore
-          python3 tests/workspace-frame.py out/Relay.app/Contents/MacOS/RelayCore out/evidence
+          tools/build-workspace.sh out/Shoal.app
+          out/Shoal.app/Contents/MacOS/Shoal
+          out/Shoal.app/Contents/MacOS/Shoal
+          python3 tests/workspace.py out/Shoal.app/Contents/MacOS/ShoalCore
+          python3 tests/workspace-frame.py out/Shoal.app/Contents/MacOS/ShoalCore out/evidence
       - name: Exercise Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -50,10 +50,10 @@ jobs:
           $env:OIL_HOME = (Resolve-Path out/oil.git).Path
           $env:CRUDE_TEST_DIR = (Resolve-Path out/evidence).Path
           (Get-CimInstance Win32_Processor).Name
-          ./tools/build-windows.ps1 -Workspace out/Relay.exe
-          ./tests/workspace.ps1 out/Relay.exe
-          python tests/workspace.py out/RelayCore.exe
-          python tests/workspace-frame.py out/RelayCore.exe out/evidence
+          ./tools/build-windows.ps1 -Workspace out/Shoal.exe
+          ./tests/workspace.ps1 out/Shoal.exe
+          python tests/workspace.py out/ShoalCore.exe
+          python tests/workspace-frame.py out/ShoalCore.exe out/evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

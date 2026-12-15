@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Relay</string>
-<key>CFBundleIdentifier</key><string>dev.nearbycoder.crude.relay</string>
-<key>CFBundleName</key><string>Relay</string>
+<key>CFBundleExecutable</key><string>Shoal</string>
+<key>CFBundleIdentifier</key><string>dev.nearbycoder.crude.shoal</string>
+<key>CFBundleName</key><string>Shoal</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>

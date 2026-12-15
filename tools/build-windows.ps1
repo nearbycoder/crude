@@ -61,18 +61,18 @@ try {
         $core = Join-Path $directory ($base + 'Core.exe')
         if (Test-Path -LiteralPath $core) { throw "Output exists at $core" }
         $sources = Get-Content examples/workspace/sources.txt
-        Invoke-OilStep $rebuilt (@('build') + $sources + @('-o', "$work/RelayCore.exe"))
+        Invoke-OilStep $rebuilt (@('build') + $sources + @('-o', "$work/ShoalCore.exe"))
         $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
         $refs = @('PresentationFramework','PresentationCore','WindowsBase','UIAutomationProvider','UIAutomationTypes') |
             ForEach-Object { "/reference:$framework\WPF\$_.dll" }
         $checks = @()
         if ($env:CRUDE_TEST_DIR) { $checks = @('/define:CRUDE_DESKTOP_TEST','tests\workspace-win.cs') }
         Invoke-OilStep "$framework\csc.exe" (@('/nologo','/target:winexe','/platform:x64','/optimize+',
-            '/win32manifest:tools\desktop\Relay.manifest',"/out:$work/Relay.exe",'/reference:System.Web.Extensions.dll','/reference:System.Xaml.dll') +
+            '/win32manifest:tools\desktop\Shoal.manifest',"/out:$work/Shoal.exe",'/reference:System.Web.Extensions.dll','/reference:System.Xaml.dll') +
             $refs + 'tools\desktop\Presenter.cs' + $checks)
         $null = [IO.Directory]::CreateDirectory($directory)
-        [IO.File]::Copy("$work/RelayCore.exe", $core)
-        [IO.File]::Copy("$work/Relay.exe", $destination)
+        [IO.File]::Copy("$work/ShoalCore.exe", $core)
+        [IO.File]::Copy("$work/Shoal.exe", $destination)
         Write-Host "Built $destination and $core"
         return
     }

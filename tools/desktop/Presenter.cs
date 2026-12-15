@@ -198,14 +198,14 @@ sealed class Surface : FrameworkElement {
     protected override AutomationPeer OnCreateAutomationPeer() { return new Tree(this); }
     [STAThread] public static int Main() {
         try {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Crude","Relay");
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Crude","Shoal");
 #if CRUDE_DESKTOP_TEST
             dir = Environment.GetEnvironmentVariable("CRUDE_TEST_DIR");
             if (String.IsNullOrEmpty(dir)) return 2;
 #endif
             var app = new Application();
             var surface = new Surface(dir);
-            var w = new Window { Content=surface, Width=1256,Height=840,MinWidth=440,MinHeight=488,Title="Relay" };
+            var w = new Window { Content=surface, Width=1256,Height=840,MinWidth=440,MinHeight=488,Title="Shoal" };
             w.ContentRendered += delegate {
                 surface.Focus();
 #if CRUDE_DESKTOP_TEST
@@ -219,7 +219,7 @@ sealed class Surface : FrameworkElement {
 #if CRUDE_DESKTOP_TEST
             File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CRUDE_TEST_DIR"),"failure.txt"),ex.ToString());
 #else
-            MessageBox.Show(ex.Message,"Relay");
+            MessageBox.Show(ex.Message,"Shoal");
 #endif
             return 1;
         }

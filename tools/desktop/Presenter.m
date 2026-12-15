@@ -1,5 +1,5 @@
 // One flipped AppKit surface. No product widgets, document layout or reducer.
-// RelayCore owns hit tests, tab order, text boundaries and display lists.
+// ShoalCore owns hit tests, tab order, text boundaries and display lists.
 #import <AppKit/AppKit.h>
 
 static NSColor *color(NSNumber *value) {
@@ -122,7 +122,7 @@ static NSInteger virtualKey(NSEvent *e) {
 - (void)start:(NSString *)path {
     _statePath = path;
     _child = [NSTask new];
-    _child.executableURL = [[[NSBundle mainBundle].executableURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"RelayCore"];
+    _child.executableURL = [[[NSBundle mainBundle].executableURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"ShoalCore"];
     NSPipe *inPipe = [NSPipe pipe], *outPipe = [NSPipe pipe];
     _child.standardInput = inPipe;
     _child.standardOutput = outPipe;
@@ -308,11 +308,11 @@ static NSInteger virtualKey(NSEvent *e) {
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
     _window.delegate = self; _window.contentMinSize = NSMakeSize(420,440);
-    _window.title = @"Relay"; _window.releasedWhenClosed = NO;
+    _window.title = @"Shoal"; _window.releasedWhenClosed = NO;
     self.surface = [[Surface alloc] initWithFrame:_window.contentView.bounds];
     _window.contentView = _surface;
     NSString *dir = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,NSUserDomainMask,YES).firstObject
-        stringByAppendingPathComponent:@"Crude/Relay"];
+        stringByAppendingPathComponent:@"Crude/Shoal"];
 #ifdef CRUDE_DESKTOP_TEST
     dir = NSProcessInfo.processInfo.environment[@"CRUDE_TEST_DIR"];
     if (!dir.length) exit(2);

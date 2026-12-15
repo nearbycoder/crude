@@ -1,4 +1,4 @@
-// Relay, a fixture-backed desktop. The two spaces deliberately reuse IDs.
+// Shoal, a fixture-backed desktop. The two spaces deliberately reuse IDs.
 const WS: u64 = 100;
 const SESSION: u64 = 101;
 const LEFT: u64 = 102;
