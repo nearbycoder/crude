@@ -116,21 +116,34 @@ sealed class Surface : FrameworkElement {
             if (type==3) { dc.Pop(); continue; }
             Rect r = Bounds(op,1);
             if (type==2) { dc.PushClip(new RectangleGeometry(r)); continue; }
-            if (type==0) {
+            if (type==4) {
+                var g = Geometry.Parse((string)op[9]);
+                var outline = g.Clone();
+                outline.Transform = new MatrixTransform(r.Width/(int)op[5],0,0,r.Height/(int)op[6],r.X,r.Y);
+                var ink = Brush(op[8]);
+                int width = (int)op[7];
+                var pen = width==0 ? null : new Pen(ink,width/10.0) {
+                    LineJoin=PenLineJoin.Round, StartLineCap=PenLineCap.Round, EndLineCap=PenLineCap.Round
+                };
+                dc.DrawGeometry(pen==null ? ink : null,pen,outline);
+            } else if (type==0) {
                 dc.DrawRoundedRectangle(Brush(op[6]),null,r,(int)op[5],(int)op[5]);
             } else {
                 int style = (int)op[6];
                 var size = (int)op[5];
                 var text = new FormattedText((string)op[8],CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,
-                    fonts[style],size,Brush(op[7]),dpi);
+                    fonts[style & 3],size,Brush(op[7]),dpi);
                 dc.PushClip(new RectangleGeometry(r));
-                if ((style & 2)!=0) {
+                double tw = text.WidthIncludingTrailingWhitespace;
+                double dx = (style & 4)!=0 ? (r.Width-tw)/2 : (style & 8)!=0 ? r.Width-tw : 0;
+                if ((style & 16)!=0) dc.PushTransform(new ScaleTransform(tw>0 ? r.Width/tw : 1,1,r.X,r.Y));
+                else if ((style & 2)!=0) {
                     var em = new FormattedText("M",CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
-                        fonts[style],size,Brushes.White,dpi);
+                        fonts[style & 3],size,Brushes.White,dpi);
                     dc.PushTransform(new ScaleTransform(8/em.Width,1,r.X,r.Y));
                 }
-                dc.DrawText(text,new Point(r.X,r.Y+2));
-                if ((style & 2)!=0) dc.Pop();
+                dc.DrawText(text,new Point(r.X+Math.Max(dx,0),r.Y+2));
+                if ((style & 18)!=0) dc.Pop();
                 dc.Pop();
             }
         }

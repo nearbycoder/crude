@@ -10,6 +10,7 @@ src/desktop/frame.oil
 src/desktop/composer.oil
 src/desktop/effects.oil
 examples/workspace/model.oil
+examples/workspace/atlas.oil
 examples/workspace/view.oil
 examples/workspace/events.oil
 examples/workspace/main.oil

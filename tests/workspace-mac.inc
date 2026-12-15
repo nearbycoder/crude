@@ -79,9 +79,28 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
         check(png.length > 10000, @"snapshot");
         [png writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"mac-%d.png",scale]] atomically:YES];
     }
+    [v send:5 a:460 b:340 c:1 d:80 text:nil];
+    [v send:10 a:3 b:[v.frameData[@"generation"] integerValue] c:2 d:0 text:@"Share this route with the field team."];
+    [v send:1 a:1320 b:840 c:0 d:0 text:nil];
+    [[NSJSONSerialization dataWithJSONObject:v.frameData options:0 error:nil]
+        writeToFile:[dir stringByAppendingPathComponent:@"wide.json"] atomically:YES];
+    // Exercise a viewport larger than the CI display with the live painter.
+    NSBitmapImageRep *wide = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:2640 pixelsHigh:1680 bitsPerSample:8 samplesPerPixel:4
+        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext *target = [NSGraphicsContext graphicsContextWithBitmapImageRep:wide];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:target.CGContext flipped:YES];
+    CGContextTranslateCTM(target.CGContext,0,1680);
+    CGContextScaleCTM(target.CGContext,2,-2);
+    [v drawRect:NSMakeRect(0,0,1320,840)];
+    [NSGraphicsContext restoreGraphicsState];
+    [[wide representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+        writeToFile:[dir stringByAppendingPathComponent:@"wide.png"] atomically:YES];
+    [v send:10 a:3 b:[v.frameData[@"generation"] integerValue] c:2 d:0 text:draft];
     struct rusage memory;
     if (getrusage(RUSAGE_SELF,&memory)==0)
-        NSLog(@"AppKit host peak RSS through both renders %ld bytes", memory.ru_maxrss);
+        NSLog(@"AppKit host peak RSS through three renders %ld bytes", memory.ru_maxrss);
     NSLog(@"Verified native window, pointer, shortcut, AX actions, text, scrolling and 1x/2x renders");
     [w close];
 }

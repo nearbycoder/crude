@@ -132,9 +132,11 @@ def replay(path):
     key(27)
     assert not e(12,1,2,rev,2,"late")["accepted"]
     assert act(8)['follow']==1 and session.nodes[70001][8]=="first next"
+    e(5,490,340,0,220)
     assert act(60998)["messages"]==10102
     assert session.nodes[60998][8]
     act(60998)
+    act(8)
     act(61000); key("A",2)
     assert key("C",2)["copy"].startswith("The coastal")
     assert key("2",2)["tab"]==1 and key("3",2)["tab"]==2
@@ -143,6 +145,13 @@ def replay(path):
     digest=session.close()
     session=Session(path)
     assert session.event(13,*stored[:4],text=stored[5])['state']==stored
+    assert session.nodes[3001][7]=="Soundings.csv"
+    assert session.nodes[3007][8]=="Read only"
+    session.action(12)
+    assert 3003 not in session.nodes
+    session.action(4003)
+    assert session.nodes[3003][6]==2 and session.nodes[3003][7]=="North Sound.geojson"
+    assert session.action(13)["state"][4]==3
     session.key('F',2)
     session.event(7,text="#1000")
     assert session.key(40)['focus']==11000

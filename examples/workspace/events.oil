@@ -63,6 +63,10 @@ fn ws_action(id: u64) -> unit needs { native } {
     if id >= 3001 && id <= 3080 { set_cell(RESOURCE, minus(id, 3000)) };
     if id >= 4001 && id <= 4010 {
         set_cell(RESOURCE, minus(id, 4000));
+        if vlist_index(LIB,cell(RESOURCE)) == vlist_count(LIB) {
+            set_cell(FILTER,0); set_cell(LIB_QUERY,0); ws_library()
+        };
+        desk_require(vlist_scroll_to(LIB,cell(RESOURCE),false));
         if cell(R) == 0 { ws_modal(5, 13) } else { ws_focus(13) }
     };
     if id >= 5000 && id < 5010 {
@@ -108,11 +112,17 @@ fn ws_text(at: u64, n: u64) -> unit needs { native } {
 fn ws_document_point(key: u64, x: u64, y: u64) -> u64 needs { native } {
     let i = vlist_index(LOG, key);
     if i >= vlist_count(LOG) { 0 } else {
-        let line = minus(plus(y, vlist_offset(LOG)), plus(116, vlist_top(LOG, i))) / 20;
-        let col = minus(plus(x, 4), plus(cell(L), 52)) / 8;
-        let lines = ws_wrap(ws_source(key), cell(COLS));
-        let row = minimum(line, minus(lines, 1));
-        minimum(cell(plus(plus(W_BREAKS, row), 1)), plus(cell(plus(W_BREAKS, row)), col))
+        let origin = plus(plus(98, ws_body_top(key)), vlist_top(LOG, i));
+        let line = minus(plus(y, vlist_offset(LOG)), origin) / 22;
+        let dx = minus(x, plus(cell(L),67));
+        let lines = ws_wrap(ws_source(key),cell(COLS));
+        let row = minimum(line, minus(lines,1));
+        let a = cell(plus(W_BREAKS,row));
+        let b = cell(plus(plus(W_BREAKS,row),1));
+        fold j in range(minus(b,a)) with pos = a {
+            let at = plus(a,j);
+            if times(dx,2) >= plus(ws_dx(a,at),ws_dx(a,plus(at,1))) { plus(at,1) } else { pos }
+        }
     }
 }
 fn ws_position(x: u64, y: u64, extend: bool) -> unit needs { native } {

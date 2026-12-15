@@ -202,3 +202,12 @@ fn desk_end() -> unit needs { native, stdout } {
 fn desk_require(outcome: result) -> unit needs { native } {
     match outcome { ok(v) {} err(e) { let failed = fault("desktop invariant", e); } }
 }
+
+// Vector path in a local coordinate system. Absolute M, L, C and Z only.
+// A stroke of zero fills the outline. Otherwise the width is in tenths
+// of a logical point, independent of the view box.
+fn desk_path(x: u64, y: u64, w: u64, h: u64, vw: u64, vh: u64, stroke: u64, ink: u64, path: bytes) -> unit needs { native, stdout } {
+    write(",[4"); desk_rect(x, y, w, h);
+    write(","); write(vw); write(","); write(vh); write(","); write(stroke); write(","); write(ink);
+    write(","); semantics_string(desk_literal(path)); write("]")
+}

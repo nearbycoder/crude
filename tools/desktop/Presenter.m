@@ -10,6 +10,34 @@ static NSColor *color(NSNumber *value) {
 static NSRect rect(NSArray *a, int i) {
     return NSMakeRect([a[i] doubleValue], [a[i+1] doubleValue], [a[i+2] doubleValue], [a[i+3] doubleValue]);
 }
+// All paths, positions and stroke choices come from the Oil display list.
+static NSPoint nextPoint(NSScanner *scan, NSRect r, CGFloat sx, CGFloat sy) {
+    double x=0,y=0;
+    if (![scan scanDouble:&x] || ![scan scanDouble:&y]) exit(2);
+    return NSMakePoint(NSMinX(r)+x*sx, NSMinY(r)+y*sy);
+}
+static void paintPath(NSArray *op, NSRect r) {
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    NSScanner *scan = [NSScanner scannerWithString:op[9]];
+    CGFloat sx = r.size.width/[op[5] doubleValue], sy = r.size.height/[op[6] doubleValue];
+    while (!scan.isAtEnd) {
+        if ([scan scanString:@"M" intoString:nil]) [path moveToPoint:nextPoint(scan,r,sx,sy)];
+        else if ([scan scanString:@"L" intoString:nil]) [path lineToPoint:nextPoint(scan,r,sx,sy)];
+        else if ([scan scanString:@"C" intoString:nil]) {
+            NSPoint a=nextPoint(scan,r,sx,sy);
+            NSPoint b=nextPoint(scan,r,sx,sy);
+            [path curveToPoint:nextPoint(scan,r,sx,sy) controlPoint1:a controlPoint2:b];
+        } else if ([scan scanString:@"Z" intoString:nil]) [path closePath];
+        else exit(2);
+    }
+    [color(op[8]) set];
+    if ([op[7] intValue]) {
+        path.lineWidth=[op[7] doubleValue]/10.0;
+        path.lineJoinStyle=NSLineJoinStyleRound;
+        path.lineCapStyle=NSLineCapStyleRound;
+        [path stroke];
+    } else [path fill];
+}
 static NSInteger mods(NSEvent *e) {
     NSUInteger f = e.modifierFlags;
     return !!(f & NSEventModifierFlagShift) + 2*!!(f & (NSEventModifierFlagCommand | NSEventModifierFlagControl))
@@ -199,6 +227,7 @@ static NSInteger virtualKey(NSEvent *e) {
         NSRect r = rect(op,1);
         if (type == 2) { [NSGraphicsContext saveGraphicsState]; NSRectClip(r); continue; }
         if (!NSIntersectsRect(dirty,r)) continue;
+        if (type == 4) { paintPath(op,r); continue; }
         if (type == 0) {
             [color(op[6]) setFill];
             CGFloat radius = [op[5] doubleValue];
@@ -213,8 +242,11 @@ static NSInteger virtualKey(NSEvent *e) {
             [NSGraphicsContext saveGraphicsState];
             NSRectClip(r);
             NSAffineTransform *t = [NSAffineTransform transform];
-            [t translateXBy:r.origin.x yBy:r.origin.y+2];
-            if (style & 2) [t scaleXBy:8.0/[@"M" sizeWithAttributes:attrs].width yBy:1];
+            CGFloat width = [op[8] sizeWithAttributes:attrs].width;
+            CGFloat dx = (style & 4) ? (r.size.width-width)/2 : (style & 8) ? r.size.width-width : 0;
+            [t translateXBy:r.origin.x+MAX(dx,0) yBy:r.origin.y+2];
+            if ((style & 16) && width > 0) [t scaleXBy:r.size.width/width yBy:1];
+            else if (style & 2) [t scaleXBy:8.0/[@"M" sizeWithAttributes:attrs].width yBy:1];
             [t concat];
             [op[8] drawAtPoint:NSZeroPoint withAttributes:attrs];
             [NSGraphicsContext restoreGraphicsState];

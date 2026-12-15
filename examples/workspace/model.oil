@@ -37,6 +37,7 @@ const DRAFTS: u64 = 420000;
 const POSTS: u64 = 1000000;
 const FIXTURE: u64 = 3000000;
 const W_TEXT: u64 = 3100000;
+const W_ADV: u64 = 3120000;
 const W_BREAKS: u64 = 3110000;
 
 fn index_in_space(id: u64) -> u64 needs { native } {
@@ -58,19 +59,43 @@ fn load_draft() -> unit needs { native } {
     for i in range(cell(base)) { set_cell(plus(D_TEMP, i), packed_get(plus(source, i))) };
     dc_load(D_TEMP, cell(base))
 }
+// Fixture labels stay separate from stable keys. Numeric search can still
+// address every session even when a narrow sidebar abbreviates its title.
 fn ws_title(id: u64) -> bytes {
-    if id % 6 == 1 { "Map the coastline" } else { if id % 6 == 2 { "Review sensor data" } else {
-        if id % 6 == 3 { "Export route layers" } else { if id % 6 == 4 { "Check tidal windows" } else {
-            if id % 6 == 5 { "Site photographs" } else { "Field notes" }
-        } }
-    } }
+    if id == 1 { "Map the coastline" } else { if id == 2 { "Review sensor data" } else {
+    if id == 3 { "Tide window analysis" } else { if id == 4 { "Sample sites for June" } else {
+    if id == 5 { "Field team briefing" } else { if id == 6 { "Vessel checklist" } else {
+    if id == 7 { "Harbor access" } else { if id == 8 { "Sensor calibration" } else {
+    if id == 9 { "Crew assignments" } else { if id == 10 { "Launch schedule" } else {
+    if id == 11 { "Gear inventory" } else { if id == 12 { "Bathymetry notes" } else {
+    if id == 13 { "Drift estimates" } else { if id == 14 { "Sensor maintenance" } else {
+    if id == 15 { "Wind and swell" } else { if id == 16 { "Permit renewal" } else {
+    if id == 17 { "Logbook import" } else { if id == 18 { "Preserve samples" } else {
+    if id % 6 == 1 { "Survey plan" } else { if id % 6 == 2 { "Sensor log" } else {
+    if id % 6 == 3 { "Route layers" } else { if id % 6 == 4 { "Tide forecast" } else {
+    if id % 6 == 5 { "Site photographs" } else { "Field notes" } } } } }
+    } } } } } } } } } } } } } } } } } }
 }
 fn ws_name(id: u64) -> u64 needs { native } {
-    let at = desk_literal(ws_title(id)); desk_add(at, "  #"); desk_num(at, id); at
+    let at = desk_literal(ws_title(id));
+    if id > 18 { desk_add(at, "  #"); desk_num(at, id) };
+    at
 }
 fn library_name(id: u64) -> u64 needs { native } {
-    let at = desk_literal(if id % 3 == 1 { "Soundings.csv" } else { if id % 3 == 2 { "Survey notes.md" } else { "Route.geo" } });
-    desk_add(at, "  "); desk_num(at, id); at
+    let at = desk_literal(
+        if id == 1 { "Soundings.csv" } else { if id == 2 { "Field notes.md" } else {
+        if id == 3 { "North Sound.geojson" } else { if id == 4 { "Tide table.csv" } else {
+        if id == 5 { "Sampling plan.md" } else { if id == 6 { "Stations.geojson" } else {
+        if id == 7 { "Depth archive.csv" } else { if id == 8 { "Crew notes.md" } else {
+        if id == 9 { "Transect.geojson" } else { if id == 10 { "Currents.csv" } else {
+        if id == 11 { "Safety guide.md" } else { if id == 12 { "Shoreline.geojson" } else {
+        if id % 3 == 1 { "Survey" } else { if id % 3 == 2 { "Notes" } else { "Route" } }
+        } } } } } } } } } } } });
+    if id > 12 {
+        desk_add(at, "-"); desk_num(at, id);
+        desk_add(at, if id % 3 == 1 { ".csv" } else { if id % 3 == 2 { ".md" } else { ".geojson" } })
+    };
+    at
 }
 fn ws_match(q: u64, s: u64) -> bool needs { native } {
     let n = cell(q);
@@ -86,14 +111,22 @@ fn ws_match(q: u64, s: u64) -> bool needs { native } {
         }
     }
 }
+fn ws_session_match(id: u64) -> bool needs { native } {
+    let p = ws_name(id);
+    if id <= 18 { desk_add(p, "  #"); desk_num(p, id) };
+    ws_match(QUERY, p)
+}
 fn ws_order(i: u64) -> u64 needs { native } { plus(ORDER, index_in_space(plus(i, 1))) }
 fn ws_sessions() -> unit needs { native } {
     vlist_begin(SESS);
-    for i in range(1000) {
-        if i % 100 == 0 { vlist_add(SESS, plus(5000, i / 100), 32) };
+    // Four project folders, then larger archived survey seasons.
+    let final_group = fold i in range(1000) with folder = 0 {
+        let g = if i == 5 || i == 11 || i == 18 || (i > 0 && i % 150 == 0) { plus(folder, 1) } else { folder };
+        if i == 0 || g != folder { vlist_add(SESS, plus(5000, g), 36) };
         let id = cell(ws_order(i));
-        if cell(plus(plus(500, times(cell(WS), 10)), i / 100)) == 0 &&
-            (cell(QUERY) == 0 || ws_match(QUERY, ws_name(id))) { vlist_add(SESS, id, 34) }
+        if cell(plus(plus(500, times(cell(WS), 10)), g)) == 0 &&
+            (cell(QUERY) == 0 || ws_session_match(id)) { vlist_add(SESS, id, 36) };
+        g
     };
     vlist_finish(SESS)
 }
@@ -157,32 +190,57 @@ fn ws_prose(i: u64, body: bytes) -> unit needs { native } {
 fn ws_source(key: u64) -> u64 {
     if key >= 20000 { plus(ws_post(minus(key, 20000)), 2) } else { ws_fixture(ws_style(key)) }
 }
-// Both measuring and painting use these grapheme offsets. Soft breaks
-// prefer whitespace. Hard LF is a boundary even in a submitted message.
-fn ws_wrap(at: u64, cols: u64) -> u64 needs { native } {
+// Advances in logical points. The same cumulative widths position each
+// styled run, line break, pointer hit and selection on both platforms.
+fn ws_advance(c: u64, fixed: bool) -> u64 {
+    if c == 10 { 0 } else { if fixed { 8 } else {
+        if c >= 227 { 16 } else {
+            if c == 32 || c == 105 || c == 106 || c == 108 || c == 46 || c == 44 || c == 39 || c == 58 || c == 33 { 4 } else {
+                if c == 116 || c == 102 || c == 114 || c == 45 { 5 } else {
+                    if c == 109 || c == 119 || c == 87 || c == 77 { 12 } else {
+                        if c >= 65 && c <= 90 { 10 } else { if c == 115 || c == 122 { 7 } else { 8 } }
+                    }
+                }
+            }
+        }
+    } }
+}
+fn ws_dx(a: u64, b: u64) -> u64 needs { native } {
+    minus(cell(plus(W_ADV, b)), cell(plus(W_ADV, a)))
+}
+fn ws_wrap(at: u64, span: u64) -> u64 needs { native } {
     let p = plus(at, 1);
     let n = grapheme_build(p, cell(at), W_TEXT);
-    set_cell(W_BREAKS, 0);
+    set_cell(W_BREAKS, 0); set_cell(W_ADV, 0);
+    let fixed = at == ws_fixture(2);
     let end = fold i in range(n) with state = 0 {
         let row = state / 4096;
         let space = state % 4096;
         let start = cell(plus(W_BREAKS, row));
         let c = cell(plus(p, cell(plus(W_TEXT, i))));
-        if c == 10 || minus(i, start) >= cols {
-            let next = if c == 10 { plus(i, 1) } else { if space > start { space } else { i } };
+        set_cell(plus(plus(W_ADV, i), 1), plus(cell(plus(W_ADV, i)), ws_advance(c, fixed)));
+        if c == 10 || ws_dx(start, plus(i, 1)) > span {
+            let next = if c == 10 || c == 32 { plus(i, 1) } else { if space > start { space } else { i } };
             set_cell(plus(plus(W_BREAKS, row), 1), next);
-            plus(times(plus(row, 1), 4096), if c == 32 { plus(i, 1) } else { 0 })
+            times(plus(row, 1), 4096)
         } else { if c == 32 { plus(times(row, 4096), plus(i, 1)) } else { state } }
     };
     let count = plus(end / 4096, 1);
     set_cell(plus(W_BREAKS, count), n);
     count
 }
+fn ws_map_height() -> u64 needs { native } { minimum(196, height() / 4) }
+fn ws_card_height() -> u64 needs { native } { plus(ws_map_height(), 46) }
+fn ws_body_top(key: u64) -> u64 {
+    let style = ws_style(key);
+    if style == 2 { 46 } else { if style == 3 { 44 } else { 36 } }
+}
 fn ws_height(key: u64) -> u64 needs { native } {
     let style = ws_style(key);
     if style == 3 && cell(plus(EXPAND, key)) == 0 { 48 } else {
         let lines = if style == 5 { ws_wrap(ws_source(key), cell(COLS)) } else { cell(plus(600, style)) };
-        plus(if style == 2 { 78 } else { 60 }, times(lines, 20))
+        let extra = if key == 11000 { ws_card_height() } else { 0 };
+        plus(plus(ws_body_top(key), 20), plus(extra, times(lines, 22)))
     }
 }
 fn ws_tail() -> unit needs { native } {
@@ -244,10 +302,10 @@ fn ws_layout(w: u64, h: u64) -> unit needs { native } {
     let left = if width() >= 710 { minimum(cell(LEFT), minus(width(), 460)) } else { 0 };
     let right = if width() >= plus(left, 740) { minimum(cell(RIGHT), minus(width(), plus(left, 480))) } else { 0 };
     set_cell(L, left); set_cell(R, right); set_cell(MID, minus(width(), plus(left, right)));
-    vlist_resize(SESS, minus(height(), 122));
-    vlist_resize(LOG, minus(height(), 238));
-    vlist_resize(LIB, minus(height(), 350));
-    let cols = minus(cell(MID), 104) / 8;
+    vlist_resize(SESS, minus(height(), 184));
+    vlist_resize(LOG, minus(height(), 258));
+    vlist_resize(LIB, minus(height(), 354));
+    let cols = minus(cell(MID), 108);
     if cell(COLS) != cols { set_cell(COLS, cols); ws_history() };
     if cell(FOLLOW) != 0 { ws_tail() };
     dc_layout(minus(cell(MID), 90) / 8, true)
@@ -257,11 +315,11 @@ fn ws_init() -> unit needs { native } {
     set_cell(701, 1); set_cell(702, 1);
     set_cell(RESOURCE, 1); set_cell(FIRST, 1001); set_cell(FOLLOW, 1); set_cell(D_FOCUS, 3);
     for i in range(2000) { set_cell(plus(ORDER, i), plus(1, i % 1000)) };
-    ws_prose(0, "The **coastal survey** is ready for review. I aligned the three recording sites and checked the latest soundings against the tide table. The north channel has the clearest approach.");
+    ws_prose(0, "The **coastal route** through North Sound stays in sheltered water. I marked all three sampling stations on the map.");
     ws_prose(1, "Can you pull out the **morning window** and attach the latest track for the field team?");
     ws_prose(2, "`let channel = route(shore, 3);`\n`export(channel, track)`");
     ws_prose(3, "Matched 128 samples across 3 stations. No missing readings. Elapsed 42 ms.");
-    ws_prose(4, "I compared the **two routes**. High water is at 08:40. Leave by 07:15 to allow an extra twenty minutes for the crossing.");
+    ws_prose(4, "Plot the sheltered route and mark our sampling sites.");
     dc_init();
     vlist_init(SESS, 1010, 0, 0); vlist_finish(SESS); ws_sessions();
     vlist_init(LOG, 11300, 0, 0); vlist_finish(LOG);

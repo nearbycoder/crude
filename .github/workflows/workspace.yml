@@ -62,3 +62,4 @@ jobs:
           path: |
             out/evidence/*.png
             out/evidence/frame.json
+            out/evidence/wide.json

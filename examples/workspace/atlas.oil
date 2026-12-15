@@ -1,0 +1,83 @@
+// Shoal uses a cool off-white rail and a white reading surface.
+const PAPER: u64 = 16777215;
+const SIDE: u64 = 16119801;
+const TILE: u64 = 15593973;
+const RULE: u64 = 14804715;
+const HOVER: u64 = 15331059;
+const LABEL: u64 = 1516850;
+const BODY: u64 = 3294292;
+const DIM: u64 = 6517378;
+const SOFT: u64 = 8820130;
+const MINT: u64 = 555375;
+const SEA: u64 = 14348524;
+const INK: u64 = 1136207;
+const BLUE: u64 = 3562188;
+const LILAC: u64 = 5611160;
+const SHADE: u64 = 13490143;
+const CLEAR: u64 = 16317179;
+
+fn ws_icon(x: u64, y: u64, size: u64, color: u64, path: bytes) -> unit needs { native, stdout } {
+    desk_path(x, y, size, size, 24, 24, 15, color, path)
+}
+fn ws_mark(x: u64, y: u64, size: u64) -> unit needs { native, stdout } {
+    desk_box(x, y, size, size, size / 3, MINT);
+    desk_path(x, y, size, size, 32, 32, 0, PAPER, "M5 14 C11 14 12 6 19 7 C22 7 24 9 27 9 C21 10 21 16 14 16 C11 16 9 14 5 14 Z M5 21 C11 21 12 13 19 14 C22 14 24 16 27 16 C21 17 21 23 14 23 C11 23 9 21 5 21 Z");
+    desk_path(x, y, size, size, 32, 32, 16, 9561562, "M7 25 C16 21 19 29 25 21")
+}
+fn ws_chat_icon() -> bytes { "M5 4 L19 4 C20 4 21 5 21 6 L21 15 C21 17 20 18 18 18 L10 18 L4 22 L5 18 C4 18 3 17 3 15 L3 6 C3 5 4 4 5 4 Z M8 9 L16 9 M8 13 L13 13" }
+fn ws_paperclip() -> bytes { "M20 11 L11 20 C5 26 -3 17 3 11 L12 2 C17 -2 23 4 18 9 L9 18 C7 20 4 17 6 15 L15 6" }
+fn ws_chevron(x: u64, y: u64, collapsed: bool) -> unit needs { native, stdout } {
+    ws_icon(x, y, 14, DIM, if collapsed { "M9 5 L16 12 L9 19" } else { "M5 9 L12 16 L19 9" })
+}
+fn ws_box_file(x: u64, y: u64, bg: u64, color: u64, shape: bytes) -> unit needs { native, stdout } {
+    desk_box(x, y, 24, 24, 6, bg);
+    ws_icon(plus(x, 4), plus(y, 4), 16, color, shape)
+}
+fn ws_file_icon(x: u64, y: u64, id: u64) -> unit needs { native, stdout } {
+    let t = id % 3;
+    if t == 1 {
+        ws_box_file(x, y, 14808041, 2523732, "M3 4 L21 4 L21 20 L3 20 Z M3 10 L21 10 M3 15 L21 15 M9 10 L9 20")
+    } else { if t == 2 {
+        ws_box_file(x, y, 15134719, 4352705, "M5 2 L14 2 L20 8 L20 22 L5 22 Z M14 2 L14 8 L20 8 M9 12 L16 12 M9 16 L16 16")
+    } else {
+        ws_box_file(x, y, 15854332, 8542912, "M2 6 L9 3 L15 6 L22 3 L22 18 L15 21 L9 18 L2 21 Z M9 3 L9 18 M15 6 L15 21")
+    } }
+}
+fn ws_geo(x: u64, y: u64, w: u64, h: u64, tint: u64, path: bytes) -> unit needs { native, stdout } {
+    desk_path(x, y, w, h, 500, 180, 0, tint, path)
+}
+fn ws_station(x: u64, y: u64, index: u64) -> unit needs { native, stdout } {
+    desk_box(minus(x, 10), minus(y, 9), 20, 20, 10, 7514296);
+    desk_box(minus(x, 10), minus(y, 10), 20, 20, 10, PAPER);
+    desk_box(minus(x, 8), minus(y, 8), 16, 16, 8, BLUE);
+    desk_text(minus(x, 8), minus(y, 8), 16, 10, 5, PAPER, if index == 1 { "1" } else { if index == 2 { "2" } else { "3" } })
+}
+// The chart is an Oil drawing. Scale shoreline geometry with the viewport
+// while keeping station numbers, labels and route strokes legible.
+fn ws_chart(x: u64, y: u64, w: u64, h: u64) -> unit needs { native, stdout } {
+    let end = plus(x, w);
+    desk_box(x, y, w, h, 0, 12641518);
+    ws_geo(x,y,w,h,11262439,"M80 180 C98 140 150 157 153 114 C157 79 227 108 257 97 C292 84 265 56 340 39 C375 32 391 10 407 0 L500 0 L500 44 C415 60 421 99 367 104 C301 109 305 125 243 141 C192 154 161 135 138 180 Z");
+    ws_geo(x,y,w,h,9883873,"M133 180 C187 90 212 153 282 102 C314 79 309 67 358 66 C410 65 400 16 500 6 L500 27 C397 50 436 91 347 90 C319 90 311 121 261 130 C218 139 166 142 158 180 Z");
+    ws_geo(x,y,w,h,14217193,"M0 0 L313 0 C295 34 252 23 239 49 C226 76 176 37 149 70 C135 88 149 112 109 99 C58 77 80 150 0 150 Z M500 79 C464 92 460 80 440 105 C411 137 385 110 356 138 C348 146 313 148 293 180 L500 180 Z");
+    ws_geo(x,y,w,h,16579570,"M0 0 L292 0 L271 9 L259 6 L241 19 L223 22 L219 36 L203 40 L183 35 L174 38 L146 37 L141 49 L118 59 L126 74 L117 92 L100 78 L81 76 L67 91 L60 114 L43 107 L39 129 L0 135 Z M500 90 L484 99 L466 94 L451 110 L438 112 L425 128 L395 127 L384 140 L358 137 L352 153 L329 156 L315 180 L500 180 Z");
+    ws_geo(x,y,w,h,13691089,"M0 0 L168 0 L150 18 L122 14 L106 36 L84 28 L74 54 L42 47 L31 74 L22 75 L18 112 L0 112 Z M174 0 L252 0 L218 12 L187 25 L160 15 Z M500 111 L481 112 L456 132 L441 129 L431 149 L406 138 L387 158 L350 171 L347 180 L500 180 Z");
+    ws_geo(x,y,w,h,11983297,"M0 35 L34 8 L48 16 L69 0 L114 0 L97 19 L65 22 L59 39 L28 37 L23 58 L0 77 Z M435 180 L464 156 L476 150 L483 130 L500 124 L500 180 Z");
+    desk_path(x,y,w,h,500,180,24,PAPER,"M8 0 C13 57 74 15 69 76 C67 98 25 88 0 116 M69 66 C114 45 105 25 177 22 L226 0 M500 138 C466 128 473 162 428 156 C412 153 393 162 387 180");
+    desk_path(x,y,w,h,500,180,9,14663031,"M8 0 C13 57 74 15 69 76 C67 98 25 88 0 116 M69 66 C114 45 105 25 177 22 L226 0 M500 138 C466 128 473 162 428 156 C412 153 393 162 387 180");
+    ws_geo(x,y,w,h,16119784,"M232 157 L244 144 L261 140 L283 144 L253 151 Z M177 83 L185 75 L192 79 L181 85 Z M335 20 L345 11 L361 9 L354 20 Z M317 30 L324 23 L330 26 Z M315 147 L327 132 L340 136 L334 142 Z");
+    let course = "M82 132 L148 122 L188 107 L254 109 L306 73 L368 74 L422 43";
+    desk_path(x,y,w,h,500,180,48,PAPER,course);
+    desk_path(x,y,w,h,500,180,25,BLUE,course);
+    ws_station(plus(x,times(w,82)/500),plus(y,times(h,132)/180),1);
+    ws_station(plus(x,times(w,254)/500),plus(y,times(h,109)/180),2);
+    ws_station(plus(x,times(w,422)/500),plus(y,times(h,43)/180),3);
+    desk_text(plus(x, times(w, 144) / 500), plus(y, h / 3), times(w, 250) / 500, 11, 5, 4353664, "N O R T H   S O U N D");
+    if w >= 390 {
+        desk_text(plus(x, w / 9), plus(y, h / 7), 94, 11, 1, 5137240, "Cape Alder");
+        desk_text(minus(end, 94), minus(plus(y, h), 29), 92, 11, 1, 5137240, "Beacon Hill")
+    };
+    desk_box(minus(end, 34), plus(y, 10), 24, 24, 12, PAPER);
+    desk_path(minus(end,30),plus(y,14),16,16,16,16,0,LABEL,"M8 0 L14 15 L8 12 L2 15 Z");
+    desk_path(minus(end,30),plus(y,14),16,16,16,16,0,SOFT,"M8 0 L8 12 L2 15 Z")
+}

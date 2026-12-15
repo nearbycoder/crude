@@ -10,7 +10,17 @@ s = Session(sys.argv[1])
 s.event(13,294,288,1,1,"hello 👩🏾‍💻")
 s.event(1,1120,620)
 headless = s.event(5,460,340,0,80)
+s.event(5,460,340,1,80)
+s.event(10,3,s.f['generation'],2,0,"Share this route with the field team.")
+wide = s.event(1,1320,840)
 s.close()
+wide_live = json.loads((folder / 'wide.json').read_text(encoding='utf-8-sig'))
+for key in wide:
+    if key != 'generation':
+        assert wide[key] == wide_live[key], key
+assert wide['follow'] and any(node[0] == 4003 for node in wide['nodes'])
+assert any(op[0]==4 and op[3]>500 for op in wide['ops'])
+assert (folder/'wide.png').stat().st_size > 10000
 for key in headless:
     if key != 'generation':
         assert headless[key] == live[key], (key, headless[key], live[key])
@@ -21,6 +31,7 @@ print("Native and headless desktop agree on",len(live["nodes"]),"nodes and",len(
 # glyph envelope independently of differences between SF and Segoe UI.
 import struct
 import zlib
+assert struct.unpack_from(">II",(folder/"wide.png").read_bytes(),16)==(2640,1680)
 
 def header(path, scale):
     png = path.read_bytes()
@@ -55,12 +66,12 @@ def header(path, scale):
                     delta = a if pa<=pb and pa<=pc else b if pb<=pc else c
                 row[j]=(v+delta)&255
         if y==int(27*scale):
-            for x,expected in [(23,8254929),(215,2106929),(306,1514019),(320,8254929),(846,1185052)]:
+            for x,expected in [(23,555375),(215,16119801),(302,16777215),(704,16119801),(846,16317179)]:
                 j=4*int(x*scale)
                 rgb=expected.to_bytes(3,'big')
                 assert max(abs(a-b) for a,b in zip(row[j:j+3],rgb))<=4, (path,x,row[j:j+3],rgb)
         for x in range(int(845*scale),int(982*scale)):
-            if row[4*x]>150:
+            if row[4*x]<120:
                 ink.append((x/scale,y/scale))
         prev=row
     xs,ys=zip(*ink)

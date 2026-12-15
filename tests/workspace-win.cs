@@ -68,7 +68,19 @@ static class Validation {
                 png.Save(stream); Check(stream.Length>10000,"render");
             }
         }
-        File.WriteAllText(Path.Combine(dir,"memory.txt"),"Windows host peak working set through four renders " +
+        v.Send(5,460,340,1,80);
+        v.Send(10,3,(int)v.frame["generation"],2,0,"Share this route with the field team.");
+        v.Send(1,1320,840);
+        File.WriteAllText(Path.Combine(dir,"wide.json"),new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(v.frame));
+        var wide = new DrawingVisual();
+        using (var dc=wide.RenderOpen()) v.Paint(dc,2);
+        var target = new RenderTargetBitmap(2640,1680,192,192,PixelFormats.Pbgra32);
+        target.Render(wide);
+        var image = new PngBitmapEncoder();
+        image.Frames.Add(BitmapFrame.Create(target));
+        using (var stream=File.Create(Path.Combine(dir,"wide.png"))) image.Save(stream);
+        v.Send(10,3,(int)v.frame["generation"],2,0,draft);
+        File.WriteAllText(Path.Combine(dir,"memory.txt"),"Windows host peak working set through five renders " +
             System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 + " bytes");
         w.Close();
     }
