@@ -1,0 +1,270 @@
+// Relay, a fixture-backed desktop. The two spaces deliberately reuse IDs.
+const WS: u64 = 100;
+const SESSION: u64 = 101;
+const LEFT: u64 = 102;
+const RIGHT: u64 = 103;
+const L: u64 = 104;
+const R: u64 = 105;
+const MID: u64 = 106;
+const TAB: u64 = 107;
+const MODAL: u64 = 108;
+const RETURN_ID: u64 = 109;
+const CAPTURE: u64 = 110;
+const DOWN_X: u64 = 111;
+const DOWN_Y: u64 = 112;
+const ORIGINAL: u64 = 113;
+const RESOURCE: u64 = 114;
+const FILTER: u64 = 115;
+const FIRST: u64 = 116;
+const FOLLOW: u64 = 117;
+const COLS: u64 = 118;
+const SELECTED: u64 = 119;
+const SEL_A: u64 = 120;
+const SEL_B: u64 = 121;
+const POST_COUNT: u64 = 122;
+const STATUS_OK: u64 = 123;
+const STREAM: u64 = 130;
+const QUERY: u64 = 200;
+const LIB_QUERY: u64 = 300;
+const SEARCH: u64 = 400;
+const SESS: u64 = 300000;
+const LOG: u64 = 310000;
+const LIB: u64 = 351000;
+const ORDER: u64 = 355000;
+const META: u64 = 360000;
+const EXPAND: u64 = 400000;
+const DRAFTS: u64 = 420000;
+const POSTS: u64 = 1000000;
+const FIXTURE: u64 = 3000000;
+const W_TEXT: u64 = 3100000;
+const W_BREAKS: u64 = 3110000;
+
+fn index_in_space(id: u64) -> u64 needs { native } {
+    plus(times(minus(cell(WS), 1), 1000), minus(id, 1))
+}
+fn session_meta(id: u64) -> u64 needs { native } { plus(META, times(index_in_space(id), 16)) }
+fn active_meta() -> u64 needs { native } { session_meta(cell(SESSION)) }
+fn ws_draft() -> u64 needs { native } { plus(DRAFTS, times(index_in_space(cell(SESSION)), 257)) }
+fn save_draft() -> unit needs { native } {
+    let base = ws_draft();
+    let size = grapheme_length(DC_EDIT);
+    set_cell(base, size);
+    let dest = times(plus(base, 1), 8);
+    for i in range(size) { let stored = packed_set(plus(dest, i), cell(plus(grapheme_bytes(DC_EDIT), i))); }
+}
+fn load_draft() -> unit needs { native } {
+    let base = ws_draft();
+    let source = times(plus(base, 1), 8);
+    for i in range(cell(base)) { set_cell(plus(D_TEMP, i), packed_get(plus(source, i))) };
+    dc_load(D_TEMP, cell(base))
+}
+fn ws_title(id: u64) -> bytes {
+    if id % 6 == 1 { "Map the coastline" } else { if id % 6 == 2 { "Review sensor data" } else {
+        if id % 6 == 3 { "Export route layers" } else { if id % 6 == 4 { "Check tidal windows" } else {
+            if id % 6 == 5 { "Site photographs" } else { "Field notes" }
+        } }
+    } }
+}
+fn ws_name(id: u64) -> u64 needs { native } {
+    let at = desk_literal(ws_title(id)); desk_add(at, "  #"); desk_num(at, id); at
+}
+fn library_name(id: u64) -> u64 needs { native } {
+    let at = desk_literal(if id % 3 == 1 { "Soundings.csv" } else { if id % 3 == 2 { "Survey notes.md" } else { "Route.geo" } });
+    desk_add(at, "  "); desk_num(at, id); at
+}
+fn ws_match(q: u64, s: u64) -> bool needs { native } {
+    let n = cell(q);
+    if n == 0 { true } else {
+        n <= cell(s) && fold i in range(plus(minus(cell(s), n), 1)) with found = false {
+            if found { true } else {
+                fold j in range(n) with yes = true {
+                    let a = cell(plus(plus(q, 1), j));
+                    let b = cell(plus(plus(s, 1), plus(i, j)));
+                    yes && markdown_fold(a, false) == markdown_fold(b, false)
+                }
+            }
+        }
+    }
+}
+fn ws_order(i: u64) -> u64 needs { native } { plus(ORDER, index_in_space(plus(i, 1))) }
+fn ws_sessions() -> unit needs { native } {
+    vlist_begin(SESS);
+    for i in range(1000) {
+        if i % 100 == 0 { vlist_add(SESS, plus(5000, i / 100), 32) };
+        let id = cell(ws_order(i));
+        if cell(plus(plus(500, times(cell(WS), 10)), i / 100)) == 0 &&
+            (cell(QUERY) == 0 || ws_match(QUERY, ws_name(id))) { vlist_add(SESS, id, 34) }
+    };
+    vlist_finish(SESS)
+}
+fn ws_reorder(id: u64, target: u64) -> unit needs { native } {
+    let a = fold i in range(1000) with p = 1000 { if cell(ws_order(i)) == id { i } else { p } };
+    let b = fold i in range(1000) with p = 1000 { if cell(ws_order(i)) == target { i } else { p } };
+    if a < 1000 && b < 1000 {
+        for i in range(distance(a, b)) {
+            let p = if a < b { plus(a, i) } else { minus(a, i) };
+            set_cell(ws_order(p), cell(ws_order(if a < b { plus(p, 1) } else { minus(p, 1) })))
+        };
+        set_cell(ws_order(b), id);
+        ws_sessions()
+    }
+}
+fn ws_status(scope: u64, id: u64, revision: u64, state: u64) -> bool needs { native } {
+    if scope != cell(WS) || id == 0 || id > 1000 || state > 2 { false } else {
+        let p = session_meta(id);
+        if revision <= cell(p) { false } else {
+            set_cell(p, revision); set_cell(plus(p, 1), state); true
+        }
+    }
+}
+fn ws_library() -> unit needs { native } {
+    vlist_begin(LIB);
+    for i in range(80) {
+        let id = plus(i, 1);
+        if (cell(FILTER) == 0 || id % 3 == 1) && ws_match(LIB_QUERY, library_name(id)) {
+            vlist_add(LIB, id, 38)
+        }
+    };
+    vlist_finish(LIB)
+}
+fn ws_attach(id: u64) -> unit needs { native } {
+    if id > 0 && id <= 80 && id % 7 != 0 {
+        let p = plus(active_meta(), 2);
+        set_cell(p, if cell(p) == id { 0 } else { id })
+    }
+}
+
+fn ws_post(i: u64) -> u64 { plus(POSTS, times(i, 2060)) }
+fn ws_fixture(i: u64) -> u64 { plus(FIXTURE, times(i, 1024)) }
+fn ws_style(key: u64) -> u64 {
+    if key >= 20000 { 5 } else { key % 5 }
+}
+// Parse the rich fixture once. Store visible bytes and their inline styles.
+fn ws_prose(i: u64, body: bytes) -> unit needs { native } {
+    let b = 41000;
+    markdown_init(b, 512);
+    let parsed = markdown_append(b, 0, body, true, true);
+    let at = ws_fixture(i);
+    let count = fold j in range(len(body)) with n = 0 {
+        if markdown_style(b, j) & 1 != 0 || markdown_byte(b, j) == 10 {
+            set_cell(plus(plus(at, 1), n), markdown_byte(b, j));
+            set_cell(plus(plus(at, 512), n), markdown_style(b, j));
+            plus(n, 1)
+        } else { n }
+    };
+    set_cell(at, count)
+}
+fn ws_source(key: u64) -> u64 {
+    if key >= 20000 { plus(ws_post(minus(key, 20000)), 2) } else { ws_fixture(ws_style(key)) }
+}
+// Both measuring and painting use these grapheme offsets. Soft breaks
+// prefer whitespace. Hard LF is a boundary even in a submitted message.
+fn ws_wrap(at: u64, cols: u64) -> u64 needs { native } {
+    let p = plus(at, 1);
+    let n = grapheme_build(p, cell(at), W_TEXT);
+    set_cell(W_BREAKS, 0);
+    let end = fold i in range(n) with state = 0 {
+        let row = state / 4096;
+        let space = state % 4096;
+        let start = cell(plus(W_BREAKS, row));
+        let c = cell(plus(p, cell(plus(W_TEXT, i))));
+        if c == 10 || minus(i, start) >= cols {
+            let next = if c == 10 { plus(i, 1) } else { if space > start { space } else { i } };
+            set_cell(plus(plus(W_BREAKS, row), 1), next);
+            plus(times(plus(row, 1), 4096), if c == 32 { plus(i, 1) } else { 0 })
+        } else { if c == 32 { plus(times(row, 4096), plus(i, 1)) } else { state } }
+    };
+    let count = plus(end / 4096, 1);
+    set_cell(plus(W_BREAKS, count), n);
+    count
+}
+fn ws_height(key: u64) -> u64 needs { native } {
+    let style = ws_style(key);
+    if style == 3 && cell(plus(EXPAND, key)) == 0 { 48 } else {
+        let lines = if style == 5 { ws_wrap(ws_source(key), cell(COLS)) } else { cell(plus(600, style)) };
+        plus(if style == 2 { 78 } else { 60 }, times(lines, 20))
+    }
+}
+fn ws_tail() -> unit needs { native } {
+    set_cell(FOLLOW, 1); vlist_scroll(LOG, vlist_extent(LOG))
+}
+fn ws_is_tail() -> bool needs { native } { plus(vlist_offset(LOG), vlist_viewport(LOG)) >= vlist_extent(LOG) }
+fn ws_history() -> unit needs { native } {
+    for i in range(5) { set_cell(plus(600, i), ws_wrap(ws_fixture(i), cell(COLS))) };
+    vlist_begin(LOG);
+    for i in range(minus(11001, cell(FIRST))) {
+        let key = plus(cell(FIRST), i);
+        vlist_add(LOG, key, ws_height(key))
+    };
+    for i in range(cell(POST_COUNT)) {
+        if cell(ws_post(i)) == index_in_space(cell(SESSION)) {
+            let key = plus(20000, i);
+            vlist_add(LOG, key, ws_height(key))
+        }
+    };
+    vlist_finish(LOG);
+    if cell(FOLLOW) != 0 { ws_tail() }
+}
+fn ws_open(scope: u64, id: u64) -> unit needs { native } {
+    save_draft();
+    desk_cancel(STREAM);
+    set_cell(plus(700, cell(WS)), cell(SESSION));
+    set_cell(WS, scope); set_cell(SESSION, id); set_cell(FIRST, 1001);
+    set_cell(SELECTED, 0); set_cell(FOLLOW, 1);
+    for i in range(2200) { set_cell(plus(EXPAND, plus(times(i, 5), 3)), 0) };
+    load_draft(); ws_history()
+}
+fn ws_append(at: u64, n: u64) -> u64 needs { native } {
+    let i = cell(POST_COUNT);
+    if i >= 256 || n > DC_LIMIT { 0 } else {
+        let p = ws_post(i);
+        set_cell(p, index_in_space(cell(SESSION)));
+        set_cell(plus(p, 1), cell(plus(active_meta(), 2)));
+        desk_span(plus(p, 2), at, n);
+        set_cell(POST_COUNT, plus(i, 1));
+        ws_history();
+        plus(20000, i)
+    }
+}
+fn ws_stream(at: u64, n: u64, scope: u64, id: u64, rev: u64, seq: u64) -> bool needs { native } {
+    let key = cell(plus(STREAM, 4));
+    let p = ws_source(key);
+    if key < 20000 || plus(cell(p), n) > DC_LIMIT || !desk_accept(STREAM, scope, id, rev, seq, n == 0) { false } else {
+        desk_copy(plus(plus(p, 1), cell(p)), at, n);
+        set_cell(p, plus(cell(p), n));
+        let measured = vlist_measure(LOG, key, ws_height(key));
+        if cell(FOLLOW) != 0 { ws_tail() };
+        true
+    }
+}
+fn ws_layout(w: u64, h: u64) -> unit needs { native } {
+    let wide = minimum(w, 3840);
+    let high = minimum(h, 2160);
+    set_cell(0, plus(wide, minus(420, wide))); set_cell(1, plus(high, minus(440, high)));
+    let left = if width() >= 710 { minimum(cell(LEFT), minus(width(), 460)) } else { 0 };
+    let right = if width() >= plus(left, 740) { minimum(cell(RIGHT), minus(width(), plus(left, 480))) } else { 0 };
+    set_cell(L, left); set_cell(R, right); set_cell(MID, minus(width(), plus(left, right)));
+    vlist_resize(SESS, minus(height(), 122));
+    vlist_resize(LOG, minus(height(), 238));
+    vlist_resize(LIB, minus(height(), 350));
+    let cols = minus(cell(MID), 104) / 8;
+    if cell(COLS) != cols { set_cell(COLS, cols); ws_history() };
+    if cell(FOLLOW) != 0 { ws_tail() };
+    dc_layout(minus(cell(MID), 90) / 8, true)
+}
+fn ws_init() -> unit needs { native } {
+    set_cell(LEFT, 254); set_cell(RIGHT, 288); set_cell(WS, 1); set_cell(SESSION, 1);
+    set_cell(701, 1); set_cell(702, 1);
+    set_cell(RESOURCE, 1); set_cell(FIRST, 1001); set_cell(FOLLOW, 1); set_cell(D_FOCUS, 3);
+    for i in range(2000) { set_cell(plus(ORDER, i), plus(1, i % 1000)) };
+    ws_prose(0, "The **coastal survey** is ready for review. I aligned the three recording sites and checked the latest soundings against the tide table. The north channel has the clearest approach.");
+    ws_prose(1, "Can you pull out the **morning window** and attach the latest track for the field team?");
+    ws_prose(2, "`let channel = route(shore, 3);`\n`export(channel, track)`");
+    ws_prose(3, "Matched 128 samples across 3 stations. No missing readings. Elapsed 42 ms.");
+    ws_prose(4, "I compared the **two routes**. High water is at 08:40. Leave by 07:15 to allow an extra twenty minutes for the crossing.");
+    dc_init();
+    vlist_init(SESS, 1010, 0, 0); vlist_finish(SESS); ws_sessions();
+    vlist_init(LOG, 11300, 0, 0); vlist_finish(LOG);
+    vlist_init(LIB, 80, 0, 0); vlist_finish(LIB); ws_library();
+    ws_layout(1240, 800)
+}

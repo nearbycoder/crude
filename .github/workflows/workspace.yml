@@ -1,0 +1,57 @@
+name: Shared desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, crude-workspace]
+    paths:
+      - '.github/workflows/workspace.yml'
+      - 'oil.lock'
+      - 'examples/workspace/**'
+      - 'src/desktop/**'
+      - 'src/*.oil'
+      - 'tools/desktop/**'
+      - 'tools/build-workspace.sh'
+      - 'tools/build-windows.ps1'
+      - 'tests/workspace*'
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch the exact Oil revision
+        shell: bash
+        run: |
+          mkdir -p out/evidence
+          git init --bare out/oil.git
+          git -C out/oil.git fetch --depth=1 https://github.com/nearbycoder/oil.git "$(cat oil.lock)"
+      - name: Exercise AppKit
+        if: runner.os == 'macOS'
+        run: |
+          export OIL_HOME="$PWD/out/oil.git" CRUDE_TEST_DIR="$PWD/out/evidence"
+          tools/build-workspace.sh out/Relay.app
+          out/Relay.app/Contents/MacOS/Relay
+          out/Relay.app/Contents/MacOS/Relay
+          python3 tests/workspace.py out/Relay.app/Contents/MacOS/RelayCore
+      - name: Exercise Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:OIL_HOME = (Resolve-Path out/oil.git).Path
+          $env:CRUDE_TEST_DIR = (Resolve-Path out/evidence).Path
+          ./tools/build-windows.ps1 -Workspace out/Relay.exe
+          ./tests/workspace.ps1 out/Relay.exe
+          python tests/workspace.py out/RelayCore.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-${{ matrix.os }}
+          path: out/evidence/*.png

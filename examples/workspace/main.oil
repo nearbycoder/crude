@@ -1,0 +1,9 @@
+fn main() -> unit needs { native, stdout, stdin } {
+    ws_init();
+    while true {
+        desk_read();
+        if cell(19) == 1 { break };
+        ws_event(cell(20), cell(21), cell(22), cell(23), cell(24));
+        ws_view()
+    }
+}

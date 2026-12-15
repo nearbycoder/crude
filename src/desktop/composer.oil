@@ -1,0 +1,183 @@
+// Caller supplies a 2048-byte grapheme editor. The desktop has one active
+// composition, a 16-edit undo/redo ring and a map of visual caret stops.
+// Rebind on document switch. No allocation from Oil's lifetime byte arena.
+const DC_EDIT: u64 = 210000;
+const DC_PRE: u64 = 215000;
+const DC_MAP: u64 = 220000;
+const DC_HISTORY: u64 = 230000;
+const DC_BASE: u64 = 270000;
+const DC_ROWS: u64 = 270001;
+const DC_TOP: u64 = 270002;
+const DC_LOW: u64 = 270003;
+const DC_CURRENT: u64 = 270004;
+const DC_HIGH: u64 = 270005;
+const DC_LIMIT: u64 = 2048;
+
+fn dc_init() -> unit needs { native } {
+    match grapheme_init(DC_EDIT, DC_LIMIT) { ok(n) {} err(e) { let failed = fault("composer", e); } };
+    for i in range(6) { set_cell(plus(DC_BASE, i), 0) };
+    set_cell(DC_PRE, 0)
+}
+fn dc_load(at: u64, n: u64) -> unit needs { native } {
+    dc_init();
+    match grapheme_replace(DC_EDIT, at, n, true) { ok(v) {} err(e) { let failed = fault("invalid draft", e); } }
+}
+fn dc_save(i: u64) -> unit needs { native } {
+    let p = plus(DC_HISTORY, times(i % 17, 2052));
+    set_cell(p, grapheme_anchor_index(DC_EDIT));
+    set_cell(plus(p, 1), grapheme_caret_index(DC_EDIT));
+    desk_span(plus(p, 2), grapheme_bytes(DC_EDIT), grapheme_length(DC_EDIT))
+}
+fn dc_pos(a: u64, c: u64) -> unit needs { native } {
+    let n = grapheme_count(DC_EDIT);
+    let positioned = grapheme_position(DC_EDIT, minimum(a, n), minimum(c, n));
+}
+fn dc_undo(redo: bool) -> unit needs { native } {
+    let i = cell(DC_CURRENT);
+    if (redo && i < cell(DC_HIGH)) || (!redo && i > cell(DC_LOW)) {
+        dc_save(i);
+        let next = if redo { plus(i, 1) } else { minus(i, 1) };
+        let p = plus(DC_HISTORY, times(next % 17, 2052));
+        dc_pos(0, grapheme_count(DC_EDIT));
+        let restored = grapheme_replace(DC_EDIT, plus(p, 3), cell(plus(p, 2)), true);
+        dc_pos(cell(p), cell(plus(p, 1)));
+        set_cell(DC_CURRENT, next)
+    }
+}
+fn dc_change(first: u64, last: u64, at: u64, n: u64) -> bool needs { native } {
+    let removed = minus(grapheme_offset(DC_EDIT, last), grapheme_offset(DC_EDIT, first));
+    if plus(minus(grapheme_length(DC_EDIT), removed), n) > DC_LIMIT || (n == 0 && removed == 0) {
+        false
+    } else {
+        let i = cell(DC_CURRENT);
+        dc_save(i);
+        match grapheme_splice(DC_EDIT, first, last, at, n) {
+            ok(v) {
+                let next = plus(i, 1);
+                set_cell(DC_CURRENT, next); set_cell(DC_HIGH, next);
+                set_cell(DC_LOW, plus(cell(DC_LOW), minus(minus(next, 16), cell(DC_LOW))));
+                true
+            }
+            err(e) { false }
+        }
+    }
+}
+// at..at+n is validated UTF-8 from the input bridge or application.
+fn dc_insert(at: u64, n: u64) -> bool needs { native } {
+    let a = grapheme_anchor_index(DC_EDIT);
+    let c = grapheme_caret_index(DC_EDIT);
+    let lo = minimum(a, c);
+    dc_change(lo, plus(lo, distance(a, c)), at, n)
+}
+fn dc_byte(i: u64) -> u64 needs { native } {
+    cell(plus(grapheme_bytes(DC_EDIT), grapheme_offset(DC_EDIT, i)))
+}
+fn dc_row(i: u64) -> u64 needs { native } { cell(plus(DC_MAP, i)) / 4096 }
+fn dc_col(i: u64) -> u64 needs { native } { cell(plus(DC_MAP, i)) % 4096 }
+fn dc_cells(i: u64) -> u64 needs { native } {
+    if dc_byte(i) >= 227 { 2 } else { 1 }
+}
+fn dc_layout(columns: u64, reveal: bool) -> unit needs { native } {
+    let n = grapheme_count(DC_EDIT);
+    let end = fold i in range(n) with pos = 0 {
+        let next = plus(pos / 4096, 1);
+        let lf = dc_byte(i) == 10;
+        let k = if !lf && plus(pos % 4096, dc_cells(i)) > columns { times(next, 4096) } else { pos };
+        set_cell(plus(DC_MAP, i), k);
+        if lf { times(next, 4096) } else { plus(k, dc_cells(i)) }
+    };
+    set_cell(plus(DC_MAP, n), end);
+    set_cell(DC_ROWS, plus(end / 4096, 1));
+    let row = dc_row(grapheme_caret_index(DC_EDIT));
+    let top = cell(DC_TOP);
+    if reveal {
+        set_cell(DC_TOP, if row < top { row } else { plus(top, minus(row, plus(top, 2))) })
+    };
+    set_cell(DC_TOP, minimum(cell(DC_TOP), minus(cell(DC_ROWS), 3)))
+}
+fn dc_index(row: u64, col: u64) -> u64 needs { native } {
+    let target = plus(times(row, 4096), minimum(col, 4095));
+    fold i in range(plus(grapheme_count(DC_EDIT), 1)) with best = 0 {
+        if cell(plus(DC_MAP, i)) <= target { i } else { best }
+    }
+}
+fn dc_word(c: u64, right: bool) -> u64 needs { native } {
+    let n = grapheme_count(DC_EDIT);
+    // Cross whitespace, then the adjacent word. Stops are grapheme indices.
+    let k = fold i in range(if right { minus(n, c) } else { c }) with p = 0 {
+        let j = if right { plus(c, i) } else { minus(c, plus(i, 1)) };
+        let space = dc_byte(j) <= 32;
+        if p >= 8192 || (space && p >= 4096) { 8192 | (p % 4096) } else {
+            plus(p % 4096, if space { 1 } else { 4097 })
+        }
+    };
+    if right { plus(c, k % 4096) } else { minus(c, k % 4096) }
+}
+fn dc_key(key: u64, mods: u64) -> unit needs { native } {
+    let shift = mods & 1 != 0;
+    let cmd = mods & 2 != 0;
+    let word = mods & 6 != 0;
+    let a = grapheme_anchor_index(DC_EDIT);
+    let c = grapheme_caret_index(DC_EDIT);
+    let lo = minimum(a, c);
+    let hi = plus(lo, distance(a, c));
+    let n = grapheme_count(DC_EDIT);
+    if cmd && key == 65 { dc_pos(0, n) };
+    if cmd && (key == 90 || key == 89) { dc_undo(shift || key == 89) };
+    if cmd && (key == 67 || key == 88) && a != c {
+        let p = grapheme_offset(DC_EDIT, lo);
+        desk_span(D_COPY, plus(grapheme_bytes(DC_EDIT), p), minus(grapheme_offset(DC_EDIT, hi), p));
+        if key == 88 { let changed = dc_change(lo, hi, 0, 0); }
+    };
+    if key == 8 || key == 46 || key == 37 || key == 39 {
+        let right = key == 39 || key == 46;
+        let dest = if word { dc_word(c, right) } else { if right { minimum(n, plus(c, 1)) } else { minus(c, 1) } };
+        if key == 8 || key == 46 {
+            let l = if a == c && !right { dest } else { lo };
+            let h = if a == c && right { dest } else { hi };
+            let changed = dc_change(l, h, 0, 0);
+        } else {
+            let next = if a != c && !shift && !word { if right { hi } else { lo } } else { dest };
+            dc_pos(if shift { a } else { next }, next)
+        }
+    };
+    if key == 35 || key == 36 || key == 38 || key == 40 {
+        let row = dc_row(c);
+        let next = if key == 35 || key == 36 {
+            if cmd { if key == 36 { 0 } else { n } } else { dc_index(row, if key == 36 { 0 } else { 4095 }) }
+        } else { dc_index(if key == 38 { minus(row, 1) } else { plus(row, 1) }, dc_col(c)) };
+        dc_pos(if shift { a } else { next }, next)
+    };
+    if key == 13 && shift { set_cell(28022, 10); let changed = dc_insert(28022, 1); }
+}
+fn dc_draw(x: u64, y: u64, w: u64, focused: bool, ink: u64, accent: u64, selection: u64) -> unit needs { native, stdout } {
+    let a = grapheme_anchor_index(DC_EDIT);
+    let c = grapheme_caret_index(DC_EDIT);
+    let lo = minimum(a, c);
+    let hi = plus(lo, distance(a, c));
+    let top = cell(DC_TOP);
+    for i in range(grapheme_count(DC_EDIT)) {
+        let row = dc_row(i);
+        if row >= top && row < plus(top, 3) && dc_byte(i) != 10 {
+            let l = plus(x, times(dc_col(i), 8));
+            let t = plus(y, times(minus(row, top), 20));
+            let span = times(8, dc_cells(i));
+            if i >= lo && i < hi { desk_box(l, t, span, 20, 0, selection) };
+            let off = grapheme_offset(DC_EDIT, i);
+            desk_span(D_TEMP, plus(grapheme_bytes(DC_EDIT), off), minus(grapheme_offset(DC_EDIT, plus(i, 1)), off));
+            desk_run(l, t, plus(span, 2), 13, 2, ink, D_TEMP)
+        }
+    };
+    let cx = plus(x, times(dc_col(c), 8));
+    let cy = plus(y, times(minus(dc_row(c), top), 20));
+    set_cell(9, cx); set_cell(10, cy);
+    if focused && dc_row(c) >= top && dc_row(c) < plus(top, 3) {
+        if cell(DC_PRE) > 0 {
+            let width_left = minus(plus(x, w), cx);
+            desk_box(cx, cy, width_left, 20, 3, selection);
+            desk_run(cx, cy, width_left, 13, 2, ink, DC_PRE);
+            desk_box(cx, plus(cy, 19), minimum(width_left, times(8, cell(DC_PRE))), 1, 0, accent)
+        };
+        desk_box(cx, cy, 2, 19, 1, accent)
+    }
+}

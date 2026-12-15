@@ -1,0 +1,295 @@
+fn ws_focus(id: u64) -> unit needs { native } {
+    if id != cell(D_FOCUS) { set_cell(DC_PRE, 0) };
+    set_cell(D_FOCUS, id)
+}
+fn ws_close() -> unit needs { native } {
+    if cell(MODAL) != 0 { set_cell(MODAL, 0); ws_focus(cell(RETURN_ID)) }
+}
+fn ws_modal(mode: u64, id: u64) -> unit needs { native } {
+    if cell(MODAL) == 0 { set_cell(RETURN_ID, cell(D_FOCUS)) };
+    set_cell(MODAL, mode); set_cell(SEARCH, 0); ws_focus(id)
+}
+fn ws_split(id: u64, value: u64) -> unit needs { native } {
+    let low = if id == 14 { 204 } else { 240 };
+    let clamped = plus(value, minus(low, value));
+    set_cell(if id == 14 { LEFT } else { RIGHT }, minimum(clamped, 420));
+    ws_layout(width(), height())
+}
+fn ws_send() -> unit needs { native } {
+    if grapheme_length(DC_EDIT) > 0 {
+        let key = ws_append(grapheme_bytes(DC_EDIT), grapheme_length(DC_EDIT));
+        if key != 0 { dc_init(); set_cell(plus(active_meta(), 2), 0); ws_focus(3) }
+    }
+}
+fn ws_action(id: u64) -> unit needs { native } {
+    if cell(MODAL) == 1 || cell(MODAL) == 2 { ws_close() };
+    if id == 1 {
+        let scope = minus(3, cell(WS));
+        ws_open(scope, cell(plus(700, scope)));
+        set_cell(QUERY, 0); set_cell(LIB_QUERY, 0); set_cell(FILTER, 0); set_cell(RESOURCE, 1);
+        ws_sessions(); ws_library(); vlist_scroll(SESS, 0); vlist_scroll(LIB, 0);
+        ws_close(); ws_focus(if cell(L) == 0 { 16 } else { 1 })
+    };
+    if id == 2 || id == 16 {
+        if cell(L) == 0 { ws_modal(4, 2) } else { ws_focus(2) }
+    };
+    if id == 4 { ws_send() };
+    if id == 5 {
+        if cell(R) == 0 { ws_modal(5, 11) } else { ws_focus(11) }
+    };
+    if id == 6 { ws_modal(1, 32) };
+    if id == 7 { ws_modal(3, 30) };
+    if id == 8 { ws_tail(); ws_focus(3) };
+    if id == 9 && cell(FIRST) > 1 {
+        set_cell(FIRST, minus(cell(FIRST), 100)); ws_history()
+    };
+    if id == 10 {
+        let key = ws_append(0, 0);
+        if key != 0 {
+            set_cell(plus(ws_post(minus(key, 20000)), 3), 1);
+            let rev = desk_request(STREAM, 2, cell(WS), cell(SESSION), key);
+        }
+    };
+    if id == 12 { set_cell(FILTER, minus(1, cell(FILTER))); ws_library(); vlist_scroll(LIB, 0) };
+    if id == 13 || id == 18 {
+        ws_attach(if id == 13 { cell(RESOURCE) } else { cell(plus(active_meta(), 2)) });
+        ws_close(); set_cell(TAB, 0); ws_focus(3)
+    };
+    if id >= 20 && id <= 22 { set_cell(TAB, minus(id, 20)); ws_focus(id) };
+    if id == 30 || id == 31 {
+        ws_close();
+        if id == 31 { dc_init(); set_cell(plus(active_meta(), 2), 0); ws_focus(3) }
+    };
+    if id >= 3001 && id <= 3080 { set_cell(RESOURCE, minus(id, 3000)) };
+    if id >= 4001 && id <= 4010 {
+        set_cell(RESOURCE, minus(id, 4000));
+        if cell(R) == 0 { ws_modal(5, 13) } else { ws_focus(13) }
+    };
+    if id >= 5000 && id < 5010 {
+        let p = plus(plus(500, times(cell(WS), 10)), minus(id, 5000));
+        set_cell(p, minus(1, cell(p))); ws_sessions()
+    };
+    if id > 10000 && id <= 11000 {
+        ws_open(cell(WS), minus(id, 10000)); set_cell(TAB, 0);
+        if cell(MODAL) == 4 { ws_close(); ws_focus(3) } else { ws_focus(id) }
+    };
+    if id > 50000 {
+        let key = minus(id, 50000);
+        if ws_style(key) == 3 {
+            let p = plus(EXPAND, key); set_cell(p, minus(1, cell(p)));
+            let changed = vlist_measure(LOG, key, ws_height(key));
+            if cell(FOLLOW) == 1 { ws_tail() }
+        }
+    }
+}
+fn ws_query(id: u64) -> u64 {
+    if id == 2 { QUERY } else { if id == 11 { LIB_QUERY } else { if id == 32 { SEARCH } else { 0 } } }
+}
+fn ws_filter(q: u64) -> unit needs { native } {
+    if q == QUERY { ws_sessions(); vlist_scroll(SESS, 0) };
+    if q == LIB_QUERY { ws_library(); vlist_scroll(LIB, 0) }
+}
+fn ws_text(at: u64, n: u64) -> unit needs { native } {
+    let id = cell(D_FOCUS);
+    let q = ws_query(id);
+    set_cell(DC_PRE, 0);
+    if q > 0 {
+        let k = fold i in range(n) with size = cell(q) {
+            let c = cell(plus(at, i));
+            if size < 64 && c >= 32 && c < 127 { set_cell(plus(plus(q, 1), size), c); plus(size, 1) } else { size }
+        };
+        set_cell(q, k); ws_filter(q)
+    };
+    if id == 3 && cell(MODAL) == 0 && cell(TAB) == 0 {
+        let inserted = dc_insert(at, n);
+        set_cell(STATUS_OK, if inserted { 1 } else { 0 })
+    }
+}
+fn ws_document_point(key: u64, x: u64, y: u64) -> u64 needs { native } {
+    let i = vlist_index(LOG, key);
+    if i >= vlist_count(LOG) { 0 } else {
+        let line = minus(plus(y, vlist_offset(LOG)), plus(116, vlist_top(LOG, i))) / 20;
+        let col = minus(plus(x, 4), plus(cell(L), 52)) / 8;
+        let lines = ws_wrap(ws_source(key), cell(COLS));
+        let row = minimum(line, minus(lines, 1));
+        minimum(cell(plus(plus(W_BREAKS, row), 1)), plus(cell(plus(W_BREAKS, row)), col))
+    }
+}
+fn ws_position(x: u64, y: u64, extend: bool) -> unit needs { native } {
+    let i = dc_index(plus(cell(DC_TOP), minus(y, minus(height(), 130)) / 20), minus(plus(x, 4), plus(cell(L), 38)) / 8);
+    dc_pos(if extend { grapheme_anchor_index(DC_EDIT) } else { i }, i)
+}
+fn ws_cancel() -> unit needs { native } {
+    let id = cell(CAPTURE);
+    if id == 14 || id == 15 { ws_split(id, cell(ORIGINAL)) };
+    set_cell(CAPTURE, 0); set_cell(DC_PRE, 0)
+}
+fn ws_pointer(kind: u64, x: u64, y: u64, mods: u64) -> unit needs { native } {
+    let hit = desk_hit(x, y);
+    if kind == 2 {
+        set_cell(DOWN_X, x); set_cell(DOWN_Y, y);
+        if hit == 0 && cell(MODAL) != 0 { ws_close() } else {
+            set_cell(CAPTURE, hit);
+            if hit > 0 && cell(MODAL) == 0 && hit != 6 { ws_focus(hit) };
+            if cell(MODAL) >= 4 && hit != 0 { ws_focus(hit) };
+            if hit == 14 || hit == 15 { set_cell(ORIGINAL, if hit == 14 { cell(LEFT) } else { cell(RIGHT) }) };
+            if hit == 3 { ws_position(x, y, mods & 1 != 0) };
+            if hit > 50000 {
+                let key = minus(hit, 50000);
+                let index = ws_document_point(key, x, y);
+                set_cell(SELECTED, key); set_cell(SEL_A, index); set_cell(SEL_B, index)
+            }
+        }
+    } else {
+        let id = cell(CAPTURE);
+        if id == 14 || id == 15 {
+            let delta = distance(x, cell(DOWN_X));
+            let more = (x > cell(DOWN_X)) == (id == 14);
+            ws_split(id, if more { plus(cell(ORIGINAL), delta) } else { minus(cell(ORIGINAL), delta) })
+        };
+        if id == 3 { ws_position(x, y, true) };
+        if id > 50000 { set_cell(SEL_B, ws_document_point(minus(id, 50000), x, y)) };
+        if kind == 4 {
+            set_cell(CAPTURE, 0);
+            if id > 10000 && id <= 11000 && hit > 10000 && hit <= 11000 && id != hit {
+                ws_reorder(minus(id, 10000), minus(hit, 10000))
+            } else {
+                if id != 0 && hit == id && id != 3 && id != 32 && (id <= 50000 || cell(SEL_A) == cell(SEL_B)) {
+                    ws_action(id)
+                }
+            }
+        }
+    }
+}
+fn ws_scroll(b: u64, down: bool, amount: u64) -> unit needs { native } {
+    let off = vlist_offset(b);
+    vlist_scroll(b, if down { plus(off, amount) } else { minus(off, amount) });
+    if b == LOG { set_cell(FOLLOW, if ws_is_tail() { 1 } else { 0 }) }
+}
+fn ws_wheel(x: u64, y: u64, down: bool, amount: u64) -> unit needs { native } {
+    let m = cell(MODAL);
+    if m == 4 || (m == 0 && x < cell(L)) { ws_scroll(SESS, down, amount) } else {
+        if m == 5 || (m == 0 && x >= minus(width(), cell(R))) { ws_scroll(LIB, down, amount) } else {
+            if m == 0 && cell(TAB) == 0 {
+                let top = cell(DC_TOP);
+                let lines = plus(amount, 19) / 20;
+                if desk_hit(x, y) == 3 {
+                    set_cell(DC_TOP, if down { minimum(minus(cell(DC_ROWS), 3), plus(top, lines)) } else { minus(top, lines) })
+                };
+                if top == cell(DC_TOP) { ws_scroll(LOG, down, amount) }
+            }
+        }
+    }
+}
+fn ws_choose(b: u64, prefix: u64, down: bool, reorder: bool) -> unit needs { native } {
+    let id = minus(cell(D_FOCUS), prefix);
+    let n = vlist_count(b);
+    let found = vlist_index(b, id);
+    let start = if found == n { if down { 0 } else { minus(n, 1) } } else {
+        if down { minimum(plus(found, 1), minus(n, 1)) } else { minus(found, 1) }
+    };
+    if n > 0 {
+        let j = if b == SESS && vlist_row_key(b, start) >= 5000 {
+            if down { minimum(plus(start, 1), minus(n, 1)) } else { minus(start, 1) }
+        } else { start };
+        let next = vlist_row_key(b, j);
+        if next < 5000 {
+            if reorder && b == SESS && id > 0 && id <= 1000 { ws_reorder(id, next) } else { ws_focus(plus(prefix, next)) };
+            vlist_reveal(b, j, false)
+        }
+    }
+}
+fn ws_document_copy(key: u64, all: bool) -> unit needs { native } {
+    let at = ws_source(key);
+    let n = grapheme_build(plus(at, 1), cell(at), W_TEXT);
+    if all { set_cell(SELECTED, key); set_cell(SEL_A, 0); set_cell(SEL_B, n) } else {
+        if key == cell(SELECTED) {
+            let lo = minimum(cell(SEL_A), cell(SEL_B));
+            let hi = minimum(n, plus(lo, distance(cell(SEL_A), cell(SEL_B))));
+            if hi > lo {
+                let start = cell(plus(W_TEXT, lo));
+                desk_span(D_COPY, plus(plus(at, 1), start), minus(cell(plus(W_TEXT, hi)), start))
+            }
+        }
+    }
+}
+fn ws_key(key: u64, mods: u64) -> unit needs { native } {
+    let cmd = mods & 2 != 0;
+    let id = cell(D_FOCUS);
+    let m = cell(MODAL);
+    let q = ws_query(id);
+    let arrow = key == 38 || key == 40;
+    if key == 27 {
+        if cell(CAPTURE) != 0 || cell(DC_PRE) > 0 { ws_cancel() } else {
+            if m != 0 { ws_close() } else {
+                if q != 0 { set_cell(q, 0); ws_filter(q) } else { desk_cancel(STREAM) }
+            }
+        }
+    } else { if key == 9 || (arrow && (m == 1 || m == 2)) {
+        set_cell(DC_PRE, 0); desk_tab(mods & 1 != 0 || key == 38)
+    } else { if cmd && key == 75 && m == 0 {
+        ws_modal(1, 32)
+    } else { if cmd && key == 70 && m == 0 {
+        ws_action(2)
+    } else { if cmd && key >= 49 && key <= 51 && m == 0 {
+        ws_action(minus(key, 29))
+    } else { if id == 3 && m == 0 && cell(TAB) == 0 {
+        if key == 13 && mods & 1 == 0 { ws_send() } else { dc_key(key, mods) }
+    } else { if q != 0 && (key == 8 || key == 46) {
+        set_cell(q, if key == 46 { 0 } else { minus(cell(q), 1) }); ws_filter(q)
+    } else { if arrow && (id == 2 || (id > 10000 && id <= 11000)) {
+        ws_choose(SESS, 10000, key == 40, mods & 4 != 0)
+    } else { if arrow && (id == 11 || (id >= 3001 && id <= 3080)) {
+        ws_choose(LIB, 3000, key == 40, false)
+    } else { if (id == 14 || id == 15) && (key == 37 || key == 39) {
+        let v = if id == 14 { cell(LEFT) } else { cell(RIGHT) };
+        ws_split(id, if (id == 14) == (key == 39) { plus(v, 12) } else { minus(v, 12) })
+    } else { if id > 50000 && cmd && (key == 65 || key == 67) {
+        ws_document_copy(minus(id, 50000), key == 65)
+    } else { if key == 13 || (key == 32 && q == 0) {
+        if id == 32 { if cell(D_COUNT) > 1 && cell(plus(desk_row(1), 6)) & 1 == 0 { ws_action(cell(desk_row(1))) } } else {
+            if id == 2 || id == 11 { ws_choose(if id == 2 { SESS } else { LIB }, if id == 2 { 10000 } else { 3000 }, true, false) } else {
+                if desk_find(id) != 0 && cell(plus(desk_find(id), 6)) & 1 == 0 { ws_action(id) }
+            }
+        }
+    } else { if m == 0 && (key == 33 || key == 34) { ws_scroll(LOG, key == 34, vlist_viewport(LOG)) } }
+    } } } } } } } } } } }
+}
+
+fn ws_event(kind: u64, a: u64, b: u64, c: u64, d: u64) -> unit needs { native } {
+    let n = cell(D_INPUT);
+    let data = plus(D_INPUT, 1);
+    set_cell(STATUS_OK, 0);
+    if kind == 1 { ws_layout(a, b) };
+    if kind >= 2 && kind <= 4 { ws_pointer(kind, a, b, c) };
+    if kind == 5 { ws_wheel(a, b, c != 0, d) };
+    if kind == 6 { ws_key(a, b) };
+    if kind == 7 { ws_text(data, n) };
+    if kind == 8 && cell(D_FOCUS) == 3 { desk_span(DC_PRE, data, n) };
+    if kind == 9 && cell(MODAL) == 0 { set_cell(DOWN_X, a); set_cell(DOWN_Y, b); ws_modal(2, 8) };
+    if kind == 10 && b == cell(D_STEP) {
+        let p = desk_find(a);
+        if p > 0 && cell(plus(p, 6)) & 1 == 0 {
+            if cell(MODAL) == 0 && a != 6 { ws_focus(a) };
+            if c == 0 { ws_action(a) } else { ws_focus(a) };
+            set_cell(STATUS_OK, 1)
+        }
+    };
+    if kind == 11 { set_cell(STATUS_OK, if ws_status(a, b, c, d) { 1 } else { 0 }) };
+    if kind == 12 { set_cell(STATUS_OK, if ws_stream(data, n, a, b, c, d) { 1 } else { 0 }) };
+    if kind == 13 && cell(D_STEP) == 0 && a >= 204 && a <= 420 && b >= 240 && b <= 420 &&
+       c >= 1 && c <= 2 && d >= 1 && d <= 1000 && n <= DC_LIMIT {
+        set_cell(LEFT, a); set_cell(RIGHT, b); ws_open(c, d); dc_load(data, n);
+        ws_layout(width(), height()); let shown = vlist_scroll_to(SESS, d, false);
+    };
+    if kind == 14 && cell(D_STEP) == 1 && a <= 80 && a % 7 != 0 { set_cell(plus(active_meta(), 2), a) };
+    if kind == 15 { ws_cancel() };
+    if kind == 16 {
+        // Local asynchronous fixture. A real transport posts kind 12 instead.
+        let chunk = desk_literal(if d == 0 { "Survey " } else { if d == 1 { "complete. " } else {
+            if d == 2 { "All stations are ready." } else { "" }
+        } });
+        let applied = ws_stream(plus(chunk, 1), cell(chunk), a, b, c, d);
+    };
+    if kind != 5 && kind != 11 && kind != 12 && kind != 16 { dc_layout(minus(cell(MID), 90) / 8, true) }
+}

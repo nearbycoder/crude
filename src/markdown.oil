@@ -765,7 +765,13 @@ fn markdown_reader_row(b: u64, r: u64, i: u64, x: u64, y: u64, w: u64, focus: bo
     if kind == 8 { circle(plus(x, 9), plus(y, 7), 4, markdown_teal()) };
     if kind == 9 && plus(24, times(digits, 12)) <= w {
         let dot = plus(x, times(digits, 12));
-        let left = number_right(dot, y, meta, 2, markdown_teal());
+        // Keep the parser and reader independent of slider/UI effects.
+        let rest = fold j in range(digits) with n = meta {
+            if j == 0 || n > 0 {
+                letter(minus(dot, times(plus(j, 1), 12)), y, plus(48, n % 10), 2, markdown_teal())
+            };
+            n / 10
+        };
         letter(dot, y, 46, 2, markdown_teal())
     };
     if kind == 10 { markdown_box(x, minus(y, 2), markdown_task(b, meta), focus) };

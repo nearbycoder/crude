@@ -1,0 +1,34 @@
+// A request belongs to one slot, scope and object. Revision is allocated
+// by the reducer. Services may only post data back on the input queue.
+// A cancelled or superseded request cannot complete against another view.
+// Kinds 1 HTTP, 2 stream, 3 system sign-in, 4 vault lookup, 5 vault store.
+// Payload is a caller-owned opaque resource handle. Never serialize secrets.
+fn desk_request(slot: u64, kind: u64, scope: u64, object: u64, handle: u64) -> u64 needs { native } {
+    ensure(kind > 0 && kind <= 5 && scope > 0 && object > 0, "invalid service");
+    let rev = plus(cell(30), 1);
+    ensure(rev < 4294967296, "desktop revision exhausted");
+    set_cell(30, rev);
+    set_cell(slot, rev); set_cell(plus(slot, 1), kind); set_cell(plus(slot, 2), scope);
+    set_cell(plus(slot, 3), object); set_cell(plus(slot, 4), handle); set_cell(plus(slot, 5), 0);
+    rev
+}
+fn desk_cancel(slot: u64) -> unit needs { native } { set_cell(slot, 0) }
+fn desk_accept(slot: u64, scope: u64, object: u64, rev: u64, seq: u64, finished: bool) -> bool needs { native } {
+    if rev == 0 || cell(slot) != rev || cell(plus(slot, 2)) != scope || cell(plus(slot, 3)) != object ||
+       cell(plus(slot, 5)) != seq || (!finished && cell(plus(slot, 1)) != 2) {
+        false
+    } else {
+        set_cell(plus(slot, 5), plus(seq, 1));
+        if finished { desk_cancel(slot) };
+        true
+    }
+}
+// Each frame describes the desired live operation. The host diffs revision
+// tokens, cancels vanished tokens and starts new ones, once per revision.
+fn desk_service(slot: u64) -> unit needs { native, stdout } {
+    write("[");
+    if cell(slot) != 0 {
+        for i in range(6) { if i > 0 { write(",") }; write(cell(plus(slot, i))) }
+    };
+    write("]")
+}

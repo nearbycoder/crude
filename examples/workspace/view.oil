@@ -1,0 +1,340 @@
+// Relay palette. Geometry is in logical points. One pass emits vector
+// primitives and the exact clipped regions used by dispatch and AX/UIA.
+const PAPER: u64 = 1514019;
+const SIDE: u64 = 1185052;
+const TILE: u64 = 2106929;
+const RULE: u64 = 3030340;
+const HOVER: u64 = 2834758;
+const LABEL: u64 = 15660282;
+const DIM: u64 = 10662596;
+const MINT: u64 = 8254929;
+const LILAC: u64 = 12235007;
+const SEA: u64 = 1989698;
+const INK: u64 = 794914;
+
+fn ws_button(id: u64, x: u64, y: u64, w: u64, label: bytes, selected: bool, disabled: bool) -> unit needs { native, stdout } {
+    let active = cell(D_FOCUS) == id;
+    let strong = selected && !disabled;
+    if active { desk_box(minus(x, 2), minus(y, 2), plus(w, 4), 34, 9, LILAC) };
+    desk_box(x, y, w, 30, 7, if strong { MINT } else { TILE });
+    let offset = minimum(12, minus(w, times(len(label), 7)) / 2);
+    desk_text(plus(x, offset), plus(y, 5), minus(w, offset), 13, 1,
+        if disabled { DIM } else { if strong { INK } else { LABEL } }, label);
+    desk_node(id, if id >= 20 && id <= 22 { 6 } else { 1 }, x, y, w, 30,
+        if disabled { 1 } else { if selected { 2 } else { 0 } }, desk_literal(label), 0)
+}
+fn ws_field(id: u64, x: u64, y: u64, w: u64, name: bytes, q: u64) -> unit needs { native, stdout } {
+    desk_box(x, y, w, 34, 8, if cell(D_FOCUS) == id { LILAC } else { RULE });
+    desk_box(plus(x, 1), plus(y, 1), minus(w, 2), 32, 7, PAPER);
+    if cell(q) > 0 { desk_run(plus(x, 12), plus(y, 7), minus(w, 24), 13, 0, LABEL, q) } else {
+        desk_text(plus(x, 12), plus(y, 7), minus(w, 24), 13, 0, DIM, name)
+    };
+    desk_node(id, 2, x, y, w, 34, 0, desk_literal(name), q)
+}
+fn ws_thumb(b: u64, x: u64, y: u64) -> unit needs { native, stdout } {
+    let n = vlist_extent(b);
+    let h = vlist_viewport(b);
+    if n > h {
+        let ratio = if n > 0 { times(minus(h, 22), h) / n } else { 0 };
+        let size = minimum(h, plus(22, ratio));
+        let range_y = minus(n, h);
+        if range_y > 0 {
+            desk_box(x, plus(y, times(vlist_offset(b), minus(h, size)) / range_y), 3, size, 2, 5070184)
+        }
+    }
+}
+fn ws_sidebar(w: u64) -> unit needs { native, stdout } {
+    desk_box(0, 0, w, height(), 0, SIDE);
+    desk_box(16, 18, 32, 32, 9, MINT);
+    desk_text(25, 20, 23, 19, 1, INK, "R");
+    ws_button(1, 58, 19, minus(w, 76), if cell(WS) == 1 { "North Coast    /  1" } else { "Harbor Lab    /  2" }, false, false);
+    ws_field(2, 14, 68, minus(w, 28), "Search 1,000 sessions", QUERY);
+    desk_clip(0, 114, w, vlist_viewport(SESS), vlist_offset(SESS));
+    let first = vlist_visible_start(SESS);
+    for j in range(minus(vlist_visible_end(SESS), first)) {
+        let i = plus(first, j);
+        let id = vlist_row_key(SESS, i);
+        let y = plus(114, vlist_top(SESS, i));
+        if id >= 5000 {
+            let collapsed = cell(plus(plus(500, times(cell(WS), 10)), minus(id, 5000))) == 1;
+            let p = desk_literal(if collapsed { "+    FOLDER  " } else { "-    FOLDER  " });
+            desk_num(p, minus(id, 4999));
+            desk_run(20, plus(y, 7), minus(w, 40), 11, 1, if cell(D_FOCUS) == id { MINT } else { DIM }, p);
+            desk_node(id, 1, 10, y, minus(w, 20), 32, 0, p, 0)
+        } else {
+            let selected = id == cell(SESSION);
+            let action = plus(10000, id);
+            if selected || cell(D_FOCUS) == action {
+                desk_box(10, y, minus(w, 20), 33, 7, if selected { SEA } else { HOVER })
+            };
+            let state = cell(plus(session_meta(id), 1));
+            let dot = if state == 2 { 16759931 } else { if state == 1 || selected { MINT } else { 5662337 } };
+            desk_box(22, plus(y, 14), 6, 6, 3, dot);
+            let p = ws_name(id);
+            desk_run(38, plus(y, 7), minus(w, 50), 13, if selected { 1 } else { 0 }, if selected { MINT } else { LABEL }, p);
+            desk_node(action, 3, 10, y, minus(w, 20), 33, if selected { 2 } else { 0 }, p,
+                desk_literal_secondary(if state == 1 { "Running" } else { if state == 2 { "Review" } else { "Idle" } }))
+        }
+    };
+    desk_pop(); ws_thumb(SESS, minus(w, 6), 114)
+}
+fn desk_literal_secondary(s: bytes) -> u64 needs { native } { semantics_store(29000, s, 128); 29000 }
+fn ws_library_view(x: u64, w: u64) -> unit needs { native, stdout } {
+    let l = plus(x, 18);
+    let span = minus(w, 36);
+    desk_box(x, 0, w, height(), 0, SIDE);
+    desk_text(l, 22, 148, 17, 1, LABEL, "Resources");
+    ws_button(12, minus(plus(x, w), 96), 18, 78, if cell(FILTER) == 1 { "CSV only" } else { "All files" }, cell(FILTER) == 1, false);
+    ws_field(11, l, 68, span, "Filter resources", LIB_QUERY);
+    desk_text(l, 116, 92, 11, 1, DIM, "LIBRARY");
+    desk_text(minus(plus(x, w), 82), 116, 68, 11, 1, DIM, "ACCESS");
+    desk_clip(x, 142, w, vlist_viewport(LIB), vlist_offset(LIB));
+    let first = vlist_visible_start(LIB);
+    for j in range(minus(vlist_visible_end(LIB), first)) {
+        let i = plus(first, j);
+        let id = vlist_row_key(LIB, i);
+        let y = plus(142, vlist_top(LIB, i));
+        let chosen = id == cell(RESOURCE);
+        if chosen || cell(D_FOCUS) == plus(3000, id) {
+            desk_box(plus(x, 10), y, minus(w, 20), 36, 6, if chosen { HOVER } else { TILE })
+        };
+        let p = library_name(id);
+        let readonly = id % 7 == 0;
+        desk_run(l, plus(y, 9), minus(span, 68), 13, 0, if chosen { LABEL } else { DIM }, p);
+        desk_text(minus(plus(x, w), 82), plus(y, 9), 68, 12, 0, if readonly { DIM } else { MINT }, if readonly { "Read only" } else { "Shared" });
+        desk_node(plus(3000, id), 3, plus(x, 10), y, minus(w, 20), 36,
+            plus(if chosen { 2 } else { 0 }, if readonly { 4 } else { 0 }), p, 0)
+    };
+    desk_pop(); ws_thumb(LIB, minus(plus(x, w), 6), 142);
+    let y = minus(height(), 196);
+    desk_box(l, y, span, 1, 0, RULE);
+    desk_text(l, plus(y, 16), span, 11, 1, DIM, "DETAILS");
+    let id = cell(RESOURCE);
+    desk_run(l, plus(y, 43), span, 16, 1, LABEL, library_name(id));
+    desk_text(l, plus(y, 74), span, 13, 0, DIM, if id % 7 == 0 { "Owner access required" } else { "Available in this space" });
+    ws_button(13, l, plus(y, 110), span, if id == cell(plus(active_meta(), 2)) { "Detach from draft" } else { "Attach to draft" }, true, id % 7 == 0);
+    desk_text(l, plus(y, 154), span, 12, 0, DIM, "One resource per message")
+}
+
+fn ws_line(key: u64, line: u64, x: u64, y: u64) -> unit needs { native, stdout } {
+    let a = cell(plus(W_BREAKS, line));
+    let b = cell(plus(plus(W_BREAKS, line), 1));
+    let body = ws_source(key);
+    let style = ws_style(key);
+    let lo = minimum(cell(SEL_A), cell(SEL_B));
+    let hi = plus(lo, distance(cell(SEL_A), cell(SEL_B)));
+    let first = minimum(b, plus(a, minus(lo, a)));
+    if cell(SELECTED) == key && hi > first && first < b {
+        desk_box(plus(x, times(minus(first, a), 8)), y, times(minus(minimum(hi, b), first), 8), 20, 2, 3562084)
+    };
+    // Batch adjacent glyphs with identical style. Runs never split a cluster.
+    let start = fold j in range(minus(b, a)) with start_run = a {
+        let i = plus(a, j);
+        let off = cell(plus(W_TEXT, i));
+        let end = cell(plus(plus(W_TEXT, i), 1));
+        let ink = if style == 5 { 0 } else { cell(plus(plus(body, 512), off)) & 12 };
+        let next = if style == 5 || end >= cell(body) { 0 } else { cell(plus(plus(body, 512), end)) & 12 };
+        if plus(i, 1) == b || ink != next || style == 5 {
+            let left = cell(plus(W_TEXT, start_run));
+            let last = if cell(plus(body, end)) == 10 { minus(end, 1) } else { end };
+            if last > left {
+                desk_span(D_TEMP, plus(plus(body, 1), left), minus(last, left));
+                desk_run(plus(x, times(minus(start_run, a), 8)), y, plus(times(plus(minus(i, start_run), 1), 8), 2),
+                    13, if ink == 4 { 3 } else { 2 }, if style == 2 { MINT } else { if ink == 4 { LILAC } else { LABEL } }, D_TEMP)
+            };
+            plus(i, 1)
+        } else { start_run }
+    };
+}
+fn ws_message(i: u64) -> unit needs { native, stdout } {
+    let key = vlist_row_key(LOG, i);
+    let style = ws_style(key);
+    let x = plus(cell(L), 24);
+    let y = plus(76, vlist_top(LOG, i));
+    let h = vlist_height(LOG, i);
+    let w = minus(cell(MID), 48);
+    let tool = style == 3;
+    let mine = style == 1 || (style == 5 && cell(plus(ws_post(minus(key, 20000)), 3)) == 0);
+    let action = plus(50000, key);
+    let name = if tool { if h == 48 { "+  Inspect data" } else { "-   Inspect data" } } else {
+        if mine { "You" } else { "Relay" }
+    };
+    if tool || style == 2 || cell(D_FOCUS) == action {
+        desk_box(x, plus(y, 3), w, minus(h, 6), 9, if style == 2 { SIDE } else { TILE })
+    };
+    let accent = if mine { LILAC } else { MINT };
+    desk_box(plus(x, 12), plus(y, 18), 8, 8, 4, accent);
+    desk_text(plus(x, 30), plus(y, 12), 138, 13, 1, accent, name);
+    let p = desk_literal(if tool { "TOOL  /  " } else { if style == 2 { "OIL  /  " } else { "# " } });
+    desk_num(p, key);
+    desk_run(minus(plus(x, w), 118), plus(y, 13), 112, 11, 1, DIM, p);
+    if style == 5 && cell(plus(ws_post(minus(key, 20000)), 1)) > 0 {
+        desk_run(plus(x, 80), plus(y, 13), minus(w, 204), 11, 0, DIM, library_name(cell(plus(ws_post(minus(key, 20000)), 1))))
+    };
+    if h > 48 {
+        let lines = ws_wrap(ws_source(key), cell(COLS));
+        for j in range(lines) {
+            let top = plus(plus(y, 40), times(j, 20));
+            if plus(top, 20) >= plus(cell(D_CLIP), cell(D_SCROLL)) && top < plus(cell(D_END), cell(D_SCROLL)) {
+                ws_line(key, j, plus(x, 28), top)
+            }
+        }
+    };
+    desk_node(action, if tool { 1 } else { 4 }, x, y, w, h, if tool { 0 } else { 4 },
+        desk_literal(name), if h == 48 { 0 } else { ws_source(key) })
+}
+
+fn ws_composer() -> unit needs { native, stdout } {
+    let x = plus(cell(L), 20);
+    let y = minus(height(), 144);
+    let w = minus(cell(MID), 40);
+    let focus = cell(D_FOCUS) == 3;
+    desk_box(x, y, w, 124, 15, if focus { LILAC } else { RULE });
+    desk_box(plus(x, 1), plus(y, 1), minus(w, 2), 122, 14, TILE);
+    if grapheme_length(DC_EDIT) == 0 && cell(DC_PRE) == 0 {
+        desk_text(plus(x, 22), plus(y, 14), minus(w, 44), 14, 0, DIM, "Write a message...")
+    };
+    dc_draw(plus(x, 18), plus(y, 14), minus(w, 36), focus, LABEL, MINT, 4540789);
+    desk_span(29000, grapheme_bytes(DC_EDIT), grapheme_length(DC_EDIT));
+    desk_node(3, 2, x, y, w, 80, 0, desk_literal("Message"), 29000);
+    let at = cell(plus(active_meta(), 2));
+    if at > 0 {
+        let p = library_name(at); desk_add(p, "   x");
+        desk_box(plus(x, 14), plus(y, 81), 164, 30, 7, HOVER);
+        desk_run(plus(x, 24), plus(y, 87), 146, 12, 1, LILAC, p);
+        desk_node(18, 1, plus(x, 14), plus(y, 81), 164, 30, 0, desk_literal("Detach resource"), 0)
+    } else {
+        ws_button(5, plus(x, 14), plus(y, 81), 86, "+ Attach", false, false);
+        if w >= 440 { desk_text(plus(x, 118), plus(y, 87), minus(w, 228), 12, 0, DIM, "Shift + Enter for a new line") }
+    };
+    ws_button(4, minus(plus(x, w), 96), plus(y, 81), 82, "Send", true, grapheme_length(DC_EDIT) == 0 || cell(POST_COUNT) == 256)
+}
+fn ws_main_view() -> unit needs { native, stdout } {
+    let x = cell(L);
+    let w = cell(MID);
+    let end = plus(x, w);
+    let narrow = x == 0;
+    if narrow { ws_button(16, 12, 18, 50, "List", false, false) };
+    let tx = plus(x, if narrow { 70 } else { 22 });
+    for i in range(3) {
+        ws_button(plus(20, i), plus(tx, times(i, 68)), 18, 62, if i == 0 { "Chat" } else { if i == 1 { "Files" } else { "Diff" } }, cell(TAB) == i, false)
+    };
+    ws_button(6, minus(end, 132), 18, 110, "Commands", false, false);
+    desk_box(x, 64, w, 1, 0, RULE);
+    if cell(TAB) == 0 {
+        desk_clip(x, 76, w, vlist_viewport(LOG), vlist_offset(LOG));
+        let first = vlist_visible_start(LOG);
+        for j in range(minus(vlist_visible_end(LOG), first)) { ws_message(plus(first, j)) };
+        desk_pop(); ws_thumb(LOG, minus(end, 7), 76);
+        if cell(FOLLOW) == 0 { ws_button(8, minus(end, 124), minus(height(), 198), 94, "Latest", false, false) };
+        ws_composer()
+    } else {
+        let l = plus(x, 26);
+        desk_run(l, 94, minus(w, 52), 19, 1, LABEL, ws_name(cell(SESSION)));
+        if cell(TAB) == 1 {
+            desk_text(l, 142, 200, 13, 1, DIM, "SESSION FILES");
+            for j in range(minimum(10, minus(height(), 186) / 40)) {
+                let id = plus(j, 1);
+                let y = plus(174, times(j, 40));
+                desk_box(l, y, minus(w, 52), 36, 7, TILE);
+                let p = library_name(id);
+                desk_run(plus(l, 14), plus(y, 8), minus(w, 80), 13, 0, LABEL, p);
+                desk_node(plus(4000, id), 3, l, y, minus(w, 52), 36, 0, p, 0)
+            }
+        } else {
+            desk_text(l, 144, 240, 13, 1, DIM, "route.oil     +1    -1");
+            desk_box(l, 184, minus(w, 52), 38, 6, 4399405);
+            desk_text(plus(l, 12), 193, minus(w, 82), 13, 2, 16756143, "- let channel = route(shore, 2);");
+            desk_box(l, 226, minus(w, 52), 38, 6, SEA);
+            desk_text(plus(l, 12), 235, minus(w, 82), 13, 2, MINT, "+ let channel = route(shore, 3);");
+            desk_node(26, 4, l, 184, minus(w, 52), 80, 4, desk_literal("route.oil"), desk_literal_secondary("Channel changed from 2 to 3"))
+        }
+    }
+}
+
+fn ws_command(i: u64) -> bytes {
+    if i == 0 { "Search sessions" } else { if i == 1 { "Browse resources" } else {
+        if i == 2 { "Load earlier messages" } else { if i == 3 { "Jump to latest" } else {
+            if i == 4 { "Stream a reply" } else { if i == 5 { "Clear draft..." } else { "Switch space" } }
+        } }
+    } }
+}
+fn ws_cmd_id(i: u64) -> u64 {
+    if i == 0 { 2 } else { if i == 1 { 5 } else { if i == 2 { 9 } else {
+        if i == 3 { 8 } else { if i == 4 { 10 } else { if i == 5 { 7 } else { 1 } } }
+    } } }
+}
+fn ws_overlay() -> unit needs { native, stdout } {
+    // Discard underlying hit regions and accessible actions while modal.
+    set_cell(D_COUNT, 0); set_cell(8, D_POOL);
+    let mode = cell(MODAL);
+    if mode == 4 { ws_sidebar(280) } else { if mode == 5 { ws_library_view(minus(width(), 300), 300) } else {
+        let menu = mode == 2;
+        let w = if menu { 252 } else { 388 };
+        let h = if menu { 134 } else { if mode == 3 { 144 } else { 370 } };
+        let x = if menu { minimum(cell(DOWN_X), minus(width(), w)) } else { minus(width(), w) / 2 };
+        let y = if menu { minimum(cell(DOWN_Y), minus(height(), h)) } else { minus(height(), h) / 3 };
+        let l = plus(x, 20);
+        desk_box(plus(x, 2), plus(y, 6), w, h, 14, INK);
+        desk_box(x, y, w, h, 14, RULE);
+        desk_box(plus(x, 1), plus(y, 1), minus(w, 2), minus(h, 2), 13, SIDE);
+        if menu {
+            ws_button(8, l, plus(y, 14), 210, "Jump to latest", false, false);
+            ws_button(9, l, plus(y, 52), 210, "Load earlier messages", false, cell(FIRST) == 1);
+            ws_button(7, l, plus(y, 90), 210, "Clear draft...", false, false)
+        } else {
+            if mode == 3 {
+                desk_text(l, plus(y, 18), 342, 18, 1, LABEL, "Clear this draft?");
+                desk_text(l, plus(y, 54), 342, 13, 0, DIM, "This removes the text and attachment.");
+                ws_button(30, l, plus(y, 92), 130, "Cancel", false, false);
+                ws_button(31, plus(l, 212), plus(y, 92), 132, "Clear draft", true, false)
+            } else {
+                ws_field(32, l, plus(y, 20), 348, "Find a command", SEARCH);
+                let total = fold i in range(7) with count = 0 {
+                    if ws_match(SEARCH, desk_literal(ws_command(i))) {
+                        ws_button(ws_cmd_id(i), l, plus(72, plus(y, times(count, 40))), 348, ws_command(i), false,
+                            (i == 2 && cell(FIRST) == 1) || (i == 4 && cell(POST_COUNT) >= 256));
+                        plus(count, 1)
+                    } else { count }
+                };
+            }
+        }
+    } }
+}
+fn ws_view() -> unit needs { native, stdout } {
+    desk_begin();
+    desk_box(0, 0, width(), height(), 0, PAPER);
+    let l = cell(L);
+    let r = cell(R);
+    if l > 0 { ws_sidebar(l) };
+    ws_main_view();
+    if r > 0 { ws_library_view(minus(width(), r), r) };
+    for i in range(2) {
+        let x = if i == 0 { l } else { if r > 0 { minus(width(), r) } else { 0 } };
+        let id = plus(14, i);
+        if x > 0 {
+            let active = cell(CAPTURE) == id || cell(D_FOCUS) == id;
+            desk_box(x, 0, if active { 2 } else { 1 }, height(), 0, if active { MINT } else { RULE });
+            desk_box(minus(x, 1), minus(height() / 2, 18), 3, 36, 2, DIM);
+            desk_node(id, 5, minus(x, 4), 0, 9, height(), 0,
+                desk_literal(if i == 0 { "Resize sessions" } else { "Resize inspector" }), 0)
+        }
+    };
+    if cell(MODAL) != 0 { ws_overlay() };
+    desk_tree();
+    write(",\"caret\":["); write(cell(9)); write(","); write(cell(10)); write("]");
+    write(",\"state\":["); write(cell(LEFT)); write(","); write(cell(RIGHT)); write(",");
+    write(cell(WS)); write(","); write(cell(SESSION)); write(","); write(cell(plus(active_meta(), 2)));
+    write(","); desk_span(D_TEMP, grapheme_bytes(DC_EDIT), grapheme_length(DC_EDIT)); semantics_string(D_TEMP);
+    write("],\"service\":"); desk_service(STREAM);
+    write(",\"tab\":"); write(cell(TAB)); write(",\"modal\":"); write(cell(MODAL));
+    write(",\"sessions\":"); write(vlist_count(SESS)); write(",\"messages\":"); write(vlist_count(LOG));
+    write(",\"follow\":"); write(cell(FOLLOW)); write(",\"accepted\":"); write(cell(STATUS_OK));
+    write(",\"preedit\":"); semantics_string(DC_PRE);
+    write(",\"selection\":["); write(grapheme_anchor(DC_EDIT)); write(","); write(grapheme_caret(DC_EDIT)); write("]");
+    let first = vlist_visible_start(LOG);
+    write(",\"anchor\":["); write(vlist_row_key(LOG, first)); write(","); write(minus(vlist_offset(LOG), vlist_top(LOG, first))); write("]");
+    write(",\"scroll\":["); write(vlist_offset(SESS)); write(","); write(vlist_offset(LOG)); write(",");
+    write(vlist_offset(LIB)); write(","); write(cell(DC_TOP)); write("]");
+    desk_end()
+}

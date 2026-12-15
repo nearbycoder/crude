@@ -1,0 +1,15 @@
+src/surface.oil
+src/text.oil
+src/markdown.oil
+src/semantics.oil
+src/utf8.oil
+src/grapheme_data.oil
+src/grapheme.oil
+src/virtuallist.oil
+src/desktop/frame.oil
+src/desktop/composer.oil
+src/desktop/effects.oil
+examples/workspace/model.oil
+examples/workspace/view.oil
+examples/workspace/events.oil
+examples/workspace/main.oil

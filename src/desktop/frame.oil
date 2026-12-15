@@ -1,0 +1,199 @@
+// Desktop v1. Input is six unsigned decimal fields, terminated by LF,
+// then exactly n UTF-8 bytes. There is no terminator after the payload.
+// The OS never supplies layout, hit targets, shortcuts or text boundaries.
+const D_FOCUS: u64 = 2;
+const D_STEP: u64 = 3;
+const D_COUNT: u64 = 4;
+const D_CLIP: u64 = 5;
+const D_END: u64 = 6;
+const D_SCROLL: u64 = 7;
+const D_INPUT: u64 = 10000;
+const D_COPY: u64 = 16000;
+const D_TEMP: u64 = 22000;
+const D_ROWS: u64 = 50000;
+const D_POOL: u64 = 60000;
+const D_OUT: u64 = 3400000;
+
+fn desk_copy(to: u64, from: u64, n: u64) -> unit needs { native } {
+    for i in range(n) { set_cell(plus(to, i), cell(plus(from, i))) }
+}
+fn desk_span(to: u64, from: u64, n: u64) -> unit needs { native } {
+    set_cell(to, n);
+    desk_copy(plus(to, 1), from, n)
+}
+fn desk_num(at: u64, n: u64) -> unit needs { native } {
+    let digits = fold i in range(20) with v = n {
+        set_cell(plus(28000, i), plus(48, v % 10));
+        if v >= 10 { set_cell(28021, plus(i, 2)) };
+        v / 10
+    };
+    let count = if n < 10 { 1 } else { cell(28021) };
+    for i in range(count) {
+        set_cell(plus(at, plus(cell(at), 1)), cell(minus(plus(28000, count), plus(i, 1))));
+        set_cell(at, plus(cell(at), 1))
+    }
+}
+fn desk_add(at: u64, s: bytes) -> unit needs { native } {
+    let p = plus(at, plus(cell(at), 1));
+    for i in range(len(s)) { set_cell(plus(p, i), byte_or(s, i, 0)) };
+    set_cell(at, plus(cell(at), len(s)))
+}
+fn desk_literal(s: bytes) -> u64 needs { native } {
+    semantics_store(D_TEMP, s, 4096);
+    D_TEMP
+}
+fn desk_field(last: bool) -> u64 needs { native, stdin } {
+    let n = fold i in range(11) with acc = 0 {
+        if acc >= 4294967296 { acc } else {
+            let c = read_byte();
+            if c == 256 && i == 0 { set_cell(19, 1); 4294967296 } else {
+                let delim = if last { 10 } else { 32 };
+                if c == delim {
+                    ensure(i > 0, "empty desktop field");
+                    plus(acc, 4294967296)
+                } else {
+                    ensure(c >= 48 && c <= 57 && i < 10, "invalid desktop field");
+                    let v = plus(times(acc, 10), minus(c, 48));
+                    ensure(v < 4294967296, "desktop field overflow");
+                    v
+                }
+            }
+        }
+    };
+    ensure(n >= 4294967296, "incomplete desktop field");
+    minus(n, 4294967296)
+}
+fn desk_read() -> unit needs { native, stdin } {
+    for i in range(5) { set_cell(plus(20, i), desk_field(false)); if cell(19) == 1 { break } };
+    let n = if cell(19) == 1 { 0 } else { desk_field(true) };
+    ensure(n <= 4096, "desktop input exceeds 4096 bytes");
+    set_cell(D_INPUT, n);
+    for i in range(n) {
+        let c = read_byte();
+        ensure(c > 0 && c <= 255, "invalid desktop input");
+        set_cell(plus(plus(D_INPUT, 1), i), c)
+    };
+    match utf8_validate(plus(D_INPUT, 1), n) {
+        ok(count) {}
+        err(at) { let failed = fault("invalid desktop UTF-8", at); }
+    };
+    set_cell(D_COPY, 0)
+}
+
+fn desk_begin() -> unit needs { native, stdout } {
+    match capture_begin(D_OUT, 750000) { ok(v) {} err(e) { let fail = fault("desktop capture", e); } };
+    set_cell(D_STEP, plus(cell(D_STEP), 1));
+    set_cell(D_COUNT, 0);
+    set_cell(8, D_POOL);
+    set_cell(D_CLIP, 0);
+    set_cell(D_END, height());
+    set_cell(D_SCROLL, 0);
+    write("{\"version\":1,\"generation\":"); write(cell(D_STEP));
+    write(",\"width\":"); write(width()); write(",\"height\":"); write(height());
+    write(",\"ops\":[[0,0,0,"); write(width()); write(","); write(height()); write(",0,0]")
+}
+fn desk_rect(x: u64, y: u64, w: u64, h: u64) -> unit needs { native, stdout } {
+    write(","); write(x); write(",");
+    if y < cell(D_SCROLL) { write("-") };
+    write(distance(y, cell(D_SCROLL))); write(","); write(w); write(","); write(h)
+}
+fn desk_clip(x: u64, y: u64, w: u64, h: u64, scroll: u64) -> unit needs { native, stdout } {
+    ensure(cell(D_SCROLL) == 0, "nested scroll origin");
+    write(",[2"); desk_rect(x, y, w, h); write("]");
+    set_cell(D_CLIP, y); set_cell(D_END, plus(y, h)); set_cell(D_SCROLL, scroll)
+}
+fn desk_pop() -> unit needs { native, stdout } {
+    write(",[3]"); set_cell(D_SCROLL, 0); set_cell(D_CLIP, 0); set_cell(D_END, height())
+}
+fn desk_box(x: u64, y: u64, w: u64, h: u64, r: u64, ink: u64) -> unit needs { native, stdout } {
+    write(",[0"); desk_rect(x, y, w, h);
+    write(","); write(r); write(","); write(ink); write("]")
+}
+// Style bit 0 bold, bit 1 fixed 8-point advance. Font rasterization is native.
+fn desk_run(x: u64, y: u64, w: u64, size: u64, style: u64, ink: u64, at: u64) -> unit needs { native, stdout } {
+    write(",[1"); desk_rect(x, y, w, plus(size, 6));
+    write(","); write(size); write(","); write(style); write(","); write(ink); write(",");
+    semantics_string(at); write("]")
+}
+fn desk_text(x: u64, y: u64, w: u64, size: u64, style: u64, ink: u64, s: bytes) -> unit needs { native, stdout } {
+    desk_run(x, y, w, size, style, ink, desk_literal(s))
+}
+fn desk_row(i: u64) -> u64 { plus(D_ROWS, times(i, 10)) }
+fn desk_string(at: u64) -> u64 needs { native } {
+    let base = cell(8);
+    let n = if at == 0 { 0 } else { cell(at) };
+    ensure(plus(base, n) < 200000, "desktop label pool");
+    desk_span(base, plus(at, 1), n);
+    set_cell(8, plus(plus(base, n), 1));
+    base
+}
+// Roles 1 button, 2 editable text, 3 option, 4 document, 5 separator,
+// 6 tab, 7 heading. Flags 1 disabled, 2 selected, 4 read-only.
+fn desk_node(id: u64, role: u64, x: u64, y: u64, w: u64, h: u64, flags: u64, label: u64, value: u64) -> unit needs { native } {
+    let top = minus(y, cell(D_SCROLL));
+    let lo = plus(top, minus(cell(D_CLIP), top));
+    let hi = minimum(cell(D_END), minus(plus(y, h), cell(D_SCROLL)));
+    if hi > lo && x < width() && w > 0 {
+        let i = cell(D_COUNT);
+        ensure(i < 1000 && id > 0, "desktop node capacity");
+        let p = desk_row(i);
+        set_cell(p, id); set_cell(plus(p, 1), role);
+        set_cell(plus(p, 2), x); set_cell(plus(p, 3), lo);
+        set_cell(plus(p, 4), minimum(w, minus(width(), x))); set_cell(plus(p, 5), minus(hi, lo));
+        set_cell(plus(p, 6), flags);
+        set_cell(plus(p, 7), desk_string(label)); set_cell(plus(p, 8), desk_string(value));
+        set_cell(D_COUNT, plus(i, 1))
+    }
+}
+fn desk_find(id: u64) -> u64 needs { native } {
+    fold i in range(cell(D_COUNT)) with found = 0 {
+        if cell(desk_row(i)) == id { desk_row(i) } else { found }
+    }
+}
+fn desk_hit(x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(cell(D_COUNT)) with hit = 0 {
+        let p = desk_row(i);
+        let left = cell(plus(p, 2));
+        let top = cell(plus(p, 3));
+        if x >= left && y >= top && minus(x, left) < cell(plus(p, 4)) && minus(y, top) < cell(plus(p, 5)) {
+            if cell(plus(p, 6)) & 1 == 0 { cell(p) } else { 0 }
+        } else { hit }
+    }
+}
+fn desk_tab(back: bool) -> unit needs { native } {
+    let n = cell(D_COUNT);
+    let p = desk_find(cell(D_FOCUS));
+    let start = if p == 0 { if back { n } else { minus(n, 1) } } else { minus(p, D_ROWS) / 10 };
+    if n > 0 {
+        let found = fold i in range(n) with id = 0 {
+            let j = if back { minus(plus(start, n), plus(i, 1)) } else { plus(plus(start, i), 1) };
+            let row = desk_row(j % n);
+            if id == 0 && cell(plus(row, 6)) & 1 == 0 && cell(plus(row, 1)) != 7 { cell(row) } else { id }
+        };
+        set_cell(D_FOCUS, found)
+    }
+}
+fn desk_tree() -> unit needs { native, stdout } {
+    write("],\"focus\":"); write(cell(D_FOCUS)); write(",\"nodes\":[");
+    for i in range(cell(D_COUNT)) {
+        let p = desk_row(i);
+        if i != 0 { write(",") };
+        write("[");
+        for j in range(7) { write(cell(plus(p, j))); write(",") };
+        semantics_string(cell(plus(p, 7))); write(","); semantics_string(cell(plus(p, 8))); write("]")
+    };
+    write("],\"copy\":"); semantics_string(D_COPY)
+}
+fn desk_end() -> unit needs { native, stdout } {
+    print("}");
+    match capture_end() {
+        ok(n) {
+            let blocks = plus(n, 4095) / 4096;
+            for i in range(blocks) {
+                let off = times(i, 4096);
+                let written = write_cells(plus(D_OUT, off), minimum(4096, minus(n, off)));
+            }
+        }
+        err(e) { let failed = fault("desktop frame too large", e); }
+    }
+}

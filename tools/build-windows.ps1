@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position=0)][string]$Output = 'out\Cadence.exe',
+    [switch]$Workspace,
     [string]$Compiler,
     [string]$OilHome = $env:OIL_HOME
 )
@@ -54,6 +55,27 @@ try {
     Invoke-OilStep $Compiler (@('build') + $common + @("$target\pe.oil", "$target\x64.oil", "$target\main.oil", '-o', $rebuilt))
     if ((Get-FileHash $rebuilt).Hash -ne $hash) { throw 'Windows compiler did not reproduce' }
     Write-Host "Reproduced Oil $version Windows x64 from $pin"
+    if ($Workspace) {
+        $directory = [IO.Path]::GetDirectoryName($destination)
+        $base = [IO.Path]::GetFileNameWithoutExtension($destination)
+        $core = Join-Path $directory ($base + 'Core.exe')
+        if (Test-Path -LiteralPath $core) { throw "Output exists at $core" }
+        $sources = Get-Content examples/workspace/sources.txt
+        Invoke-OilStep $rebuilt (@('build') + $sources + @('-o', "$work/RelayCore.exe"))
+        $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+        $refs = @('PresentationFramework','PresentationCore','WindowsBase','UIAutomationProvider','UIAutomationTypes') |
+            ForEach-Object { "/reference:$framework\WPF\$_.dll" }
+        $checks = @()
+        if ($env:CRUDE_TEST_DIR) { $checks = @('/define:CRUDE_DESKTOP_TEST','tests/workspace-win.cs') }
+        Invoke-OilStep "$framework\csc.exe" (@('/nologo','/target:winexe','/platform:x64','/optimize+',
+            '/win32manifest:tools/desktop/Relay.manifest',"/out:$work/Relay.exe",'/reference:System.Web.Extensions.dll') +
+            $refs + 'tools/desktop/Presenter.cs' + $checks)
+        $null = [IO.Directory]::CreateDirectory($directory)
+        [IO.File]::Copy("$work/RelayCore.exe", $core)
+        [IO.File]::Copy("$work/Relay.exe", $destination)
+        Write-Host "Built $destination and $core"
+        return
+    }
     $model = @('src/surface.oil', 'src/semantics.oil', 'src/flex.oil', 'examples/macos/model.oil')
     Invoke-OilStep $rebuilt (@('build') + $model + @('tests/macos.oil', '-o', "$work\model.exe"))
     $tree = Invoke-OilStep "$work\model.exe" @() | ConvertFrom-Json
