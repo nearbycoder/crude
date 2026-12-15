@@ -66,10 +66,10 @@ try {
         $refs = @('PresentationFramework','PresentationCore','WindowsBase','UIAutomationProvider','UIAutomationTypes') |
             ForEach-Object { "/reference:$framework\WPF\$_.dll" }
         $checks = @()
-        if ($env:CRUDE_TEST_DIR) { $checks = @('/define:CRUDE_DESKTOP_TEST','tests/workspace-win.cs') }
+        if ($env:CRUDE_TEST_DIR) { $checks = @('/define:CRUDE_DESKTOP_TEST','tests\workspace-win.cs') }
         Invoke-OilStep "$framework\csc.exe" (@('/nologo','/target:winexe','/platform:x64','/optimize+',
-            '/win32manifest:tools/desktop/Relay.manifest',"/out:$work/Relay.exe",'/reference:System.Web.Extensions.dll') +
-            $refs + 'tools/desktop/Presenter.cs' + $checks)
+            '/win32manifest:tools\desktop\Relay.manifest',"/out:$work/Relay.exe",'/reference:System.Web.Extensions.dll') +
+            $refs + 'tools\desktop\Presenter.cs' + $checks)
         $null = [IO.Directory]::CreateDirectory($directory)
         [IO.File]::Copy("$work/RelayCore.exe", $core)
         [IO.File]::Copy("$work/Relay.exe", $destination)

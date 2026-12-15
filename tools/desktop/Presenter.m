@@ -78,7 +78,7 @@ static NSInteger virtualKey(NSEvent *e) {
 - (NSRect)screenRect:(NSRect)r { return [self.window convertRectToScreen:[self convertRect:r toView:nil]]; }
 - (NSArray *)accessibilityChildren {
     NSArray *roles = @[@"",NSAccessibilityButtonRole,NSAccessibilityTextAreaRole,NSAccessibilityRowRole,
-                        NSAccessibilityStaticTextRole,NSAccessibilitySplitterRole,NSAccessibilityRadioButtonRole,NSAccessibilityHeadingRole];
+                        NSAccessibilityStaticTextRole,NSAccessibilitySplitterRole,NSAccessibilityRadioButtonRole,NSAccessibilityStaticTextRole];
     NSMutableArray *children = [NSMutableArray array];
     NSMutableDictionary *current = [NSMutableDictionary dictionary];
     for (NSArray *n in _frameData[@"nodes"]) {
