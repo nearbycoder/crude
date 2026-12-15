@@ -189,8 +189,13 @@ fn ws_choose(b: u64, prefix: u64, down: bool, reorder: bool) -> unit needs { nat
         if down { minimum(plus(found, 1), minus(n, 1)) } else { minus(found, 1) }
     };
     if n > 0 {
-        let j = if b == SESS && vlist_row_key(b, start) >= 5000 {
-            if down { minimum(plus(start, 1), minus(n, 1)) } else { minus(start, 1) }
+        // A query or collapsed folders can leave several consecutive headings.
+        let j = if b == SESS {
+            fold i in range(10) with pos = start {
+                if vlist_row_key(b, pos) < 5000 { pos } else {
+                    if down { minimum(plus(pos, 1), minus(n, 1)) } else { minus(pos, 1) }
+                }
+            }
         } else { start };
         let next = vlist_row_key(b, j);
         if next < 5000 {

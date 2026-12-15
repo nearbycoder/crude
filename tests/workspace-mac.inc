@@ -47,6 +47,16 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
     check([v.frameData[@"focus"] intValue]==3,@"AX action");
     [field setAccessibilityValue:@"draft"];
     check([v.frameData[@"state"][5] isEqual:@"draft"],@"AX value");
+    [field setAccessibilityValue:@"a\rb\r\nc\nd\ne"];
+    int y = [v.frameData[@"height"] intValue] - 110;
+    NSNumber *offset = v.frameData[@"scroll"][1];
+    check([v.frameData[@"scroll"][3] intValue]==2,@"multiline draft");
+    [v send:5 a:400 b:y c:0 d:40 text:nil];
+    check([v.frameData[@"scroll"][3] intValue]==0 && [v.frameData[@"scroll"][1] isEqual:offset],@"inner scroll");
+    [v send:5 a:400 b:y c:0 d:40 text:nil];
+    check(![v.frameData[@"follow"] boolValue],@"outer scroll at boundary");
+    [v send:5 a:400 b:300 c:1 d:40 text:nil];
+    check([v.frameData[@"follow"] boolValue],@"return to end");
     [field setAccessibilityValue:@""];
     [v setMarkedText:@"試" selectedRange:NSMakeRange(1,0) replacementRange:NSMakeRange(NSNotFound,0)];
     check([v.frameData[@"preedit"] isEqual:@"試"],@"composition");

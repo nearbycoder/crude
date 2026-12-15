@@ -37,6 +37,17 @@ static class Validation {
         Check(v.focus==3,"UIA invoke");
         var editable = (IValueProvider)peer.GetChildren().First(p=>p.GetName()=="Message");
         editable.SetValue("draft"); Check((string)v.state[5]=="draft","UIA value");
+        editable.SetValue("a\rb\r\nc\nd\ne");
+        int y = (int)v.frame["height"] - 110;
+        object[] scroll = (object[])v.frame["scroll"];
+        Check((int)scroll[3]==2,"multiline draft");
+        v.Send(5,400,y,0,40);
+        object[] inner = (object[])v.frame["scroll"];
+        Check((int)inner[3]==0 && (int)inner[1]==(int)scroll[1],"inner scroll");
+        v.Send(5,400,y,0,40);
+        Check((int)v.frame["follow"]==0,"outer scroll at boundary");
+        v.Send(5,400,300,1,40);
+        Check((int)v.frame["follow"]==1,"return to end");
         editable.SetValue("");
         v.Send(8,0,0,0,0,"\u8A66");
         Check((string)v.frame["preedit"]=="\u8A66","composition");

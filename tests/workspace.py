@@ -143,6 +143,10 @@ def replay(path):
     digest=session.close()
     session=Session(path)
     assert session.event(13,*stored[:4],text=stored[5])['state']==stored
+    session.key('F',2)
+    session.event(7,text="#1000")
+    assert session.key(40)['focus']==11000
+    assert session.key(13)['state'][3]==1000
     session.close()
     return digest
 

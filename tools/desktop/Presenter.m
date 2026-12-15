@@ -152,7 +152,9 @@ static NSInteger virtualKey(NSEvent *e) {
 }
 - (void)send:(NSInteger)kind a:(NSInteger)a b:(NSInteger)b c:(NSInteger)c d:(NSInteger)d text:(NSString *)text {
     if (!_child) return;
-    NSData *body = [[text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+    NSString *lf = [[text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
+                    stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+    NSData *body = [lf dataUsingEncoding:NSUTF8StringEncoding];
     if (body.length > 4096 || (body.length && memchr(body.bytes,0,body.length))) { NSBeep(); return; }
     NSString *s = [NSString stringWithFormat:@"%ld %ld %ld %ld %ld %lu\n",kind,MAX(a,0L),MAX(b,0L),MAX(c,0L),MAX(d,0L),body.length];
     NSMutableData *message = [[s dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];

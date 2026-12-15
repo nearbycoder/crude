@@ -53,6 +53,7 @@ jobs:
           ./tools/build-windows.ps1 -Workspace out/Shoal.exe
           ./tests/workspace.ps1 out/Shoal.exe
           python tests/workspace.py out/ShoalCore.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/workspace-frame.py out/ShoalCore.exe out/evidence
       - uses: actions/upload-artifact@v4
         if: always()
