@@ -2,15 +2,15 @@
 fn ws_button(id: u64, x: u64, y: u64, w: u64, label: bytes, selected: bool, disabled: bool) -> unit needs { native, stdout } {
     let focus = cell(D_FOCUS) == id;
     let strong = selected && !disabled;
-    if focus { desk_box(minus(x, 2), minus(y, 2), plus(w, 4), 34, 9, LILAC) };
-    desk_box(x, y, w, 30, 7, if strong { MINT } else { if focus { SEA } else { CLEAR } });
+    if focus { desk_box(minus(x, 2), minus(y, 2), plus(w, 4), 34, 9, RING) };
+    desk_box(x, y, w, 30, 7, if strong { MINT } else { if desk_active(id) { SEA } else { CLEAR } });
     desk_text(plus(x, 10), plus(y, 5), minus(w, 20), 13, if w < 160 { 5 } else { 1 },
         if disabled { SOFT } else { if strong { PAPER } else { LABEL } }, label);
     desk_node(id, 1, x, y, w, 30, if disabled { 1 } else { if selected { 2 } else { 0 } }, desk_literal(label), 0)
 }
 fn ws_field(id: u64, x: u64, y: u64, w: u64, name: bytes, q: u64) -> unit needs { native, stdout } {
-    let focus = cell(D_FOCUS) == id;
-    desk_box(x, y, w, 34, 8, if focus { LILAC } else { RULE });
+    let focus = desk_active(id);
+    desk_box(x, y, w, 34, 8, if focus { RING } else { RULE });
     desk_box(plus(x, 1), plus(y, 1), minus(w, 2), 32, 7, PAPER);
     ws_icon(plus(x, 10), plus(y, 9), 16, DIM, "M17 10 C17 19 3 19 3 10 C3 1 17 1 17 10 Z M15 15 L21 21");
     if cell(q) > 0 { desk_run(plus(x, 34), plus(y, 7), minus(w, 46), 13, 0, LABEL, q) } else {
@@ -45,7 +45,7 @@ fn ws_activity(i: u64) -> bytes {
 }
 fn ws_sidebar(w: u64) -> unit needs { native, stdout } {
     desk_box(0, 0, w, height(), 0, SIDE);
-    if cell(D_FOCUS) == 1 { desk_box(10, 9, minus(w, 20), 48, 8, HOVER) };
+    if desk_active(1) { desk_box(10, 9, minus(w, 20), 48, 8, HOVER) };
     ws_mark(18, 16, 34);
     let space = if cell(WS) == 1 { "North Coast" } else { "Harbor Lab" };
     desk_text(63, 12, minus(w, 96), 15, 1, LABEL, space);
@@ -61,7 +61,7 @@ fn ws_sidebar(w: u64) -> unit needs { native, stdout } {
         let y = plus(112, vlist_top(SESS, i));
         if id >= 5000 {
             let collapsed = cell(plus(plus(500, times(cell(WS), 10)), minus(id, 5000))) == 1;
-            let tint = if cell(D_FOCUS) == id { MINT } else { DIM };
+            let tint = if desk_active(id) { MINT } else { DIM };
             ws_icon(19,plus(y,11),16,tint,"M2 6 C2 5 3 4 4 4 L9 4 L12 7 L20 7 C21 7 22 8 22 9 L22 18 C22 19 21 20 20 20 L4 20 C3 20 2 19 2 18 Z M3 10 L21 10");
             ws_chevron(minus(w,34),plus(y,12),collapsed);
             let p = ws_group(id);
@@ -70,7 +70,7 @@ fn ws_sidebar(w: u64) -> unit needs { native, stdout } {
         } else {
             let selected = id == cell(SESSION);
             let action = plus(10000, id);
-            if selected || cell(D_FOCUS) == action {
+            if selected || desk_active(action) {
                 desk_box(10, plus(y,1), minus(w,20), 34, 7, if selected { SEA } else { HOVER })
             };
             let state = cell(plus(session_meta(id), 1));
@@ -125,7 +125,7 @@ fn ws_library_view(x: u64, w: u64) -> unit needs { native, stdout } {
     desk_box(x, 0, w, height(), 0, CLEAR);
     desk_text(l, 22, 116, 16, 1, LABEL, "Resources");
     let fx = minus(end,98);
-    if filter || cell(D_FOCUS) == 12 { desk_box(fx,18,84,30,7,SEA) };
+    if filter || desk_active(12) { desk_box(fx,18,84,30,7,SEA) };
     ws_icon(plus(fx,7),25,16,MINT,"M2 6 L22 6 M5 12 L19 12 M9 18 L15 18");
     desk_text(plus(fx,29),23,56,12,1,MINT,if filter { "CSV" } else { "All files" });
     desk_node(12,1,fx,18,84,30,if filter { 2 } else { 0 },desk_literal("Filter by type"),desk_literal_secondary(if filter { "CSV" } else { "All files" }));
@@ -139,13 +139,12 @@ fn ws_library_view(x: u64, w: u64) -> unit needs { native, stdout } {
         let id = vlist_row_key(LIB, i);
         let y = plus(142, vlist_top(LIB, i));
         let chosen = id == cell(RESOURCE);
-        if chosen || cell(D_FOCUS) == plus(3000, id) {
+        if chosen || desk_active(plus(3000, id)) {
             desk_box(plus(x,10), plus(y,1), minus(w,20), 36, 7, if chosen { SEA } else { HOVER })
         };
         ws_file_icon(l,plus(y,7),id);
         let readonly = id % 7 == 0;
-        let p = library_name(id);
-        desk_run(plus(l,33),plus(y,9),minus(span,83),13,if chosen { 1 } else { 0 },if chosen { INK } else { BODY },p);
+        desk_run(plus(l,33),plus(y,9),minus(span,83),13,if chosen { 1 } else { 0 },if chosen { INK } else { BODY },library_name(id));
         if readonly {
             ws_icon(minus(end,36),plus(y,11),15,DIM,"M5 10 L19 10 L19 21 L5 21 Z M8 10 L8 7 C8 1 16 1 16 7 L16 10")
         } else { desk_text(minus(end,72),plus(y,10),52,12,8,if chosen { MINT } else { DIM },ws_size(id)) };
@@ -167,7 +166,7 @@ fn ws_library_view(x: u64, w: u64) -> unit needs { native, stdout } {
     let disabled = id % 7 == 0;
     let attached = id == cell(plus(active_meta(),2));
     let tint = if disabled { SOFT } else { MINT };
-    desk_box(l,plus(y,145),span,36,9,if cell(D_FOCUS) == 13 { MINT } else { SHADE });
+    desk_box(l,plus(y,145),span,36,9,if desk_active(13) { MINT } else { SHADE });
     desk_box(plus(l,1),plus(y,146),minus(span,2),34,8,if disabled { SIDE } else { PAPER });
     let name = if attached { "Detach from draft" } else { "Attach to draft" };
     ws_icon(plus(l,minus(span / 2,if attached { 72 } else { 63 })),plus(y,155),16,tint,ws_paperclip());
@@ -208,8 +207,8 @@ fn ws_line(key: u64, line: u64, x: u64, y: u64) -> unit needs { native, stdout }
 fn ws_route(x: u64, y: u64, w: u64) -> unit needs { native, stdout } {
     let h = ws_map_height();
     let y2 = plus(y,h);
-    desk_box(x,y,w,plus(h,43),10,if cell(D_FOCUS) == 4003 { MINT } else { RULE });
-    desk_box(plus(x,1),plus(y,1),minus(w,2),plus(h,41),9,PAPER);
+    desk_box(x,y,w,plus(h,43),10,if desk_active(4003) { MINT } else { RULE });
+    desk_box(plus(x,1),plus(y,1),minus(w,2),plus(h,41),9,if desk_active(4003) { SEA } else { PAPER });
     ws_chart(plus(x,1),plus(y,1),minus(w,2),h);
     ws_file_icon(plus(x,12),plus(y2,10),3);
     desk_text(plus(x,46),plus(y2,12),164,13,1,LABEL,"North Sound.geojson");
@@ -228,9 +227,9 @@ fn ws_message(i: u64) -> unit needs { native, stdout } {
     let mine = style == 4 || (style == 5 && cell(plus(ws_post(minus(key,20000)),3)) == 0);
     let action = plus(50000,key);
     let name = if tool { "Inspect soundings" } else { if mine { "You" } else { "Shoal" } };
-    let focus = cell(D_FOCUS) == action;
+    let focus = cell(D_FOCUS) == action || (tool && cell(D_HOVER) == action);
     if tool {
-        desk_box(x,plus(y,4),w,minus(h,8),9,if focus { LILAC } else { RULE });
+        desk_box(x,plus(y,4),w,minus(h,8),9,if focus { RING } else { RULE });
         desk_box(plus(x,1),plus(y,5),minus(w,2),minus(h,10),8,CLEAR);
         desk_box(plus(x,11),plus(y,15),18,18,9,SEA);
         ws_icon(plus(x,13),plus(y,17),14,MINT,"M5 12 L10 17 L19 7");
@@ -238,7 +237,7 @@ fn ws_message(i: u64) -> unit needs { native, stdout } {
         desk_text(minus(plus(x,w),144),plus(y,15),100,12,8,DIM,"128 rows");
         ws_chevron(minus(plus(x,w),29),plus(y,17),h == 48)
     } else { if style == 2 {
-        desk_box(x,plus(y,5),w,minus(h,12),9,if focus { LILAC } else { RULE });
+        desk_box(x,plus(y,5),w,minus(h,12),9,if focus { RING } else { RULE });
         desk_box(plus(x,1),plus(y,6),minus(w,2),minus(h,14),8,CLEAR);
         ws_icon(plus(x,14),plus(y,16),16,DIM,"M7 7 L2 12 L7 17 M17 7 L22 12 L17 17 M14 4 L10 20");
         desk_text(plus(x,38),plus(y,15),120,12,1,DIM,"route.oil");
@@ -267,6 +266,10 @@ fn ws_message(i: u64) -> unit needs { native, stdout } {
     for j in range(lines) {
         let top = plus(start,times(j,22));
         if plus(top,22) >= plus(cell(D_CLIP),cell(D_SCROLL)) && top < plus(cell(D_END),cell(D_SCROLL)) {
+            if style == 2 {
+                let number = desk_literal(""); desk_num(number,plus(j,1));
+                desk_run(plus(x,8),top,20,12,8,SOFT,number)
+            };
             ws_line(key,j,plus(x,43),top)
         }
     };
@@ -280,7 +283,7 @@ fn ws_composer() -> unit needs { native, stdout } {
     let w = minus(cell(MID),40);
     let focus = cell(D_FOCUS) == 3;
     desk_box(minus(x,2),minus(y,2),plus(w,4),130,17,if focus { 15070193 } else { SIDE });
-    desk_box(x,y,w,124,15,if focus { LILAC } else { SHADE });
+    desk_box(x,y,w,124,15,if focus { RING } else { SHADE });
     desk_box(plus(x,1),plus(y,1),minus(w,2),122,14,PAPER);
     if grapheme_length(DC_EDIT) == 0 && cell(DC_PRE) == 0 {
         desk_text(plus(x,22),plus(y,14),minus(w,44),15,0,DIM,"Message Shoal…")
@@ -292,7 +295,7 @@ fn ws_composer() -> unit needs { native, stdout } {
     let label = if at > 0 { library_name(at) } else { desk_literal("Attach") };
     let id = if at > 0 { 18 } else { 5 };
     let span = if at > 0 { 200 } else { 86 };
-    desk_box(plus(x,12),plus(y,81),span,30,7,if cell(D_FOCUS) == id { SEA } else { SIDE });
+    desk_box(plus(x,12),plus(y,81),span,30,7,if desk_active(id) { SEA } else { SIDE });
     desk_run(plus(x,43),plus(y,86),minus(span,45),13,1,BODY,label);
     ws_icon(plus(x,22),plus(y,88),16,DIM,ws_paperclip());
     if at > 0 { ws_icon(plus(x,188),plus(y,89),14,DIM,"M6 6 L18 18 M18 6 L6 18") };
@@ -302,7 +305,7 @@ fn ws_composer() -> unit needs { native, stdout } {
         desk_text(minus(sx,190),plus(y,87),174,12,8,DIM,"Shift + Enter for a new line")
     };
     let disabled = grapheme_length(DC_EDIT) == 0 || cell(POST_COUNT) == 256;
-    desk_box(sx,plus(y,78),36,36,12,if disabled { TILE } else { if cell(D_FOCUS) == 4 { INK } else { MINT } });
+    desk_box(sx,plus(y,78),36,36,12,if disabled { TILE } else { if desk_active(4) { INK } else { MINT } });
     ws_icon(plus(sx,7),plus(y,85),22,if disabled { SOFT } else { PAPER },"M12 20 L12 4 M5 11 L12 4 L19 11");
     desk_node(4,1,sx,plus(y,78),36,36,if disabled { 1 } else { 0 },desk_literal("Send"),0)
 }
@@ -317,7 +320,7 @@ fn ws_main_view() -> unit needs { native, stdout } {
     let tx = plus(x,if narrow { 74 } else { 24 });
     desk_run(tx,14,minus(minus(end,144),tx),18,1,LABEL,ws_name(cell(SESSION)));
     let cx = minus(end,133);
-    desk_box(cx,13,111,30,7,if cell(D_FOCUS) == 6 { SEA } else { SIDE });
+    desk_box(cx,13,111,30,7,if desk_active(6) { SEA } else { SIDE });
     ws_icon(plus(cx,10),20,16,DIM,"M8 8 L8 5 C8 1 2 1 2 5 C2 8 5 8 8 8 L16 8 C24 8 23 2 19 2 C16 2 16 5 16 8 L16 16 C16 19 16 22 19 22 C23 22 24 16 16 16 L8 16 C5 16 2 16 2 19 C2 23 8 24 8 16 Z");
     desk_text(plus(cx,34),18,73,13,1,BODY,"Commands");
     desk_node(6,1,cx,13,111,30,0,desk_literal("Commands"),0);
@@ -328,7 +331,7 @@ fn ws_main_view() -> unit needs { native, stdout } {
         let pos = plus(plus(x,24),times(i,86));
         let title = if i == 0 { "Chat" } else { if i == 1 { "Files" } else { "Diff" } };
         let ink = if selected { MINT } else { DIM };
-        if cell(D_FOCUS) == id { desk_box(minus(pos,6),55,75,32,7,SIDE) };
+        if desk_active(id) { desk_box(minus(pos,6),55,75,32,7,SIDE) };
         if selected { desk_box(pos,91,62,3,1,MINT) };
         ws_icon(pos,63,16,ink,if i == 0 { ws_chat_icon() } else {
             if i == 1 { "M2 5 L9 5 L12 8 L22 8 L22 20 L2 20 Z M2 11 L22 11" } else { "M5 6 L19 6 M5 12 L19 12 M12 5 L12 19 M5 18 L19 18" }
@@ -380,10 +383,22 @@ fn ws_cmd_id(i: u64) -> u64 {
         if i == 3 { 8 } else { if i == 4 { 10 } else { if i == 5 { 7 } else { 1 } } }
     } } }
 }
+fn ws_symbol(i: u64) -> bytes {
+    if i == 0 { ws_chat_icon() } else { if i == 1 { ws_paperclip() } else {
+        if i == 2 { "M12 20 L12 4 M5 11 L12 4 L19 11" } else { if i == 3 { "M12 4 L12 20 M5 13 L12 20 L19 13" } else {
+            if i == 4 { "M3 10 L3 14 M8 5 L8 19 M13 2 L13 22 M18 7 L18 17 M23 11 L23 13" } else {
+                if i == 5 { "M3 6 L21 6 M6 6 L7 21 L17 21 L18 6 M9 6 L9 3 L15 3 L15 6" } else {
+                    "M3 7 L20 7 M15 2 L20 7 L15 12 M21 17 L4 17 M9 12 L4 17 L9 22"
+                }
+            }
+        } }
+    } }
+}
 fn ws_overlay() -> unit needs { native, stdout } {
     // Discard underlying hit regions and accessible actions while modal.
     set_cell(D_COUNT, 0); set_cell(8, D_POOL);
     let mode = cell(MODAL);
+    if mode != 2 { desk_tint(0,0,width(),height(),0,LABEL,63) };
     if mode == 4 { ws_sidebar(280) } else { if mode == 5 { ws_library_view(minus(width(), 300), 300) } else {
         let menu = mode == 2;
         let w = if menu { 252 } else { 388 };
@@ -391,7 +406,10 @@ fn ws_overlay() -> unit needs { native, stdout } {
         let x = if menu { minimum(cell(DOWN_X), minus(width(), w)) } else { minus(width(), w) / 2 };
         let y = if menu { minimum(cell(DOWN_Y), minus(height(), h)) } else { minus(height(), h) / 3 };
         let l = plus(x, 20);
-        desk_box(plus(x, 2), plus(y, 6), w, h, 14, SHADE);
+        for inset in range(6) {
+            let spread = times(inset,2);
+            desk_tint(minus(x,inset),plus(y,3),plus(w,spread),plus(h,spread),plus(14,inset),LABEL,6)
+        };
         desk_box(x, y, w, h, 14, SHADE);
         desk_box(plus(x, 1), plus(y, 1), minus(w, 2), minus(h, 2), 13, PAPER);
         if menu {
@@ -408,11 +426,23 @@ fn ws_overlay() -> unit needs { native, stdout } {
                 ws_field(32, l, plus(y, 20), 348, "Find a command", SEARCH);
                 let total = fold i in range(7) with count = 0 {
                     if ws_match(SEARCH, desk_literal(ws_command(i))) {
-                        ws_button(ws_cmd_id(i), l, plus(72, plus(y, times(count, 40))), 348, ws_command(i), false,
-                            (i == 2 && cell(FIRST) == 1) || (i == 4 && cell(POST_COUNT) >= 256));
+                        let id = ws_cmd_id(i);
+                        let top = plus(71, plus(y,times(count,40)));
+                        let disabled = (i == 2 && cell(FIRST) == 1) || (i == 4 && cell(POST_COUNT) >= 256);
+                        let selected = desk_active(id) || (count == 0 && cell(D_FOCUS) == 32 && cell(D_HOVER) == 0);
+                        let color = if disabled { SOFT } else { if selected { MINT } else { BODY } };
+                        if selected { desk_box(l,top,348,36,8,SEA) };
+                        ws_icon(plus(l,11),plus(top,10),16,color,ws_symbol(i));
+                        desk_text(plus(l,40),plus(top,8),280,13,1,color,ws_command(i));
+                        if selected { ws_icon(plus(l,318),plus(top,10),16,color,"M20 5 L20 15 L4 15 M9 10 L4 15 L9 20") };
+                        desk_node(id,1,l,top,348,36,if disabled { 1 } else { 0 },desk_literal(ws_command(i)),0);
                         plus(count, 1)
                     } else { count }
                 };
+                if total == 0 {
+                    desk_text(l,plus(y,132),348,15,5,LABEL,"No matching commands");
+                    desk_text(l,plus(y,158),348,13,4,DIM,"Try a shorter search or press Escape.")
+                }
             }
         }
     } }
@@ -429,7 +459,7 @@ fn ws_view() -> unit needs { native, stdout } {
         let x = if i == 0 { l } else { if r > 0 { minus(width(), r) } else { 0 } };
         let id = plus(14, i);
         if x > 0 {
-            let active = cell(CAPTURE) == id || cell(D_FOCUS) == id;
+            let active = cell(CAPTURE) == id || desk_active(id);
             desk_box(x, 0, if active { 2 } else { 1 }, height(), 0, if active { MINT } else { RULE });
             desk_box(minus(x, 1), minus(height() / 2, 18), 3, 36, 2, SHADE);
             desk_node(id, 5, minus(x, 4), 0, 9, height(), 0,

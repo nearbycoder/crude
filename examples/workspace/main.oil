@@ -3,7 +3,12 @@ fn main() -> unit needs { native, stdout, stdin } {
     while true {
         desk_read();
         if cell(19) == 1 { break };
+        let previous = cell(D_HOVER);
         ws_event(cell(20), cell(21), cell(22), cell(23), cell(24));
-        ws_view()
+        // Native pointer motion can opt into a short reply while the hit
+        // stays unchanged. Never invalidate AX IDs or replay a copy effect.
+        if cell(20) == 17 && cell(24) == 1 && cell(D_STEP) != 0 && previous == cell(D_HOVER) {
+            print("{\"version\":1,\"reuse\":1}")
+        } else { ws_view() }
     }
 }

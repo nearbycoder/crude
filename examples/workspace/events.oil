@@ -126,7 +126,7 @@ fn ws_document_point(key: u64, x: u64, y: u64) -> u64 needs { native } {
     }
 }
 fn ws_position(x: u64, y: u64, extend: bool) -> unit needs { native } {
-    let i = dc_index(plus(cell(DC_TOP), minus(y, minus(height(), 130)) / 20), minus(plus(x, 4), plus(cell(L), 38)) / 8);
+    let i = dc_index(plus(cell(DC_TOP), minus(y, minus(height(), 130)) / 20), minus(x, plus(cell(L), 38)));
     dc_pos(if extend { grapheme_anchor_index(DC_EDIT) } else { i }, i)
 }
 fn ws_cancel() -> unit needs { native } {
@@ -287,6 +287,9 @@ fn ws_event(kind: u64, a: u64, b: u64, c: u64, d: u64) -> unit needs { native } 
     let n = cell(D_INPUT);
     let data = plus(D_INPUT, 1);
     set_cell(STATUS_OK, 0);
+    if kind == 17 {
+        set_cell(D_HOVER, if c == 0 { desk_hit(a,b) } else { 0 })
+    } else { if kind != 11 && kind != 12 && kind != 16 { set_cell(D_HOVER,0) } };
     if kind == 1 {
         ws_layout(a, b);
         if cell(MODAL) == 0 {
@@ -345,5 +348,5 @@ fn ws_event(kind: u64, a: u64, b: u64, c: u64, d: u64) -> unit needs { native } 
         } });
         let applied = ws_stream(plus(chunk, 1), cell(chunk), a, b, c, d);
     };
-    if kind != 5 && kind != 11 && kind != 12 && kind != 16 { dc_layout(minus(cell(MID), 90) / 8, true) }
+    if kind != 17 && kind != 5 && kind != 11 && kind != 12 && kind != 16 { dc_layout(minus(cell(MID), 86), true) }
 }

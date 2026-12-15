@@ -74,17 +74,17 @@ fn dc_byte(i: u64) -> u64 needs { native } {
 }
 fn dc_row(i: u64) -> u64 needs { native } { cell(plus(DC_MAP, i)) / 4096 }
 fn dc_col(i: u64) -> u64 needs { native } { cell(plus(DC_MAP, i)) % 4096 }
-fn dc_cells(i: u64) -> u64 needs { native } {
-    if dc_byte(i) >= 227 { 2 } else { 1 }
+fn dc_advance(i: u64) -> u64 needs { native } {
+    desk_advance(dc_byte(i),false)
 }
-fn dc_layout(columns: u64, reveal: bool) -> unit needs { native } {
+fn dc_layout(span: u64, reveal: bool) -> unit needs { native } {
     let n = grapheme_count(DC_EDIT);
     let end = fold i in range(n) with pos = 0 {
         let next = plus(pos / 4096, 1);
         let lf = dc_byte(i) == 10;
-        let k = if !lf && plus(pos % 4096, dc_cells(i)) > columns { times(next, 4096) } else { pos };
+        let k = if !lf && plus(pos % 4096, dc_advance(i)) > span { times(next, 4096) } else { pos };
         set_cell(plus(DC_MAP, i), k);
-        if lf { times(next, 4096) } else { plus(k, dc_cells(i)) }
+        if lf { times(next, 4096) } else { plus(k, dc_advance(i)) }
     };
     set_cell(plus(DC_MAP, n), end);
     set_cell(DC_ROWS, plus(end / 4096, 1));
@@ -98,7 +98,11 @@ fn dc_layout(columns: u64, reveal: bool) -> unit needs { native } {
 fn dc_index(row: u64, col: u64) -> u64 needs { native } {
     let target = plus(times(row, 4096), minimum(col, 4095));
     fold i in range(plus(grapheme_count(DC_EDIT), 1)) with best = 0 {
-        if cell(plus(DC_MAP, i)) <= target { i } else { best }
+        let here = cell(plus(DC_MAP, i));
+        let mid = if i == 0 || dc_row(i) != dc_row(minus(i,1)) { here } else {
+            minus(here, dc_advance(minus(i,1)) / 2)
+        };
+        if mid <= target { i } else { best }
     }
 }
 fn dc_word(c: u64, right: bool) -> u64 needs { native } {
@@ -156,26 +160,37 @@ fn dc_draw(x: u64, y: u64, w: u64, focused: bool, ink: u64, accent: u64, selecti
     let lo = minimum(a, c);
     let hi = plus(lo, distance(a, c));
     let top = cell(DC_TOP);
-    for i in range(grapheme_count(DC_EDIT)) {
-        let row = dc_row(i);
-        if row >= top && row < plus(top, 3) && dc_byte(i) != 10 {
-            let l = plus(x, times(dc_col(i), 8));
-            let t = plus(y, times(minus(row, top), 20));
-            let span = times(8, dc_cells(i));
-            if i >= lo && i < hi { desk_box(l, t, span, 20, 0, selection) };
-            let off = grapheme_offset(DC_EDIT, i);
-            desk_span(D_TEMP, plus(grapheme_bytes(DC_EDIT), off), minus(grapheme_offset(DC_EDIT, plus(i, 1)), off));
-            desk_run(l, t, plus(span, 2), 13, 2, ink, D_TEMP)
+    // One native run per visible line. Highlight and hit testing use
+    // the same grapheme advances as the caret and line breaks.
+    for line in range(3) {
+        let row = plus(top,line);
+        if row < cell(DC_ROWS) {
+            let start = dc_index(row,0);
+            let end = if plus(row,1) == cell(DC_ROWS) { grapheme_count(DC_EDIT) } else { dc_index(plus(row,1),0) };
+            let last = if end > start && dc_byte(minus(end,1)) == 10 { minus(end,1) } else { end };
+            if last > start {
+                let t = plus(y,times(line,20));
+                let l = minus(last,1);
+                let span = plus(dc_col(l),dc_advance(l));
+                if hi > start && lo < last {
+                    let sx = if lo <= start { 0 } else { dc_col(lo) };
+                    let ex = if hi >= last { span } else { dc_col(hi) };
+                    desk_box(plus(x,sx),t,minus(ex,sx),20,2,selection)
+                };
+                let off = grapheme_offset(DC_EDIT,start);
+                desk_span(D_TEMP,plus(grapheme_bytes(DC_EDIT),off),minus(grapheme_offset(DC_EDIT,last),off));
+                desk_run(x,t,span,15,16,ink,D_TEMP)
+            }
         }
     };
-    let cx = plus(x, times(dc_col(c), 8));
+    let cx = plus(x,dc_col(c));
     let cy = plus(y, times(minus(dc_row(c), top), 20));
     set_cell(9, cx); set_cell(10, cy);
     if focused && dc_row(c) >= top && dc_row(c) < plus(top, 3) {
         if cell(DC_PRE) > 0 {
             let width_left = minus(plus(x, w), cx);
             desk_box(cx, cy, width_left, 20, 3, selection);
-            desk_run(cx, cy, width_left, 13, 2, ink, DC_PRE);
+            desk_run(cx, cy, width_left, 15, 0, ink, DC_PRE);
             desk_box(cx, plus(cy, 19), minimum(width_left, times(8, cell(DC_PRE))), 1, 0, accent)
         };
         desk_box(cx, cy, 2, 19, 1, accent)

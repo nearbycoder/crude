@@ -19,7 +19,11 @@ class Session:
         line = self.proc.stdout.readline()
         assert line, (kind, a, b, c, d, self.proc.poll())
         self.digest.update(line)
-        self.f = json.loads(line)
+        response = json.loads(line)
+        if response.get("reuse"):
+            assert kind==17 and d==1
+            return response
+        self.f = response
         self.nodes = {n[0]: n for n in self.f['nodes']}
         assert len(self.nodes) == len(self.f['nodes'])
         for _, _, x, y, w, h, *_ in self.nodes.values():
@@ -49,6 +53,11 @@ def replay(path):
     f = e(1,1240,800)
     assert f['sessions']==1010 and f['messages']==10000 and len(f['nodes'])<70
     assert f['focus']==3 and 14 in session.nodes and 15 in session.nodes
+    assert e(17,254,100)["cursor"]==3 and session.f["focus"]==3
+    assert e(17,254,200,0,1)=={"version":1,"reuse":1}
+    assert e(17,35,75)["cursor"]==2 and session.f["hover"]==2
+    assert e(17,40,165)["cursor"]==1 and session.f["hover"]==10001
+    assert e(17,0,0,1)["hover"]==0 and session.f["focus"]==3
     assert e(10,10002,0)['accepted']==0
     e(2,254,360)
     assert e(3,310,360)['state'][0]==310
@@ -152,6 +161,12 @@ def replay(path):
     session.action(4003)
     assert session.nodes[3003][6]==2 and session.nodes[3003][7]=="North Sound.geojson"
     assert session.action(13)["state"][4]==3
+    session.action(3)
+    session.key('A',2)
+    session.event(7,text="MiiQ")
+    session.event(2,332,676)
+    session.event(4,352,676)
+    assert session.key("C",2)["copy"]=="Mii"
     session.key('F',2)
     session.event(7,text="#1000")
     assert session.key(40)['focus']==11000

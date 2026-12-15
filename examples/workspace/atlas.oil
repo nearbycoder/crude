@@ -12,7 +12,7 @@ const MINT: u64 = 555375;
 const SEA: u64 = 14348524;
 const INK: u64 = 1136207;
 const BLUE: u64 = 3562188;
-const LILAC: u64 = 5611160;
+const RING: u64 = 5611160;
 const SHADE: u64 = 13490143;
 const CLEAR: u64 = 16317179;
 
@@ -72,7 +72,7 @@ fn ws_chart(x: u64, y: u64, w: u64, h: u64) -> unit needs { native, stdout } {
     ws_station(plus(x,times(w,82)/500),plus(y,times(h,132)/180),1);
     ws_station(plus(x,times(w,254)/500),plus(y,times(h,109)/180),2);
     ws_station(plus(x,times(w,422)/500),plus(y,times(h,43)/180),3);
-    desk_text(plus(x, times(w, 144) / 500), plus(y, h / 3), times(w, 250) / 500, 11, 5, 4353664, "N O R T H   S O U N D");
+    desk_text(plus(x, times(w, 144) / 500), plus(y, h / 4), times(w, 250) / 500, if w < 430 { 10 } else { 11 }, 5, 4353664, "N O R T H   S O U N D");
     if w >= 390 {
         desk_text(plus(x, w / 9), plus(y, h / 7), 94, 11, 1, 5137240, "Cape Alder");
         desk_text(minus(end, 94), minus(plus(y, h), 29), 92, 11, 1, 5137240, "Beacon Hill")

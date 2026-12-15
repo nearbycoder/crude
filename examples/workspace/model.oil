@@ -190,21 +190,6 @@ fn ws_prose(i: u64, body: bytes) -> unit needs { native } {
 fn ws_source(key: u64) -> u64 {
     if key >= 20000 { plus(ws_post(minus(key, 20000)), 2) } else { ws_fixture(ws_style(key)) }
 }
-// Advances in logical points. The same cumulative widths position each
-// styled run, line break, pointer hit and selection on both platforms.
-fn ws_advance(c: u64, fixed: bool) -> u64 {
-    if c == 10 { 0 } else { if fixed { 8 } else {
-        if c >= 227 { 16 } else {
-            if c == 32 || c == 105 || c == 106 || c == 108 || c == 46 || c == 44 || c == 39 || c == 58 || c == 33 { 4 } else {
-                if c == 116 || c == 102 || c == 114 || c == 45 { 5 } else {
-                    if c == 109 || c == 119 || c == 87 || c == 77 { 12 } else {
-                        if c >= 65 && c <= 90 { 10 } else { if c == 115 || c == 122 { 7 } else { 8 } }
-                    }
-                }
-            }
-        }
-    } }
-}
 fn ws_dx(a: u64, b: u64) -> u64 needs { native } {
     minus(cell(plus(W_ADV, b)), cell(plus(W_ADV, a)))
 }
@@ -218,7 +203,7 @@ fn ws_wrap(at: u64, span: u64) -> u64 needs { native } {
         let space = state % 4096;
         let start = cell(plus(W_BREAKS, row));
         let c = cell(plus(p, cell(plus(W_TEXT, i))));
-        set_cell(plus(plus(W_ADV, i), 1), plus(cell(plus(W_ADV, i)), ws_advance(c, fixed)));
+        set_cell(plus(plus(W_ADV, i), 1), plus(cell(plus(W_ADV, i)), desk_advance(c, fixed)));
         if c == 10 || ws_dx(start, plus(i, 1)) > span {
             let next = if c == 10 || c == 32 { plus(i, 1) } else { if space > start { space } else { i } };
             set_cell(plus(plus(W_BREAKS, row), 1), next);
@@ -308,7 +293,7 @@ fn ws_layout(w: u64, h: u64) -> unit needs { native } {
     let cols = minus(cell(MID), 108);
     if cell(COLS) != cols { set_cell(COLS, cols); ws_history() };
     if cell(FOLLOW) != 0 { ws_tail() };
-    dc_layout(minus(cell(MID), 90) / 8, true)
+    dc_layout(minus(cell(MID), 86), true)
 }
 fn ws_init() -> unit needs { native } {
     set_cell(LEFT, 254); set_cell(RIGHT, 288); set_cell(WS, 1); set_cell(SESSION, 1);

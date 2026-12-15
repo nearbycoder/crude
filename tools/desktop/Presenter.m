@@ -195,7 +195,9 @@ static NSInteger virtualKey(NSEvent *e) {
         [reply appendData:chunk];
     } while (((const char *)reply.bytes)[reply.length-1] != '\n');
     NSNumber *previous = _frameData[@"focus"];
-    _frameData = [NSJSONSerialization JSONObjectWithData:reply options:0 error:nil];
+    NSDictionary *next = [NSJSONSerialization JSONObjectWithData:reply options:0 error:nil];
+    if (kind == 17 && next[@"reuse"]) return;
+    _frameData = next;
     if ([_frameData[@"version"] intValue] != 1) exit(2);
     if ([_frameData[@"copy"] length]) {
         NSPasteboard *board = NSPasteboard.generalPasteboard;
@@ -229,7 +231,9 @@ static NSInteger virtualKey(NSEvent *e) {
         if (!NSIntersectsRect(dirty,r)) continue;
         if (type == 4) { paintPath(op,r); continue; }
         if (type == 0) {
-            [color(op[6]) setFill];
+            NSColor *fill = color(op[6]);
+            if (op.count == 8) fill = [fill colorWithAlphaComponent:[op[7] doubleValue]/255];
+            [fill setFill];
             CGFloat radius = [op[5] doubleValue];
             [[NSBezierPath bezierPathWithRoundedRect:r xRadius:radius yRadius:radius] fill];
         } else {
@@ -256,6 +260,17 @@ static NSInteger virtualKey(NSEvent *e) {
 - (void)point:(NSEvent *)e type:(NSInteger)kind {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     [self send:kind a:p.x b:p.y c:mods(e) d:0 text:nil];
+}
+- (void)mouseMoved:(NSEvent *)e {
+    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    [self send:17 a:p.x b:p.y c:0 d:1 text:nil];
+    NSCursor *cursor = @[NSCursor.arrowCursor,NSCursor.pointingHandCursor,NSCursor.IBeamCursor,
+        NSCursor.resizeLeftRightCursor][[_frameData objectForKey:@"cursor"] integerValue];
+    [cursor set];
+}
+- (void)mouseExited:(NSEvent *)e {
+    [self send:17 a:0 b:0 c:1 d:1 text:nil];
+    [NSCursor.arrowCursor set];
 }
 - (void)mouseDown:(NSEvent *)e { [self.window makeFirstResponder:self]; [self point:e type:2]; }
 - (void)mouseDragged:(NSEvent *)e { [self point:e type:3]; }
@@ -353,6 +368,9 @@ static NSInteger virtualKey(NSEvent *e) {
 #endif
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     [_surface start:[dir stringByAppendingPathComponent:@"workspace.json"]];
+    [_surface addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingInVisibleRect|NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow
+        owner:_surface userInfo:nil]];
     [_window center]; [_window makeKeyAndOrderFront:nil]; [_window makeFirstResponder:_surface];
     [NSApp activateIgnoringOtherApps:YES];
 #ifdef CRUDE_DESKTOP_TEST

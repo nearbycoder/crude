@@ -84,7 +84,13 @@ sealed class Surface : FrameworkElement {
         input.Write(text);
         input.Flush();
         int before = frame==null ? 0 : focus;
-        frame = (Frame)json.DeserializeObject(output.ReadLine());
+        var next = (Frame)json.DeserializeObject(output.ReadLine());
+        if (kind==17 && next.ContainsKey("reuse")) return;
+        frame = next;
+        if (kind==17) {
+            int shape = (int)frame["cursor"];
+            Cursor = shape==3 ? Cursors.SizeWE : shape==2 ? Cursors.IBeam : shape==1 ? Cursors.Hand : Cursors.Arrow;
+        }
         if ((int)frame["version"]!=1) throw new InvalidDataException("Desktop frame version");
         string copy = (string)frame["copy"];
         if (copy.Length>0) {
@@ -95,9 +101,9 @@ sealed class Surface : FrameworkElement {
         var peer = UIElementAutomationPeer.FromElement(this) as Tree;
         if (peer!=null) peer.Refresh(before);
     }
-    static SolidColorBrush Brush(object value) {
+    static SolidColorBrush Brush(object value, int opacity=255) {
         int rgb = (int)value;
-        var b = new SolidColorBrush(Color.FromRgb((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb));
+        var b = new SolidColorBrush(Color.FromArgb((byte)opacity,(byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb));
         b.Freeze(); return b;
     }
     internal static Rect Bounds(object[] a,int i) {
@@ -127,7 +133,7 @@ sealed class Surface : FrameworkElement {
                 };
                 dc.DrawGeometry(pen==null ? ink : null,pen,outline);
             } else if (type==0) {
-                dc.DrawRoundedRectangle(Brush(op[6]),null,r,(int)op[5],(int)op[5]);
+                dc.DrawRoundedRectangle(Brush(op[6],op.Length==8 ? (int)op[7] : 255),null,r,(int)op[5],(int)op[5]);
             } else {
                 int style = (int)op[6];
                 var size = (int)op[5];
@@ -165,6 +171,13 @@ sealed class Surface : FrameworkElement {
     }
     protected override void OnMouseMove(MouseEventArgs e) {
         if (IsMouseCaptured) PointEvent(e,3);
+        else {
+            Point p=e.GetPosition(this);
+            Send(17,(int)p.X,(int)p.Y,0,1);
+        }
+    }
+    protected override void OnMouseLeave(MouseEventArgs e) {
+        if (!IsMouseCaptured) Send(17,0,0,1,1);
     }
     protected override void OnMouseUp(MouseButtonEventArgs e) {
         if (e.ChangedButton==MouseButton.Left && IsMouseCaptured) { PointEvent(e,4); ReleaseMouseCapture(); }
