@@ -53,8 +53,15 @@ static NSInteger virtualKey(NSEvent *e) {
 @property (weak) Surface *surface;
 @property NSInteger identifierNumber;
 @property NSInteger generation;
+@property BOOL editable;
+@property BOOL projecting;
 @end
 @implementation Action
+- (void)setAccessibilityValue:(id)value {
+    if (_projecting) { [super setAccessibilityValue:value]; return; }
+    if (self.editable && self.isAccessibilityEnabled && [value isKindOfClass:NSString.class])
+        [self.surface send:10 a:self.identifierNumber b:self.generation c:2 d:0 text:value];
+}
 - (BOOL)accessibilityPerformPress {
     if (!self.isAccessibilityEnabled || !self.surface) return NO;
     [self.surface send:10 a:self.identifierNumber b:self.generation c:0 d:0 text:nil];
@@ -90,7 +97,10 @@ static NSInteger virtualKey(NSEvent *e) {
         action.accessibilityParent = self;
         action.accessibilityRole = roles[[n[1] integerValue]];
         action.accessibilityLabel = n[7];
+        action.editable = [n[1] intValue] == 2;
+        action.projecting = YES;
         action.accessibilityValue = [n[8] length] ? n[8] : (([n[6] intValue] & 2) ? @YES : nil);
+        action.projecting = NO;
         action.accessibilityEnabled = !([n[6] intValue] & 1);
         action.accessibilitySelected = !!([n[6] intValue] & 2);
         action.accessibilityFrame = [self screenRect:rect(n,2)];
@@ -161,7 +171,9 @@ static NSInteger virtualKey(NSEvent *e) {
         NSPasteboard *board = NSPasteboard.generalPasteboard;
         [board clearContents]; [board setString:_frameData[@"copy"] forType:NSPasteboardTypeString];
     }
-    if (![previous isEqual:_frameData[@"focus"]]) {
+    if (previous && [previous isEqual:_frameData[@"focus"]]) {
+        [self accessibilityChildren];
+    } else {
         _marked = nil;
         NSAccessibilityPostNotification([self accessibilityFocusedUIElement],NSAccessibilityFocusedUIElementChangedNotification);
     }
@@ -234,8 +246,12 @@ static NSInteger virtualKey(NSEvent *e) {
         if (s) [self insertText:s replacementRange:NSMakeRange(NSNotFound,0)];
         return;
     }
-    if ((m & 2) || key < 32 || (key >= 33 && key <= 40 && e.keyCode >= 115) || e.keyCode == 117) {
+    if ((m & 2) || (key < 32 && key != 0) || e.keyCode == 115 || e.keyCode == 116 || e.keyCode == 119 || e.keyCode == 121 || (key >= 33 && key <= 40 && e.keyCode >= 115) || e.keyCode == 117) {
         [self send:6 a:key b:m c:0 d:0 text:nil]; return;
+    }
+    if (key == 32) {
+        Action *field = _elements[_frameData[@"focus"]];
+        if (!field.editable) { [self send:6 a:32 b:m c:0 d:0 text:nil]; return; }
     }
     [self interpretKeyEvents:@[e]];
 }

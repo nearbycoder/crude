@@ -213,66 +213,105 @@ fn ws_document_copy(key: u64, all: bool) -> unit needs { native } {
         }
     }
 }
+fn ws_navigation(id: u64, key: u64, mods: u64) -> unit needs { native } {
+    let q = ws_query(id);
+    let arrow = key == 38 || key == 40;
+    let session = id == 2 || (id > 10000 && id <= 11000);
+    let resource = id == 11 || (id >= 3001 && id <= 3080);
+    if q != 0 && (key == 8 || key == 46) {
+        set_cell(q, if key == 46 { 0 } else { minus(cell(q), 1) }); ws_filter(q)
+    };
+    if arrow && session { ws_choose(SESS, 10000, key == 40, mods & 4 != 0) };
+    if arrow && resource { ws_choose(LIB, 3000, key == 40, false) };
+    if (id == 14 || id == 15) && (key == 37 || key == 39) {
+        let v = if id == 14 { cell(LEFT) } else { cell(RIGHT) };
+        ws_split(id, if (id == 14) == (key == 39) { plus(v, 12) } else { minus(v, 12) })
+    };
+    if id > 50000 && mods & 2 != 0 && (key == 65 || key == 67) {
+        ws_document_copy(minus(id, 50000), key == 65)
+    };
+    if key == 13 || (key == 32 && q == 0) {
+        if id == 2 || id == 11 {
+            ws_choose(if session { SESS } else { LIB }, if session { 10000 } else { 3000 }, true, false)
+        } else {
+            let p = desk_find(id);
+            if p != 0 && cell(plus(p, 6)) & 1 == 0 { ws_action(id) }
+        }
+    };
+    if key == 33 || key == 34 {
+        let target = if session { SESS } else { if resource { LIB } else { LOG } };
+        ws_scroll(target, key == 34, vlist_viewport(target))
+    }
+}
 fn ws_key(key: u64, mods: u64) -> unit needs { native } {
     let cmd = mods & 2 != 0;
     let id = cell(D_FOCUS);
     let m = cell(MODAL);
     let q = ws_query(id);
-    let arrow = key == 38 || key == 40;
+    let popup = m == 1 || m == 2;
     if key == 27 {
         if cell(CAPTURE) != 0 || cell(DC_PRE) > 0 { ws_cancel() } else {
             if m != 0 { ws_close() } else {
                 if q != 0 { set_cell(q, 0); ws_filter(q) } else { desk_cancel(STREAM) }
             }
         }
-    } else { if key == 9 || (arrow && (m == 1 || m == 2)) {
+    } else { if key == 9 || (popup && (key == 38 || key == 40)) {
         set_cell(DC_PRE, 0); desk_tab(mods & 1 != 0 || key == 38)
-    } else { if cmd && key == 75 && m == 0 {
-        ws_modal(1, 32)
-    } else { if cmd && key == 70 && m == 0 {
-        ws_action(2)
-    } else { if cmd && key >= 49 && key <= 51 && m == 0 {
-        ws_action(minus(key, 29))
+    } else { if popup && (key == 13 || (key == 32 && id != 32)) {
+        let p = if id == 32 { if cell(D_COUNT) > 1 { desk_row(1) } else { 0 } } else { desk_find(id) };
+        if p != 0 && cell(plus(p, 6)) & 1 == 0 { ws_action(cell(p)) }
+    } else { if m == 0 && cmd && (key == 75 || key == 70 || (key >= 49 && key <= 51)) {
+        ws_action(if key == 75 { 6 } else { if key == 70 { 2 } else { minus(key, 29) } })
     } else { if id == 3 && m == 0 && cell(TAB) == 0 {
         if key == 13 && mods & 1 == 0 { ws_send() } else { dc_key(key, mods) }
-    } else { if q != 0 && (key == 8 || key == 46) {
-        set_cell(q, if key == 46 { 0 } else { minus(cell(q), 1) }); ws_filter(q)
-    } else { if arrow && (id == 2 || (id > 10000 && id <= 11000)) {
-        ws_choose(SESS, 10000, key == 40, mods & 4 != 0)
-    } else { if arrow && (id == 11 || (id >= 3001 && id <= 3080)) {
-        ws_choose(LIB, 3000, key == 40, false)
-    } else { if (id == 14 || id == 15) && (key == 37 || key == 39) {
-        let v = if id == 14 { cell(LEFT) } else { cell(RIGHT) };
-        ws_split(id, if (id == 14) == (key == 39) { plus(v, 12) } else { minus(v, 12) })
-    } else { if id > 50000 && cmd && (key == 65 || key == 67) {
-        ws_document_copy(minus(id, 50000), key == 65)
-    } else { if key == 13 || (key == 32 && q == 0) {
-        if id == 32 { if cell(D_COUNT) > 1 && cell(plus(desk_row(1), 6)) & 1 == 0 { ws_action(cell(desk_row(1))) } } else {
-            if id == 2 || id == 11 { ws_choose(if id == 2 { SESS } else { LIB }, if id == 2 { 10000 } else { 3000 }, true, false) } else {
-                if desk_find(id) != 0 && cell(plus(desk_find(id), 6)) & 1 == 0 { ws_action(id) }
-            }
-        }
-    } else { if m == 0 && (key == 33 || key == 34) { ws_scroll(LOG, key == 34, vlist_viewport(LOG)) } }
-    } } } } } } } } } } }
+    } else {
+        if !popup || id == 32 { ws_navigation(id, key, mods) }
+    } } } } }
 }
-
 fn ws_event(kind: u64, a: u64, b: u64, c: u64, d: u64) -> unit needs { native } {
     let n = cell(D_INPUT);
     let data = plus(D_INPUT, 1);
     set_cell(STATUS_OK, 0);
-    if kind == 1 { ws_layout(a, b) };
+    if kind == 1 {
+        ws_layout(a, b);
+        if cell(MODAL) == 0 {
+            let id = cell(D_FOCUS);
+            if cell(L) == 0 && (id == 1 || id == 2 || id == 14 || (id >= 5000 && id <= 11000)) { ws_focus(16) };
+            if cell(R) == 0 && ((id >= 11 && id <= 13) || id == 15 || (id >= 3001 && id <= 3080)) { ws_focus(6) }
+        }
+    };
     if kind >= 2 && kind <= 4 { ws_pointer(kind, a, b, c) };
     if kind == 5 { ws_wheel(a, b, c != 0, d) };
     if kind == 6 { ws_key(a, b) };
     if kind == 7 { ws_text(data, n) };
     if kind == 8 && cell(D_FOCUS) == 3 { desk_span(DC_PRE, data, n) };
     if kind == 9 && cell(MODAL) == 0 { set_cell(DOWN_X, a); set_cell(DOWN_Y, b); ws_modal(2, 8) };
-    if kind == 10 && b == cell(D_STEP) {
+    if kind == 10 && b == cell(D_STEP) && c <= 2 {
         let p = desk_find(a);
         if p > 0 && cell(plus(p, 6)) & 1 == 0 {
-            if cell(MODAL) == 0 && a != 6 { ws_focus(a) };
-            if c == 0 { ws_action(a) } else { ws_focus(a) };
-            set_cell(STATUS_OK, 1)
+            if c == 2 {
+                if cell(plus(p, 1)) == 2 {
+                    if a == 3 {
+                        if n <= DC_LIMIT {
+                            ws_focus(3);
+                            let changed = dc_change(0, grapheme_count(DC_EDIT), data, n);
+                            set_cell(STATUS_OK, 1)
+                        }
+                    } else {
+                        let q = ws_query(a);
+                        let valid = fold i in range(n) with good = true {
+                            let ch = cell(plus(data, i)); good && ch >= 32 && ch <= 126
+                        };
+                        if q > 0 && n <= 64 && valid {
+                            ws_focus(a); desk_span(q, data, n); ws_filter(q); set_cell(STATUS_OK, 1)
+                        }
+                    }
+                }
+            } else {
+                if (cell(MODAL) == 0 && a != 6) || cell(MODAL) >= 4 { ws_focus(a) };
+                if c == 0 && a != 32 { ws_action(a) } else { ws_focus(a) };
+                set_cell(STATUS_OK, 1)
+            }
         }
     };
     if kind == 11 { set_cell(STATUS_OK, if ws_status(a, b, c, d) { 1 } else { 0 }) };

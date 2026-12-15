@@ -220,13 +220,16 @@ fn ws_main_view() -> unit needs { native, stdout } {
         ws_button(plus(20, i), plus(tx, times(i, 68)), 18, 62, if i == 0 { "Chat" } else { if i == 1 { "Files" } else { "Diff" } }, cell(TAB) == i, false)
     };
     ws_button(6, minus(end, 132), 18, 110, "Commands", false, false);
+    if cell(FOLLOW) == 0 && cell(TAB) == 0 {
+        let room = minus(minus(end, 140), plus(tx, 204));
+        if room >= 60 { ws_button(8, plus(tx, 204), 18, minimum(74, room), "Latest", false, false) }
+    };
     desk_box(x, 64, w, 1, 0, RULE);
     if cell(TAB) == 0 {
         desk_clip(x, 76, w, vlist_viewport(LOG), vlist_offset(LOG));
         let first = vlist_visible_start(LOG);
         for j in range(minus(vlist_visible_end(LOG), first)) { ws_message(plus(first, j)) };
         desk_pop(); ws_thumb(LOG, minus(end, 7), 76);
-        if cell(FOLLOW) == 0 { ws_button(8, minus(end, 124), minus(height(), 198), 94, "Latest", false, false) };
         ws_composer()
     } else {
         let l = plus(x, 26);

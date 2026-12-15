@@ -41,6 +41,7 @@ jobs:
           out/Relay.app/Contents/MacOS/Relay
           out/Relay.app/Contents/MacOS/Relay
           python3 tests/workspace.py out/Relay.app/Contents/MacOS/RelayCore
+          python3 tests/workspace-frame.py out/Relay.app/Contents/MacOS/RelayCore out/evidence
       - name: Exercise Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -50,8 +51,11 @@ jobs:
           ./tools/build-windows.ps1 -Workspace out/Relay.exe
           ./tests/workspace.ps1 out/Relay.exe
           python tests/workspace.py out/RelayCore.exe
+          python tests/workspace-frame.py out/RelayCore.exe out/evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: desktop-${{ matrix.os }}
-          path: out/evidence/*.png
+          path: |
+            out/evidence/*.png
+            out/evidence/frame.json

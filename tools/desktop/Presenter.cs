@@ -47,7 +47,7 @@ sealed class Surface : FrameworkElement {
             object[] job = (object[])frame["service"];
             if (job.Length == 6) Send(16,(int)job[2],(int)job[3],(int)job[0],(int)job[5]);
         };
-        if (File.Exists(path)) {
+        if (File.Exists(path) && new FileInfo(path).Length<=32768) {
             try {
                 var s = json.Deserialize<object[]>(File.ReadAllText(path));
                 if (s.Length == 6 && s[5] is string && s[0] is int && s[1] is int && s[2] is int && s[3] is int && s[4] is int) {
@@ -64,8 +64,13 @@ sealed class Surface : FrameworkElement {
     }
     internal void Stop() {
         timer.Stop();
-        using (var file = new FileStream(path,FileMode.Create,FileAccess.Write,FileShare.None))
-        using (var writer = new StreamWriter(file,new UTF8Encoding(false))) writer.Write(json.Serialize(state));
+        string temp = path+"."+Guid.NewGuid().ToString("N");
+        try {
+            File.WriteAllText(temp,json.Serialize(state),new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(temp,path,null);
+            else File.Move(temp,path);
+        } catch (IOException) { System.Media.SystemSounds.Beep.Play(); }
+        catch (UnauthorizedAccessException) { System.Media.SystemSounds.Beep.Play(); }
         input.Close();
         if (!core.WaitForExit(3000)) core.Kill();
         core.Dispose();
@@ -103,8 +108,9 @@ sealed class Surface : FrameworkElement {
         new Typeface("Consolas"), new Typeface(new FontFamily("Consolas"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal)
     };
     protected override void OnRender(DrawingContext dc) {
-        if (frame==null) return;
-        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (frame!=null) Paint(dc,VisualTreeHelper.GetDpi(this).PixelsPerDip);
+    }
+    internal void Paint(DrawingContext dc,double dpi) {
         foreach (object[] op in (object[])frame["ops"]) {
             int type = (int)op[0];
             if (type==3) { dc.Pop(); continue; }
@@ -133,8 +139,11 @@ sealed class Surface : FrameworkElement {
         var m = Keyboard.Modifiers;
         return ((m & ModifierKeys.Shift)!=0 ? 1:0) | ((m & ModifierKeys.Control)!=0 ? 2:0) | ((m & ModifierKeys.Alt)!=0 ? 4:0);
     }
+    internal void Pointer(Point position,int kind,int mods) {
+        Send(kind,(int)position.X,(int)position.Y,mods);
+    }
     void PointEvent(MouseEventArgs e,int kind) {
-        var p = e.GetPosition(this); Send(kind,(int)p.X,(int)p.Y,Mods()); e.Handled = true;
+        Pointer(e.GetPosition(this),kind,Mods()); e.Handled = true;
     }
     protected override void OnMouseDown(MouseButtonEventArgs e) {
         Focus();
@@ -156,6 +165,11 @@ sealed class Surface : FrameworkElement {
         e.Handled = true;
     }
     internal bool KeyCode(int key,int m) {
+        if (key==32) {
+            foreach (object[] node in nodes) {
+                if ((int)node[0]==focus && (int)node[1]!=2) { Send(6,key,m); return true; }
+            }
+        }
         if (key==86 && (m & 6)==2) {
             try { if (Clipboard.ContainsText()) Send(7,0,0,0,0,Clipboard.GetText()); }
             catch (System.Runtime.InteropServices.ExternalException) { System.Media.SystemSounds.Beep.Play(); }
@@ -278,6 +292,10 @@ sealed class Leaf : FrameworkElementAutomationPeer, IInvokeProvider, IValueProvi
     }
     public void Invoke() { if (IsEnabledCore()) surface.Send(10,Id,generation); }
     public string Value { get { return (string)row[8]; } }
-    public bool IsReadOnly { get { return true; } }
-    public void SetValue(string value) { throw new InvalidOperationException(); }
+    public bool IsReadOnly { get { return Role!=2 || !IsEnabledCore(); } }
+    public void SetValue(string value) {
+        if (IsReadOnly) throw new InvalidOperationException();
+        surface.Send(10,Id,generation,2,0,value);
+        if ((int)surface.frame["accepted"]==0) throw new ArgumentException("Rejected desktop edit");
+    }
 }

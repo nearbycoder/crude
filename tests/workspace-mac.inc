@@ -44,19 +44,30 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
     Action *field = v.elements[@3];
     [field accessibilityPerformPress];
     check([v.frameData[@"focus"] intValue]==3,@"AX action");
+    [field setAccessibilityValue:@"draft"];
+    check([v.frameData[@"state"][5] isEqual:@"draft"],@"AX value");
+    [field setAccessibilityValue:@""];
     [v setMarkedText:@"試" selectedRange:NSMakeRange(1,0) replacementRange:NSMakeRange(NSNotFound,0)];
     check([v.frameData[@"preedit"] isEqual:@"試"],@"composition");
     [v insertText:draft replacementRange:NSMakeRange(NSNotFound,0)];
     check([v.frameData[@"state"][5] isEqual:draft],@"commit");
+    [v send:1 a:1120 b:620 c:0 d:0 text:nil];
     [v send:5 a:460 b:340 c:0 d:80 text:nil];
     check(![v.frameData[@"follow"] boolValue],@"scroll");
+    [[NSJSONSerialization dataWithJSONObject:v.frameData options:0 error:nil]
+        writeToFile:[dir stringByAppendingPathComponent:@"frame.json"] atomically:YES];
     for (int scale = 1; scale <= 2; scale++) {
-        NSSize size = v.bounds.size;
+        NSSize size = NSMakeSize(1120,620);
         NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
             pixelsWide:size.width*scale pixelsHigh:size.height*scale bitsPerSample:8 samplesPerPixel:4
             hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
         bitmap.size = size;
-        [v cacheDisplayInRect:v.bounds toBitmapImageRep:bitmap];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+        NSAffineTransform *flip = [NSAffineTransform transform];
+        [flip translateXBy:0 yBy:size.height]; [flip scaleXBy:1 yBy:-1]; [flip concat];
+        [v drawRect:NSMakeRect(0,0,size.width,size.height)];
+        [NSGraphicsContext restoreGraphicsState];
         NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         check(png.length > 10000, @"snapshot");
         [png writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"mac-%d.png",scale]] atomically:YES];

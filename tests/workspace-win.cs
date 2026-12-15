@@ -21,7 +21,7 @@ static class Validation {
         var peer = UIElementAutomationPeer.CreatePeerForElement(v);
         var nodes = peer.GetChildren();
         Check(nodes.Count>10 && nodes.Any(p=>p.GetName()=="Message"),"UIA nodes");
-        v.Send(2,254,200); v.Send(3,294,200); v.Send(4,294,200);
+        v.Pointer(new Point(254,200),2,0); v.Pointer(new Point(294,200),3,0); v.Pointer(new Point(294,200),4,0);
         Check((int)v.state[0]==294,"splitter");
         w.Width=680; w.UpdateLayout();
         Check((int)v.frame["width"]<710,"resize");
@@ -29,20 +29,28 @@ static class Validation {
         v.Send(2,390,(int)v.ActualHeight-120); v.Send(4,390,(int)v.ActualHeight-120);
         v.KeyCode(75,2);
         Check((int)v.frame["modal"]==1,"shortcut");
-        v.KeyCode(27,0); Check(v.focus==3,"focus restore");
+        v.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(v),0,Key.Escape) {
+            RoutedEvent=Keyboard.PreviewKeyDownEvent });
+        Check(v.focus==3,"focus restore");
         v.KeyCode(9,0); Check(v.focus!=3,"tab");
         ((IInvokeProvider)peer.GetChildren().First(p=>p.GetName()=="Message")).Invoke();
         Check(v.focus==3,"UIA invoke");
+        var editable = (IValueProvider)peer.GetChildren().First(p=>p.GetName()=="Message");
+        editable.SetValue("draft"); Check((string)v.state[5]=="draft","UIA value");
+        editable.SetValue("");
         v.Send(8,0,0,0,0,"\u8A66");
         Check((string)v.frame["preedit"]=="\u8A66","composition");
         var composition = new TextComposition(InputManager.Current,v,draft);
         v.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice,composition) { RoutedEvent=TextCompositionManager.TextInputEvent });
         Check((string)v.state[5]==draft,"commit");
+        v.Send(1,1120,620);
         v.Send(5,460,340,0,80); Check((int)v.frame["follow"]==0,"scroll");
-        w.UpdateLayout();
+        File.WriteAllText(Path.Combine(dir,"frame.json"),new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(v.frame));
         foreach(int dpi in new[]{96,120,144,192}) {
-            var bmp = new RenderTargetBitmap((int)(v.ActualWidth*dpi/96),(int)(v.ActualHeight*dpi/96),dpi,dpi,PixelFormats.Pbgra32);
-            bmp.Render(v);
+            var visual = new DrawingVisual();
+            using (var dc=visual.RenderOpen()) v.Paint(dc,dpi/96.0);
+            var bmp = new RenderTargetBitmap(1120*dpi/96,620*dpi/96,dpi,dpi,PixelFormats.Pbgra32);
+            bmp.Render(visual);
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(bmp));
             using (var stream=File.Create(Path.Combine(dir,"windows-"+dpi+".png"))) {
