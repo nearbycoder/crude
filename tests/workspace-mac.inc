@@ -27,10 +27,14 @@ static void validate(NSWindow *w, Surface *v, NSString *dir) {
     [w setContentSize:NSMakeSize(680,600)];
     check([v.frameData[@"width"] intValue] == 680,@"resize");
     [w setContentSize:NSMakeSize(1240,800)];
-    mouse(w,v,NSEventTypeLeftMouseDown,390,680); mouse(w,v,NSEventTypeLeftMouseUp,390,680);
+    int composeY = [v.frameData[@"height"] intValue]-120;
+    mouse(w,v,NSEventTypeLeftMouseDown,390,composeY); mouse(w,v,NSEventTypeLeftMouseUp,390,composeY);
+    NSLog(@"Composer click %@ x %@, focus %@", v.frameData[@"width"],v.frameData[@"height"],v.frameData[@"focus"]);
+    check([v.frameData[@"focus"] intValue]==3,@"composer pointer");
     key(w,@"k",40,NSEventModifierFlagCommand);
     check([v.frameData[@"modal"] intValue]==1,@"shortcut");
     key(w,@"\033",53,0);
+    NSLog(@"Escape returned to focus %@, modal %@", v.frameData[@"focus"],v.frameData[@"modal"]);
     check([v.frameData[@"focus"] intValue] == 3,@"restore focus");
     key(w,@"\t",48,0);
     check([v.frameData[@"focus"] intValue]!=3,@"traversal");
