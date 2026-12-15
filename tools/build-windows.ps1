@@ -68,7 +68,7 @@ try {
         $checks = @()
         if ($env:CRUDE_TEST_DIR) { $checks = @('/define:CRUDE_DESKTOP_TEST','tests\workspace-win.cs') }
         Invoke-OilStep "$framework\csc.exe" (@('/nologo','/target:winexe','/platform:x64','/optimize+',
-            '/win32manifest:tools\desktop\Relay.manifest',"/out:$work/Relay.exe",'/reference:System.Web.Extensions.dll') +
+            '/win32manifest:tools\desktop\Relay.manifest',"/out:$work/Relay.exe",'/reference:System.Web.Extensions.dll','/reference:System.Xaml.dll') +
             $refs + 'tools\desktop\Presenter.cs' + $checks)
         $null = [IO.Directory]::CreateDirectory($directory)
         [IO.File]::Copy("$work/RelayCore.exe", $core)
